@@ -60,6 +60,14 @@ enum ChatAgentLocalWriteAdapter {
         let action = ((args["action"] as? String) ?? "").lowercased()
         TodoRepository.shared.setup()
 
+        // 0. 购物小账补货提醒安全闭环（先建议、明确确认、查重、防静默改期、授权/排程失败真反馈）
+        let reminderKind = ((args["reminder_kind"] as? String) ?? "").lowercased()
+        let rawItemName = (args["item_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if reminderKind == "replenishment" || (rawItemName?.isEmpty == false) || action == "cancel_replenishment" {
+            let referenceNow = (args["_reference_now_epoch"] as? Double).map(Date.init(timeIntervalSince1970:)) ?? Date()
+            return await handleReplenishmentReminderAction(action: action, args: args, now: referenceNow)
+        }
+
         // 1. 红灯门控（删除）与黄灯门控（批量修改）：先查本地真实命中条目，绝不对不存在的任务弹确认！
         if action == "delete" || action == "batch_delete" || action == "batch_update" {
             let isRed = (action == "delete" || action == "batch_delete")
@@ -1165,6 +1173,217 @@ enum ChatAgentLocalWriteAdapter {
                 issuedAt: Date()
             )
             _ = try await service.apply(req, projection: nil)
+        }
+    }
+
+    // MARK: - 购物小账补货提醒（复用 TodoRepository + 真实通知授权/排程校验）
+
+    @MainActor
+    static func handleReplenishmentReminderAction(
+        action: String,
+        args: [String: Any],
+        now: Date = Date(),
+        todoRepo: TodoRepository? = nil,
+        scheduler: (any ReplenishmentReminderNotificationScheduling)? = nil
+    ) async -> ChatAgentToolExecutionOutput {
+        let rawItem = ((args["item_name"] as? String) ?? (args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let confirmed = (args["confirmed"] as? Bool) == true
+        let rescheduleConfirmed = (args["reschedule_confirmed"] as? Bool) == true
+
+        if action == "delete" || action == "cancel_replenishment" {
+            if !confirmed {
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: encodeJSON([
+                        "status": "awaiting_user_confirmation",
+                        "risk_tier": "red",
+                        "action": action,
+                        "persisted": false,
+                        "item_name": rawItem,
+                        "message": "取消「\(rawItem)」补货提醒前需要用户明确确认，暂未取消。",
+                    ])
+                )
+            }
+            let outcome = await ReceiptReplenishmentReminderService.cancelReminder(
+                itemName: rawItem,
+                todoRepo: todoRepo,
+                scheduler: scheduler
+            )
+            return encodeReplenishmentOutcome(outcome, action: action)
+        }
+
+        let rawDueStr = args["due_date"] as? String
+        let rawFirstReminderStr = (args["reminder_times"] as? [String])?.first
+        let hasExplicitClockTime = (rawFirstReminderStr?.contains(":") == true) || (rawDueStr?.contains(":") == true)
+
+        if action == "complete" {
+            let nextDueDate = (rawFirstReminderStr ?? rawDueStr).flatMap { parseDateTimeString($0, referenceDate: now) }
+            let outcome = await ReceiptReplenishmentReminderService.completeOrRolloverReminder(
+                itemName: rawItem,
+                nextDueDate: nextDueDate,
+                hasExplicitClockTime: hasExplicitClockTime,
+                confirmed: confirmed,
+                now: now,
+                todoRepo: todoRepo,
+                scheduler: scheduler
+            )
+            return encodeReplenishmentOutcome(outcome, action: action)
+        }
+
+        guard action == "create" || action == "update" else {
+            return errorOutput(action: action, message: "补货提醒仅支持 create / update / complete / delete / cancel_replenishment。")
+        }
+
+        let dueDate = rawDueStr.flatMap { parseDateTimeString($0, referenceDate: now) }
+        let reminderDate = rawFirstReminderStr.flatMap { parseDateTimeString($0, referenceDate: now) } ?? dueDate
+        let note = (args["notes"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let outcome = await ReceiptReplenishmentReminderService.createOrCheckReminder(
+            itemName: rawItem,
+            dueDate: dueDate,
+            reminderDate: reminderDate,
+            note: note,
+            confirmed: confirmed,
+            rescheduleConfirmed: rescheduleConfirmed,
+            hasExplicitClockTime: hasExplicitClockTime,
+            now: now,
+            todoRepo: todoRepo,
+            scheduler: scheduler
+        )
+        return encodeReplenishmentOutcome(outcome, action: action)
+    }
+
+    private static func encodeReplenishmentOutcome(
+        _ outcome: ReplenishmentReminderOutcome,
+        action: String
+    ) -> ChatAgentToolExecutionOutput {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "zh_CN")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm"
+
+        switch outcome {
+        case .applied(let record, let rescheduled, let summary):
+            return applied(
+                action: action,
+                summary: summary,
+                extra: [
+                    "reminder_kind": "replenishment",
+                    "reminder_scheduled": true,
+                    "rescheduled": rescheduled,
+                    "task_id": record.taskId.uuidString,
+                    "title": record.title,
+                    "due_date": record.dueDate.map(fmt.string(from:)) ?? "",
+                ]
+            )
+        case .awaitingConfirmation(let itemName, let dueDate, let message):
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "awaiting_user_confirmation",
+                    "risk_tier": "yellow",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "reminder_scheduled": false,
+                    "item_name": itemName,
+                    "due_date": dueDate.map(fmt.string(from:)) ?? "",
+                    "message": message,
+                ])
+            )
+        case .needsClarification(let message):
+            return needsClarification(action: action, message: message)
+        case .pastDateRejected(let itemName, let requestedDate, let message):
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "past_date_rejected",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "reminder_scheduled": false,
+                    "item_name": itemName,
+                    "requested_due_date": fmt.string(from: requestedDate),
+                    "message": message,
+                ]),
+                isError: true
+            )
+        case .completed(let record, let nextRecord, let message):
+            var extra: [String: Any] = [
+                "reminder_kind": "replenishment",
+                "completed_old": true,
+                "task_id": record.taskId.uuidString,
+            ]
+            if let nextRecord {
+                extra["next_task_id"] = nextRecord.taskId.uuidString
+                extra["next_due_date"] = nextRecord.dueDate.map(fmt.string(from:)) ?? ""
+            }
+            return applied(action: action, summary: message, extra: extra)
+        case .alreadyExists(let existing, let message):
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "already_exists",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "duplicate_prevented": true,
+                    "reminder_scheduled": false,
+                    "existing_task_id": existing.taskId.uuidString,
+                    "existing_title": existing.title,
+                    "existing_due_date": existing.dueDate.map(fmt.string(from:)) ?? "",
+                    "message": message,
+                ])
+            )
+        case .conflictNeedsRescheduleConfirmation(let existing, let requestedDate, let message):
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "existing_reminder_conflict",
+                    "risk_tier": "yellow",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "reminder_scheduled": false,
+                    "existing_task_id": existing.taskId.uuidString,
+                    "existing_due_date": existing.dueDate.map(fmt.string(from:)) ?? "",
+                    "requested_due_date": fmt.string(from: requestedDate),
+                    "message": message,
+                ])
+            )
+        case .permissionDenied(let itemName, let message):
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "permission_denied",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "reminder_scheduled": false,
+                    "item_name": itemName,
+                    "message": message,
+                ]),
+                isError: true
+            )
+        case .scheduleFailed(let itemName, let message):
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "error",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "reminder_scheduled": false,
+                    "item_name": itemName,
+                    "message": message,
+                ]),
+                isError: true
+            )
+        case .cancelled(let record, let message):
+            return applied(
+                action: action,
+                summary: message,
+                extra: [
+                    "reminder_kind": "replenishment",
+                    "cancelled": true,
+                    "task_id": record.taskId.uuidString,
+                ]
+            )
+        case .notFound(let itemName, let message):
+            return notFound(action: action, message: message.isEmpty ? "未找到「\(itemName)」的补货提醒。" : message)
         }
     }
 

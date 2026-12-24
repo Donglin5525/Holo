@@ -58,12 +58,18 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
             let projectNames = FinanceProjectRepository.shared.allProjects().reduce(into: [UUID: String]()) { map, project in
                 map[project.id] = project.name
             }
+            let excludedTxIDs = ReceiptAIUserPreferenceStore.shared.excludedTransactionIDs()
+            let expenseIds = transactions
+                .filter { !$0.isRefund && $0.transactionType == .expense && !excludedTxIDs.contains($0.id) }
+                .map(\.id)
+            let itemsByTx = TransactionLineItemRepository.fetchItemsByTransaction(for: expenseIds, in: FinanceRepository.shared.context)
             return transactions.compactMap { tx in
                 if tx.isRefund { return nil }
                 let refunded = tx.transactionType == .expense ? (refundedTotals[tx.id] ?? 0) : 0
                 if tx.transactionType == .expense,
                    !RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refunded) { return nil }
-                let text = [tx.note, tx.remark, tx.tags?.joined(separator: " ")].compactMap { $0 }.joined(separator: " ")
+                let rawText = [tx.note, tx.remark, tx.tags?.joined(separator: " ")].compactMap { $0 }.joined(separator: " ")
+                let text = ReceiptPrivacySanitizer.sanitizeText(rawText) ?? ""
                 var fields: [String: HoloQueryValue] = [
                     "date": .date(tx.date),
                     "amount": .number(NSDecimalNumber(decimal: tx.netExpenseAmount(refunded: refunded)).doubleValue),
@@ -80,6 +86,10 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
                     fields["refunded"] = .number(NSDecimalNumber(decimal: refunded).doubleValue)
                     fields["refundNote"] = .text(RefundNetting.narration(gross: tx.amountAsDecimal, refunded: refunded))
                 }
+                if !excludedTxIDs.contains(tx.id), let lineItems = itemsByTx[tx.id], !lineItems.isEmpty {
+                    fields["hasLineItems"] = .boolean(true)
+                    fields["lineItemCount"] = .number(Double(lineItems.count))
+                }
                 // 周期固定支出的自动落账（2026-11-21）：带 true 标记上传，云端据此把
                 // 「00:00 补记」与「固定支出自动记账」分开说明，不混为一谈
                 if tx.spendingProjectId != nil, tx.remark == FinanceTransactionOccurrencePolicy.recurringRemark {
@@ -92,6 +102,112 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
                     excerpt: Self.sampleExcerpt(for: tx, refunded: refunded)
                 )
             }
+        }
+    }
+
+    /// 购物小账脱敏明细行源（与对话工具共用 ReceiptLineItemAnalyticsEngine / ReceiptPrivacySanitizer 同口径）：
+    /// - 排除软删、对账调整、未来行与全额退款交易；
+    /// - 部分退款未分配到单品时不强行均摊 paidAmount，仅标记 hasUnallocatedRefund；
+    /// - paidAmount 为行实付总价（严禁再乘 quantity）；不上传小票图片/会员号/支付凭据/二维码。
+    func queryLineItemRows(timeRange: HoloAgentTimeRange?, parameters: [String: String]) async -> [HoloQueryRow] {
+        let calendar = Calendar.current
+        let resolved = HoloAgentHistoricalTimePolicy.resolve(timeRange, calendar: calendar)
+        guard !resolved.isEntirelyFuture else { return [] }
+        let effectiveRange = resolved.effectiveRange
+        let end = effectiveRange?.end ?? (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date())
+        let start = effectiveRange?.start ?? (calendar.date(byAdding: .day, value: -30, to: end) ?? end)
+        guard let transactions = try? await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end) else { return [] }
+        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+
+        return await MainActor.run {
+            let repo = FinanceRepository.shared
+            let projectNames = FinanceProjectRepository.shared.allProjects().reduce(into: [UUID: String]()) { map, project in
+                map[project.id] = project.name
+            }
+            var categoryNamesByID: [UUID: String] = [:]
+            for cat in repo.getAllCategoriesSync() where cat.deletedAt == nil {
+                categoryNamesByID[cat.id] = cat.name
+            }
+            let excludedTxIDs = ReceiptAIUserPreferenceStore.shared.excludedTransactionIDs()
+            let aliases = ReceiptAIUserPreferenceStore.shared.allAliases()
+            let eligible = transactions.filter { tx in
+                guard !tx.isRefund, !tx.isTransfer, tx.transactionType == .expense else { return false }
+                guard !excludedTxIDs.contains(tx.id) else { return false }
+                let refunded = refundedTotals[tx.id] ?? 0
+                return RefundNetting.isStillConsumption(gross: tx.amountAsDecimal, refunded: refunded)
+            }
+            let ids = eligible.map(\.id)
+            let itemsByTx = TransactionLineItemRepository.fetchItemsByTransaction(for: ids, in: repo.context)
+            let metasByTx = TransactionLineItemRepository.fetchMetasByTransaction(for: ids, in: repo.context)
+
+            var rows: [HoloQueryRow] = []
+            for tx in eligible {
+                guard let snaps = itemsByTx[tx.id], !snaps.isEmpty else { continue }
+                let refunded = refundedTotals[tx.id] ?? 0
+                let hasUnallocatedRefund = refunded > 0
+                let merchant = ReceiptPrivacySanitizer.sanitizeText(metasByTx[tx.id]?.merchant ?? tx.note)
+                let accountName = tx.account?.name ?? "未指定账户"
+                let projectName = tx.financeProjectId.flatMap { projectNames[$0] }
+
+                for snap in snaps {
+                    let item = ReceiptLedgerItem.make(
+                        from: snap,
+                        fallbackMerchant: merchant,
+                        categoryNamesByID: categoryNamesByID
+                    )
+                    let identity = ReceiptItemIdentityMatcher.identity(for: item, aliases: aliases)
+                    let paidDouble = ReceiptLineItemAnalyticsEngine.decimalToDouble(item.paidAmount)
+                    let listDouble = ReceiptLineItemAnalyticsEngine.decimalToDouble(item.listAmount)
+                    let searchParts = [item.normalizedName, identity.displayTitle, item.brand, merchant, item.specText, item.categoryName]
+                        .compactMap { $0 }
+                        .joined(separator: " ")
+                    var fields: [String: HoloQueryValue] = [
+                        "date": .date(tx.date),
+                        "transactionId": .text(tx.id.uuidString),
+                        "account": .text(accountName),
+                        "category": .text(item.categoryName ?? tx.category?.name ?? "未分类"),
+                        "itemName": .text(item.normalizedName),
+                        "variantKey": .text(identity.variantKey),
+                        "displayTitle": .text(identity.displayTitle),
+                        "quantity": .number(item.quantity),
+                        "paidAmount": .number(ReceiptLineItemAnalyticsEngine.round2(paidDouble)),
+                        "listAmount": .number(ReceiptLineItemAnalyticsEngine.round2(listDouble)),
+                        "currency": .text(item.currencyCode),
+                        "isAncillaryFee": .boolean(item.isAncillaryFee),
+                        "isFreeGift": .boolean(item.isFreeGift),
+                        "hasUnallocatedRefund": .boolean(hasUnallocatedRefund),
+                        "needsReview": .boolean(item.needsReview),
+                        "text": .text(ReceiptPrivacySanitizer.sanitizeText(searchParts) ?? item.normalizedName)
+                    ]
+                    if let merchant { fields["merchant"] = .text(merchant) }
+                    if let projectName { fields["project"] = .text(projectName) }
+                    if let brand = item.brand { fields["brand"] = .text(brand) }
+                    if let brandKey = identity.brandKey, !brandKey.isEmpty { fields["brandKey"] = .text(brandKey) }
+                    if !identity.variantQualifiers.isEmpty {
+                        fields["variantQualifiers"] = .text(identity.variantQualifiers.joined(separator: "|"))
+                    }
+                    if let spec = item.specText { fields["specText"] = .text(spec) }
+                    if let perPack = item.perPackPaidAmount { fields["perPackPrice"] = .number(perPack) }
+                    if let stdAmt = item.standardAmount, let stdUnit = item.standardUnit {
+                        fields["standardAmount"] = .number(stdAmt)
+                        fields["standardUnit"] = .text(stdUnit)
+                    }
+                    if let perStd = item.unitPricePerStandard { fields["unitPricePerStandard"] = .number(perStd) }
+                    if let jin = item.unitPricePerJin { fields["unitPricePerJin"] = .number(jin) }
+                    if let label = item.unitPriceLabel { fields["unitPriceLabel"] = .text(label) }
+
+                    let specSnippet = item.specText.map { " \($0)" } ?? ""
+                    let unitSnippet = item.unitPriceLabel.map { "（\($0)）" } ?? ""
+                    let excerpt = "\(merchant ?? "购物") \(item.normalizedName)\(specSnippet) ×\(ReceiptLineItemAnalyticsEngine.formatClean(item.quantity)) 实付¥\(String(format: "%.2f", paidDouble))\(unitSnippet)"
+                    rows.append(HoloQueryRow(
+                        id: item.id.uuidString,
+                        occurredAt: tx.date,
+                        fields: fields,
+                        excerpt: excerpt
+                    ))
+                }
+            }
+            return rows
         }
     }
 
@@ -302,15 +418,16 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
             .joined(separator: " ")
     }
 
-    nonisolated private static func sampleExcerpt(for tx: Transaction, refunded: Decimal = 0) -> String {
+    nonisolated static func sampleExcerpt(for tx: Transaction, refunded: Decimal = 0) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日"
         let date = formatter.string(from: tx.date)
         let category = tx.category?.name ?? "未分类"
-        let note = [tx.note, tx.remark]
+        let rawNote = [tx.note, tx.remark]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? "无备注"
+        let note = ReceiptPrivacySanitizer.sanitizeText(rawNote) ?? "无备注"
         if refunded > 0 {
             return "\(date) \(category) \(note) \(RefundNetting.narration(gross: tx.amountAsDecimal, refunded: refunded))"
         }

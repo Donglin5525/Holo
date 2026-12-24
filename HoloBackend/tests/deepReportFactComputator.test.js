@@ -174,3 +174,136 @@ test("退款折回原支出：单笔大额体现「支出/退款/实际支出」
   // 本期合计 = 5000+800+750.2+240+1333.25(macbook)+700，被退的 300 不计入
   assert.match(text, /本期支出合计 8823\.45 元，共 6 笔/);
 });
+
+test("购物小账明细事实：山姆前三占比对齐主账单净支出、零双计、肥牛每公斤/每斤单位价、无规格不给单位价", () => {
+  const snap = {
+    generatedAt: "2026-12-20T12:00:00+08:00",
+    historyDays: 60,
+    answerTask: {
+      label: "12月",
+      question: "山姆消费结构",
+      primaryTimeRange: {
+        label: "12月",
+        start: Date.parse("2026-12-01T00:00:00+08:00"),
+        end: Date.parse("2026-12-20T12:00:00+08:00"),
+      },
+    },
+    datasets: {
+      "finance.transactions": {
+        rows: [
+          { id: "tx-sams", occurredAt: "2026-12-15T14:00:00+08:00", amount: 815.32, type: "expense", category: "超市", text: "山姆" },
+        ],
+      },
+      "finance.line_items": {
+        rows: [
+          { id: "li-1", transactionId: "tx-sams", occurredAt: "2026-12-15T14:00:00+08:00", itemName: "肥牛卷", brand: "MM", quantity: 1, paidAmount: 138, standardUnit: "g", unitPricePerStandard: 92, unitPricePerJin: 46 },
+          { id: "li-2", transactionId: "tx-sams", occurredAt: "2026-11-15T14:00:00+08:00", itemName: "肥牛卷", brand: "MM", quantity: 1, paidAmount: 96, standardUnit: "g", unitPricePerStandard: 96, unitPricePerJin: 48 },
+          { id: "li-3", transactionId: "tx-sams", occurredAt: "2026-12-15T14:00:00+08:00", itemName: "咖啡豆", quantity: 1, paidAmount: 129.9 },
+          { id: "li-4", transactionId: "tx-sams", occurredAt: "2026-12-15T14:00:00+08:00", itemName: "奶粉", quantity: 1, paidAmount: 122.9 },
+        ],
+      },
+    },
+  };
+  const text = computeFactSheet(snap).text;
+  // 总支出仍是主账单 815.32，绝不叠加明细
+  assert.match(text, /本期支出合计 815\.32 元，共 1 笔/);
+  assert.match(text, /花费最多的前三样商品合计 390\.80 元，占本期主账单净支出 47\.9%/);
+  // 咖啡豆无 standardUnit，不应编造单位价变化
+  assert.doesNotMatch(text, /「咖啡豆」个人实付单位价变化/);
+});
+
+test("购物小账明细事实：自动排除购物袋/配送费等履约杂费并保留垃圾袋白名单", () => {
+  const snap = {
+    generatedAt: "2026-12-20T12:00:00+08:00",
+    historyDays: 30,
+    answerTask: {
+      label: "12月",
+      question: "超市消费结构",
+      primaryTimeRange: {
+        label: "12月",
+        start: Date.parse("2026-12-01T00:00:00+08:00"),
+        end: Date.parse("2026-12-20T12:00:00+08:00"),
+      },
+    },
+    datasets: {
+      "finance.transactions": {
+        rows: [
+          { id: "tx-1", occurredAt: "2026-12-10T10:00:00+08:00", amount: 58, type: "expense", category: "超市", text: "山姆" },
+        ],
+      },
+      "finance.line_items": {
+        rows: [
+          { id: "i1", transactionId: "tx-1", occurredAt: "2026-12-10T10:00:00+08:00", itemName: "垃圾袋", quantity: 1, paidAmount: 30 },
+          { id: "i2", transactionId: "tx-1", occurredAt: "2026-12-10T10:00:00+08:00", itemName: "购物袋", quantity: 1, paidAmount: 2 },
+          { id: "i3", transactionId: "tx-1", occurredAt: "2026-12-10T10:00:00+08:00", itemName: "配送费", quantity: 1, paidAmount: 6 },
+          { id: "i4", transactionId: "tx-1", occurredAt: "2026-12-10T10:00:00+08:00", itemName: "牛奶", quantity: 1, paidAmount: 20 },
+        ],
+      },
+    },
+  };
+  const text = computeFactSheet(snap).text;
+  assert.match(text, /已自动将 2 笔购物袋\/包装\/配送等履约杂费（共 8\.00 元）排除/);
+  assert.match(text, /商品「垃圾袋」/);
+  assert.doesNotMatch(text, /商品「购物袋」/);
+  assert.doesNotMatch(text, /商品「配送费」/);
+});
+
+test("购物小账明细事实：跨月历史比价(1kg 96→1.5kg 138)、同票多行与买赠合并、不跳过缺规格最新一笔、异币与截断披露", () => {
+  // 1) 同款肥牛卷 1kg 96 → 1.5kg 138；同票两行+0元买赠牛奶；最新一笔缺规格咖啡豆（严禁跳过）
+  const snap = {
+    generatedAt: "2026-12-20T12:00:00+08:00",
+    historyDays: 90,
+    answerTask: {
+      label: "12月",
+      question: "对比单品价格变化",
+      primaryTimeRange: {
+        label: "12月",
+        start: Date.parse("2026-12-01T00:00:00+08:00"),
+        end: Date.parse("2026-12-20T12:00:00+08:00"),
+      },
+    },
+    datasets: {
+      "finance.transactions": {
+        rows: [
+          { id: "tx-dec-beef", occurredAt: "2026-12-15T14:00:00+08:00", amount: 138, type: "expense", category: "超市", text: "山姆" },
+          { id: "tx-dec-milk", occurredAt: "2026-12-16T10:00:00+08:00", amount: 90, grossAmount: 100, refunded: 10, type: "expense", category: "超市", text: "盒马" },
+          { id: "tx-dec-coffee", occurredAt: "2026-12-18T10:00:00+08:00", amount: 129.9, type: "expense", category: "超市", text: "山姆" },
+          { id: "tx-dec-usd", occurredAt: "2026-12-19T10:00:00+08:00", amount: 100, type: "expense", category: "超市", text: "Costco" },
+        ],
+      },
+      "finance.line_items": {
+        totalRows: 1250,
+        coveredFrom: "2026-10-01T00:00:00+08:00",
+        rows: [
+          // 肥牛卷：11月 1kg 96 -> 12月 1.5kg 138（整盒贵 42，每kg 96->92 降 4，每斤便宜 2，-4.17%）
+          { id: "b1", transactionId: "tx-nov-beef", occurredAt: "2026-11-15T14:00:00+08:00", itemName: "肥牛卷", brand: "Member's Mark", quantity: 1, paidAmount: 96, standardAmount: 1000, standardUnit: "g", unitPricePerStandard: 96, unitPricePerJin: 48 },
+          { id: "b2", transactionId: "tx-dec-beef", occurredAt: "2026-12-15T14:00:00+08:00", itemName: "肥牛卷 1.5kg", brand: "MM", quantity: 1, paidAmount: 138, standardAmount: 1500, standardUnit: "g", unitPricePerStandard: 92, unitPricePerJin: 46 },
+          // 和牛M9肥牛卷：不同款，绝不混进 MM 肥牛卷
+          { id: "b3", transactionId: "tx-dec-beef", occurredAt: "2026-12-15T14:00:00+08:00", itemName: "和牛M9肥牛卷", brand: "极鲜", quantity: 1, paidAmount: 268, standardAmount: 1000, standardUnit: "g", unitPricePerStandard: 268, unitPricePerJin: 134 },
+          // 同票多行称重 + 0 元买赠 + 未分配部分退款
+          { id: "m1", transactionId: "tx-nov-milk", occurredAt: "2026-11-10T10:00:00+08:00", itemName: "鲜牛肉", brand: "盒马", quantity: 1, paidAmount: 100, standardAmount: 1000, standardUnit: "g", unitPricePerStandard: 100, unitPricePerJin: 50 },
+          { id: "m2", transactionId: "tx-dec-milk", occurredAt: "2026-12-16T10:00:00+08:00", itemName: "鲜牛肉", brand: "盒马", quantity: 1, paidAmount: 48, standardAmount: 480, standardUnit: "g", hasUnallocatedRefund: true },
+          { id: "m3", transactionId: "tx-dec-milk", occurredAt: "2026-12-16T10:00:00+08:00", itemName: "鲜牛肉", brand: "盒马", quantity: 1, paidAmount: 42, standardAmount: 520, standardUnit: "g", hasUnallocatedRefund: true },
+          { id: "m4", transactionId: "tx-dec-milk", occurredAt: "2026-12-16T10:00:00+08:00", itemName: "鲜牛肉", brand: "盒马", quantity: 1, paidAmount: 0, standardAmount: 250, standardUnit: "g", isFreeGift: true, hasUnallocatedRefund: true },
+          // 咖啡豆：前两次有规格，最新一次缺规格 -> 严禁跳过最新一次拿前两次冒充「这次」
+          { id: "c1", transactionId: "tx-oct-coffee", occurredAt: "2026-10-18T10:00:00+08:00", itemName: "咖啡豆", brand: "MM", quantity: 1, paidAmount: 100, standardAmount: 1000, standardUnit: "g", unitPricePerStandard: 100, unitPricePerJin: 50 },
+          { id: "c2", transactionId: "tx-nov-coffee", occurredAt: "2026-11-18T10:00:00+08:00", itemName: "咖啡豆", brand: "MM", quantity: 1, paidAmount: 120, standardAmount: 1000, standardUnit: "g", unitPricePerStandard: 120, unitPricePerJin: 60 },
+          { id: "c3", transactionId: "tx-dec-coffee", occurredAt: "2026-12-18T10:00:00+08:00", itemName: "咖啡豆", brand: "MM", quantity: 1, paidAmount: 129.9 },
+          // 异币：CNY vs USD 严禁直接相减比价
+          { id: "u1", transactionId: "tx-nov-usd", occurredAt: "2026-11-19T10:00:00+08:00", itemName: "橄榄油", quantity: 1, paidAmount: 100, currency: "CNY", standardAmount: 1000, standardUnit: "ml", unitPricePerStandard: 100 },
+          { id: "u2", transactionId: "tx-dec-usd", occurredAt: "2026-12-19T10:00:00+08:00", itemName: "橄榄油", quantity: 1, paidAmount: 20, currency: "USD", standardAmount: 1000, standardUnit: "ml", unitPricePerStandard: 20 },
+        ],
+      },
+    },
+  };
+  const text = computeFactSheet(snap).text;
+  assert.match(text, /明细截断提示：购物明细快照因体积上限截断（保留最新 12 \/ 总计 1250 条，覆盖至 2026-10-01）/);
+  assert.match(text, /多币种提示：本期购物明细包含多种币种（CNY、USD）/);
+  assert.match(text, /「MM 肥牛卷」个人实付单位价变化：整盒贵 42\.00 元，每公斤从 96\.00 元变为 92\.00 元（降 4\.00 元\/kg，每斤便宜 2\.00 元，-4\.17%）/);
+  assert.match(text, /「盒马 鲜牛肉」个人实付单位价变化：整盒便宜 10\.00 元，每公斤从 100\.00 元变为 72\.00 元（降 28\.00 元\/kg，每斤便宜 14\.00 元，-28\.00%）（含 0 元赠品\/买赠合并折算）（含未分配到单品的部分退款，未强行均摊）/);
+  // 最新一笔缺规格：绝不能用 100->120（+20%）冒充「这次」
+  assert.match(text, /「MM 咖啡豆」本次（2026-12-18）与上次（2026-11-18）相比：本次缺少可换算规格或有效基价，不做单位价涨跌判断/);
+  assert.doesNotMatch(text, /「MM 咖啡豆」个人实付单位价变化/);
+  // 异币禁止相减比价
+  assert.match(text, /「橄榄油」价格对比不可直接计算：两次购买币种不同（CNY vs USD）/);
+});

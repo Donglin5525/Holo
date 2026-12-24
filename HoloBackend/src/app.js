@@ -1242,6 +1242,7 @@ export function createApp(overrides = {}) {
         context.header("X-Holo-Quota-Type", quotaType);
       }
 
+      const isToolCallingPurpose = TOOL_CALLING_PURPOSES.has(purpose);
       const serverPrompt = injectServerPrompt(purpose, request.messages, {
         language: context.req.header("x-holo-language"),
         intentQuantityVersion: context.req.header("x-holo-intent-quantity"),
@@ -1249,9 +1250,10 @@ export function createApp(overrides = {}) {
         profileBrief: request.profileBrief,
         profileChannelEnabled: config.profileChannel?.enabled,
         profileBriefMaxBytes: config.limits?.profileBriefMaxBytes,
+        // 透传客户端工具定义以识别老客户端能力边界（防旧端+新后端静默错答）
+        clientTools: isToolCallingPurpose ? request.tools : undefined,
       });
       const isAgentLoop = purpose === "agent_loop";
-      const isToolCallingPurpose = TOOL_CALLING_PURPOSES.has(purpose);
       const upstreamRequest = {
         purpose,
         messages: serverPrompt.messages,

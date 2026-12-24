@@ -776,6 +776,11 @@ export function buildCloudToolCatalog(snapshot) {
     "返回匹配行的人话摘录（含备注、内容原文）。例：查音乐分类最大 3 笔支出 → filters:[{field:\"category\",operation:\"equal\",value:{text:\"音乐\"}}], sortBy:\"amount\", sortDirection:\"descending\", limit:3。",
     '关键词跨字段筛选（商品名/品牌/备注词，如"猫砂""烟"）用 _search 虚拟字段，会同时匹配目录中全部文本字段：filters:[{field:"_search",operation:"contains",value:{type:"text",text:"猫砂"}}]。',
   );
+  if (datasets["finance.line_items"]) {
+    lines.push(
+      "购物小账口径（finance.line_items）：商品明细是 finance.transactions 的拆解，总支出分母以 finance.transactions.amount 为准，严禁把两表金额相加双计；paidAmount 已是该行实付总价，绝不再乘 quantity；统计购买次数须对 transactionId 去重；无 standardUnit 时不得编造单位价或涨跌幅；hasUnallocatedRefund=true 表示主账单有未分配退款且未均摊到单品。",
+    );
+  }
   const capabilityBlock = lines.join("\n");
   if (windowLines.length === 0) return `云端工具目录（数据来自设备快照，仅覆盖快照时间窗）：\n${capabilityBlock}`;
   return `云端工具目录（数据来自设备快照，仅覆盖快照时间窗）：\n${windowLines.join("\n")}\n${capabilityBlock}`;

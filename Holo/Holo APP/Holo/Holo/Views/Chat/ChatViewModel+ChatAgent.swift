@@ -20,6 +20,7 @@ private final class ChatAgentTurnUIState {
     var actionReceipts: [ChatAgentActionReceiptPayload] = []
     var latestDangerConfirm: ChatAgentDangerConfirmPayload?
     var explicitDeepTrigger: ChatAgentDeepAnalysisTrigger?
+    var latestReceiptContext: ChatAgentReceiptContextState?
     var deepSearchedMemories: [ChatThinkingMemoryRef] = []
     var rawStreamBuffer: String = ""
     var lastStreamFlush: ContinuousClock.Instant?
@@ -39,6 +40,28 @@ nonisolated struct ChatAgentHistoryEntry: Sendable {
     let hasExecutionBatch: Bool
     let hasExecutedBatch: Bool
     let hasAppliedWriteFlag: Bool
+    let receiptRefs: [ChatAgentReceiptRef]
+    let receiptContext: ChatAgentReceiptContextState?
+
+    init(
+        role: String,
+        content: String,
+        intent: String?,
+        hasExecutionBatch: Bool,
+        hasExecutedBatch: Bool,
+        hasAppliedWriteFlag: Bool,
+        receiptRefs: [ChatAgentReceiptRef] = [],
+        receiptContext: ChatAgentReceiptContextState? = nil
+    ) {
+        self.role = role
+        self.content = content
+        self.intent = intent
+        self.hasExecutionBatch = hasExecutionBatch
+        self.hasExecutedBatch = hasExecutedBatch
+        self.hasAppliedWriteFlag = hasAppliedWriteFlag
+        self.receiptRefs = receiptRefs
+        self.receiptContext = receiptContext
+    }
 }
 
 extension ChatViewModel {
@@ -56,22 +79,28 @@ extension ChatViewModel {
         chatRepo: ChatMessageRepository,
         transport: any ChatAgentTransport
     ) async throws {
+        let restoredReceiptContext = latestReceiptContextFromHistory(excluding: [userMessageId, aiMessageId])
         var history = buildChatAgentHistory(excluding: [userMessageId, aiMessageId])
         if let catalogMsg = buildActiveEntityCatalogMessage() {
             history.insert(catalogMsg, at: 0)
         }
-        let dispatcher = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
-            await ChatAgentLocalWriteAdapter.handle(
-                toolName: toolName,
-                args: args,
-                toolCall: toolCall,
-                originalInput: text
-            )
-        }
+        let dispatcher = ChatAgentLocalToolDispatcher(
+            writeHandler: { toolName, args, toolCall in
+                await ChatAgentLocalWriteAdapter.handle(
+                    toolName: toolName,
+                    args: args,
+                    toolCall: toolCall,
+                    originalInput: text
+                )
+            },
+            currentUserInput: text,
+            initialReceiptContext: restoredReceiptContext
+        )
         let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
         let usageActionId = UUID().uuidString
 
         let turnState = ChatAgentTurnUIState()
+        turnState.latestReceiptContext = restoredReceiptContext
         self.activeThinkingTrace = turnState.trace
 
         // 第 1 层（常驻档案状态）+ 第 2 层（对话前直觉召回高相关记忆）
@@ -144,6 +173,9 @@ extension ChatViewModel {
                         if trigger.explicitRequest {
                             turnState.explicitDeepTrigger = trigger
                         }
+
+                    case .receiptContextUpdate(let ctx):
+                        turnState.latestReceiptContext = ctx
 
                     case .writeToolResolved(let applied):
                         turnState.hadWriteToolAttempt = true
@@ -284,6 +316,10 @@ extension ChatViewModel {
         if let danger = turnState.latestDangerConfirm, let dangerJSON = danger.toJSONString() {
             baseExtracted[ChatAgentInteractiveCardKeys.dangerConfirm] = dangerJSON
         }
+        if let receiptCtx = turnState.latestReceiptContext,
+           let ctxJSON = receiptCtx.toJSONString() {
+            baseExtracted[ChatAgentReceiptContextState.extractedDataKey] = ctxJSON
+        }
         if turnState.hadAppliedWrite || !turnState.writtenActions.isEmpty || !turnState.actionReceipts.isEmpty {
             baseExtracted["chatAgentWriteApplied"] = "true"
         }
@@ -319,12 +355,57 @@ extension ChatViewModel {
     ///   （20 轮真实对抗 QA 实锤：qwen3.7-flash 会直接模仿历史 assistant 文本、0 工具调用假装落库），
     ///   而是汇总为一条前置 `system` 参考备忘，让「刚才那笔写错了」「改成下午3点」等多轮指代依然精准不断链；
     /// - 历史上无任何落库实体却口头回「已记录/已取消」的旧毒样本直接丢弃。
+    private func latestReceiptContextFromHistory(excluding excludedIDs: Set<UUID>) -> ChatAgentReceiptContextState? {
+        for msg in messages.reversed() where !excludedIDs.contains(msg.id) && !msg.isStreaming {
+            if let raw = msg.extractedDataDictionary?[ChatAgentReceiptContextState.extractedDataKey],
+               let decoded = ChatAgentReceiptContextState.decode(from: raw) {
+                return decoded
+            }
+        }
+        return nil
+    }
+
     private func buildChatAgentHistory(excluding excludedIDs: Set<UUID>) -> [ChatAgentMessageDTO] {
         let entries = messages
             .filter { !excludedIDs.contains($0.id) && !$0.isStreaming }
             .suffix(12)
             .map { msg in
                 let extracted = msg.extractedDataDictionary
+                var refs: [ChatAgentReceiptRef] = []
+                if let batch = msg.executionBatch {
+                    for item in batch.items where item.intent.isFinance && item.didExecute {
+                        let rd = item.renderData ?? [:]
+                        if let txId = (rd["transactionId"] ?? item.linkedEntityId)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                           !txId.isEmpty, UUID(uuidString: txId) != nil {
+                            let merchant = (rd["note"] ?? rd["merchant"] ?? rd["category"] ?? "账单")
+                            let amount = Double(rd["amount"] ?? "") ?? 0
+                            let dateText = rd["date"] ?? ""
+                            let account = rd["account"] ?? rd["accountName"]
+                            let count = rd["receiptItemCount"].flatMap(Int.init)
+                            refs.append(ChatAgentReceiptRef(
+                                transactionId: txId,
+                                date: dateText,
+                                merchant: merchant,
+                                account: account,
+                                amount: amount,
+                                lineItemCount: count
+                            ))
+                        }
+                    }
+                } else if let txId = extracted?["transactionId"], UUID(uuidString: txId) != nil {
+                    let merchant = extracted?["note"] ?? extracted?["merchant"] ?? "账单"
+                    let amount = Double(extracted?["amount"] ?? "") ?? 0
+                    refs.append(ChatAgentReceiptRef(
+                        transactionId: txId,
+                        date: extracted?["date"] ?? "",
+                        merchant: merchant,
+                        account: extracted?["account"] ?? extracted?["accountName"],
+                        amount: amount,
+                        lineItemCount: extracted?["receiptItemCount"].flatMap(Int.init)
+                    ))
+                }
+                let decodedCtx = extracted?[ChatAgentReceiptContextState.extractedDataKey]
+                    .flatMap { ChatAgentReceiptContextState.decode(from: $0) }
                 return ChatAgentHistoryEntry(
                     role: msg.role,
                     content: msg.content,
@@ -332,7 +413,9 @@ extension ChatViewModel {
                     hasExecutionBatch: msg.executionBatch != nil,
                     hasExecutedBatch: msg.executionBatch?.items.contains(where: \.didExecute) == true,
                     hasAppliedWriteFlag: extracted?["chatAgentWriteApplied"] == "true"
-                        || extracted?[ChatAgentInteractiveCardKeys.actionReceipts] != nil
+                        || extracted?[ChatAgentInteractiveCardKeys.actionReceipts] != nil,
+                    receiptRefs: refs,
+                    receiptContext: decodedCtx
                 )
             }
         return Self.buildChatAgentHistoryMessages(from: entries)
@@ -360,8 +443,19 @@ extension ChatViewModel {
 
         var conversationMsgs: [ChatAgentMessageDTO] = []
         var recentWriteSummaries: [String] = []
+        var mergedReceiptRefs: [ChatAgentReceiptRef] = []
+        var seenTxIDs = Set<String>()
+        var latestContext: ChatAgentReceiptContextState? = nil
 
         for entry in entries {
+            if let ctx = entry.receiptContext {
+                latestContext = ctx
+            }
+            for ref in entry.receiptRefs {
+                if seenTxIDs.insert(ref.transactionId).inserted {
+                    mergedReceiptRefs.append(ref)
+                }
+            }
             let trimmed = entry.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
             if entry.role == "user" {
@@ -401,14 +495,56 @@ extension ChatViewModel {
             }
         }
 
-        if recentWriteSummaries.isEmpty {
+        if let latestContext {
+            for ref in latestContext.recentReceipts {
+                if seenTxIDs.insert(ref.transactionId).inserted {
+                    mergedReceiptRefs.append(ref)
+                }
+            }
+        }
+
+        var memoSections: [String] = []
+        if !recentWriteSummaries.isEmpty {
+            memoSections.append("""
+            【近期已落库的操作参考（仅用于理解「刚才那笔」「改成下午3点」等多轮指代；本轮任何新记录或修改仍必须调用工具，严禁直接口头回复已记录）】
+            \(recentWriteSummaries.suffix(4).joined(separator: "\n"))
+            """)
+        }
+
+        var receiptMemoLines: [String] = []
+        if let locked = latestContext?.lockedTransactionId, !locked.isEmpty {
+            receiptMemoLines.append("- 当前已锁定单票 transaction_id=\(locked)（若用户继续追问「这单」，可直接传此 transaction_id）")
+        }
+        if let lastItem = latestContext?.lastItemKeyword, !lastItem.isEmpty {
+            receiptMemoLines.append("- 最近讨论的商品词：「\(lastItem)」（用户追问「那我什么时候该补？」「买贵了吗？」等未重复商品名时，沿用此 item_keyword）")
+        }
+        if let lastMerchant = latestContext?.lastMerchant, !lastMerchant.isEmpty {
+            receiptMemoLines.append("- 最近讨论的商家：「\(lastMerchant)」")
+        }
+        if !mergedReceiptRefs.isEmpty {
+            let refLines = mergedReceiptRefs.suffix(6).map { ref -> String in
+                let accPart = ref.account.map { "，账户=\($0)" } ?? ""
+                let timePart = ref.time.map { " \($0)" } ?? ""
+                let cntPart = ref.lineItemCount.map { "，明细=\($0)件" } ?? ""
+                return "  * [transaction_id=\(ref.transactionId)，日期=\(ref.date)\(timePart)，商家=\(ref.merchant)\(accPart)，实付=¥\(String(format: "%.2f", ref.amount))\(cntPart)]"
+            }
+            receiptMemoLines.append("- 对话中出现过的小票/账单引用（同店多张候选不可擅自合并，用户选定后传对应 transaction_id）：\n\(refLines.joined(separator: "\n"))")
+        }
+        if let proposal = latestContext?.pendingReplenishmentProposal,
+           !(latestContext?.consumedProposalIds.contains(proposal.proposalId) ?? false) {
+            let dueFmt = DateFormatter()
+            dueFmt.dateFormat = "yyyy-MM-dd HH:mm"
+            let dueStr = proposal.proposedDueDate.map(dueFmt.string(from:)) ?? "待定"
+            receiptMemoLines.append("- 待用户确认的补货提醒提案：操作=\(proposal.operation.rawValue)，商品=「\(proposal.itemName)」，时间=\(dueStr)（仅在用户本轮明确同意且商品时间一致时调用 manage_tasks）")
+        }
+        if !receiptMemoLines.isEmpty {
+            memoSections.append("【购物小账多轮上下文（供重启与追问精确锁定单票与商品）】\n\(receiptMemoLines.joined(separator: "\n"))")
+        }
+
+        if memoSections.isEmpty {
             return conversationMsgs
         }
-        let memo = """
-        【近期已落库的操作参考（仅用于理解「刚才那笔」「改成下午3点」等多轮指代；本轮任何新记录或修改仍必须调用工具，严禁直接口头回复已记录）】
-        \(recentWriteSummaries.suffix(4).joined(separator: "\n"))
-        """
-        return [.system(memo)] + conversationMsgs
+        return [.system(memoSections.joined(separator: "\n\n"))] + conversationMsgs
     }
 
     /// 注入极轻量的用户当前活跃实体目录（习惯/目标/进行中项目/财务账户/近期未完成任务），

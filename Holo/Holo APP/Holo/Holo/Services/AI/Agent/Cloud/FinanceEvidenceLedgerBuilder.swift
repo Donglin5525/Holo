@@ -213,6 +213,12 @@ enum FinanceEvidenceLedgerBuilder {
             for (i, f) in facts.enumerated() { lines.append("  \(i + 1). \(f)") }
         }
 
+        // —— 购物小账明细概览（仅在存在明细时追加；严禁双计、自动脱敏）——
+        let receiptSummary = await buildReceiptLedgerSummary(current: current, refundedTotals: refundedTotals)
+        if !receiptSummary.isEmpty {
+            lines.append(contentsOf: receiptSummary)
+        }
+
         let semantics: [String: String] = [
             "timestampReliability": current.isEmpty ? "unknown" : String(format: "midnight00Share=%.2f", Double(midnightCount) / Double(max(current.count, 1))),
             "accountSemantics": "native",
@@ -221,5 +227,90 @@ enum FinanceEvidenceLedgerBuilder {
             "futureRowCount": String(futureCount),
         ]
         return (lines.joined(separator: "\n"), semantics)
+    }
+
+    @MainActor
+    private static func buildReceiptLedgerSummary(
+        current: [Transaction],
+        refundedTotals: [UUID: Decimal]
+    ) -> [String] {
+        let prefStore = ReceiptAIUserPreferenceStore.shared
+        let excludedTxIDs = prefStore.excludedTransactionIDs()
+        let aliases = prefStore.allAliases()
+        let expenseTxs = current.filter { !$0.isRefund && !$0.isTransfer && $0.transactionType == .expense }
+        guard !expenseTxs.isEmpty else { return [] }
+        let ids = expenseTxs.filter { !excludedTxIDs.contains($0.id) }.map(\.id)
+        let repo = FinanceRepository.shared
+        let itemsByTx = TransactionLineItemRepository.fetchItemsByTransaction(for: ids, in: repo.context)
+        guard !itemsByTx.isEmpty else { return [] }
+        let metasByTx = TransactionLineItemRepository.fetchMetasByTransaction(for: ids, in: repo.context)
+        var categoryNames: [UUID: String] = [:]
+        for cat in repo.getAllCategoriesSync() where cat.deletedAt == nil {
+            categoryNames[cat.id] = cat.name
+        }
+
+        let ledgerTxs: [ReceiptLedgerTransaction] = expenseTxs.map { tx in
+            let isExcluded = excludedTxIDs.contains(tx.id)
+            let merchant = isExcluded ? nil : ReceiptPrivacySanitizer.sanitizeText(metasByTx[tx.id]?.merchant ?? tx.note)
+            let items = isExcluded ? [] : (itemsByTx[tx.id] ?? []).map {
+                ReceiptLedgerItem.make(from: $0, fallbackMerchant: merchant, categoryNamesByID: categoryNames)
+            }
+            return ReceiptLedgerTransaction(
+                transactionId: tx.id,
+                date: tx.date,
+                merchant: merchant,
+                note: tx.note,
+                remark: tx.remark,
+                categoryName: tx.category?.name ?? "未分类",
+                parentCategoryName: nil,
+                accountName: tx.account?.name,
+                projectName: nil,
+                tags: tx.tags ?? [],
+                grossAmount: tx.amountAsDecimal,
+                refundedAmount: refundedTotals[tx.id] ?? 0,
+                allocationModeRaw: isExcluded ? "exact" : (metasByTx[tx.id]?.allocationModeRaw ?? "exact"),
+                shippingFee: isExcluded ? 0 : (metasByTx[tx.id]?.shippingFee ?? 0),
+                discountTotal: isExcluded ? 0 : (metasByTx[tx.id]?.discountTotal ?? 0),
+                metaResidualAmount: isExcluded ? 0 : (metasByTx[tx.id]?.residualAmount ?? 0),
+                lineItems: items
+            )
+        }
+
+        let structure = ReceiptLineItemAnalyticsEngine.analyzeStructure(
+            currentTransactions: ledgerTxs,
+            filter: ReceiptQueryFilter(),
+            aliases: aliases,
+            topN: 5
+        )
+        guard structure.coverage.transactionsWithLineItems > 0 else { return [] }
+
+        var lines: [String] = []
+        let cov = structure.coverage
+        lines.append("【购物小账明细概览】（商品明细仅作拆解，严禁与主账单总支出相加双计；金额为行实付总价，不再乘数量）")
+        lines.append(String(
+            format: "  明细覆盖：%d/%d 笔（%.1f%%），主账单净支出 %.2f 元，已识别明细合计 %.2f 元；",
+            cov.transactionsWithLineItems,
+            cov.totalExpenseTransactions,
+            cov.transactionCoveragePercent,
+            cov.totalExpenseAmount,
+            cov.itemizedPaidAmount
+        ))
+        if let disclaimer = cov.missingDetailDisclaimer {
+            lines.append("  覆盖说明：\(disclaimer)")
+        }
+        if !structure.topItems.isEmpty {
+            let topText = structure.topItems.map { item in
+                String(
+                    format: "%@ %.2f元（%d次/%@件，占总支出%.1f%%）",
+                    item.displayTitle,
+                    item.totalPaid,
+                    item.purchaseCount,
+                    ReceiptLineItemAnalyticsEngine.formatClean(item.totalQuantity),
+                    item.shareOfScopedExpensePercent
+                )
+            }.joined(separator: "；")
+            lines.append("  花费最多商品：\(topText)")
+        }
+        return lines
     }
 }

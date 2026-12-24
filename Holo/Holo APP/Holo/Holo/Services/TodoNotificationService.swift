@@ -223,6 +223,10 @@ class TodoNotificationService: NSObject, ObservableObject {
             billDueCategory, budgetOverrunCategory, receiptBookingCategory, screenshotCaptureCategory,
             budgetCarryoverCategory, ccDueCategory
         ])
+        // 监听 iCloud 远端变更，自动重排/清理多设备同步过来的补货提醒本地通知
+        Task { @MainActor in
+            ReceiptReplenishmentReminderSyncObserver.shared.start()
+        }
         Self.logger.info("已注册通知分类")
     }
 

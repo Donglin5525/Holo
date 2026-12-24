@@ -493,3 +493,31 @@ test("方案 A：一阶段探针与二阶段专路共享 usageActionId 仅扣 1 
   });
   assert.equal(afterP4.used, afterP3.used, "单品返回 null 时应释放预留不扣费");
 });
+
+test("对抗增强：英制单位换算、单件带规格包装放行与无规格单品继续排除", () => {
+  const lb = parseSpecToStandard("1.5lb", 1);
+  assert.equal(lb.standardUnit, "g");
+  assert.ok(Math.abs(lb.standardAmount - 680.39) < 0.5);
+
+  const flOz = parseSpecToStandard("12 fl oz", 2);
+  assert.equal(flOz.standardUnit, "ml");
+  assert.ok(Math.abs(flOz.standardAmount - 709.76) < 0.5);
+
+  const oz = parseSpecToStandard("16oz", 1);
+  assert.equal(oz.standardUnit, "g");
+  assert.ok(Math.abs(oz.standardAmount - 453.59) < 0.5);
+
+  // 单件但含可换算规格 → 放行
+  const singlePackaged = normalizeReceiptDetail({
+    merchant: "山姆会员店",
+    lineItems: [{ rawName: "精品咖啡豆", specText: "500g", quantity: 1, paidAmount: 89, listAmount: 89 }],
+  }, { transactionAmount: 89, transactionType: "expense", isTransfer: false });
+  assert.ok(singlePackaged && singlePackaged.items.length === 1);
+
+  // 普通单品无规格 → 继续排除返回 null
+  const plainCoffee = normalizeReceiptDetail({
+    merchant: "瑞幸",
+    lineItems: [{ rawName: "生椰拿铁", quantity: 1, paidAmount: 19.9 }],
+  }, { transactionAmount: 19.9, transactionType: "expense", isTransfer: false });
+  assert.equal(plainCoffee, null);
+});

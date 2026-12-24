@@ -81,6 +81,13 @@ const VOLUME_UNIT_FACTORS = {
   "升": 1000,
   ml: 1,
   "毫升": 1,
+  "fl oz": 29.57353,
+  "fl.oz": 29.57353,
+  floz: 29.57353,
+  "液盎司": 29.57353,
+  gal: 3785.41,
+  gallon: 3785.41,
+  "加仑": 3785.41,
 };
 
 const WEIGHT_UNIT_FACTORS = {
@@ -90,13 +97,19 @@ const WEIGHT_UNIT_FACTORS = {
   "斤": 500,
   g: 1,
   "克": 1,
+  lb: 453.59237,
+  lbs: 453.59237,
+  "磅": 453.59237,
+  oz: 28.349523,
+  "盎司": 28.349523,
 };
 
 const PIECE_UNITS = new Set([
   "枚", "个", "颗", "只", "包", "袋", "瓶", "罐", "盒", "片", "支", "抽", "卷", "听", "桶",
 ]);
 
-const SPEC_UNIT_PATTERN = "kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶";
+// fl oz / 液盎司 必须放在 oz / 盎司 之前，避免 `12 fl oz` 被误识别为重量单位 oz
+const SPEC_UNIT_PATTERN = "fl\\s*\\.?\\s*oz|floz|液盎司|gallon|gal|加仑|lbs|lb|磅|oz|盎司|kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶";
 const COMPOUND_SPEC_REGEX = new RegExp(
   `(\\d+(?:\\.\\d+)?)\\s*(${SPEC_UNIT_PATTERN})\\s*[xX×*]\\s*(\\d+(?:\\.\\d+)?)`,
   "i",
@@ -149,13 +162,20 @@ export function parseSpecToStandard(specText, quantity = 1) {
     return empty;
   }
 
-  const unitKey = unitRaw.toLowerCase();
-  if (Object.hasOwn(VOLUME_UNIT_FACTORS, unitKey)) {
-    const totalMl = Math.round(baseNum * VOLUME_UNIT_FACTORS[unitKey] * multiplier * qty * 100) / 100;
+  const unitKey = unitRaw.toLowerCase().replace(/\s+/g, " ").trim();
+  const compactUnitKey = unitKey.replace(/[\s.]+/g, "");
+  const volumeFactor = Object.hasOwn(VOLUME_UNIT_FACTORS, unitKey)
+    ? VOLUME_UNIT_FACTORS[unitKey]
+    : (Object.hasOwn(VOLUME_UNIT_FACTORS, compactUnitKey) ? VOLUME_UNIT_FACTORS[compactUnitKey] : null);
+  if (volumeFactor !== null) {
+    const totalMl = Math.round(baseNum * volumeFactor * multiplier * qty * 100) / 100;
     return { standardAmount: totalMl, standardUnit: "ml", displayUnitWord: "L" };
   }
-  if (Object.hasOwn(WEIGHT_UNIT_FACTORS, unitKey)) {
-    const totalG = Math.round(baseNum * WEIGHT_UNIT_FACTORS[unitKey] * multiplier * qty * 100) / 100;
+  const weightFactor = Object.hasOwn(WEIGHT_UNIT_FACTORS, unitKey)
+    ? WEIGHT_UNIT_FACTORS[unitKey]
+    : (Object.hasOwn(WEIGHT_UNIT_FACTORS, compactUnitKey) ? WEIGHT_UNIT_FACTORS[compactUnitKey] : null);
+  if (weightFactor !== null) {
+    const totalG = Math.round(baseNum * weightFactor * multiplier * qty * 100) / 100;
     return { standardAmount: totalG, standardUnit: "g", displayUnitWord: "kg" };
   }
   if (PIECE_UNITS.has(unitRaw)) {
@@ -347,8 +367,13 @@ export function normalizeReceiptDetail(
     });
   }
 
-  // 零侵入单品门禁：少于 2 件商品时不产生购物小账
-  if (parsedItems.length < 2) return null;
+  // 单品门禁：普通无规格单笔消费（如「生椰拿铁 19.9」）仍保持零侵入不落小账；
+  // 明确带可换算规格的包装单品订单（如电商单拍「咖啡豆 500g」「肥牛卷 1.5kg」）放行进入购物小账。
+  const isSinglePackagedItem =
+    parsedItems.length === 1 &&
+    parsedItems[0].standardAmount !== null &&
+    parsedItems[0].standardUnit !== null;
+  if (parsedItems.length < 2 && !isSinglePackagedItem) return null;
 
   const shippingCents = toNonNegativeCents(expanded.shippingFee);
   const rawDiscountCents = toNonNegativeCents(expanded.discountTotal);

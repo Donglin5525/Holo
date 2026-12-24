@@ -283,6 +283,9 @@ final class ChatAgentContractTests: XCTestCase {
             "finance", "tasks", "habits", "anniversaries", "thoughts",
             "health", "goals", "focus", "memory", "matters", "overview", "all",
         ])
+        XCTAssertNotNil(props["transaction_id"])
+        let scopeProp = try XCTUnwrap(props["receipt_scope"] as? [String: Any])
+        XCTAssertEqual(scopeProp["enum"] as? [String], ["single", "aggregate"])
     }
 
     func testFinanceQueryReturnsRichDetailsMatchesProjectTagsAccountsAndSkipsEmptyCard() async throws {

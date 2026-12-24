@@ -12,6 +12,14 @@
 
 ## [Unreleased]
 
+### iOS / macOS / Backend · 购物小账接入 Holo AI（单票锁定、同款比价对齐、频率追问与补货提醒安全门控）（2026-12-24；待发布，含后端改动需发版）
+- **单票精确锁定与歧义先选（对应单品排行）**：双端 6 工具契约同步为 `query_life_data` 新增可选参数 `transaction_id` 与 `receipt_scope`（`single` / `aggregate`）。同日同店多张小票、跨账本/账户时指代「这单/那张」不再默认合并，先列出候选（时间、金额、账户、商品件数）请用户选定；选定后跨重启精准锁定该单（同时补充 `remaining_items_paid_total` 方便核对整单），无明细单票诚实说明覆盖范围，多单汇总继续可用。增加商家名误填进 `account` 时的自动回落，并在 `ChatMessage.extractedDataJSON` 持久化最近候选小票、锁定单票与商品词（零 CoreData Schema 改动）。
+- **聊天与深度分析口径对齐、截断与隐私加固（对应同款比价）**：`HoloFinanceDataSource` 补齐 `variantKey` / `displayTitle`（含用户别名与款式词隔离）并修复主账单摘要脱敏漏口（遮蔽会员号、单号、二维码链接），隐私排除的小票在主账单与明细两边均不泄露商品；`HoloCloudAnalysisSnapshotBuilder` 超过 1000 行截断改为整单保留不劈裂边界小票。后端 `factComputator.js` 对齐 `variantKey` 分组与老快照回落、先合并同票多行与 0 元买赠再比价、严格取最新一笔对比上一笔（绝不跳过缺规格最新一笔）、拦截异币直接比价并披露截断范围与未分配部分退款。同步增加英制单位换算与单件带规格包装放行门禁。
+- **购买频率与跨年补货窗口修正（对应购买频率）**：修正历史买多袋但购买间隔平稳（如 11/21 两袋、12/05 一袋、12/19 一袋，间隔均为 14 天）时误报历史囤货长间隔的漏洞；纯查 `item_frequency` 不再静默武装待确认提案，仅承接商品上下文供后续追问 `item_replenishment` 精确计算查看余量窗口（不断言实际库存）。
+- **补货提醒客户端强绑定确认门控与多设备同步（对应补货提醒）**：新增 `PendingReplenishmentProposal` 与 `ReplenishmentConfirmationGate`，不再只信任模型 `confirmed=true`——拦截同轮确认、跳过建议直接调用、用户拒绝、改话题、商品/时间/操作偷换及旧确认重放（仅当用户原话亲口改期才放行）；默认上午 09:00、拒建过去时间、查重与防静默改期、授权拒绝/排程失败回滚，支持 `complete` 顺延与取消，并通过 `ReceiptReplenishmentReminderSyncObserver` 监听 iCloud 远端变更重排本地通知。新增 `manage_receipt_ai_preferences` 支持商品别名与单票隐私排除偏好。
+- **旧客户端混用保护与提示词升版**：`app.js` / `serverPromptPolicy.js` 自动检测客户端工具能力，旧客户端或过渡客户端调用新后端时强制提示当前版本能力边界（绝不胡猜明细或伪装普通待办）；`chat_agent` 升级至 v13（精修商户填参、默认近 90 天与追问必调补货工具规则）；`ChatAgentRuntime` 增加偶发 `[TOOL_CALL]` 纯文本漏出的自动纠偏重试。
+- **验证**：后端三套测试（`chat-agent-tool-calling`、`deepReportFactComputator`、`receipt-line-items`）30/30 通过；iOS `ReceiptLineItemAIAccessTests` 18/18 与 `ChatAgentContractTests` 31/31 真绿；`HoloMac`（`platform=macOS`）构建真绿；隔离合成数据真实模型（`qwen3.8-flash`，时钟 `2026-12-20`）跑通单票歧义/锁定、肥牛卷有规格与缺规格比价、咖啡豆频率→补货追问→拒绝/确认双分支及旧客户端诚实提示。**未验证**：真机系统通知弹窗到达、真实小票 OCR 识别链路及两端发版上线后的线上实测。
+
 ### iOS / iPadOS / macOS · 健康目标达成度、任务未分象限与想法编辑器三项 P0 体验改造 + 输入闪回与空笔记修复（2026-12-23；纯客户端，零 CoreData Schema 与后端改动）
 - **健康模块「目标达成度」口径分离**：三环中心改为百分比（`<100%` / `—`）并配合右侧「目标达成度」副标题、分档状态标题与脚注文案，明确仅反映睡眠、步数与站立/活动完成情况，不代表身体恢复状态；`bodyScore` 计算公式保持不变。补齐 `HealthDashboardStateTests` 20 条测试。
 - **任务模块「未分象限」与即时可用**：统一文案为「未分象限 / 未设置 / 移出象限」，移除列表与时间轴顶栏常驻「待确认 N」印章，将「未分象限（N）」收入范围筛选下拉菜单，保留四象限侧栏与网格空态指引；`TaskQuadrantResolver` 分类规则保持不变。补齐单元与 UI 测试断言。

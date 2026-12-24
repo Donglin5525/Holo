@@ -155,6 +155,50 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         )
     }
 
+    /// 购物小账明细截断：按时间倒序保留最新整张小票，绝不把边界那张小票拦腰截断成半张。
+    /// 仅当最新单张小票本身超出 cap 时，才退回前缀截断。
+    static func truncateLineItemRowsPreservingWholeTransactions(
+        _ sorted: [HoloQueryRow],
+        cap: Int
+    ) -> [HoloQueryRow] {
+        guard sorted.count > cap, cap > 0 else { return sorted }
+        var countsByTx: [String: Int] = [:]
+        var txOrder: [String] = []
+        for row in sorted {
+            let txKey: String
+            if case .text(let tid) = row.fields["transactionId"], !tid.isEmpty {
+                txKey = tid
+            } else {
+                txKey = row.id
+            }
+            if countsByTx[txKey] == nil { txOrder.append(txKey) }
+            countsByTx[txKey, default: 0] += 1
+        }
+        var keptTxIDs = Set<String>()
+        var accumulated = 0
+        for txKey in txOrder {
+            let count = countsByTx[txKey] ?? 0
+            if accumulated + count <= cap {
+                keptTxIDs.insert(txKey)
+                accumulated += count
+            } else if keptTxIDs.isEmpty {
+                // 最新单张小票本身超过上限：退回前缀截断
+                return Array(sorted.prefix(cap))
+            } else {
+                break
+            }
+        }
+        return sorted.filter { row in
+            let txKey: String
+            if case .text(let tid) = row.fields["transactionId"], !tid.isEmpty {
+                txKey = tid
+            } else {
+                txKey = row.id
+            }
+            return keptTxIDs.contains(txKey)
+        }
+    }
+
     private static let isoFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
@@ -239,7 +283,10 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
                 }
                 guard !rows.isEmpty else { continue }
                 let sorted = rows.sorted { $0.occurredAt > $1.occurredAt }
-                let limited = Array(sorted.prefix(maxRows))
+                let effectiveCap = schema.name == "finance.line_items" ? min(maxRows, 1_000) : maxRows
+                let limited = schema.name == "finance.line_items"
+                    ? Self.truncateLineItemRowsPreservingWholeTransactions(sorted, cap: effectiveCap)
+                    : Array(sorted.prefix(effectiveCap))
                 datasets[schema.name] = Snapshot.Dataset(
                     fields: schema.fields.map {
                         Snapshot.FieldDef(name: $0.name, type: $0.type.rawValue, unit: $0.unit, description: $0.description)
@@ -471,6 +518,7 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
 
         let catalogSpecs: [(domain: String, keys: [String], primaryKey: String, name: String, unit: String, core: Bool)] = [
             ("finance", ["finance.transactions"], "finance.transactions", String(localized: "消费与收支"), String(localized: "笔"), true),
+            ("finance", ["finance.line_items"], "finance.line_items", String(localized: "购物商品明细"), String(localized: "条"), false),
             ("habit", ["habit.daily"], "habit.daily", String(localized: "习惯打卡"), String(localized: "条"), true),
             ("health", ["health.daily", "health.sleep", "health.steps"], "health.daily", String(localized: "健康与睡眠摘要"), String(localized: "天日聚合"), true),
             ("task", ["task.daily"], "task.daily", String(localized: "任务与待办"), String(localized: "项"), false),
@@ -511,7 +559,7 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
                     count: totalCount,
                     isMissing: false
                 ))
-            } else if selectedDomainSet != nil ? (spec.primaryKey != "matter.items") : spec.core {
+            } else if selectedDomainSet != nil ? (spec.primaryKey != "matter.items" && spec.primaryKey != "finance.line_items") : spec.core {
                 sources.append(HoloAgentReadDataSource(
                     key: spec.primaryKey,
                     displayName: spec.name,

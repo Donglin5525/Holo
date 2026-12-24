@@ -335,3 +335,71 @@ test("featureFlagStore 注册 chatAgentV1 且默认关闭，可热切换急停",
   store.set("chatAgentV1", false);
   assert.equal(store.getAll().chatAgentV1, false);
 });
+
+test("购物小账接入：query_life_data 与 manage_tasks 同步新增可选参数且保持 6 工具契约", () => {
+  assert.equal(CHAT_AGENT_TOOLS.length, 6);
+  const queryTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "query_life_data");
+  for (const key of ["item_keyword", "merchant", "account", "category", "analysis_focus", "compare_scope", "top_n"]) {
+    assert.ok(queryTool.function.parameters.properties[key], `query_life_data 缺少参数 ${key}`);
+  }
+  assert.deepEqual(queryTool.function.parameters.properties.analysis_focus.enum, [
+    "receipt_items",
+    "item_frequency",
+    "item_price",
+    "item_structure",
+    "item_replenishment",
+  ]);
+  const taskTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_tasks");
+  for (const key of ["reminder_kind", "item_name", "reschedule_confirmed"]) {
+    assert.ok(taskTool.function.parameters.properties[key], `manage_tasks 缺少参数 ${key}`);
+  }
+  assert.deepEqual(taskTool.function.parameters.properties.reminder_kind.enum, ["general", "replenishment"]);
+  const finTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_finance");
+  assert.ok(finTool.function.parameters.properties.action.enum.includes("manage_receipt_ai_preferences"));
+  for (const key of ["alias_source", "alias_target", "transaction_id"]) {
+    assert.ok(finTool.function.parameters.properties[key], `manage_finance 缺少参数 ${key}`);
+  }
+  for (const key of ["transaction_id", "receipt_scope"]) {
+    assert.ok(queryTool.function.parameters.properties[key], `query_life_data 缺少单票锁定参数 ${key}`);
+  }
+  assert.deepEqual(queryTool.function.parameters.properties.receipt_scope.enum, ["single", "aggregate"]);
+});
+
+test("旧客户端与过渡客户端混用新后端时，自动注入版本能力边界提示；新客户端不注入降级提示", async () => {
+  const { injectServerPrompt, detectChatAgentReceiptCapabilities } = await import("../src/prompts/serverPromptPolicy.js");
+  const { getPrompt } = await import("../src/prompts/promptRegistry.js");
+  assert.equal(getPrompt("chat_agent").version, 13);
+
+  // 1. 新客户端：全支持，无降级提示
+  const fullCaps = detectChatAgentReceiptCapabilities(CHAT_AGENT_TOOLS);
+  assert.deepEqual(fullCaps, {
+    supportsReceiptAnalytics: true,
+    supportsSingleReceiptLock: true,
+    supportsReplenishmentReminder: true,
+  });
+  const newPrompt = injectServerPrompt("chat_agent", [{ role: "user", content: "山姆这单哪三样最贵？" }], {
+    clientTools: CHAT_AGENT_TOOLS,
+  });
+  assert.doesNotMatch(newPrompt.messages[0].content, /【客户端版本能力边界】/);
+
+  // 2. 旧客户端（无购物小账参数）：必须注入明确的不支持提示
+  const legacyTools = [
+    { type: "function", function: { name: "query_life_data", parameters: { type: "object", properties: { domain: { type: "string" } } } } },
+    { type: "function", function: { name: "manage_tasks", parameters: { type: "object", properties: { action: { type: "string" } } } } },
+  ];
+  const oldPrompt = injectServerPrompt("chat_agent", [{ role: "user", content: "山姆这单哪三样最贵？" }], {
+    clientTools: legacyTools,
+  });
+  assert.match(oldPrompt.messages[0].content, /【强制兼容约束/);
+  assert.match(oldPrompt.messages[0].content, /当前版本暂不支持小票单品级 AI 分析或补货提醒/);
+
+  // 3. 过渡客户端（有 analysis_focus 但无 transaction_id / receipt_scope）
+  const partialTools = [
+    { type: "function", function: { name: "query_life_data", parameters: { type: "object", properties: { analysis_focus: { type: "string" }, item_keyword: { type: "string" } } } } },
+    { type: "function", function: { name: "manage_tasks", parameters: { type: "object", properties: { reminder_kind: { type: "string" }, item_name: { type: "string" } } } } },
+  ];
+  const partialPrompt = injectServerPrompt("chat_agent", [{ role: "user", content: "山姆这单哪三样最贵？" }], {
+    clientTools: partialTools,
+  });
+  assert.match(partialPrompt.messages[0].content, /暂不支持按单票 ID 精确锁定单张小票/);
+});

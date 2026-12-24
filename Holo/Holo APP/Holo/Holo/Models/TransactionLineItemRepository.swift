@@ -72,6 +72,28 @@ final class TransactionLineItemRepository {
         Self.fetchItemsByTransaction(for: transactionIds, in: context)
     }
 
+    static func fetchMetasByTransaction(
+        for transactionIds: [UUID],
+        in context: NSManagedObjectContext
+    ) -> [UUID: TransactionReceiptMetaSnapshot] {
+        guard !transactionIds.isEmpty else { return [:] }
+        let req = TransactionReceiptMeta.fetchRequest()
+        req.predicate = NSPredicate(format: "transactionId IN %@", transactionIds)
+        req.sortDescriptors = [NSSortDescriptor(key: "updatedAt", ascending: false)]
+        let rows = (try? context.fetch(req)) ?? []
+        var map: [UUID: TransactionReceiptMetaSnapshot] = [:]
+        for row in rows {
+            if map[row.transactionId] == nil {
+                map[row.transactionId] = TransactionReceiptMetaSnapshot(managedObject: row)
+            }
+        }
+        return map
+    }
+
+    func fetchMetasByTransaction(for transactionIds: [UUID]) -> [UUID: TransactionReceiptMetaSnapshot] {
+        Self.fetchMetasByTransaction(for: transactionIds, in: context)
+    }
+
     func fetchSummaries(
         for transactionIds: [UUID],
         categoryNamesByID: [UUID: String] = [:]

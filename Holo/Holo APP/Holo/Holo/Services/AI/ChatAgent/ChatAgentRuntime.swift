@@ -45,6 +45,77 @@ nonisolated struct ChatAgentWrittenAction: Equatable, Sendable {
     }
 }
 
+// MARK: - 购物小账跨轮与重启持久化上下文（零 Schema 改动，存 ChatMessage.extractedDataJSON）
+
+nonisolated struct ChatAgentReceiptRef: Codable, Equatable, Sendable {
+    let transactionId: String
+    let date: String
+    let time: String?
+    let merchant: String
+    let account: String?
+    let amount: Double
+    let lineItemCount: Int?
+
+    init(
+        transactionId: String,
+        date: String,
+        time: String? = nil,
+        merchant: String,
+        account: String? = nil,
+        amount: Double,
+        lineItemCount: Int? = nil
+    ) {
+        self.transactionId = transactionId
+        self.date = date
+        self.time = time
+        self.merchant = merchant
+        self.account = account
+        self.amount = amount
+        self.lineItemCount = lineItemCount
+    }
+}
+
+nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
+    var recentReceipts: [ChatAgentReceiptRef]
+    var lockedTransactionId: String?
+    var lastItemKeyword: String?
+    var lastMerchant: String?
+    var pendingReplenishmentProposal: PendingReplenishmentProposal?
+    var consumedProposalIds: [UUID]
+
+    init(
+        recentReceipts: [ChatAgentReceiptRef] = [],
+        lockedTransactionId: String? = nil,
+        lastItemKeyword: String? = nil,
+        lastMerchant: String? = nil,
+        pendingReplenishmentProposal: PendingReplenishmentProposal? = nil,
+        consumedProposalIds: [UUID] = []
+    ) {
+        self.recentReceipts = recentReceipts
+        self.lockedTransactionId = lockedTransactionId
+        self.lastItemKeyword = lastItemKeyword
+        self.lastMerchant = lastMerchant
+        self.pendingReplenishmentProposal = pendingReplenishmentProposal
+        self.consumedProposalIds = consumedProposalIds
+    }
+
+    static let extractedDataKey = "chatAgentReceiptContext"
+
+    func toJSONString() -> String? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(self) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func decode(from raw: String?) -> ChatAgentReceiptContextState? {
+        guard let raw, let data = raw.data(using: .utf8) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(ChatAgentReceiptContextState.self, from: data)
+    }
+}
+
 nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     /// 回传给云端模型的精炼结构化 JSON 字符串（字数受控，明细留在本地纸面卡）
     let modelResultJSON: String
@@ -60,6 +131,8 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     let dangerConfirm: ChatAgentDangerConfirmPayload?
     /// 可选：触发深度分析闸门请求（M2 仅当 explicitRequest == false 时弹确认卡，true 时直启）
     let deepAnalysisRequest: ChatAgentDeepAnalysisTrigger?
+    /// 可选：购物小账跨轮上下文更新（单票候选、锁定单票、商品话题、待确认补货提案）
+    let receiptContextUpdate: ChatAgentReceiptContextState?
     /// 可选：思考胶囊单步命中摘要（如「12 笔」「4 项安排」「命中 2 条」）
     let stepDetail: String?
     /// 可选：思考胶囊读取的数据源芯片
@@ -79,6 +152,7 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         actionReceipt: ChatAgentActionReceiptPayload? = nil,
         dangerConfirm: ChatAgentDangerConfirmPayload? = nil,
         deepAnalysisRequest: ChatAgentDeepAnalysisTrigger? = nil,
+        receiptContextUpdate: ChatAgentReceiptContextState? = nil,
         stepDetail: String? = nil,
         dataSource: ChatThinkingDataSource? = nil,
         recalledMemories: [ChatThinkingMemoryRef] = [],
@@ -92,6 +166,7 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         self.actionReceipt = actionReceipt
         self.dangerConfirm = dangerConfirm
         self.deepAnalysisRequest = deepAnalysisRequest
+        self.receiptContextUpdate = receiptContextUpdate
         self.stepDetail = stepDetail
         self.dataSource = dataSource
         self.recalledMemories = recalledMemories
@@ -154,6 +229,8 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
     case dangerConfirm(ChatAgentDangerConfirmPayload)
     /// 深度分析触发信号（由 UI 按 explicitRequest 决定直启或弹确认卡）
     case deepAnalysisTrigger(ChatAgentDeepAnalysisTrigger)
+    /// 购物小账跨轮上下文更新（候选小票、锁定单票、商品词、待确认补货提案）
+    case receiptContextUpdate(ChatAgentReceiptContextState)
     /// 写工具执行结果反馈（区分是否真实持久化）
     case writeToolResolved(applied: Bool)
     /// 云端流式自然人话增量
@@ -251,6 +328,15 @@ final class ChatAgentRuntime: Sendable {
                     conversation.append(.user("【系统核验提示】用户刚刚回复了确认，但你没有调用任何工具。请直接结合上下文调用对应工具完成操作，不要在未调用工具的情况下重复提问。"))
                     continue
                 }
+                if !hasAttemptedHallucinationRecovery,
+                   roundsUsed <= maxToolRounds,
+                   Self.looksLikeRawToolCallText(candidateText) {
+                    hasAttemptedHallucinationRecovery = true
+                    await onEvent(.resetTextForNextRound)
+                    conversation.append(.assistant(candidateText))
+                    conversation.append(.user("【系统核验失败】你刚才把工具调用写成了纯文本（如 [TOOL_CALL]），客户端无法执行。请改为通过原生 tool_calls 机制直接发起工具调用，严禁在正文输出 [TOOL_CALL] 或 JSON 工具文本。"))
+                    continue
+                }
                 let finalText = roundOutcome.textContent.isEmpty ? accumulatedFinalText : roundOutcome.textContent
                 await onEvent(.completed(finalText: finalText, roundsUsed: roundsUsed))
                 return finalText
@@ -340,6 +426,9 @@ final class ChatAgentRuntime: Sendable {
                 if let trigger = output.deepAnalysisRequest {
                     await onEvent(.deepAnalysisTrigger(trigger))
                 }
+                if let receiptCtx = output.receiptContextUpdate {
+                    await onEvent(.receiptContextUpdate(receiptCtx))
+                }
 
                 conversation.append(.toolResult(
                     toolCallId: call.id,
@@ -355,6 +444,12 @@ final class ChatAgentRuntime: Sendable {
         ChatAgentToolName.manageLifeRecords.rawValue,
         ChatAgentToolName.manageFocusAndContext.rawValue,
     ]
+
+    /// 检测模型偶发将工具调用以纯文本标记 `[TOOL_CALL]` / `<tool_call>` 泄漏到正文的情况。
+    static func looksLikeRawToolCallText(_ text: String) -> Bool {
+        let upper = text.uppercased()
+        return upper.contains("[TOOL_CALL]") || upper.contains("<TOOL_CALL>")
+    }
 
     /// 检测「0 写工具调用却口头宣称已落库」的模型幻觉（如「已记录」「已帮你记下」「已创建」「已调整」）。
     static func looksLikeHallucinatedWriteClaim(_ text: String) -> Bool {

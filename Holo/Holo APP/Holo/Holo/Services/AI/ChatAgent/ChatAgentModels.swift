@@ -227,7 +227,7 @@ nonisolated enum ChatAgentToolCatalog {
                 ]),
                 "time_scope": .object([
                     "type": .string("string"),
-                    "description": .string("时间范围，如 today、tomorrow、yesterday、this_week、last_week、next_week、this_month、last_month、recent_7d、recent_30d、this_year、last_year、overdue、all，具体月份 YYYY-MM（如 2026-10），具体日期 YYYY-MM-DD，或日期区间 YYYY-MM-DD..YYYY-MM-DD。"),
+                    "description": .string("时间范围，如 today、tomorrow、yesterday、this_week、last_week、next_week、this_month、last_month、recent_7d、recent_30d、recent_90d、recent_3m、this_year、last_year、overdue、all，具体月份 YYYY-MM（如 2026-10），具体日期 YYYY-MM-DD，或日期区间 YYYY-MM-DD..YYYY-MM-DD。"),
                 ]),
                 "query_mode": .object([
                     "type": .string("string"),
@@ -241,6 +241,48 @@ nonisolated enum ChatAgentToolCatalog {
                 "exclude_keyword": .object([
                     "type": .string("string"),
                     "description": .string("可选排除词，用于在财务查询中剔除匹配某项目、标签、分类、商户或备注的记录（如「日本旅游」；多个词用逗号分隔）。"),
+                ]),
+                "item_keyword": .object([
+                    "type": .string("string"),
+                    "description": .string("可选商品名筛选词（购物小账场景，如「咖啡豆」「肥牛卷」「饭团」）。"),
+                ]),
+                "merchant": .object([
+                    "type": .string("string"),
+                    "description": .string("可选商家名称筛选词（购物小账场景，如「山姆」「青石街便利店」）。"),
+                ]),
+                "account": .object([
+                    "type": .string("string"),
+                    "description": .string("可选账户或账本项目筛选词（如「招商银行」「家庭账本」）。"),
+                ]),
+                "category": .object([
+                    "type": .string("string"),
+                    "description": .string("可选分类筛选词（匹配主账单分类或商品分类）。"),
+                ]),
+                "analysis_focus": .object([
+                    "type": .string("string"),
+                    "enum": .array([
+                        .string("receipt_items"), .string("item_frequency"),
+                        .string("item_price"), .string("item_structure"),
+                        .string("item_replenishment"),
+                    ]),
+                    "description": .string("可选购物小账分析重点：receipt_items(单笔/跨票商品明细回查)、item_frequency(购买频率与间隔)、item_price(同款历史价格与单位价变化)、item_structure(商品消费结构与排行)、item_replenishment(补货建议，仅建议不自动建提醒)。"),
+                ]),
+                "compare_scope": .object([
+                    "type": .string("string"),
+                    "description": .string("可选对比期时间范围（用于 item_structure 对比「哪些买得比上个月勤」，如 last_month 或 YYYY-MM）。"),
+                ]),
+                "top_n": .object([
+                    "type": .string("integer"),
+                    "description": .string("可选排行数量（仅 item_structure 使用，默认 10，最大 50）。"),
+                ]),
+                "transaction_id": .object([
+                    "type": .string("string"),
+                    "description": .string("可选单笔小票或账单 ID（来自对话上下文或候选清单）；传入后精确锁定该单笔账单，绝不与其他账单合并。"),
+                ]),
+                "receipt_scope": .object([
+                    "type": .string("string"),
+                    "enum": .array([.string("single"), .string("aggregate")]),
+                    "description": .string("可选小票查询粒度：用户指明「这单/那张/刚才那张」时传 single（若命中多张账单会返回候选请用户先选，不默认合并）；多单汇总时传 aggregate 或不传。"),
                 ]),
             ]),
             "required": .array([.string("domain"), .string("time_scope"), .string("query_mode")]),
@@ -293,7 +335,14 @@ nonisolated enum ChatAgentToolCatalog {
                 "wait_review_date": .object(["type": .string("string"), "description": .string("仅 wait_item 时使用：提醒回看时间。")]),
                 "wait_resume": .object(["type": .string("boolean"), "description": .string("仅 wait_item 时使用：true 表示结束等待恢复子任务。")]),
                 "notes": .object(["type": .string("string"), "description": .string("可选任务备注。")]),
-                "confirmed": .object(["type": .string("boolean"), "description": .string("仅删除单条任务二次确认后传 true，首次删除勿传 true。")]),
+                "confirmed": .object(["type": .string("boolean"), "description": .string("删除单条任务二次确认后传 true；创建/完成或顺延/取消补货提醒（reminder_kind=\"replenishment\"）必须在用户明确确认商品和时间后才传 true；首次删除或未确认勿传 true。")]),
+                "reminder_kind": .object([
+                    "type": .string("string"),
+                    "enum": .array([.string("general"), .string("replenishment")]),
+                    "description": .string("可选提醒类型：普通任务填 general 或不填；购物补货提醒填 replenishment（action=complete 可关闭或顺延旧提醒，客户端执行默认 09:00、拒绝过去时间、查重、防静默改期、授权与失败回滚）。"),
+                ]),
+                "item_name": .object(["type": .string("string"), "description": .string("仅补货提醒使用：用户明确确认要提醒补货的商品名称（如「咖啡豆」）。")]),
+                "reschedule_confirmed": .object(["type": .string("boolean"), "description": .string("仅当同一商品已存在不同日期的补货提醒、且用户明确同意改期时传 true；否则严禁静默改期。")]),
             ]),
             "required": .array([.string("action")]),
         ])
@@ -313,6 +362,7 @@ nonisolated enum ChatAgentToolCatalog {
                         .string("set_budget"), .string("delete_budget"), .string("reconcile_account"),
                         .string("manage_spending_project"), .string("manage_finance_project"),
                         .string("manage_account"), .string("manage_category"),
+                        .string("manage_receipt_ai_preferences"),
                     ]),
                     "description": .string("财务操作类型。"),
                 ]),
@@ -334,7 +384,10 @@ nonisolated enum ChatAgentToolCatalog {
                 "installment_periods": .object(["type": .string("integer"), "description": .string("分期期数（大于 1 时自动启用分期记账）。")]),
                 "installment_fee_per_period": .object(["type": .string("number"), "description": .string("可选：分期每期手续费（元）。")]),
                 "installment_first_due_date": .object(["type": .string("string"), "description": .string("可选：分期首期还款日（today 或 YYYY-MM-DD）。")]),
-                "sub_action": .object(["type": .string("string"), "description": .string("管理类子动作：manage_spending_project(create/pause/resume/record_usage/delete)；manage_finance_project(create/complete/archive/delete)；manage_account(create/archive/unarchive/set_default/update_credit_card)；manage_category(create/rename)。")]),
+                "sub_action": .object(["type": .string("string"), "description": .string("管理类子动作：manage_spending_project(create/pause/resume/record_usage/delete)；manage_finance_project(create/complete/archive/delete)；manage_account(create/archive/unarchive/set_default/update_credit_card)；manage_category(create/rename)；manage_receipt_ai_preferences(save_alias/remove_alias/exclude_receipt/include_receipt)。")]),
+                "alias_source": .object(["type": .string("string"), "description": .string("仅 manage_receipt_ai_preferences 的 save_alias/remove_alias 使用：待归并的原始商品名。")]),
+                "alias_target": .object(["type": .string("string"), "description": .string("仅 manage_receipt_ai_preferences 的 save_alias 使用：用户确认归并到的标准商品名。")]),
+                "transaction_id": .object(["type": .string("string"), "description": .string("仅 manage_receipt_ai_preferences 的 exclude_receipt/include_receipt 使用：要隐藏或恢复 AI 分析的小票账单 ID。")]),
                 "name": .object(["type": .string("string"), "description": .string("订阅/大件、财务项目、账户或分类名称。")]),
                 "new_name": .object(["type": .string("string"), "description": .string("重命名分类时的新名称。")]),
                 "spending_mode": .object(["type": .string("string"), "enum": .array([.string("subscription"), .string("installment"), .string("one_off")]), "description": .string("仅 manage_spending_project 创建时使用：subscription/installment/one_off。")]),

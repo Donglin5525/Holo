@@ -252,15 +252,20 @@ nonisolated enum ReceiptSpecUnitCalculator {
     }
 
     private static let volumeFactors: [String: Double] = [
-        "l": 1000, "升": 1000, "ml": 1, "毫升": 1
+        "l": 1000, "升": 1000, "ml": 1, "毫升": 1,
+        "fl oz": 29.57353, "fl.oz": 29.57353, "floz": 29.57353, "液盎司": 29.57353,
+        "gal": 3785.41, "gallon": 3785.41, "加仑": 3785.41
     ]
     private static let weightFactors: [String: Double] = [
-        "kg": 1000, "千克": 1000, "公斤": 1000, "斤": 500, "g": 1, "克": 1
+        "kg": 1000, "千克": 1000, "公斤": 1000, "斤": 500, "g": 1, "克": 1,
+        "lb": 453.59237, "lbs": 453.59237, "磅": 453.59237,
+        "oz": 28.349523, "盎司": 28.349523
     ]
     private static let pieceUnits: Set<String> = [
         "枚", "个", "颗", "只", "包", "袋", "瓶", "罐", "盒", "片", "支", "抽", "卷", "听", "桶"
     ]
-    private static let unitPattern = "kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶"
+    /// fl oz / 液盎司 必须放在 oz / 盎司 之前，避免 `12 fl oz` 被误识别为重量单位 oz
+    private static let unitPattern = "fl\\s*\\.?\\s*oz|floz|液盎司|gallon|gal|加仑|lbs|lb|磅|oz|盎司|kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶"
 
     static func parseSpec(_ specText: String?, quantity: Double = 1) -> ParsedSpec? {
         guard let raw = specText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
@@ -287,11 +292,15 @@ nonisolated enum ReceiptSpecUnitCalculator {
         guard let num = baseNum, num > 0, multiplier > 0, let unit = unitRaw else {
             return nil
         }
-        let key = unit.lowercased()
-        if let factor = volumeFactors[key] {
+        let normalizedUnit = unit
+            .lowercased()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let compactUnit = normalizedUnit.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ".", with: "")
+        if let factor = volumeFactors[normalizedUnit] ?? volumeFactors[compactUnit] {
             return ParsedSpec(standardAmount: (num * factor * multiplier * qty * 100).rounded() / 100, standardUnit: "ml", displayUnitWord: "L")
         }
-        if let factor = weightFactors[key] {
+        if let factor = weightFactors[normalizedUnit] ?? weightFactors[compactUnit] {
             return ParsedSpec(standardAmount: (num * factor * multiplier * qty * 100).rounded() / 100, standardUnit: "g", displayUnitWord: "kg")
         }
         if pieceUnits.contains(unit) {

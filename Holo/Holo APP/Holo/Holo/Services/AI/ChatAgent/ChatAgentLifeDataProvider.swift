@@ -92,6 +92,11 @@ nonisolated struct ChatAgentTransactionSnapshot: Sendable, Equatable {
     let accountName: String?
     let projectName: String?
     let tags: [String]
+    let refundOfTransactionId: UUID?
+    let refundedAmount: Double
+    let receiptMeta: TransactionReceiptMetaSnapshot?
+    let lineItems: [TransactionLineItemSnapshot]
+    let isReceiptExcludedFromAI: Bool
 
     init(
         id: UUID,
@@ -106,7 +111,12 @@ nonisolated struct ChatAgentTransactionSnapshot: Sendable, Equatable {
         remark: String?,
         accountName: String?,
         projectName: String?,
-        tags: [String]
+        tags: [String],
+        refundOfTransactionId: UUID? = nil,
+        refundedAmount: Double = 0,
+        receiptMeta: TransactionReceiptMetaSnapshot? = nil,
+        lineItems: [TransactionLineItemSnapshot] = [],
+        isReceiptExcludedFromAI: Bool = false
     ) {
         self.id = id
         self.date = date
@@ -121,6 +131,11 @@ nonisolated struct ChatAgentTransactionSnapshot: Sendable, Equatable {
         self.accountName = accountName
         self.projectName = projectName
         self.tags = tags
+        self.refundOfTransactionId = refundOfTransactionId
+        self.refundedAmount = refundedAmount
+        self.receiptMeta = receiptMeta
+        self.lineItems = lineItems
+        self.isReceiptExcludedFromAI = isReceiptExcludedFromAI
     }
 }
 
@@ -156,6 +171,29 @@ nonisolated struct ChatAgentFinanceDataset: Sendable, Equatable {
     let projects: [ChatAgentFinanceProjectSnapshot]
     let objectTagNames: Set<String>
     let budgetSummary: ChatAgentBudgetSnapshot?
+    let categoryNamesByID: [UUID: String]
+    let itemAliases: [String: String]
+    let excludedReceiptCount: Int
+
+    init(
+        transactions: [ChatAgentTransactionSnapshot],
+        accounts: [ChatAgentAccountSnapshot],
+        projects: [ChatAgentFinanceProjectSnapshot],
+        objectTagNames: Set<String>,
+        budgetSummary: ChatAgentBudgetSnapshot?,
+        categoryNamesByID: [UUID: String] = [:],
+        itemAliases: [String: String] = [:],
+        excludedReceiptCount: Int = 0
+    ) {
+        self.transactions = transactions
+        self.accounts = accounts
+        self.projects = projects
+        self.objectTagNames = objectTagNames
+        self.budgetSummary = budgetSummary
+        self.categoryNamesByID = categoryNamesByID
+        self.itemAliases = itemAliases
+        self.excludedReceiptCount = excludedReceiptCount
+    }
 }
 
 nonisolated struct ChatAgentThoughtSnapshot: Sendable, Equatable {
@@ -320,6 +358,18 @@ extension ChatAgentLifeDataProviding {
 
 final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecked Sendable {
     static let shared = LiveChatAgentLifeDataProvider()
+
+    private let injectedFinanceContext: NSManagedObjectContext?
+    private let injectedPreferenceStore: ReceiptAIUserPreferenceStore?
+    @MainActor private var injectedFinanceRepository: FinanceRepository?
+
+    init(
+        financeContext: NSManagedObjectContext? = nil,
+        preferenceStore: ReceiptAIUserPreferenceStore? = nil
+    ) {
+        self.injectedFinanceContext = financeContext
+        self.injectedPreferenceStore = preferenceStore
+    }
 
     @MainActor
     func fetchTasks(includeArchived: Bool, now: Date) async -> [ChatAgentTaskSnapshot] {
@@ -514,41 +564,82 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
         asOf: Date,
         budgetKeyword: String?
     ) async throws -> ChatAgentFinanceDataset {
-        let financeRepo = FinanceRepository.shared
-        financeRepo.setup()
+        let isInjected = (injectedFinanceContext != nil)
+        let financeRepo: FinanceRepository
+        if let ctx = injectedFinanceContext {
+            if let cached = injectedFinanceRepository {
+                financeRepo = cached
+            } else {
+                let created = FinanceRepository(context: ctx)
+                injectedFinanceRepository = created
+                financeRepo = created
+            }
+        } else {
+            financeRepo = FinanceRepository.shared
+            financeRepo.setup()
+        }
+        let targetContext = injectedFinanceContext ?? financeRepo.context
 
         // 严格遵守截至当前（asOf）历史事实边界，不纳入未来计划或未到期分期
         let allTransactions = try await financeRepo.getAllTransactions(asOf: asOf, from: startDate)
         let cappedEnd = min(endDate, asOf)
+        let eligibleTransactions = allTransactions
+            // 严格排除转账两条腿与对账调整（与全 App 收支统计口径一致，不虚增收支）
+            .filter { $0.date <= cappedEnd && !$0.isReconciliationAdjustment && !$0.isTransfer }
 
-        let projectRepo = FinanceProjectRepository.shared
-        let rawProjects = projectRepo.allProjects()
+        // 批量读取购物小账明细、元数据、退款汇总与用户隐私排除/别名偏好（零逐条 N+1，重启后直读 CoreData）
+        let prefStore: ReceiptAIUserPreferenceStore? = injectedPreferenceStore ?? (isInjected ? nil : ReceiptAIUserPreferenceStore.shared)
+        let excludedTxIDs = prefStore?.excludedTransactionIDs() ?? []
+        let itemAliases = prefStore?.allAliases() ?? [:]
+
+        let refundedTotals = (try? await financeRepo.refundedTotalsByOriginal()) ?? [:]
+        let expenseTxIDs = eligibleTransactions
+            .filter { $0.transactionType == .expense && $0.refundOfTransactionId == nil && !excludedTxIDs.contains($0.id) }
+            .map(\.id)
+        let lineItemsByTx = TransactionLineItemRepository.fetchItemsByTransaction(for: expenseTxIDs, in: targetContext)
+        let receiptMetasByTx = TransactionLineItemRepository.fetchMetasByTransaction(for: expenseTxIDs, in: targetContext)
+
+        let liveCategories = financeRepo.getAllCategoriesSync()
+        var categoryNamesByID: [UUID: String] = [:]
+        for cat in liveCategories where cat.deletedAt == nil {
+            categoryNamesByID[cat.id] = cat.name
+        }
+
+        let rawProjects: [FinanceProject] = isInjected ? [] : FinanceProjectRepository.shared.allProjects()
         let projectNameByID: [UUID: String] = Dictionary(rawProjects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
 
-        let txSnapshots: [ChatAgentTransactionSnapshot] = allTransactions
-            // 严格排除转账两条腿与对账调整（与全 App 收支统计口径一致，不虚增收支）
-            .filter { $0.date <= cappedEnd && !$0.isReconciliationAdjustment }
-            .map { tx in
-                let catName = tx.category?.name ?? "其他"
-                let parentName = tx.category.flatMap { financeRepo.parentCategoryName(for: $0) }
-                let projectName = tx.financeProjectId.flatMap { projectNameByID[$0] }
-                let isRefund = tx.refundOfTransactionId != nil
-                return ChatAgentTransactionSnapshot(
-                    id: tx.id,
-                    date: tx.date,
-                    isExpense: tx.transactionType == .expense && !isRefund,
-                    isIncome: tx.transactionType == .income && !isRefund,
-                    isRefund: isRefund,
-                    amount: tx.amount.doubleValue,
-                    categoryName: catName,
-                    parentCategoryName: parentName,
-                    note: tx.note,
-                    remark: tx.remark,
-                    accountName: tx.account?.name,
-                    projectName: projectName,
-                    tags: tx.tags ?? []
-                )
-            }
+        var excludedReceiptCount = 0
+        let txSnapshots: [ChatAgentTransactionSnapshot] = eligibleTransactions.map { tx in
+            let catName = tx.category?.name ?? "其他"
+            let parentName = tx.category.flatMap { financeRepo.parentCategoryName(for: $0) }
+            let projectName = tx.financeProjectId.flatMap { projectNameByID[$0] }
+            let isRefund = tx.refundOfTransactionId != nil
+            let isExcludedFromAI = !isRefund && excludedTxIDs.contains(tx.id)
+            if isExcludedFromAI { excludedReceiptCount += 1 }
+            let refundedAmt = (tx.transactionType == .expense && !isRefund)
+                ? NSDecimalNumber(decimal: refundedTotals[tx.id] ?? 0).doubleValue
+                : 0
+            return ChatAgentTransactionSnapshot(
+                id: tx.id,
+                date: tx.date,
+                isExpense: tx.transactionType == .expense && !isRefund,
+                isIncome: tx.transactionType == .income && !isRefund,
+                isRefund: isRefund,
+                amount: tx.amount.doubleValue,
+                categoryName: catName,
+                parentCategoryName: parentName,
+                note: tx.note,
+                remark: tx.remark,
+                accountName: tx.account?.name,
+                projectName: projectName,
+                tags: tx.tags ?? [],
+                refundOfTransactionId: tx.refundOfTransactionId,
+                refundedAmount: refundedAmt,
+                receiptMeta: (isRefund || isExcludedFromAI) ? nil : receiptMetasByTx[tx.id],
+                lineItems: (isRefund || isExcludedFromAI) ? [] : (lineItemsByTx[tx.id] ?? []),
+                isReceiptExcludedFromAI: isExcludedFromAI
+            )
+        }
 
         let accounts = financeRepo.getAccounts(includeArchived: false)
         let accountSnapshots: [ChatAgentAccountSnapshot] = accounts.map { acc in
@@ -563,7 +654,8 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             )
         }
 
-        let projectSnapshots: [ChatAgentFinanceProjectSnapshot] = rawProjects.map { proj in
+        let projectSnapshots: [ChatAgentFinanceProjectSnapshot] = isInjected ? [] : rawProjects.map { proj in
+            let projectRepo = FinanceProjectRepository.shared
             let exp = NSDecimalNumber(decimal: projectRepo.totalExpense(forProject: proj.id, asOf: asOf)).doubleValue
             let inc = NSDecimalNumber(decimal: projectRepo.totalIncome(forProject: proj.id, asOf: asOf)).doubleValue
             let statusLabel: String = {
@@ -584,24 +676,31 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             )
         }
 
-        let tagRepo = FinanceTagRepository.shared
-        let objectTagNames = Set(
-            tagRepo.allActiveTags
-                .filter { tagRepo.isObjectTagName($0.name) }
-                .map(\.name)
-        )
+        let objectTagNames: Set<String>
+        if isInjected {
+            objectTagNames = []
+        } else {
+            let tagRepo = FinanceTagRepository.shared
+            objectTagNames = Set(
+                tagRepo.allActiveTags
+                    .filter { tagRepo.isObjectTagName($0.name) }
+                    .map(\.name)
+            )
+        }
 
-        let budgetSummary = await Self.resolveBudgetSummary(
-            accounts: accounts,
-            keyword: budgetKeyword
-        )
+        let budgetSummary: ChatAgentBudgetSnapshot? = isInjected
+            ? nil
+            : await Self.resolveBudgetSummary(accounts: accounts, keyword: budgetKeyword)
 
         return ChatAgentFinanceDataset(
             transactions: txSnapshots,
             accounts: accountSnapshots,
             projects: projectSnapshots,
             objectTagNames: objectTagNames,
-            budgetSummary: budgetSummary
+            budgetSummary: budgetSummary,
+            categoryNamesByID: categoryNamesByID,
+            itemAliases: itemAliases,
+            excludedReceiptCount: excludedReceiptCount
         )
     }
 

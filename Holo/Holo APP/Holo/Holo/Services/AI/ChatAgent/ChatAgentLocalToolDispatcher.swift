@@ -23,12 +23,35 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     private let dataProvider: any ChatAgentLifeDataProviding
     private let nowProvider: @Sendable () -> Date
     private let memorySearchHandler: MemorySearchHandler
+    private let fulfilledReminderChecker: (@Sendable ([String], Date, [String: String]) async -> [FulfilledReplenishmentMatch])?
+
+    /// 本轮对话内是否已发出过「改写想法需用户确认」。
+    /// 同一轮对话里用户没有机会回复：此后带 confirmed 的 update_note 只能是模型替用户点的头，一律拦下。
+    /// 只管 update_note——删除类另有卡片按钮这条确认路径，且契约测试以同一实例串起「请求确认 → 确认」两步。
+    private var noteUpdateAwaitingUser = false
+
+    /// 本轮对话内是否刚输出过补货建议。
+    /// 同一轮对话里用户没有机会确认：此时模型哪怕自填 confirmed:true 发起补货提醒也一律拦下。
+    private var replenishmentSuggestionOfferedInTurn = false
+
+    private let currentUserInput: String?
+    private let turnId: UUID
+    private let enforceReplenishmentConfirmationGate: Bool
+    private var receiptContextState: ChatAgentReceiptContextState
+    private var consumedProposalIds: Set<UUID>
 
     init(
         writeHandler: WriteHandler? = nil,
         dataProvider: any ChatAgentLifeDataProviding = LiveChatAgentLifeDataProvider.shared,
         nowProvider: @escaping @Sendable () -> Date = Date.init,
-        memorySearchHandler: MemorySearchHandler? = nil
+        memorySearchHandler: MemorySearchHandler? = nil,
+        fulfilledReminderChecker: (@Sendable ([String], Date, [String: String]) async -> [FulfilledReplenishmentMatch])? = nil,
+        currentUserInput: String? = nil,
+        turnId: UUID = UUID(),
+        initialReceiptContext: ChatAgentReceiptContextState? = nil,
+        initialPendingReplenishmentProposal: PendingReplenishmentProposal? = nil,
+        initialConsumedProposalIds: Set<UUID> = [],
+        enforceReplenishmentConfirmationGate: Bool = true
     ) {
         self.writeHandler = writeHandler
         self.dataProvider = dataProvider
@@ -36,6 +59,18 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         self.memorySearchHandler = memorySearchHandler ?? { query, limit in
             await ChatMemoryRecallCoordinator.deepSearchMemories(query: query, limit: limit)
         }
+        self.fulfilledReminderChecker = fulfilledReminderChecker
+        self.currentUserInput = currentUserInput
+        self.turnId = turnId
+        self.enforceReplenishmentConfirmationGate = enforceReplenishmentConfirmationGate
+        var ctx = initialReceiptContext ?? ChatAgentReceiptContextState()
+        if let initialPendingReplenishmentProposal {
+            ctx.pendingReplenishmentProposal = initialPendingReplenishmentProposal
+        }
+        let mergedConsumed = Set(ctx.consumedProposalIds).union(initialConsumedProposalIds)
+        ctx.consumedProposalIds = mergedConsumed.map(\.uuidString).sorted().compactMap(UUID.init(uuidString:))
+        self.receiptContextState = ctx
+        self.consumedProposalIds = mergedConsumed
     }
 
     func statusHint(for toolCall: ChatAgentToolCall) -> String {
@@ -132,7 +167,12 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             rawOutput = executeLaunchDeepAnalysis(args: args)
         case .manageTasks, .manageFinance, .manageLifeRecords, .manageFocusAndContext:
             if let writeHandler {
-                rawOutput = await writeHandler(toolName, args, toolCall)
+                rawOutput = await executeWrite(
+                    writeHandler: writeHandler,
+                    toolName: toolName,
+                    args: args,
+                    toolCall: toolCall
+                )
             } else {
                 rawOutput = ChatAgentToolExecutionOutput(
                     modelResultJSON: Self.encodeJSON([
@@ -145,6 +185,264 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         return Self.enrichTraceMetadata(output: rawOutput, toolCall: toolCall, domainLabel: stepDomainLabel(for: toolCall))
     }
 
+    // MARK: - 写工具执行与「改写想法」同轮确认闸
+
+    /// 执行写工具；对 update_note 额外守住一条事实：同一轮对话里等不到用户回复，
+    /// 本轮已发出过确认请求之后，带 confirmed 的再次调用不执行，直接退回「等待用户确认」。
+    private func executeWrite(
+        writeHandler: WriteHandler,
+        toolName: ChatAgentToolName,
+        args: [String: Any],
+        toolCall: ChatAgentToolCall
+    ) async -> ChatAgentToolExecutionOutput {
+        // 补货提醒强绑定确认门控（不信任模型 confirmed: true 布尔值）
+        if Self.isReplenishmentAction(toolName: toolName, args: args) {
+            return await executeReplenishmentWriteWithGate(
+                writeHandler: writeHandler,
+                toolName: toolName,
+                args: args,
+                toolCall: toolCall
+            )
+        }
+        guard let confirmedFlag = Self.noteUpdateConfirmedFlag(toolName: toolName, args: args) else {
+            return await writeHandler(toolName, args, toolCall)
+        }
+        if confirmedFlag, noteUpdateAwaitingUser {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "awaiting_user_confirmation",
+                    "risk_tier": "yellow",
+                    "action": "update_note",
+                    "persisted": false,
+                    "card_rendered": false,
+                    "message": "用户还没看到并回复确认——同一轮对话里等不到用户回复，已拦下、尚未修改。本轮只用文字向用户确认要改哪条想法、改成什么，不要再次调用本操作。",
+                ])
+            )
+        }
+        let output = await writeHandler(toolName, args, toolCall)
+        if !confirmedFlag, Self.jsonStatus(output.modelResultJSON) == "awaiting_user_confirmation" {
+            noteUpdateAwaitingUser = true
+        }
+        return output
+    }
+
+    private func executeReplenishmentWriteWithGate(
+        writeHandler: WriteHandler,
+        toolName: ChatAgentToolName,
+        args: [String: Any],
+        toolCall: ChatAgentToolCall
+    ) async -> ChatAgentToolExecutionOutput {
+        let action = ((args["action"] as? String) ?? "create").lowercased()
+        let rawItemName = ((args["item_name"] as? String) ?? (args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let now = nowProvider()
+        let rawDueStr = args["due_date"] as? String
+        let rawFirstReminderStr = (args["reminder_times"] as? [String])?.first
+        let hasExplicitClockTime = (rawFirstReminderStr?.contains(":") == true) || (rawDueStr?.contains(":") == true)
+        let requestedDate = (rawFirstReminderStr ?? rawDueStr).flatMap {
+            ChatAgentLocalWriteAdapter.parseDateTimeString($0, referenceDate: now)
+        }
+
+        // 同轮内刚给出补货建议时，用户尚未回复确认：严禁同轮自动创建/修改/关闭补货提醒
+        if replenishmentSuggestionOfferedInTurn {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "awaiting_user_confirmation",
+                    "risk_tier": "yellow",
+                    "action": action,
+                    "reminder_kind": "replenishment",
+                    "persisted": false,
+                    "reminder_scheduled": false,
+                    "message": "本轮刚给出补货建议，用户还没看到并确认商品和时间——同一轮对话里不能自动创建补货提醒。请先用文字向用户确认商品和日期，待下一轮确认后再创建。",
+                ]),
+                receiptContextUpdate: receiptContextState
+            )
+        }
+
+        var approvedArgs = args
+        approvedArgs["_reference_now_epoch"] = now.timeIntervalSince1970
+
+        var matchedProposalId: UUID? = nil
+        if enforceReplenishmentConfirmationGate {
+            let decision = ReplenishmentConfirmationGate.evaluate(
+                action: action,
+                requestedItemName: rawItemName,
+                requestedDueDate: requestedDate,
+                hasExplicitClockTime: hasExplicitClockTime,
+                currentUserInput: currentUserInput,
+                currentTurnId: turnId,
+                pendingProposal: receiptContextState.pendingReplenishmentProposal,
+                consumedProposalIds: consumedProposalIds,
+                now: now
+            )
+
+            switch decision {
+            case .allowed(let proposalId, let autoGrantReschedule):
+                matchedProposalId = proposalId
+                approvedArgs["confirmed"] = true
+                if autoGrantReschedule {
+                    approvedArgs["reschedule_confirmed"] = true
+                }
+            case .blockedSameTurn(let message):
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: Self.encodeJSON([
+                        "status": "awaiting_user_confirmation",
+                        "risk_tier": "yellow",
+                        "action": action,
+                        "reminder_kind": "replenishment",
+                        "persisted": false,
+                        "reminder_scheduled": false,
+                        "message": message,
+                    ]),
+                    receiptContextUpdate: receiptContextState
+                )
+            case .needsNewProposal(let proposal, let status, let message):
+                receiptContextState.pendingReplenishmentProposal = proposal
+                if !rawItemName.isEmpty { receiptContextState.lastItemKeyword = rawItemName }
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: Self.encodeJSON([
+                        "status": status,
+                        "risk_tier": "yellow",
+                        "action": action,
+                        "reminder_kind": "replenishment",
+                        "persisted": false,
+                        "reminder_scheduled": false,
+                        "item_name": rawItemName,
+                        "message": message,
+                    ]),
+                    receiptContextUpdate: receiptContextState
+                )
+            case .declinedByUser(let proposalId, let message):
+                consumeProposal(proposalId)
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: Self.encodeJSON([
+                        "status": "declined_by_user",
+                        "action": action,
+                        "reminder_kind": "replenishment",
+                        "persisted": false,
+                        "reminder_scheduled": false,
+                        "message": message,
+                    ]),
+                    receiptContextUpdate: receiptContextState
+                )
+            case .topicChanged(let proposalId, let message):
+                consumeProposal(proposalId)
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: Self.encodeJSON([
+                        "status": "proposal_expired_topic_changed",
+                        "action": action,
+                        "reminder_kind": "replenishment",
+                        "persisted": false,
+                        "reminder_scheduled": false,
+                        "message": message,
+                    ]),
+                    receiptContextUpdate: receiptContextState
+                )
+            case .proposalMismatch(let reason, let message):
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: Self.encodeJSON([
+                        "status": "proposal_mismatch",
+                        "reason": reason,
+                        "action": action,
+                        "reminder_kind": "replenishment",
+                        "persisted": false,
+                        "reminder_scheduled": false,
+                        "message": message,
+                    ]),
+                    receiptContextUpdate: receiptContextState
+                )
+            case .replayBlocked(_, let message):
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: Self.encodeJSON([
+                        "status": "replay_blocked",
+                        "action": action,
+                        "reminder_kind": "replenishment",
+                        "persisted": false,
+                        "reminder_scheduled": false,
+                        "message": message,
+                    ]),
+                    receiptContextUpdate: receiptContextState
+                )
+            }
+        }
+
+        let output = await writeHandler(toolName, approvedArgs, toolCall)
+        let status = Self.jsonStatus(output.modelResultJSON)
+        if status == "existing_reminder_conflict",
+           let data = output.modelResultJSON.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let existingId = (dict["existing_task_id"] as? String).flatMap(UUID.init(uuidString:))
+            let reqDate = (dict["requested_due_date"] as? String).flatMap {
+                ChatAgentLocalWriteAdapter.parseDateTimeString($0, referenceDate: now)
+            } ?? requestedDate
+            let key = ReceiptReplenishmentReminderService.normalizedItemKey(for: rawItemName)
+            receiptContextState.pendingReplenishmentProposal = PendingReplenishmentProposal(
+                operation: .reschedule,
+                itemName: rawItemName,
+                normalizedItemKey: key,
+                proposedDueDate: reqDate,
+                hasExplicitClockTime: hasExplicitClockTime,
+                existingTaskId: existingId,
+                offeredInTurnId: turnId,
+                offeredAt: now
+            )
+            replenishmentSuggestionOfferedInTurn = true
+        } else if status == "applied" || status == "already_exists" {
+            if let matchedProposalId {
+                consumeProposal(matchedProposalId)
+            }
+        }
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: output.modelResultJSON,
+            paperCard: output.paperCard,
+            writtenAction: output.writtenAction,
+            focusCard: output.focusCard,
+            actionReceipt: output.actionReceipt,
+            dangerConfirm: output.dangerConfirm,
+            deepAnalysisRequest: output.deepAnalysisRequest,
+            receiptContextUpdate: receiptContextState,
+            stepDetail: output.stepDetail,
+            dataSource: output.dataSource,
+            recalledMemories: output.recalledMemories,
+            isError: output.isError,
+            didApplyWrite: output.didApplyWrite
+        )
+    }
+
+    private func consumeProposal(_ proposalId: UUID) {
+        consumedProposalIds.insert(proposalId)
+        if receiptContextState.pendingReplenishmentProposal?.proposalId == proposalId {
+            receiptContextState.pendingReplenishmentProposal = nil
+        }
+        receiptContextState.consumedProposalIds = Array(consumedProposalIds.suffix(24))
+    }
+
+    private static func isReplenishmentAction(toolName: ChatAgentToolName, args: [String: Any]) -> Bool {
+        guard toolName == .manageTasks else { return false }
+        let action = ((args["action"] as? String) ?? "").lowercased()
+        guard ["create", "update", "complete", "delete", "cancel_replenishment"].contains(action) else { return false }
+        let kind = ((args["reminder_kind"] as? String) ?? "").lowercased()
+        let itemName = (args["item_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return kind == "replenishment" || !itemName.isEmpty || action == "cancel_replenishment"
+    }
+
+    /// 该调用是否为「改写想法」（update_note）；是则返回它是否自带 confirmed，其他动作返回 nil
+    private static func noteUpdateConfirmedFlag(toolName: ChatAgentToolName, args: [String: Any]) -> Bool? {
+        guard toolName == .manageLifeRecords,
+              ((args["action"] as? String) ?? "").lowercased() == "update_note" else {
+            return nil
+        }
+        return (args["confirmed"] as? Bool) == true
+    }
+
+    private static func jsonStatus(_ json: String) -> String? {
+        guard let data = json.data(using: .utf8),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        return dict["status"] as? String
+    }
+
     // MARK: - 1. 统一生活数据查询路由
 
     private func executeQueryLifeData(args: [String: Any]) async -> ChatAgentToolExecutionOutput {
@@ -155,6 +453,20 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let keyword = (rawKeyword?.isEmpty == false) ? rawKeyword : nil
         let rawExclude = (args["exclude_keyword"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let excludeKeyword = (rawExclude?.isEmpty == false) ? rawExclude : nil
+        let itemKeyword = Self.cleanOptionalArg(args["item_keyword"])
+        let merchant = Self.cleanOptionalArg(args["merchant"])
+        let account = Self.cleanOptionalArg(args["account"])
+        let category = Self.cleanOptionalArg(args["category"])
+        let analysisFocus = Self.cleanOptionalArg(args["analysis_focus"])?.lowercased()
+        let compareScope = Self.cleanOptionalArg(args["compare_scope"])?.lowercased()
+        let topN: Int = {
+            if let v = args["top_n"] as? Int, v > 0 { return min(v, 50) }
+            if let n = args["top_n"] as? NSNumber, n.intValue > 0 { return min(n.intValue, 50) }
+            return 10
+        }()
+        let rawTxId = Self.cleanOptionalArg(args["transaction_id"])
+        let transactionId = rawTxId.flatMap(UUID.init(uuidString:))
+        let receiptScope = Self.cleanOptionalArg(args["receipt_scope"])?.lowercased()
 
         switch domain {
         case "tasks":
@@ -168,7 +480,17 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 timeScope: timeScope,
                 queryMode: queryMode,
                 keyword: keyword,
-                excludeKeyword: excludeKeyword
+                excludeKeyword: excludeKeyword,
+                itemKeyword: itemKeyword,
+                merchant: merchant,
+                account: account,
+                category: category,
+                analysisFocus: analysisFocus,
+                compareScope: compareScope,
+                topN: topN,
+                transactionId: transactionId,
+                invalidTransactionId: rawTxId != nil && transactionId == nil,
+                receiptScope: receiptScope
             )
         case "goals":
             return await queryGoals(keyword: keyword)
@@ -460,20 +782,63 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         timeScope: String,
         queryMode: String,
         keyword: String?,
-        excludeKeyword: String? = nil
+        excludeKeyword: String? = nil,
+        itemKeyword: String? = nil,
+        merchant: String? = nil,
+        account: String? = nil,
+        category: String? = nil,
+        analysisFocus: String? = nil,
+        compareScope: String? = nil,
+        topN: Int = 10,
+        transactionId: UUID? = nil,
+        invalidTransactionId: Bool = false,
+        receiptScope: String? = nil
     ) async -> ChatAgentToolExecutionOutput {
+        if invalidTransactionId {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "not_found",
+                    "domain": "finance",
+                    "receipt_scope_resolved": "single_receipt",
+                    "message": "提供的 transaction_id 格式无效，未合并其他账单，请核对后重试。",
+                ])
+            )
+        }
         let now = nowProvider()
         let calendar = Calendar.current
         let window = Self.resolveDateWindow(timeScope: timeScope, now: now, calendar: calendar)
         let cappedEnd = min(window.end, now)
 
+        // 若需要跨期对比（compare_scope 或结构对比），按需拉取覆盖对比期的最早起点
+        let compareWindow: ResolvedDateWindow? = {
+            if transactionId != nil { return nil }
+            if let compareScope, !compareScope.isEmpty {
+                return Self.resolveDateWindow(timeScope: compareScope, now: now, calendar: calendar)
+            }
+            if analysisFocus == "item_structure", let start = window.start {
+                let prevEnd = start.addingTimeInterval(-1)
+                let prevStart = calendar.date(byAdding: .month, value: -1, to: start) ?? start.addingTimeInterval(-30 * 86_400)
+                return ResolvedDateWindow(start: prevStart, end: prevEnd, label: "对比期")
+            }
+            return nil
+        }()
+
+        // 显式指定 transaction_id 时放宽拉取窗口至全历史，避免跨日/重启后默认 today 窗漏掉该单
+        let fetchStart: Date? = {
+            if transactionId != nil { return nil }
+            guard let wStart = window.start else { return nil }
+            guard let cStart = compareWindow?.start else { return wStart }
+            return min(wStart, cStart)
+        }()
+        let fetchEnd = (transactionId != nil) ? now : max(cappedEnd, min(compareWindow?.end ?? cappedEnd, now))
+
         let dataset: ChatAgentFinanceDataset
         do {
             dataset = try await dataProvider.fetchFinance(
-                startDate: window.start,
-                endDate: cappedEnd,
+                startDate: fetchStart,
+                endDate: fetchEnd,
                 asOf: now,
-                budgetKeyword: keyword
+                budgetKeyword: keyword ?? merchant ?? category
             )
         } catch {
             return ChatAgentToolExecutionOutput(
@@ -485,13 +850,85 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             )
         }
 
+        let currentWindowTransactions = dataset.transactions.filter { tx in
+            if let transactionId {
+                return tx.id == transactionId
+            }
+            if let start = window.start, tx.date < start { return false }
+            return tx.date <= cappedEnd
+        }
+
+        if let transactionId, currentWindowTransactions.isEmpty {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "not_found",
+                    "domain": "finance",
+                    "requested_transaction_id": transactionId.uuidString,
+                    "receipt_scope_resolved": "single_receipt",
+                    "has_receipt_line_items": false,
+                    "receipt_coverage": [
+                        "total_expense_transactions": 0,
+                        "transactions_with_line_items": 0,
+                        "transactions_without_line_items": 0,
+                        "disclaimer": "未找到该笔账单（可能已被删除或不在当前账本中），未合并其他账单。",
+                    ],
+                    "message": "未找到指定的单笔小票或账单，没有合并其他账单。",
+                ])
+            )
+        }
+
         let lowerKw = keyword?.lowercased()
+        let lowerAccountRaw = account?.lowercased()
+        let lowerCategory = category?.lowercased()
         let excludeTerms = Self.parseExcludeTerms(excludeKeyword)
 
+        // 若模型偶发将商店/商家名（如「山姆」）误填进 account，且账本中无任何匹配账户或项目时，自动回落为商家筛选
+        let accountMatchesAnyRealAccountOrProject: Bool = {
+            guard let lowerAccountRaw, !lowerAccountRaw.isEmpty else { return false }
+            let accHit = dataset.accounts.contains { $0.name.lowercased().contains(lowerAccountRaw) }
+            let projHit = dataset.projects.contains { $0.name.lowercased().contains(lowerAccountRaw) }
+            return accHit || projHit
+        }()
+        let shouldFallbackAccountToMerchant = (merchant == nil && account != nil && !accountMatchesAnyRealAccountOrProject)
+        let effectiveMerchant = shouldFallbackAccountToMerchant ? account : merchant
+        let lowerAccount = shouldFallbackAccountToMerchant ? nil : lowerAccountRaw
+
         var excludedTransactions: [ChatAgentTransactionSnapshot] = []
-        let filteredTransactions = dataset.transactions.filter { tx in
+        let filteredTransactions = currentWindowTransactions.filter { tx in
+            if let transactionId {
+                return tx.id == transactionId
+            }
             if let lowerKw, !lowerKw.isEmpty, !Self.transactionMatches(tx, lowerKeyword: lowerKw) {
                 return false
+            }
+            if let effectiveMerchant, !effectiveMerchant.isEmpty {
+                let hay = [tx.receiptMeta?.merchant, tx.note, tx.remark].compactMap { $0 }
+                if !hay.contains(where: { ReceiptMerchantNormalizer.merchantMatches(text: $0, query: effectiveMerchant) }) {
+                    return false
+                }
+            }
+            if let lowerAccount, !lowerAccount.isEmpty {
+                let hay = [tx.accountName, tx.projectName].compactMap { $0?.lowercased() }
+                if !hay.contains(where: { $0.contains(lowerAccount) }) { return false }
+            }
+            if let lowerCategory, !lowerCategory.isEmpty {
+                let txCats = [tx.categoryName, tx.parentCategoryName].compactMap { $0?.lowercased() }
+                let itemCats = tx.lineItems.compactMap { item -> String? in
+                    let name = item.categoryId.flatMap { dataset.categoryNamesByID[$0] } ?? item.categoryCandidate
+                    return name?.lowercased()
+                }
+                if !(txCats + itemCats).contains(where: { $0.contains(lowerCategory) }) { return false }
+            }
+            if let itemKeyword, !itemKeyword.isEmpty {
+                let matchesItem = tx.lineItems.contains { item in
+                    let ledgerItem = ReceiptLedgerItem.make(
+                        from: item,
+                        fallbackMerchant: tx.receiptMeta?.merchant ?? tx.note,
+                        categoryNamesByID: dataset.categoryNamesByID
+                    )
+                    return ReceiptItemIdentityMatcher.matchesKeyword(ledgerItem, keyword: itemKeyword, aliases: dataset.itemAliases)
+                }
+                if !matchesItem { return false }
             }
             if !excludeTerms.isEmpty,
                excludeTerms.contains(where: { Self.transactionMatches(tx, lowerKeyword: $0) }) {
@@ -518,15 +955,102 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let expenseItems = filteredTransactions.filter(\.isExpense)
         let refundItems = filteredTransactions.filter(\.isRefund)
         let incomeItems = filteredTransactions.filter(\.isIncome)
+
+        // 单票指代（receipt_scope == "single"）且未传 transaction_id 时，若命中多张支出账单：
+        // 严禁默认合并！返回候选列表让用户先选定具体哪一张。
+        let resolvedReceiptScope: String
+        var resolvedTxId: UUID? = transactionId
+        if let transactionId {
+            resolvedReceiptScope = "single_receipt"
+            resolvedTxId = transactionId
+        } else if receiptScope == "single" && expenseItems.count > 1 {
+            let timeFmt = DateFormatter()
+            timeFmt.dateFormat = "HH:mm"
+            let candidates: [[String: Any]] = expenseItems.prefix(12).map { tx in
+                let netAmt = Self.round2(max(0.0, tx.amount - tx.refundedAmount))
+                let merchantName = ReceiptPrivacySanitizer.sanitizeText(tx.receiptMeta?.merchant ?? tx.note) ?? tx.categoryName
+                var c: [String: Any] = [
+                    "transaction_id": tx.id.uuidString,
+                    "date": Self.fullDateFormatter.string(from: tx.date),
+                    "time": timeFmt.string(from: tx.date),
+                    "merchant": merchantName,
+                    "category": tx.categoryName,
+                    "net_amount": netAmt,
+                    "has_line_items": !tx.lineItems.isEmpty,
+                    "line_item_count": tx.lineItems.count,
+                ]
+                if let acc = tx.accountName, !acc.isEmpty { c["account"] = acc }
+                if let proj = tx.projectName, !proj.isEmpty { c["project"] = proj }
+                if !tx.lineItems.isEmpty {
+                    let preview = tx.lineItems
+                        .sorted { $0.paidAmount > $1.paidAmount }
+                        .prefix(3)
+                        .map { ReceiptPrivacySanitizer.sanitizeItemName($0.normalizedName) }
+                    c["top_items_preview"] = preview
+                }
+                return c
+            }
+            let refs: [ChatAgentReceiptRef] = expenseItems.prefix(12).map { tx in
+                ChatAgentReceiptRef(
+                    transactionId: tx.id.uuidString,
+                    date: Self.fullDateFormatter.string(from: tx.date),
+                    time: timeFmt.string(from: tx.date),
+                    merchant: ReceiptPrivacySanitizer.sanitizeText(tx.receiptMeta?.merchant ?? tx.note) ?? tx.categoryName,
+                    account: tx.accountName,
+                    amount: Self.round2(max(0.0, tx.amount - tx.refundedAmount)),
+                    lineItemCount: tx.lineItems.count
+                )
+            }
+            receiptContextState.recentReceipts = refs
+            receiptContextState.lockedTransactionId = nil
+            if let effectiveMerchant, !effectiveMerchant.isEmpty {
+                receiptContextState.lastMerchant = effectiveMerchant
+            }
+            if let itemKeyword { receiptContextState.lastItemKeyword = itemKeyword }
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "needs_disambiguation",
+                    "domain": "finance",
+                    "needs_receipt_disambiguation": true,
+                    "receipt_scope_resolved": "ambiguous_single_receipt",
+                    "candidate_count": expenseItems.count,
+                    "candidate_receipts": candidates,
+                    "message": "命中了 \(expenseItems.count) 张符合条件的账单，为避免混算，已暂不合并。请向用户列出候选（时间、金额、账户、是否有明细）让用户选定具体哪一张，下一轮传对应的 transaction_id。",
+                ]),
+                receiptContextUpdate: receiptContextState
+            )
+        } else if receiptScope == "single" && expenseItems.count == 1 {
+            resolvedReceiptScope = "single_receipt"
+            resolvedTxId = expenseItems[0].id
+        } else {
+            resolvedReceiptScope = "multi_receipt"
+        }
         let grossExpense = expenseItems.reduce(0.0) { $0 + $1.amount }
-        let totalRefund = refundItems.reduce(0.0) { $0 + $1.amount }
-        // 净支出口径：退款冲减支出，与全 App 财务统计一致
+        // 跨月退款统一归属原消费所在月份：关联到当前窗口原支出的退款按原支出 refundedAmount 计入，
+        // 属于上月/窗口外原支出的关联退款绝不扣减本月支出；仅未关联原单的窗口内独立退款才按退款日计入。
+        let expenseIDSet = Set(expenseItems.map(\.id))
+        let linkedRefundSum = expenseItems.reduce(0.0) { $0 + max(0.0, $1.refundedAmount) }
+        let unlinkedInWindowRefundSum = refundItems
+            .filter { $0.refundOfTransactionId == nil }
+            .reduce(0.0) { $0 + $1.amount }
+        let crossMonthRefunds = refundItems.filter { tx in
+            guard let origId = tx.refundOfTransactionId else { return false }
+            return !expenseIDSet.contains(origId)
+        }
+        let totalRefund = linkedRefundSum + unlinkedInWindowRefundSum
+        // 净支出口径：退款冲减支出，与全 App 财务统计一致（主账单管总额，明细严禁双计）
         let totalExpense = max(0.0, grossExpense - totalRefund)
         let totalIncome = incomeItems.reduce(0.0) { $0 + $1.amount }
         let avgExpense = expenseItems.isEmpty ? 0.0 : totalExpense / Double(expenseItems.count)
 
         let excludedExpenseItems = excludedTransactions.filter(\.isExpense)
-        let excludedRefundTotal = excludedTransactions.filter(\.isRefund).reduce(0.0) { $0 + $1.amount }
+        let excludedExpenseIDSet = Set(excludedExpenseItems.map(\.id))
+        let excludedLinkedRefund = excludedExpenseItems.reduce(0.0) { $0 + max(0.0, $1.refundedAmount) }
+        let excludedUnlinkedRefund = excludedTransactions
+            .filter { $0.isRefund && ($0.refundOfTransactionId == nil || excludedExpenseIDSet.contains($0.refundOfTransactionId!)) }
+            .filter { $0.refundOfTransactionId == nil }
+            .reduce(0.0) { $0 + $1.amount }
+        let excludedRefundTotal = excludedLinkedRefund + excludedUnlinkedRefund
         let excludedExpenseTotal = max(0.0, excludedExpenseItems.reduce(0.0) { $0 + $1.amount } - excludedRefundTotal)
 
         // 确定性日均支出：基于时间窗真实天数（如 10 月 = 31 天；当月截至今）
@@ -572,6 +1096,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 var subParts: [String] = [dateFmt.string(from: tx.date), tx.categoryName]
                 if let account = tx.accountName, !account.isEmpty { subParts.append(account) }
                 if let project = tx.projectName, !project.isEmpty { subParts.append("项目:\(project)") }
+                if !tx.lineItems.isEmpty { subParts.append("含 \(tx.lineItems.count) 件商品") }
                 if !tx.tags.isEmpty { subParts.append(tx.tags.prefix(2).joined(separator: "/")) }
                 return TaskQueryCardItem(
                     id: tx.id.uuidString,
@@ -592,7 +1117,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             ? "（已剔除「\(excludeKeyword!)」\(excludedExpenseItems.count) 笔）"
             : ""
         let heroAmount = isIncomeFocus ? totalIncome : totalExpense
-        let heroFormatted = String(format: "%.0f", heroAmount)
+        // 保留到分（修复 282.60 被取整为 283 的问题），整数保持干净显示
+        let heroFormatted = Self.formatCurrencyCompact(heroAmount)
         let kindLabel = isIncomeFocus ? "收入" : "支出"
 
         // 仅在查到真实账单明细时展示默认纸面卡，查无数据时不贴空卡
@@ -621,7 +1147,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         )
 
         let transactionsJSON: [[String: Any]] = filteredTransactions.prefix(20).map { tx in
-            Self.serializeTransaction(tx, objectTagNames: dataset.objectTagNames)
+            Self.serializeTransaction(
+                tx,
+                objectTagNames: dataset.objectTagNames,
+                categoryNamesByID: dataset.categoryNamesByID
+            )
         }
         let accountsJSON: [[String: Any]] = matchedAccounts.prefix(10).map { acc in
             var dict: [String: Any] = [
@@ -645,6 +1175,295 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             if let budget = proj.budgetAmount { dict["budget"] = Self.round2(budget) }
             if let note = Self.clip(proj.note, max: 80) { dict["note"] = note }
             return dict
+        }
+
+        // 购物小账统一确定性分析（与深度分析共用 ReceiptLineItemAnalyticsEngine）
+        let currentLedgerTxs = Self.buildReceiptLedgerTransactions(
+            from: (resolvedTxId != nil) ? expenseItems : currentWindowTransactions,
+            categoryNamesByID: dataset.categoryNamesByID
+        )
+        let receiptFilter = ReceiptQueryFilter(
+            startDate: resolvedTxId != nil ? nil : window.start,
+            endDate: resolvedTxId != nil ? nil : cappedEnd,
+            transactionId: resolvedTxId,
+            merchantKeyword: resolvedTxId != nil ? nil : effectiveMerchant,
+            accountOrProjectKeyword: resolvedTxId != nil ? nil : (shouldFallbackAccountToMerchant ? nil : account),
+            categoryKeyword: resolvedTxId != nil ? nil : category,
+            itemKeyword: itemKeyword,
+            generalKeyword: resolvedTxId != nil ? nil : keyword,
+            excludeKeywords: resolvedTxId != nil ? [] : excludeTerms
+        )
+        let receiptQueryResult = ReceiptLineItemAnalyticsEngine.queryReceipts(
+            transactions: currentLedgerTxs,
+            filter: receiptFilter,
+            aliases: dataset.itemAliases
+        )
+        let hasAnyReceiptData = receiptQueryResult.coverage.transactionsWithLineItems > 0
+        var receiptAnalyticsJSON: [String: Any]? = nil
+        var receiptAutoSummaryJSON: [String: Any]? = nil
+        var fulfilledReminderMatches: [FulfilledReplenishmentMatch] = []
+        let effectiveItemKw = itemKeyword ?? ((analysisFocus == "item_frequency" || analysisFocus == "item_price" || analysisFocus == "item_replenishment") ? keyword : nil)
+
+        if let focus = analysisFocus {
+            var payload: [String: Any] = ["focus": focus]
+            switch focus {
+            case "receipt_items":
+                payload["receipts"] = receiptQueryResult.receipts.prefix(20).map(Self.serializeTraceableReceipt)
+                if let resolvedTxId {
+                    let singleStructFilter = ReceiptQueryFilter(transactionId: resolvedTxId)
+                    let singleStructure = ReceiptLineItemAnalyticsEngine.analyzeStructure(
+                        currentTransactions: currentLedgerTxs,
+                        filter: singleStructFilter,
+                        aliases: dataset.itemAliases,
+                        topN: topN,
+                        calendar: calendar
+                    )
+                    payload["structure"] = Self.serializeStructure(singleStructure)
+                }
+            case "item_frequency":
+                if let kw = effectiveItemKw {
+                    let freqFilter = ReceiptQueryFilter(
+                        startDate: window.start,
+                        endDate: cappedEnd,
+                        merchantKeyword: effectiveMerchant,
+                        accountOrProjectKeyword: shouldFallbackAccountToMerchant ? nil : account,
+                        categoryKeyword: category,
+                        excludeKeywords: excludeTerms
+                    )
+                    let freq = ReceiptLineItemAnalyticsEngine.analyzeFrequency(
+                        transactions: currentLedgerTxs,
+                        filter: freqFilter,
+                        itemKeyword: kw,
+                        aliases: dataset.itemAliases,
+                        calendar: calendar
+                    )
+                    payload["frequency"] = Self.serializeFrequency(freq)
+                    receiptContextState.lastItemKeyword = kw
+                }
+            case "item_price":
+                if let kw = effectiveItemKw {
+                    let priceFilter = ReceiptQueryFilter(
+                        startDate: window.start,
+                        endDate: cappedEnd,
+                        merchantKeyword: merchant,
+                        accountOrProjectKeyword: account,
+                        categoryKeyword: category,
+                        excludeKeywords: excludeTerms
+                    )
+                    let price = ReceiptLineItemAnalyticsEngine.analyzePriceHistory(
+                        transactions: currentLedgerTxs,
+                        filter: priceFilter,
+                        itemKeyword: kw,
+                        aliases: dataset.itemAliases
+                    )
+                    payload["price_history"] = Self.serializePriceHistory(price)
+                }
+            case "item_structure":
+                let prevLedgerTxs: [ReceiptLedgerTransaction]? = (resolvedTxId != nil) ? nil : compareWindow.map { cw in
+                    let prevTxs = dataset.transactions.filter { tx in
+                        if let s = cw.start, tx.date < s { return false }
+                        return tx.date <= min(cw.end, now)
+                    }
+                    return Self.buildReceiptLedgerTransactions(
+                        from: prevTxs,
+                        categoryNamesByID: dataset.categoryNamesByID
+                    )
+                }
+                let structFilter = ReceiptQueryFilter(
+                    startDate: resolvedTxId != nil ? nil : window.start,
+                    endDate: resolvedTxId != nil ? nil : cappedEnd,
+                    transactionId: resolvedTxId,
+                    merchantKeyword: resolvedTxId != nil ? nil : merchant,
+                    accountOrProjectKeyword: resolvedTxId != nil ? nil : account,
+                    categoryKeyword: resolvedTxId != nil ? nil : category,
+                    excludeKeywords: resolvedTxId != nil ? [] : excludeTerms
+                )
+                let structure = ReceiptLineItemAnalyticsEngine.analyzeStructure(
+                    currentTransactions: currentLedgerTxs,
+                    previousTransactions: prevLedgerTxs,
+                    filter: structFilter,
+                    aliases: dataset.itemAliases,
+                    topN: topN,
+                    calendar: calendar
+                )
+                payload["structure"] = Self.serializeStructure(structure)
+            case "item_replenishment":
+                if let kw = effectiveItemKw {
+                    let freqFilter = ReceiptQueryFilter(
+                        startDate: window.start,
+                        endDate: cappedEnd,
+                        merchantKeyword: merchant,
+                        accountOrProjectKeyword: account,
+                        categoryKeyword: category,
+                        excludeKeywords: excludeTerms
+                    )
+                    let freq = ReceiptLineItemAnalyticsEngine.analyzeFrequency(
+                        transactions: currentLedgerTxs,
+                        filter: freqFilter,
+                        itemKeyword: kw,
+                        aliases: dataset.itemAliases,
+                        calendar: calendar
+                    )
+                    let suggestion = ReceiptLineItemAnalyticsEngine.suggestReplenishment(
+                        frequency: freq,
+                        now: now,
+                        calendar: calendar
+                    )
+                    payload["frequency"] = Self.serializeFrequency(freq)
+                    payload["replenishment"] = Self.serializeReplenishment(suggestion)
+                    // 标记本轮已提供补货建议，拦住同轮内模型擅自自动创建提醒
+                    replenishmentSuggestionOfferedInTurn = true
+                    if suggestion.canSuggestDefaultDate, let suggestedDate = suggestion.suggestedRestockDate {
+                        let normalizedDate = ReceiptReplenishmentReminderService.applyingDefaultDaytimeIfNeeded(
+                            suggestedDate,
+                            hasExplicitClockTime: false,
+                            calendar: calendar
+                        ).date
+                        let itemKey = ReceiptReplenishmentReminderService.normalizedItemKey(for: kw, aliases: dataset.itemAliases)
+                        receiptContextState.pendingReplenishmentProposal = PendingReplenishmentProposal(
+                            operation: .create,
+                            itemName: kw,
+                            normalizedItemKey: itemKey,
+                            proposedDueDate: normalizedDate,
+                            hasExplicitClockTime: false,
+                            offeredInTurnId: turnId,
+                            offeredAt: now
+                        )
+                    }
+                    receiptContextState.lastItemKeyword = kw
+                }
+            default:
+                break
+            }
+            receiptAnalyticsJSON = payload
+        } else if hasAnyReceiptData {
+            // 普通财务查询即使模型未显式传 analysis_focus，也自动附带确定性摘要，杜绝手工数截断前 20 笔
+            var autoSummary: [String: Any] = [
+                "note": "以下为全量确定性统计摘要，请直接采用，勿自行累加前 20 笔截断列表。",
+            ]
+            if let kw = itemKeyword ?? keyword, !kw.isEmpty {
+                let freqFilter = ReceiptQueryFilter(
+                    startDate: window.start,
+                    endDate: cappedEnd,
+                    merchantKeyword: merchant,
+                    accountOrProjectKeyword: account,
+                    categoryKeyword: category,
+                    excludeKeywords: excludeTerms
+                )
+                let freq = ReceiptLineItemAnalyticsEngine.analyzeFrequency(
+                    transactions: currentLedgerTxs,
+                    filter: freqFilter,
+                    itemKeyword: kw,
+                    aliases: dataset.itemAliases,
+                    calendar: calendar
+                )
+                if freq.purchaseCount > 0 {
+                    autoSummary["matched_item_frequency"] = [
+                        "keyword": freq.keyword,
+                        "purchase_count": freq.purchaseCount,
+                        "purchase_day_count": freq.purchaseDayCount,
+                        "total_quantity": freq.totalQuantity,
+                        "total_paid": freq.totalPaid,
+                        "median_interval_days": freq.medianIntervalDays as Any,
+                    ]
+                }
+            }
+            let structFilter = ReceiptQueryFilter(
+                startDate: resolvedTxId != nil ? nil : window.start,
+                endDate: resolvedTxId != nil ? nil : cappedEnd,
+                transactionId: resolvedTxId,
+                merchantKeyword: resolvedTxId != nil ? nil : merchant,
+                accountOrProjectKeyword: resolvedTxId != nil ? nil : account,
+                categoryKeyword: resolvedTxId != nil ? nil : category,
+                excludeKeywords: resolvedTxId != nil ? [] : excludeTerms
+            )
+            let autoStruct = ReceiptLineItemAnalyticsEngine.analyzeStructure(
+                currentTransactions: currentLedgerTxs,
+                filter: structFilter,
+                aliases: dataset.itemAliases,
+                topN: 5,
+                calendar: calendar
+            )
+            if !autoStruct.topItems.isEmpty {
+                autoSummary["top_items"] = autoStruct.topItems.map { entry -> [String: Any] in
+                    [
+                        "name": entry.displayTitle,
+                        "total_paid": entry.totalPaid,
+                        "purchase_count": entry.purchaseCount,
+                        "share_of_scoped_expense_percent": entry.shareOfScopedExpensePercent,
+                    ]
+                }
+                autoSummary["top3_paid_total"] = autoStruct.top3PaidTotal
+                autoSummary["top3_share_of_scoped_expense_percent"] = autoStruct.top3ShareOfScopedExpensePercent
+                if autoStruct.excludedAncillaryCount > 0 {
+                    autoSummary["excluded_ancillary_count"] = autoStruct.excludedAncillaryCount
+                    autoSummary["excluded_ancillary_paid"] = autoStruct.excludedAncillaryPaid
+                }
+            }
+            receiptAutoSummaryJSON = autoSummary
+        }
+
+        // 若近期已买过新货但仍存在活跃补货提醒，仅在明确查询补货或明细时提示用户选择完成或顺延
+        if analysisFocus == "item_replenishment" || analysisFocus == "receipt_items" {
+            let recentPurchasedNames: [String] = {
+                if let kw = effectiveItemKw, !kw.isEmpty { return [kw] }
+                let names = receiptQueryResult.receipts.flatMap { $0.lineItems.filter { !$0.isAncillaryFee }.map(\.name) }
+                return Array(Set(names)).prefix(20).map { $0 }
+            }()
+            if !recentPurchasedNames.isEmpty {
+                if let checker = fulfilledReminderChecker {
+                    fulfilledReminderMatches = await checker(recentPurchasedNames, now, dataset.itemAliases)
+                } else if dataProvider is LiveChatAgentLifeDataProvider,
+                          (dataProvider as? LiveChatAgentLifeDataProvider) === LiveChatAgentLifeDataProvider.shared {
+                    fulfilledReminderMatches = await MainActor.run {
+                        ReceiptReplenishmentReminderService.detectFulfilledReminders(
+                            forPurchasedItems: recentPurchasedNames,
+                            purchasedAt: now,
+                            aliases: dataset.itemAliases
+                        )
+                    }
+                }
+            }
+        }
+        // 若检测到活跃旧提醒，登记 .completeOrRollover 待确认提案，绑定下一轮用户确认
+        if let firstFulfilled = fulfilledReminderMatches.first,
+           receiptContextState.pendingReplenishmentProposal?.operation != .create {
+            receiptContextState.pendingReplenishmentProposal = PendingReplenishmentProposal(
+                operation: .completeOrRollover,
+                itemName: firstFulfilled.purchasedItemName,
+                normalizedItemKey: firstFulfilled.existingReminder.itemKey,
+                proposedDueDate: firstFulfilled.existingReminder.dueDate,
+                hasExplicitClockTime: false,
+                existingTaskId: firstFulfilled.existingReminder.taskId,
+                offeredInTurnId: turnId,
+                offeredAt: now
+            )
+            replenishmentSuggestionOfferedInTurn = true
+        }
+
+        // 更新跨轮/重启持久化上下文（单票引用、最近商品词与商家）
+        let timeFmtForRef = DateFormatter()
+        timeFmtForRef.dateFormat = "HH:mm"
+        let receiptRefsToSave: [ChatAgentReceiptRef] = expenseItems.prefix(8).map { tx in
+            ChatAgentReceiptRef(
+                transactionId: tx.id.uuidString,
+                date: Self.fullDateFormatter.string(from: tx.date),
+                time: timeFmtForRef.string(from: tx.date),
+                merchant: ReceiptPrivacySanitizer.sanitizeText(tx.receiptMeta?.merchant ?? tx.note) ?? tx.categoryName,
+                account: tx.accountName,
+                amount: Self.round2(max(0.0, tx.amount - tx.refundedAmount)),
+                lineItemCount: tx.lineItems.count
+            )
+        }
+        if !receiptRefsToSave.isEmpty {
+            receiptContextState.recentReceipts = receiptRefsToSave
+        }
+        receiptContextState.lockedTransactionId = resolvedTxId?.uuidString
+        if let kw = effectiveItemKw, !kw.isEmpty {
+            receiptContextState.lastItemKeyword = kw
+        }
+        if let effectiveMerchant, !effectiveMerchant.isEmpty {
+            receiptContextState.lastMerchant = effectiveMerchant
         }
 
         let isTrulyEmpty = filteredTransactions.isEmpty
@@ -674,7 +1493,40 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "transactions_truncated": filteredTransactions.count > 20,
             "is_empty": isTrulyEmpty,
             "transactions": transactionsJSON,
+            "has_receipt_line_items": hasAnyReceiptData,
+            "receipt_coverage": Self.serializeCoverage(receiptQueryResult.coverage),
+            "receipt_scope_resolved": resolvedReceiptScope,
         ]
+        if let resolvedTxId {
+            summaryDict["resolved_transaction_id"] = resolvedTxId.uuidString
+        }
+        if dataset.excludedReceiptCount > 0 {
+            summaryDict["excluded_receipt_count"] = dataset.excludedReceiptCount
+        }
+        if !crossMonthRefunds.isEmpty {
+            summaryDict["cross_month_refunds_attributed_to_original_month"] = [
+                "count": crossMonthRefunds.count,
+                "amount": Self.round2(crossMonthRefunds.reduce(0.0) { $0 + $1.amount }),
+                "note": "以上退款对应窗口外（如上月）的原消费，已按规则归回原消费月份，未重复扣减本期支出。",
+            ]
+        }
+        if let receiptAnalyticsJSON {
+            summaryDict["receipt_analytics"] = receiptAnalyticsJSON
+        }
+        if let receiptAutoSummaryJSON {
+            summaryDict["receipt_auto_summary"] = receiptAutoSummaryJSON
+        }
+        if !fulfilledReminderMatches.isEmpty {
+            summaryDict["fulfilled_replenishment_reminders"] = fulfilledReminderMatches.map { m -> [String: Any] in
+                [
+                    "task_id": m.existingReminder.taskId.uuidString,
+                    "title": m.existingReminder.title,
+                    "purchased_item_name": m.purchasedItemName,
+                    "due_date": m.existingReminder.dueDate.map(Self.fullDateFormatter.string(from:)) ?? "",
+                    "prompt_message": m.promptMessage,
+                ]
+            }
+        }
         if !accountsJSON.isEmpty {
             summaryDict["accounts"] = accountsJSON
             summaryDict["total_net_balance"] = Self.round2(dataset.accounts.reduce(0.0) { $0 + $1.balance })
@@ -691,7 +1543,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             summaryDict["budget_configured"] = false
         }
 
-        return ChatAgentToolExecutionOutput(modelResultJSON: Self.encodeJSON(summaryDict), paperCard: paperCard)
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: Self.encodeJSON(summaryDict),
+            paperCard: paperCard,
+            receiptContextUpdate: receiptContextState
+        )
     }
 
     // MARK: - 1.5 目标（含描述/备注/进度/截止时间/关联任务与习惯）
@@ -1274,7 +2130,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 "expense_total": Self.round2(expSum),
                 "income_total": Self.round2(incSum),
                 "transactions": matchedTransactions.prefix(5).map {
-                    Self.serializeTransaction($0, objectTagNames: financeDataset?.objectTagNames ?? [])
+                    Self.serializeTransaction(
+                        $0,
+                        objectTagNames: financeDataset?.objectTagNames ?? [],
+                        categoryNamesByID: financeDataset?.categoryNamesByID ?? [:]
+                    )
                 },
             ]
             if !matchedProjects.isEmpty {
@@ -1552,6 +2412,12 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         case "recent_30d":
             let start = calendar.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
             return ResolvedDateWindow(start: start, end: now, label: "近 30 天")
+        case "recent_90d":
+            let start = calendar.date(byAdding: .day, value: -89, to: todayStart) ?? todayStart
+            return ResolvedDateWindow(start: start, end: now, label: "近 90 天")
+        case "recent_3m":
+            let start = calendar.date(byAdding: .month, value: -3, to: todayStart) ?? todayStart
+            return ResolvedDateWindow(start: start, end: now, label: "近 3 个月")
         case "this_year":
             let yearStart = calendar.dateInterval(of: .year, for: now)?.start ?? todayStart
             return ResolvedDateWindow(start: yearStart, end: now, label: "今年")
@@ -1564,6 +2430,9 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         case "overdue":
             return ResolvedDateWindow(start: nil, end: todayStart.addingTimeInterval(-1), label: "已逾期")
         default:
+            if let dynamic = Self.parseDynamicRecentScope(trimmed, todayStart: todayStart, now: now, calendar: calendar) {
+                return dynamic
+            }
             let start = calendar.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
             return ResolvedDateWindow(start: start, end: now, label: "近期")
         }
@@ -1689,7 +2558,18 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         if tx.remark?.lowercased().contains(lowerKeyword) == true { return true }
         if tx.accountName?.lowercased().contains(lowerKeyword) == true { return true }
         if tx.projectName?.lowercased().contains(lowerKeyword) == true { return true }
+        if tx.receiptMeta?.merchant?.lowercased().contains(lowerKeyword) == true { return true }
         if tx.tags.contains(where: { $0.lowercased().contains(lowerKeyword) }) { return true }
+        if tx.lineItems.contains(where: { item in
+            item.rawName.lowercased().contains(lowerKeyword)
+                || item.normalizedName.lowercased().contains(lowerKeyword)
+                || (item.brand?.lowercased().contains(lowerKeyword) == true)
+                || (item.merchant?.lowercased().contains(lowerKeyword) == true)
+                || (item.specText?.lowercased().contains(lowerKeyword) == true)
+                || (item.categoryCandidate?.lowercased().contains(lowerKeyword) == true)
+        }) {
+            return true
+        }
         return false
     }
 
@@ -1784,24 +2664,410 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
 
     private static func serializeTransaction(
         _ tx: ChatAgentTransactionSnapshot,
-        objectTagNames: Set<String>
+        objectTagNames: Set<String>,
+        categoryNamesByID: [UUID: String] = [:]
     ) -> [String: Any] {
         var dict: [String: Any] = [
+            "transaction_id": tx.id.uuidString,
             "date": Self.fullDateFormatter.string(from: tx.date),
             "type": tx.isRefund ? "退款" : (tx.isExpense ? "支出" : (tx.isIncome ? "收入" : "其他")),
             "amount": Self.round2(tx.amount),
             "category": tx.parentCategoryName != nil ? "\(tx.parentCategoryName!)/\(tx.categoryName)" : tx.categoryName,
         ]
-        if let note = Self.clip(tx.note, max: 100) { dict["note"] = note }
-        if let remark = Self.clip(tx.remark, max: 120) { dict["remark"] = remark }
+        if let note = Self.clip(ReceiptPrivacySanitizer.sanitizeText(tx.note), max: 100) { dict["note"] = note }
+        if let remark = Self.clip(ReceiptPrivacySanitizer.sanitizeText(tx.remark), max: 120) { dict["remark"] = remark }
         if let account = tx.accountName, !account.isEmpty { dict["account"] = account }
         if let project = tx.projectName, !project.isEmpty { dict["project"] = project }
+        if tx.refundedAmount > 0 {
+            dict["refunded_amount"] = Self.round2(tx.refundedAmount)
+            dict["net_amount"] = Self.round2(max(0, tx.amount - tx.refundedAmount))
+            dict["has_unallocated_refund"] = tx.amount > tx.refundedAmount
+        }
         if !tx.tags.isEmpty {
             let objects = tx.tags.filter { objectTagNames.contains($0) }
             let normalTags = tx.tags.filter { !objectTagNames.contains($0) }
             if !objects.isEmpty { dict["objects"] = objects }
             if !normalTags.isEmpty { dict["tags"] = normalTags }
         }
+        if !tx.lineItems.isEmpty {
+            let ledgerItems = tx.lineItems.map {
+                ReceiptLedgerItem.make(
+                    from: $0,
+                    fallbackMerchant: tx.receiptMeta?.merchant ?? tx.note,
+                    categoryNamesByID: categoryNamesByID
+                )
+            }
+            let itemsPaidSum = ledgerItems.reduce(0.0) { $0 + ReceiptLineItemAnalyticsEngine.decimalToDouble($1.paidAmount) }
+            let residual = max(0, Self.round2(tx.amount - itemsPaidSum))
+            if let meta = tx.receiptMeta {
+                dict["receipt_meta"] = [
+                    "merchant": ReceiptPrivacySanitizer.sanitizeText(meta.merchant) ?? "",
+                    "allocation_mode": meta.allocationModeRaw,
+                    "shipping_fee": Self.round2(ReceiptLineItemAnalyticsEngine.decimalToDouble(meta.shippingFee)),
+                    "discount_total": Self.round2(ReceiptLineItemAnalyticsEngine.decimalToDouble(meta.discountTotal)),
+                    "residual_amount": Self.round2(max(residual, ReceiptLineItemAnalyticsEngine.decimalToDouble(meta.residualAmount))),
+                ] as [String: Any]
+            }
+            if residual > 0.005 {
+                dict["residual_amount"] = residual
+            }
+            dict["line_items_note"] = "paid_amount 为该行实付总价（严禁再乘 quantity）；主账单 amount 已含所有商品，严禁相加双计。"
+            dict["line_items"] = ledgerItems.map { item -> [String: Any] in
+                var entry: [String: Any] = [
+                    "name": item.normalizedName,
+                    "raw_name": item.rawName,
+                    "quantity": item.quantity,
+                    "paid_amount": Self.round2(ReceiptLineItemAnalyticsEngine.decimalToDouble(item.paidAmount)),
+                    "needs_review": item.needsReview,
+                ]
+                if let brand = item.brand { entry["brand"] = brand }
+                if let spec = item.specText { entry["spec_text"] = spec }
+                if let perPack = item.perPackPaidAmount { entry["per_pack_paid_amount"] = perPack }
+                if let stdAmt = item.standardAmount, let stdUnit = item.standardUnit {
+                    entry["standard_amount"] = stdAmt
+                    entry["standard_unit"] = stdUnit
+                }
+                if let uPrice = item.unitPricePerStandard { entry["unit_price_per_standard"] = uPrice }
+                if let jin = item.unitPricePerJin { entry["unit_price_per_jin"] = jin }
+                if let uLabel = item.unitPriceLabel { entry["unit_price_label"] = uLabel }
+                if let cat = item.categoryName { entry["category"] = cat }
+                if let hint = item.reviewHint { entry["review_hint"] = hint }
+                return entry
+            }
+        }
+        return dict
+    }
+
+    // MARK: - 购物小账桥接与序列化
+
+    private static func cleanOptionalArg(_ raw: Any?) -> String? {
+        guard let str = raw as? String else { return nil }
+        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private static func formatCurrencyCompact(_ value: Double) -> String {
+        let rounded = round2(value)
+        if rounded.rounded() == rounded {
+            return String(format: "%.0f", rounded)
+        }
+        return String(format: "%.2f", rounded)
+    }
+
+    private static func parseDynamicRecentScope(
+        _ text: String,
+        todayStart: Date,
+        now: Date,
+        calendar: Calendar
+    ) -> ResolvedDateWindow? {
+        guard text.hasPrefix("recent_"), text.count > 8 else { return nil }
+        let body = String(text.dropFirst(7))
+        if body.hasSuffix("d"), let days = Int(body.dropLast()), (1...730).contains(days) {
+            let start = calendar.date(byAdding: .day, value: -(days - 1), to: todayStart) ?? todayStart
+            return ResolvedDateWindow(start: start, end: now, label: "近 \(days) 天")
+        }
+        if body.hasSuffix("m"), let months = Int(body.dropLast()), (1...24).contains(months) {
+            let start = calendar.date(byAdding: .month, value: -months, to: todayStart) ?? todayStart
+            return ResolvedDateWindow(start: start, end: now, label: "近 \(months) 个月")
+        }
+        return nil
+    }
+
+    private static func buildReceiptLedgerTransactions(
+        from snapshots: [ChatAgentTransactionSnapshot],
+        categoryNamesByID: [UUID: String]
+    ) -> [ReceiptLedgerTransaction] {
+        // 汇总独立退款行（若原支出快照尚未挂载 refundedAmount 时兜底关联）
+        var refundsByOriginal: [UUID: Decimal] = [:]
+        for tx in snapshots where tx.isRefund {
+            if let origId = tx.refundOfTransactionId {
+                refundsByOriginal[origId, default: 0] += Decimal(tx.amount)
+            }
+        }
+        return snapshots.filter(\.isExpense).map { tx in
+            let merchant = ReceiptPrivacySanitizer.sanitizeText(tx.receiptMeta?.merchant ?? tx.note)
+            let items = tx.lineItems.map {
+                ReceiptLedgerItem.make(
+                    from: $0,
+                    fallbackMerchant: merchant,
+                    categoryNamesByID: categoryNamesByID
+                )
+            }
+            let effectiveRefund = max(
+                Decimal(tx.refundedAmount),
+                refundsByOriginal[tx.id] ?? 0
+            )
+            return ReceiptLedgerTransaction(
+                transactionId: tx.id,
+                date: tx.date,
+                merchant: merchant,
+                note: tx.note,
+                remark: tx.remark,
+                categoryName: tx.categoryName,
+                parentCategoryName: tx.parentCategoryName,
+                accountName: tx.accountName,
+                projectName: tx.projectName,
+                tags: tx.tags,
+                grossAmount: Decimal(tx.amount),
+                refundedAmount: effectiveRefund,
+                allocationModeRaw: tx.receiptMeta?.allocationModeRaw ?? "exact",
+                shippingFee: tx.receiptMeta?.shippingFee ?? 0,
+                discountTotal: tx.receiptMeta?.discountTotal ?? 0,
+                metaResidualAmount: tx.receiptMeta?.residualAmount ?? 0,
+                lineItems: items
+            )
+        }
+    }
+
+    private static func serializeCoverage(_ cov: ReceiptCoverageSummary) -> [String: Any] {
+        var dict: [String: Any] = [
+            "total_expense_transactions": cov.totalExpenseTransactions,
+            "transactions_with_line_items": cov.transactionsWithLineItems,
+            "transactions_without_line_items": cov.transactionsWithoutLineItems,
+            "fully_refunded_excluded": cov.fullyRefundedTransactionsExcluded,
+            "total_expense_amount": cov.totalExpenseAmount,
+            "itemized_paid_amount": cov.itemizedPaidAmount,
+            "unitemized_transaction_amount": cov.unitemizedTransactionAmount,
+            "partial_residual_amount": cov.partialResidualAmount,
+            "unallocated_refund_amount": cov.unallocatedRefundAmount,
+            "needs_review_item_count": cov.needsReviewItemCount,
+            "transaction_coverage_percent": cov.transactionCoveragePercent,
+            "amount_coverage_percent": cov.amountCoveragePercent,
+            "has_partial_recognition": cov.hasPartialRecognition,
+        ]
+        if let note = cov.missingDetailDisclaimer { dict["disclaimer"] = note }
+        return dict
+    }
+
+    private static func serializeTraceableReceipt(_ r: ReceiptTraceableRecord) -> [String: Any] {
+        var dict: [String: Any] = [
+            "transaction_id": r.transactionId.uuidString,
+            "date": Self.fullDateFormatter.string(from: r.date),
+            "category": r.category,
+            "gross_amount": r.grossAmount,
+            "refunded_amount": r.refundedAmount,
+            "net_amount": r.netAmount,
+            "has_unallocated_refund": r.hasUnallocatedRefund,
+            "residual_amount": r.residualAmount,
+            "allocation_mode": r.allocationMode,
+            "has_line_items": r.hasLineItems,
+        ]
+        if let m = r.merchant { dict["merchant"] = m }
+        if let a = r.account { dict["account"] = a }
+        if let p = r.project { dict["project"] = p }
+        dict["line_items"] = r.lineItems.map { item -> [String: Any] in
+            var entry: [String: Any] = [
+                "name": item.name,
+                "raw_name": item.rawName,
+                "quantity": item.quantity,
+                "paid_amount": item.paidAmount,
+                "list_amount": item.listAmount,
+                "currency_code": item.currencyCode,
+                "is_ancillary_fee": item.isAncillaryFee,
+                "is_free_gift": item.isFreeGift,
+                "needs_review": item.needsReview,
+            ]
+            if let b = item.brand { entry["brand"] = b }
+            if let s = item.specText { entry["spec_text"] = s }
+            if let pp = item.perPackPaidAmount { entry["per_pack_paid_amount"] = pp }
+            if let std = item.standardAmount, let u = item.standardUnit {
+                entry["standard_amount"] = std
+                entry["standard_unit"] = u
+            }
+            if let up = item.unitPricePerStandard { entry["unit_price_per_standard"] = up }
+            if let jin = item.unitPricePerJin { entry["unit_price_per_jin"] = jin }
+            if let lbl = item.unitPriceLabel { entry["unit_price_label"] = lbl }
+            if let cat = item.category { entry["category"] = cat }
+            return entry
+        }
+        return dict
+    }
+
+    private static func serializeOccurrence(_ o: ReceiptItemOccurrence) -> [String: Any] {
+        var d: [String: Any] = [
+            "transaction_id": o.transactionId.uuidString,
+            "date": Self.fullDateFormatter.string(from: o.date),
+            "item_name": o.itemName,
+            "quantity": o.quantity,
+            "paid_amount": o.paidAmount,
+            "list_amount": o.listAmount,
+            "discount_amount": o.discountAmount,
+            "currency_code": o.currencyCode,
+            "includes_free_gift": o.includesFreeGift,
+            "merged_line_count": o.mergedLineCount,
+            "has_unallocated_refund": o.hasUnallocatedRefund,
+        ]
+        if let m = o.merchant { d["merchant"] = m }
+        if let b = o.brand { d["brand"] = b }
+        if let s = o.specText { d["spec_text"] = s }
+        if let pp = o.perPackPaidAmount { d["per_pack_paid_amount"] = pp }
+        if let u = o.standardUnit { d["standard_unit"] = u }
+        if let up = o.unitPricePerStandard { d["unit_price_per_standard"] = up }
+        if let lup = o.listUnitPricePerStandard { d["list_unit_price_per_standard"] = lup }
+        if let jin = o.unitPricePerJin { d["unit_price_per_jin"] = jin }
+        if let lbl = o.unitPriceLabel { d["unit_price_label"] = lbl }
+        if let r = o.incomparableReason { d["incomparable_reason"] = r }
+        return d
+    }
+
+    private static func serializeFrequency(_ f: ItemFrequencyAnalysis) -> [String: Any] {
+        var dict: [String: Any] = [
+            "keyword": f.keyword,
+            "purchase_count": f.purchaseCount,
+            "purchase_day_count": f.purchaseDayCount,
+            "total_quantity": f.totalQuantity,
+            "total_paid": f.totalPaid,
+            "interval_days": f.intervalDays,
+            "needs_user_disambiguation": f.needsUserDisambiguation,
+            "candidate_variants": f.candidateVariants,
+            "has_unallocated_refund_on_matches": f.hasUnallocatedRefundOnMatches,
+            "note": f.intervalVsConsumptionNote,
+            "coverage": serializeCoverage(f.coverage),
+            "samples": f.sampleRecords.map(serializeOccurrence),
+        ]
+        if let ws = f.windowStart { dict["window_start"] = Self.fullDateFormatter.string(from: ws) }
+        if let we = f.windowEnd { dict["window_end"] = Self.fullDateFormatter.string(from: we) }
+        if let fp = f.firstPurchasedAt { dict["first_purchased_at"] = Self.fullDateFormatter.string(from: fp) }
+        if let lp = f.lastPurchasedAt { dict["last_purchased_at"] = Self.fullDateFormatter.string(from: lp) }
+        if let u = f.quantityUnitHint { dict["quantity_unit"] = u }
+        if let med = f.medianIntervalDays { dict["median_interval_days"] = med }
+        if let avg = f.averageIntervalDays { dict["average_interval_days"] = avg }
+        if let mn = f.minIntervalDays { dict["min_interval_days"] = mn }
+        if let mx = f.maxIntervalDays { dict["max_interval_days"] = mx }
+        return dict
+    }
+
+    private static func serializePriceHistory(_ p: ItemPriceHistoryAnalysis) -> [String: Any] {
+        var dict: [String: Any] = [
+            "keyword": p.keyword,
+            "needs_user_disambiguation": p.needsUserDisambiguation,
+            "coverage": serializeCoverage(p.coverage),
+            "variant_groups": p.variantGroups.map { group -> [String: Any] in
+                var gDict: [String: Any] = [
+                    "display_title": group.displayTitle,
+                    "confidence": group.confidence,
+                    "purchase_count": group.purchaseCount,
+                    "trend": group.trend,
+                    "price_basis_note": group.priceBasisNote,
+                    "qualifiers": group.qualifiers,
+                    "recent_records": group.recentRecords.map(serializeOccurrence),
+                ]
+                if let b = group.brand { gDict["brand"] = b }
+                if let lowT = group.lowestTotalRecord { gDict["lowest_total_record"] = serializeOccurrence(lowT) }
+                if let lowU = group.lowestUnitPriceRecord { gDict["lowest_unit_price_record"] = serializeOccurrence(lowU) }
+                if let comp = group.latestComparison {
+                    var cDict: [String: Any] = [
+                        "previous": serializeOccurrence(comp.previous),
+                        "latest": serializeOccurrence(comp.latest),
+                        "line_paid_diff": comp.linePaidDiff,
+                        "unit_price_comparable": comp.unitPriceComparable,
+                    ]
+                    if let pct = comp.linePaidChangePercent { cDict["line_paid_change_percent"] = pct }
+                    if let ppDiff = comp.perPackDiff { cDict["per_pack_diff"] = ppDiff }
+                    if let u = comp.standardUnit { cDict["standard_unit"] = u }
+                    if let uDiff = comp.unitPriceDiffPerStandard { cDict["unit_price_diff_per_standard"] = uDiff }
+                    if let jDiff = comp.unitPriceDiffPerJin { cDict["unit_price_diff_per_jin"] = jDiff }
+                    if let uPct = comp.unitPriceChangePercent { cDict["unit_price_change_percent"] = uPct }
+                    if let luDiff = comp.listUnitPriceDiffPerStandard { cDict["list_unit_price_diff_per_standard"] = luDiff }
+                    if let luPct = comp.listUnitPriceChangePercent { cDict["list_unit_price_change_percent"] = luPct }
+                    if let attr = comp.priceChangeAttribution { cDict["price_change_attribution"] = attr }
+                    if let reason = comp.incomparableReason { cDict["incomparable_reason"] = reason }
+                    gDict["latest_comparison"] = cDict
+                }
+                return gDict
+            },
+        ]
+        if let reason = p.disambiguationReason { dict["disambiguation_reason"] = reason }
+        return dict
+    }
+
+    private static func serializeStructure(_ s: ItemStructureAnalysis) -> [String: Any] {
+        var dict: [String: Any] = [
+            "denominator_total_expense": s.denominatorTotalExpense,
+            "all_item_count": s.allItemCount,
+            "top3_paid_total": s.top3PaidTotal,
+            "top3_share_of_scoped_expense_percent": s.top3ShareOfScopedExpensePercent,
+            "remaining_line_count": s.remainingLineCount,
+            "remaining_items_count": s.remainingQuantityTotal,
+            "remaining_items_paid_total": s.remainingPaidTotal,
+            "excluded_ancillary_count": s.excludedAncillaryCount,
+            "excluded_ancillary_paid": s.excludedAncillaryPaid,
+            "has_mixed_currencies": s.hasMixedCurrencies,
+            "currencies": s.currencies,
+            "coverage": serializeCoverage(s.coverage),
+            "top_items": s.topItems.map { item -> [String: Any] in
+                [
+                    "name": item.displayTitle,
+                    "total_paid": item.totalPaid,
+                    "purchase_count": item.purchaseCount,
+                    "purchase_day_count": item.purchaseDayCount,
+                    "total_quantity": item.totalQuantity,
+                    "share_of_scoped_expense_percent": item.shareOfScopedExpensePercent,
+                    "share_of_itemized_paid_percent": item.shareOfItemizedPaidPercent,
+                    "has_unallocated_refund": item.hasUnallocatedRefund,
+                ]
+            },
+        ]
+        if !s.periodComparison.isEmpty {
+            dict["period_comparison"] = s.periodComparison.prefix(15).map { entry -> [String: Any] in
+                var eDict: [String: Any] = [
+                    "name": entry.displayTitle,
+                    "current_paid": entry.currentPaid,
+                    "previous_paid": entry.previousPaid,
+                    "amount_delta": entry.amountDelta,
+                    "current_frequency": entry.currentFrequency,
+                    "previous_frequency": entry.previousFrequency,
+                    "frequency_delta": entry.frequencyDelta,
+                    "current_quantity": entry.currentQuantity,
+                    "previous_quantity": entry.previousQuantity,
+                    "quantity_delta": entry.quantityDelta,
+                    "driver_summary": entry.driverSummary,
+                ]
+                if let u = entry.standardUnit { eDict["standard_unit"] = u }
+                if let cu = entry.currentAvgUnitPrice { eDict["current_avg_unit_price"] = cu }
+                if let pu = entry.previousAvgUnitPrice { eDict["previous_avg_unit_price"] = pu }
+                if let du = entry.unitPriceDelta { eDict["unit_price_delta"] = du }
+                return eDict
+            }
+            dict["more_frequent_items"] = s.moreFrequentItems.prefix(10).map { entry -> [String: Any] in
+                [
+                    "name": entry.displayTitle,
+                    "previous_frequency": entry.previousFrequency,
+                    "current_frequency": entry.currentFrequency,
+                    "frequency_delta": entry.frequencyDelta,
+                    "quantity_delta": entry.quantityDelta,
+                    "amount_delta": entry.amountDelta,
+                    "driver_summary": entry.driverSummary,
+                ]
+            }
+        }
+        return dict
+    }
+
+    private static func serializeReplenishment(_ r: ReplenishmentSuggestion) -> [String: Any] {
+        var dict: [String: Any] = [
+            "keyword": r.keyword,
+            "can_suggest_default_date": r.canSuggestDefaultDate,
+            "sample_day_count": r.sampleDayCount,
+            "sample_purchase_count": r.samplePurchaseCount,
+            "is_high_volatility": r.isHighVolatility,
+            "is_possible_stockpiling": r.isPossibleStockpiling,
+            "has_historical_stockpiling_interval": r.hasHistoricalStockpilingInterval,
+            "is_overdue_window": r.isOverdueWindow,
+            "overdue_days": r.overdueDays,
+            "uncertainty_reasons": r.uncertaintyReasons,
+            "cannot_assert_inventory": r.cannotAssertInventory,
+            "requires_user_confirmation": r.requiresUserConfirmation,
+            "reminder_created": r.reminderCreated,
+            "summary_note": r.summaryNote,
+        ]
+        if let med = r.basisMedianIntervalDays { dict["basis_median_interval_days"] = med }
+        if let adj = r.adjustedMedianIntervalDays { dict["adjusted_median_interval_days"] = adj }
+        if let exp = r.estimatedExpectedDate { dict["estimated_expected_date"] = Self.fullDateFormatter.string(from: exp) }
+        if let last = r.lastPurchasedAt { dict["last_purchased_at"] = Self.fullDateFormatter.string(from: last) }
+        if let sug = r.suggestedRestockDate { dict["suggested_restock_date"] = Self.fullDateFormatter.string(from: sug) }
+        if let ws = r.windowStartDate { dict["window_start_date"] = Self.fullDateFormatter.string(from: ws) }
+        if let we = r.windowEndDate { dict["window_end_date"] = Self.fullDateFormatter.string(from: we) }
         return dict
     }
 
@@ -2093,6 +3359,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             actionReceipt: output.actionReceipt,
             dangerConfirm: output.dangerConfirm,
             deepAnalysisRequest: output.deepAnalysisRequest,
+            receiptContextUpdate: output.receiptContextUpdate,
             stepDetail: detail,
             dataSource: dataSource,
             recalledMemories: output.recalledMemories,

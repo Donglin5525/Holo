@@ -10,13 +10,13 @@ const PROMPT_VERSIONS = {
   deep_report_writer: 5,            // v5: 百分比/差额统一一位小数（11-21 东林实报模型自写 4 位小数）
   deep_report_checker: 4,
   system_prompt: 6,                 // v6: 明确近14天数据边界、严禁编造历史月份数字与猜测话术、禁多余emoji；v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
-  chat_agent: 10,                   // v10: 扩展至 6 原子工具，覆盖任务强提醒/时间块/子任务/财务转账退款对账订阅/习惯目标全生命周期/专注/记忆治理/事情；v9: 配合客户端「先文字后卡片」统一排版
+  chat_agent: 13,                   // v13: 补齐单票锁定(transaction_id/receipt_scope)与歧义先选不合并、追问沿用商品/单票上下文、频率/比价/补货默认近90天、严格两轮补货强绑定确认门控；v12: 补齐购物小账 12 项对抗审查增强；v11: 接入购物小账；v10: 扩展至 6 原子工具
   intent_recognition: 38,           // v38: 纪念日农历日期原样透传（客户端换算，不经模型）；v37: 新客户端协商数量原文契约
   memory_insight_generation: 12,    // v12（2026-12-22 独立复审 P1-2）：健康汇总改为 overview + moduleHint=health，双端统一；v11: 健康域入回顾（health 卡片类型+健康语义口径）；v10: 按日/周/月/季扩大内容深度
   replay_digest_consolidation: 1,   // v1: 周期回放历史归纳器，每次回放后把本期并入累计摘要
   analysis_prompt: 6,               // v6: 阅读契约放开竖线表格（≤4 列）；v5: 温档（洞察方法论+few-shot），删重复边界块与输出格式段由 Preamble/契约接管
   annual_review: 2,
-  thought_voice_summary: 6,                 // v6: Typeless 级精修（去口癖/口误自纠正/语境同音纠错/枚举分段/可选上下文）
+  thought_voice_summary: 7,                 // v7: 彻底清除中文高频口癖/无语义过渡词/句尾虚词与冗余口语结构
   flexible_query_planner: 4,
   finance_action_parser: 1,
   task_action_parser: 1,

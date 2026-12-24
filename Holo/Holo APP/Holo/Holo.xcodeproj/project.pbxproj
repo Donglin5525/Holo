@@ -248,6 +248,7 @@
 		8ED2CE35A1B2F530A03B4DCC /* HealthDashboardStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 056D32940E925DC7DF7AE631 /* HealthDashboardStateTests.swift */; };
 		9053444F99F5887B91A43895 /* ChatMessageViewDataAgentResultTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF4F11F07B969D93AD7AFBF2 /* ChatMessageViewDataAgentResultTests.swift */; };
 		90919098EF7B768DE1D0618D /* Services/AI/Agent/HoloCloudAnalysisStageTraceContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F6D9003868F4AACCF6FF5AD /* Services/AI/Agent/HoloCloudAnalysisStageTraceContractTests.swift */; };
+		91610FA27814432438CFEF4C /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B50F4469E000B32C13CE63 /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift */; };
 		925F1C2352E45DD3953016C6 /* CoreDataStack+GoalWorkshopEntities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42EE489EB77B1A41A2DFFB4E /* CoreDataStack+GoalWorkshopEntities.swift */; };
 		93C27F1D375A3F57C2FEBE4B /* MemoryInsightContextBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7B67CA9B85AF3DBA246CB53 /* MemoryInsightContextBuilderTests.swift */; };
 		94BEF2F6CBCDCCF52A110251 /* ScheduleSyncPlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 177B647718EA3134C39D209C /* ScheduleSyncPlannerTests.swift */; };
@@ -865,6 +866,7 @@
 		622BFBA66EE5B9248A677503 /* CoreDataTestSupport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CoreDataTestSupport.swift; sourceTree = "<group>"; };
 		623C37A4887E186F64479565 /* HoloMemorySettingsStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemorySettingsStandaloneTests.swift; sourceTree = "<group>"; };
 		6478F0E58D7A7748AA069782 /* Models/MemoryInsightGeneratingSweepTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/MemoryInsightGeneratingSweepTests.swift; sourceTree = "<group>"; };
+		64B50F4469E000B32C13CE63 /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift; sourceTree = "<group>"; };
 		64F94EB2952B0CCA36C6B378 /* Models/FinanceAnalysisNavigationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/FinanceAnalysisNavigationTests.swift; sourceTree = "<group>"; };
 		668C23F8A267CEAEB3CC2B06 /* HoloMemoryDecisionContractStandaloneTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryDecisionContractStandaloneTests.swift; sourceTree = "<group>"; };
 		68214315F521E781D7589B6E /* Services/Focus/FocusStatsCalculatorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/Focus/FocusStatsCalculatorTests.swift; sourceTree = "<group>"; };
@@ -1960,6 +1962,11 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				288E42AFA2CEA999A738764A /* Models/HealthSleepScoreTests.swift */,
+				64B50F4469E000B32C13CE63 /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift */,
+				8183247C5FA9C2AC92BA8261 /* Services/AI/ChatInterruptionReasonTests.swift */,
+				34C85519DACFAA30C6B64AF2 /* Services/AI/CategoryInductionSchedulerTests.swift */,
+				509C0124159095EBE0781A2D /* Services/Auth/AppleCredentialRevocationTests.swift */,
 				D11879EA717F38D582423A01 /* TaskReminderDateSyncTests.swift */,
 				45DEDB51DA7C41E2B1D9FC0B /* Components/HoloStatusSignalTests.swift */,
 				AA4F88AA118DEBA82B77623A /* Services/AI/HoloAIModuleSettingsTests.swift */,
@@ -2681,6 +2688,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CE389B1D059260C6D865F866 /* Models/HealthSleepScoreTests.swift in Sources */,
+				91610FA27814432438CFEF4C /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift in Sources */,
+				2A0C2C7FB26898DBC2104662 /* Services/AI/ChatInterruptionReasonTests.swift in Sources */,
+				63DA7DEAB4DDA2F3EE061ECC /* Services/AI/CategoryInductionSchedulerTests.swift in Sources */,
+				756D87EA40A047151EAA252D /* Services/Auth/AppleCredentialRevocationTests.swift in Sources */,
 				8009B892B812A730EFFF7E78 /* TaskReminderDateSyncTests.swift in Sources */,
 				2B292125292A6B88E5DE278E /* Components/HoloStatusSignalTests.swift in Sources */,
 				4C48AF6E5416E8B286F110B9 /* Services/AI/HoloAIModuleSettingsTests.swift in Sources */,

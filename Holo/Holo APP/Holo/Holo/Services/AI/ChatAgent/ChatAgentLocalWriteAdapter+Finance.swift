@@ -44,8 +44,76 @@ extension ChatAgentLocalWriteAdapter {
             return handleManageAccount(args: args)
         case "manage_category":
             return await handleManageCategory(args: args)
+        case "manage_receipt_ai_preferences":
+            return handleManageReceiptAIPreferences(args: args)
         default:
             return errorOutput(action: action, message: "不支持的财务操作类型：\(action)")
+        }
+    }
+
+    /// 购物小账 AI 偏好管理：保存/移除用户确认商品别名，以及单张敏感小票「不参与 AI 分析」开关
+    @MainActor
+    static func handleManageReceiptAIPreferences(
+        args: [String: Any],
+        store: ReceiptAIUserPreferenceStore? = nil
+    ) -> ChatAgentToolExecutionOutput {
+        let prefStore = store ?? ReceiptAIUserPreferenceStore.shared
+        let sub = ((args["sub_action"] as? String) ?? "").lowercased()
+        switch sub {
+        case "save_alias":
+            let src = ((args["alias_source"] as? String) ?? (args["name"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let target = ((args["alias_target"] as? String) ?? (args["new_name"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !src.isEmpty, !target.isEmpty else {
+                return needsClarification(action: "manage_receipt_ai_preferences", message: "请说明要归并的原商品名和标准商品名。")
+            }
+            guard prefStore.saveAlias(from: src, to: target, source: .chatAI) else {
+                return errorOutput(action: "manage_receipt_ai_preferences", message: "这两个商品名相同或无效，无需保存别名。")
+            }
+            return applied(
+                action: "manage_receipt_ai_preferences",
+                summary: "已记住「\(src)」和「\(target)」是同一款商品，后续对比和统计会自动合并。",
+                extra: [
+                    "sub_action": sub,
+                    "alias_source": src,
+                    "alias_target": target,
+                ]
+            )
+        case "remove_alias":
+            let src = ((args["alias_source"] as? String) ?? (args["name"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !src.isEmpty else {
+                return needsClarification(action: "manage_receipt_ai_preferences", message: "请说明要取消归并的商品别名。")
+            }
+            guard prefStore.removeAlias(for: src) else {
+                return notFound(action: "manage_receipt_ai_preferences", message: "未找到「\(src)」的已保存商品别名。")
+            }
+            return applied(
+                action: "manage_receipt_ai_preferences",
+                summary: "已移除「\(src)」的商品别名归并。",
+                extra: ["sub_action": sub, "alias_source": src]
+            )
+        case "exclude_receipt", "include_receipt":
+            let exclude = (sub == "exclude_receipt")
+            let rawId = ((args["transaction_id"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let txId = UUID(uuidString: rawId) else {
+                return needsClarification(action: "manage_receipt_ai_preferences", message: "请提供要调整隐私设置的小票账单编号。")
+            }
+            prefStore.setExcluded(exclude, for: txId)
+            return applied(
+                action: "manage_receipt_ai_preferences",
+                summary: exclude
+                    ? "已将该小票明细设为不参与 AI 分析（主账单金额仍正常计入总支出）。"
+                    : "已恢复该小票明细参与 AI 分析。",
+                extra: [
+                    "sub_action": sub,
+                    "transaction_id": txId.uuidString,
+                    "excluded": exclude,
+                ]
+            )
+        default:
+            return errorOutput(action: "manage_receipt_ai_preferences", message: "不支持的购物小账 AI 偏好子动作：\(sub)")
         }
     }
 

@@ -34,6 +34,12 @@ enum ReceiptLineItemAttachmentService {
         }
     }
 
+    static func acceptsDetail(_ detail: HoloVisionReceiptDetail) -> Bool {
+        if detail.items.count >= 2 { return true }
+        guard detail.items.count == 1, let only = detail.items.first else { return false }
+        return (only.standardAmount ?? 0) > 0 && only.standardUnit != nil
+    }
+
     /// 无侵入挂载：将识图返回的购物小账明细对齐用户现有分类后落库。
     /// 失败仅记录日志，绝不影响主账单已成功的入账结果。
     @discardableResult
@@ -46,7 +52,7 @@ enum ReceiptLineItemAttachmentService {
         financeRepository: FinanceRepository? = nil,
         postNotification: Bool = true
     ) -> TransactionLineItemSummary? {
-        guard detail.items.count >= 2 else { return nil }
+        guard acceptsDetail(detail) else { return nil }
         let repo = repository ?? .shared
         let finRepo = financeRepository ?? .shared
 
@@ -168,7 +174,7 @@ enum ReceiptLineItemAttachmentService {
             extractedDetail = outcome.understanding.transactions.first(where: { $0.receiptDetail != nil })?.receiptDetail
         }
 
-        guard let detail = extractedDetail, detail.items.count >= 2 else {
+        guard let detail = extractedDetail, acceptsDetail(detail) else {
             throw AttachError.noLineItemsDetected(nil)
         }
         guard let summary = persistVisionDetail(
