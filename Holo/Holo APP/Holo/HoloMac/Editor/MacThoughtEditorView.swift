@@ -21,6 +21,7 @@
 //
 
 import SwiftUI
+import AppKit
 import CoreData
 import os.log
 import UniformTypeIdentifiers
@@ -173,10 +174,11 @@ struct MacThoughtEditorView: View {
     @State private var isUploadingPendingImages = false
     @State private var editingAttachments: [ThoughtAttachmentGridItem] = []
     @State private var showImagePicker = false
-    // 语音输入（与 iOS ThoughtEditorView 同一套 VoiceInputSheet 与智能总结开关）
+    // 语音输入（与 iOS ThoughtEditorView 同一套直出语音与原文对照机制）
     @State private var showVoiceInput = false
     @State private var pendingVoiceTranscriptToInsert: VoiceTranscriptSubmission? = nil
-    @AppStorage("com.holo.thought.voice.smartSummary.enabled") private var smartSummaryEnabled: Bool = true
+    @State private var voiceNoticeMode: ThoughtVoiceNoticeMode? = nil
+    @State private var voiceRetryTask: Task<Void, Never>? = nil
     @State private var showAttachmentGallery = false
     @State private var galleryStartIndex = 0
 
@@ -355,6 +357,7 @@ struct MacThoughtEditorView: View {
                     editorNodes = newNodes
                     editorNodesLoaded = true
                 },
+                onVoiceNoticeChange: { voiceNoticeMode = $0 },
                 onSuggestionCommand: handleSuggestionKeyboardCommand,
                 suggestionKeyboardEnabled: triggerContext != nil,
                 suggestionKeyboardHasItems: !suggestionViewModel.visibleItems.isEmpty,
@@ -382,6 +385,20 @@ struct MacThoughtEditorView: View {
                 attachmentStrip
                     .padding(.horizontal, 14)
                     .padding(.bottom, 8)
+            }
+
+            if let voiceNoticeMode {
+                ThoughtVoiceInsertionNotice(
+                    mode: voiceNoticeMode,
+                    onSwap: { pendingEditorAction = .swapVoiceTranscript },
+                    onCopy: { text in copyVoiceAlternate(text) },
+                    onRetrySummary: { retryVoiceSummary() },
+                    onDismiss: {
+                        voiceRetryTask?.cancel()
+                        voiceRetryTask = nil
+                        pendingEditorAction = .dismissVoiceReplacement
+                    }
+                )
             }
 
             if showFormatToolbar {
@@ -617,6 +634,7 @@ struct MacThoughtEditorView: View {
                             editorNodes = newNodes
                             editorNodesLoaded = true
                         },
+                        onVoiceNoticeChange: { voiceNoticeMode = $0 },
                         onSuggestionCommand: handleSuggestionKeyboardCommand,
                         suggestionKeyboardEnabled: triggerContext != nil,
                         suggestionKeyboardHasItems: !suggestionViewModel.visibleItems.isEmpty,
@@ -651,6 +669,20 @@ struct MacThoughtEditorView: View {
                 }
                 if selectedStyle != .plain {
                     ThoughtPaperFooter(style: selectedStyle)
+                }
+                if let voiceNoticeMode {
+                    ThoughtVoiceInsertionNotice(
+                        mode: voiceNoticeMode,
+                        onSwap: { pendingEditorAction = .swapVoiceTranscript },
+                        onCopy: { text in copyVoiceAlternate(text) },
+                        onRetrySummary: { retryVoiceSummary() },
+                        onDismiss: {
+                            voiceRetryTask?.cancel()
+                            voiceRetryTask = nil
+                            pendingEditorAction = .dismissVoiceReplacement
+                        }
+                    )
+                    .padding(.top, 8)
                 }
             }
             .padding(.horizontal, selectedStyle == .plain ? 32 : selectedStyle.textInset)
@@ -1364,6 +1396,9 @@ struct MacThoughtEditorView: View {
             initialRichJSON = draft.richContentJSON
         }
         editorNodesLoaded = false
+        voiceRetryTask?.cancel()
+        voiceRetryTask = nil
+        voiceNoticeMode = nil
         editorReloadToken += 1
         // 旧记录由当前会话接管身份（staged 图片保留给新记录引用）
         let oldSessionId = draft.sessionId
@@ -2213,24 +2248,29 @@ private extension MacThoughtEditorView {
         )
     }
 
-    /// 与 iOS ThoughtEditorView 同口径：开启智能总结且想法未被排除出 AI 时走总结审阅，否则直接插入原文
+    /// 与 iOS ThoughtEditorView 同口径：直出正文不弹中间确认页，底部保留可展开原文对照条
     @ViewBuilder
     var voiceInputSheet: some View {
         let aiExcluded = currentThoughtObject.map { ThoughtAIAudience.isExcluded($0) } ?? false
-        if smartSummaryEnabled && !aiExcluded {
+        let contextHint = currentVoiceContextHint
+        // 常规想法默认全开自动精修；仅被排除出 AI 的想法直出原文。
+        if !aiExcluded {
             VoiceInputSheet(
                 thoughtReview: true,
+                autoSubmitOnComplete: true,
                 speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
-                postProcessor: ThoughtVoiceSummaryProcessor()
+                postProcessor: ThoughtVoiceSummaryProcessor(contextHint: contextHint),
+                contextHint: contextHint
             ) { draft in
                 pendingVoiceTranscriptToInsert = draft
                 showVoiceInput = false
             }
         } else {
             VoiceInputSheet(
+                thoughtReview: true,
+                autoSubmitOnComplete: true,
                 speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
-                readySubtitle: String(localized: "确认后插入到想法内容"),
-                submitButtonTitle: String(localized: "插入"),
+                contextHint: contextHint,
                 transcriptFormatter: { transcript in
                     ThoughtVoiceTranscriptInsertion.makeInsertionText(
                         transcript: transcript,
@@ -2238,9 +2278,53 @@ private extension MacThoughtEditorView {
                         selectedRange: NSRange(location: content.count, length: 0)
                     )
                 }
-            ) { transcript in
-                pendingVoiceTranscriptToInsert = VoiceTranscriptSubmission(text: transcript, originalToRestore: nil)
+            ) { draft in
+                pendingVoiceTranscriptToInsert = draft
                 showVoiceInput = false
+            }
+        }
+    }
+
+    private var currentVoiceContextHint: String? {
+        ThoughtVoiceContextBuilder.build(
+            currentContent: content,
+            tags: thoughtRepository.fetchUserRecognizedTagNames(limit: 15)
+        )
+    }
+
+    private func copyVoiceAlternate(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        let message: String
+        if case .restored = voiceNoticeMode {
+            message = String(localized: "已复制整理稿")
+        } else {
+            message = String(localized: "已复制转写原文")
+        }
+        showStatus(message, isError: false)
+    }
+
+    private func retryVoiceSummary() {
+        guard case .summaryFailed(let originalText, false) = voiceNoticeMode else { return }
+        voiceNoticeMode = .summaryFailed(originalText: originalText, isRetrying: true)
+        let contextHint = currentVoiceContextHint
+        voiceRetryTask?.cancel()
+        voiceRetryTask = Task { @MainActor in
+            do {
+                let processor = ThoughtVoiceSummaryProcessor(contextHint: contextHint)
+                let polished = try await processor.process(originalText)
+                guard !Task.isCancelled else { return }
+                let formatted = ThoughtVoiceTranscriptInsertion.makeInsertionText(
+                    transcript: polished,
+                    currentContent: content,
+                    selectedRange: NSRange(location: content.count, length: 0)
+                )
+                pendingEditorAction = .replaceVoiceTranscriptWithPolished(formatted)
+            } catch {
+                guard !Task.isCancelled else { return }
+                voiceNoticeMode = .summaryFailed(originalText: originalText, isRetrying: false)
+                showStatus(String(localized: "整理仍未完成，原文已保留"), isError: true)
             }
         }
     }

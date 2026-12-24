@@ -96,7 +96,8 @@ struct ThoughtEditorView: View {
     @State private var showVoiceInput: Bool = false
     @State private var pendingEditorAction: MarkdownEditorAction? = nil
     @State private var pendingVoiceTranscriptToInsert: VoiceTranscriptSubmission?
-    @State private var voiceInsertionStatus: ThoughtVoiceInsertionStatus?
+    @State private var voiceNoticeMode: ThoughtVoiceNoticeMode?
+    @State private var voiceRetryTask: Task<Void, Never>?
     // 先用短内容的舒适起步高度，避免编辑器等待第一次布局回调时先闪出大块空白。
     @State private var editorHeight: CGFloat = 240
     @State private var typingFormatState: TypingFormatState = TypingFormatState()
@@ -108,7 +109,7 @@ struct ThoughtEditorView: View {
     @State private var keyboardOverlapHeight: CGFloat = 0
     /// 工具栏色板显隐；光标活动或候选面板触发时自动关闭
     @State private var showsColorPalette: Bool = false
-    @AppStorage("com.holo.thought.voice.smartSummary.enabled") private var smartSummaryEnabled: Bool = true
+    /// 当前想法是否被排除出 AI（仅排除时不挂载口述精修；常规想法默认全开）
     /// 当前想法命中「不参与 AI」标签（口径二：所有 AI 功能一刀切停用；想用先关标签排除）
     @State private var aiExcluded: Bool = false
 
@@ -523,24 +524,28 @@ struct ThoughtEditorView: View {
             )
         }
         .sheet(isPresented: $showVoiceInput, onDismiss: insertPendingVoiceTranscript) {
-            // 排除想法不挂智能总结处理器：语音输入照常，只是不把内容交给 AI 整理
-            if smartSummaryEnabled && !aiExcluded {
+            let contextHint = currentVoiceContextHint
+            // 常规想法默认全开自动精修（不再受历史隐藏开关残留影响）；仅被排除出 AI 的想法直出原文。
+            if !aiExcluded {
                 VoiceInputSheet(
                     thoughtReview: true,
+                    autoSubmitOnComplete: true,
                     speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
-                    postProcessor: ThoughtVoiceSummaryProcessor()
+                    postProcessor: ThoughtVoiceSummaryProcessor(contextHint: contextHint),
+                    contextHint: contextHint
                 ) { draft in
                     pendingVoiceTranscriptToInsert = draft
                     showVoiceInput = false
                 }
             } else {
                 VoiceInputSheet(
+                    thoughtReview: true,
+                    autoSubmitOnComplete: true,
                     speechProvider: SpeechRecognitionProviderFactory.makeConfiguredProvider(source: .thought),
-                    readySubtitle: String(localized: "确认后插入到想法内容"),
-                    submitButtonTitle: String(localized: "插入"),
+                    contextHint: contextHint,
                     transcriptFormatter: formatThoughtVoiceTranscript
-                ) { transcript in
-                    pendingVoiceTranscriptToInsert = VoiceTranscriptSubmission(text: transcript, originalToRestore: nil)
+                ) { draft in
+                    pendingVoiceTranscriptToInsert = draft
                     showVoiceInput = false
                 }
             }
@@ -1230,7 +1235,9 @@ struct ThoughtEditorView: View {
             initialRichJSON = draft.richContentJSON
         }
         saveCoordinator.editorNodesLoaded = false
-        voiceInsertionStatus = nil
+        voiceRetryTask?.cancel()
+        voiceRetryTask = nil
+        voiceNoticeMode = nil
         editorReloadToken += 1
         // 旧记录由当前会话接管身份：清旧记录文件（staged 文件保留给新记录引用）
         let oldSessionId = draft.sessionId
@@ -1468,7 +1475,7 @@ struct ThoughtEditorView: View {
                         saveCoordinator.editorNodes = newNodes
                         saveCoordinator.editorNodesLoaded = true
                     },
-                    onVoiceInsertionChange: { voiceInsertionStatus = $0 },
+                    onVoiceNoticeChange: { voiceNoticeMode = $0 },
                     onConvertToTask: { startTaskExtraction() },
                     onConvertSelection: { selectedText, selectedRange in
                         startTaskExtraction(selectedText: selectedText, selectedRange: selectedRange)
@@ -1518,11 +1525,17 @@ struct ThoughtEditorView: View {
                 .padding(.horizontal, ThoughtLayout.contentInset)
             }
 
-            if let voiceInsertionStatus {
+            if let voiceNoticeMode {
                 ThoughtVoiceInsertionNotice(
-                    status: voiceInsertionStatus,
+                    mode: voiceNoticeMode,
                     onSwap: { pendingEditorAction = .swapVoiceTranscript },
-                    onDismiss: { pendingEditorAction = .dismissVoiceReplacement }
+                    onCopy: { text in copyVoiceAlternate(text) },
+                    onRetrySummary: { retryVoiceSummary() },
+                    onDismiss: {
+                        voiceRetryTask?.cancel()
+                        voiceRetryTask = nil
+                        pendingEditorAction = .dismissVoiceReplacement
+                    }
                 )
             }
 
@@ -1564,7 +1577,6 @@ struct ThoughtEditorView: View {
                     // onDisappear 只作最终保险，不再承担唯一成功保存路径。
                     finishEditing()
                 },
-                smartSummaryEnabled: $smartSummaryEnabled,
                 formatState: typingFormatState,
                 showsColorPalette: $showsColorPalette
             )
@@ -2765,6 +2777,45 @@ struct ThoughtEditorView: View {
             refreshEditingAttachments()
         } catch {
             ThoughtLog.error("删除附件失败", error.localizedDescription)
+        }
+    }
+
+    private var currentVoiceContextHint: String? {
+        ThoughtVoiceContextBuilder.build(
+            currentContent: content,
+            tags: thoughtRepository.fetchUserRecognizedTagNames(limit: 15)
+        )
+    }
+
+    private func copyVoiceAlternate(_ text: String) {
+        UIPasteboard.general.string = text
+        HapticManager.light()
+        let message: String
+        if case .restored = voiceNoticeMode {
+            message = String(localized: "已复制整理稿")
+        } else {
+            message = String(localized: "已复制转写原文")
+        }
+        HoloToastCenter.shared.show(message, type: .success)
+    }
+
+    private func retryVoiceSummary() {
+        guard case .summaryFailed(let originalText, false) = voiceNoticeMode else { return }
+        voiceNoticeMode = .summaryFailed(originalText: originalText, isRetrying: true)
+        let contextHint = currentVoiceContextHint
+        voiceRetryTask?.cancel()
+        voiceRetryTask = Task { @MainActor in
+            do {
+                let processor = ThoughtVoiceSummaryProcessor(contextHint: contextHint)
+                let polished = try await processor.process(originalText)
+                guard !Task.isCancelled else { return }
+                let formatted = formatThoughtVoiceTranscript(polished)
+                pendingEditorAction = .replaceVoiceTranscriptWithPolished(formatted)
+            } catch {
+                guard !Task.isCancelled else { return }
+                voiceNoticeMode = .summaryFailed(originalText: originalText, isRetrying: false)
+                HoloToastCenter.shared.show(String(localized: "整理仍未完成，原文已保留"), type: .info)
+            }
         }
     }
 

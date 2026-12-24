@@ -59,6 +59,7 @@ enum MarkdownEditorAction: Equatable {
     case insertText(String)
     case insertVoiceTranscript(VoiceTranscriptSubmission)
     case swapVoiceTranscript
+    case replaceVoiceTranscriptWithPolished(String)
     case dismissVoiceReplacement
     /// 工具栏 #/@ 按钮：原文插入触发字符并进入搜索态
     case insertTriggerCharacter(String)
@@ -173,7 +174,7 @@ struct MarkdownTextView: UIViewRepresentable {
     var placeholder: String? = nil
     /// 节点模型变化回调（保存时取 richContentJSON 用）
     var onNodesChange: (([HoloContentNode]) -> Void)? = nil
-    var onVoiceInsertionChange: ((ThoughtVoiceInsertionStatus?) -> Void)? = nil
+    var onVoiceNoticeChange: ((ThoughtVoiceNoticeMode?) -> Void)? = nil
     /// 键盘工具栏「转为任务」回调：整篇转化入口
     var onConvertToTask: (() -> Void)? = nil
     /// 选区菜单「转为任务」回调：同时传出选中的纯文本和真实 UTF-16 选区
@@ -321,7 +322,7 @@ struct MarkdownTextView: UIViewRepresentable {
         context.coordinator.lastAppliedSizeCategory = sizeCategory
         context.coordinator.nodes = initialNodes
         context.coordinator.onNodesChange = onNodesChange
-        context.coordinator.onVoiceInsertionChange = onVoiceInsertionChange
+        context.coordinator.onVoiceNoticeChange = onVoiceNoticeChange
         context.coordinator.onConvertSelection = onConvertSelection
         context.coordinator.onConvertToTask = onConvertToTask
         context.coordinator.onSuggestionCommand = onSuggestionCommand
@@ -600,9 +601,14 @@ struct MarkdownTextView: UIViewRepresentable {
         var onHeightChange: ((CGFloat) -> Void)?
         var onFormatStateChange: ((TypingFormatState) -> Void)?
         var onNodesChange: (([HoloContentNode]) -> Void)?
-        var onVoiceInsertionChange: ((ThoughtVoiceInsertionStatus?) -> Void)?
+        var onVoiceNoticeChange: ((ThoughtVoiceNoticeMode?) -> Void)?
         private var voiceReplacement: ThoughtVoiceReplacement?
         private var voiceSegment: [HoloContentNode] = []
+        private var voiceFailedSource: String?
+        private var voiceFailedRange: NSRange?
+        private var voiceFailedExpectedDocument: String?
+        private var voiceFailedSegment: [HoloContentNode] = []
+        private var activeVoiceNotice: ThoughtVoiceNoticeMode?
         /// 光标 rect 变化回调（编辑器局部坐标系），父视图据此吸附候选浮层
         var onCaretRectChange: ((CGRect) -> Void)?
     /// 选区菜单「转为任务」回调
@@ -952,7 +958,7 @@ struct MarkdownTextView: UIViewRepresentable {
             }
 
             switch action {
-            case .insertVoiceTranscript, .swapVoiceTranscript, .dismissVoiceReplacement: break
+            case .insertVoiceTranscript, .swapVoiceTranscript, .replaceVoiceTranscriptWithPolished, .dismissVoiceReplacement: break
             default:
                 if !textView.isFirstResponder { textView.becomeFirstResponder() }
             }
@@ -991,8 +997,10 @@ struct MarkdownTextView: UIViewRepresentable {
                 insertVoiceTranscript(draft, on: textView)
             case .swapVoiceTranscript:
                 swapVoiceTranscript(on: textView)
+            case .replaceVoiceTranscriptWithPolished(let polished):
+                replaceVoiceTranscriptWithPolished(polished, on: textView)
             case .dismissVoiceReplacement:
-                updateVoiceReplacement(nil, in: textView.attributedText)
+                clearVoiceTracking(notify: true)
             case .insertTriggerCharacter(let character):
                 insertTriggerCharacter(character, on: textView)
             case .insertTagToken(let id, let displayPath):
@@ -1147,9 +1155,7 @@ struct MarkdownTextView: UIViewRepresentable {
         }
 
         private func syncMarkdown(from textView: UITextView) {
-            if let receipt = voiceReplacement, !matchesVoiceSegment(receipt, in: textView.attributedText) {
-                updateVoiceReplacement(nil, in: textView.attributedText)
-            }
+            markVoiceNoticeReadOnlyIfEdited(in: textView.attributedText)
             let serializedNodes = MarkdownTextView.serializeNodes(from: textView.attributedText)
             let nodesChanged = serializedNodes != nodes
             nodes = serializedNodes
@@ -2545,29 +2551,98 @@ struct MarkdownTextView: UIViewRepresentable {
             let range = MarkdownTextView.clampedRange(textView.selectedRange, for: textView.attributedText.length)
             let insertion = makeTaskAwareReplacement(text, range: range, in: textView)
             replaceText(insertion, range: range, in: textView, actionName: String(localized: "插入语音文字"))
-            let receipt = draft.originalToRestore.map {
-                ThoughtVoiceReplacement(
+
+            let insertedRange = NSRange(location: range.location, length: insertion.length)
+            if let failedSource = draft.failedSummarySource, !failedSource.isEmpty {
+                voiceReplacement = nil
+                voiceSegment = []
+                voiceFailedSource = failedSource
+                voiceFailedRange = insertedRange
+                voiceFailedExpectedDocument = textView.attributedText.string
+                voiceFailedSegment = NSMaxRange(insertedRange) <= textView.attributedText.length
+                    ? MarkdownTextView.serializeNodes(from: textView.attributedText.attributedSubstring(from: insertedRange))
+                    : []
+                publishVoiceNotice(.summaryFailed(originalText: text, isRetrying: false))
+                return
+            }
+
+            voiceFailedSource = nil
+            voiceFailedRange = nil
+            voiceFailedExpectedDocument = nil
+            voiceFailedSegment = []
+            if let original = draft.originalToRestore, original != text {
+                let receipt = ThoughtVoiceReplacement(
                     expectedDocument: textView.attributedText.string,
-                    range: NSRange(location: range.location, length: insertion.length),
-                    alternate: $0,
+                    range: insertedRange,
+                    alternate: original,
                     status: .polished
                 )
+                updateVoiceReplacement(receipt, in: textView.attributedText)
+            } else {
+                clearVoiceTracking(notify: true)
             }
-            updateVoiceReplacement(receipt, in: textView.attributedText)
         }
 
         private func swapVoiceTranscript(on textView: UITextView) {
             guard let receipt = voiceReplacement,
                   matchesVoiceSegment(receipt, in: textView.attributedText),
                   let next = receipt.reversing(in: textView.attributedText.string) else {
-                updateVoiceReplacement(nil, in: textView.attributedText)
+                markVoiceNoticeReadOnlyIfEdited(in: textView.attributedText)
                 return
             }
             let attributes = textView.attributedText.attributes(at: receipt.range.location, effectiveRange: nil)
             let replacement = NSAttributedString(string: receipt.alternate, attributes: attributes)
-            let actionName = next.status == .restored ? String(localized: "换回原文") : String(localized: "撤销换回")
+            let actionName = next.status == .restored ? String(localized: "换回原文") : String(localized: "还原整理稿")
             replaceText(replacement, range: receipt.range, in: textView, actionName: actionName)
             updateVoiceReplacement(next, in: textView.attributedText)
+        }
+
+        private func replaceVoiceTranscriptWithPolished(_ polished: String, on textView: UITextView) {
+            let trimmedPolished = polished.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedPolished.isEmpty,
+                  let failedRange = voiceFailedRange,
+                  let expectedDoc = voiceFailedExpectedDocument else { return }
+
+            let originalDisplay: String
+            if case .summaryFailed(let originalText, _) = activeVoiceNotice {
+                originalDisplay = originalText
+            } else {
+                originalDisplay = voiceFailedSource ?? trimmedPolished
+            }
+
+            let canReplace = textView.attributedText.string.utf16.elementsEqual(expectedDoc.utf16)
+                && NSMaxRange(failedRange) <= textView.attributedText.length
+                && MarkdownTextView.serializeNodes(from: textView.attributedText.attributedSubstring(from: failedRange)) == voiceFailedSegment
+
+            voiceFailedSource = nil
+            voiceFailedRange = nil
+            voiceFailedExpectedDocument = nil
+            voiceFailedSegment = []
+
+            if trimmedPolished == originalDisplay {
+                clearVoiceTracking(notify: true)
+                return
+            }
+
+            if canReplace {
+                let attributes = failedRange.location < textView.attributedText.length
+                    ? textView.attributedText.attributes(at: failedRange.location, effectiveRange: nil)
+                    : MarkdownTextView.baseAttributes
+                let replacement = NSAttributedString(string: trimmedPolished, attributes: attributes)
+                replaceText(replacement, range: failedRange, in: textView, actionName: String(localized: "替换为整理稿"))
+                let receipt = ThoughtVoiceReplacement(
+                    expectedDocument: textView.attributedText.string,
+                    range: NSRange(location: failedRange.location, length: replacement.length),
+                    alternate: originalDisplay,
+                    status: .polished
+                )
+                updateVoiceReplacement(receipt, in: textView.attributedText)
+            } else {
+                // 正文已被手改：不覆盖用户文字，保留新生成的整理稿供展开查看与复制。
+                voiceReplacement = nil
+                voiceSegment = []
+                publishVoiceNotice(.restored(polishedText: trimmedPolished, canSwap: false))
+            }
         }
 
         private func matchesVoiceSegment(_ receipt: ThoughtVoiceReplacement, in document: NSAttributedString) -> Bool {
@@ -2576,15 +2651,46 @@ struct MarkdownTextView: UIViewRepresentable {
             return MarkdownTextView.serializeNodes(from: document.attributedSubstring(from: receipt.range)) == voiceSegment
         }
 
+        private func markVoiceNoticeReadOnlyIfEdited(in document: NSAttributedString) {
+            guard let receipt = voiceReplacement, !matchesVoiceSegment(receipt, in: document) else { return }
+            voiceReplacement = nil
+            voiceSegment = []
+            switch activeVoiceNotice {
+            case .polished(let originalText, true):
+                publishVoiceNotice(.polished(originalText: originalText, canSwap: false))
+            case .restored(let polishedText, true):
+                publishVoiceNotice(.restored(polishedText: polishedText, canSwap: false))
+            default:
+                break
+            }
+        }
+
         private func updateVoiceReplacement(_ receipt: ThoughtVoiceReplacement?, in document: NSAttributedString) {
-            let hadReplacement = voiceReplacement != nil
             voiceReplacement = receipt
             voiceSegment = receipt.map {
                 MarkdownTextView.serializeNodes(from: document.attributedSubstring(from: $0.range))
             } ?? []
-            if receipt != nil || hadReplacement {
-                onVoiceInsertionChange?(receipt?.status)
+            publishVoiceNotice(receipt?.noticeMode)
+        }
+
+        private func clearVoiceTracking(notify: Bool) {
+            let hadNotice = activeVoiceNotice != nil || voiceReplacement != nil || voiceFailedSource != nil
+            voiceReplacement = nil
+            voiceSegment = []
+            voiceFailedSource = nil
+            voiceFailedRange = nil
+            voiceFailedExpectedDocument = nil
+            voiceFailedSegment = []
+            activeVoiceNotice = nil
+            if notify && hadNotice {
+                onVoiceNoticeChange?(nil)
             }
+        }
+
+        private func publishVoiceNotice(_ mode: ThoughtVoiceNoticeMode?) {
+            guard activeVoiceNotice != mode else { return }
+            activeVoiceNotice = mode
+            onVoiceNoticeChange?(mode)
         }
 
         private func replaceText(_ replacement: NSAttributedString, range: NSRange, in textView: UITextView, actionName: String) {

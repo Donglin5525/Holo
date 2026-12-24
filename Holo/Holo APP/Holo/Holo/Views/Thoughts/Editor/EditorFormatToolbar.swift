@@ -34,8 +34,6 @@ struct EditorFormatToolbar: View {
     var onVoiceInput: () -> Void
     /// 「完成」：保存并收起编辑器
     var onDone: () -> Void
-    /// 智能总结开关（长按语音按钮切换；绑定 AppStorage）
-    @Binding var smartSummaryEnabled: Bool
     /// 光标处格式状态（B/样式入口高亮、颜色指示点）
     var formatState: TypingFormatState
     /// 色板显隐（由宿主管理：光标活动/触发候选时关闭）
@@ -218,7 +216,7 @@ struct EditorFormatToolbar: View {
     }
 
     /// 语音输入：次级灰图标（品牌橙只留给完成键），紧邻发送胶囊。
-    /// 智能总结开关收进长按菜单——低频偏好设置不占工具栏宽度。
+    /// 口述整理在未排除出 AI 的想法中默认全开，插入后底部提示条提供查看/换回原文。
     private func voiceButton(tapWidth: CGFloat) -> some View {
         Button {
             onVoiceInput()
@@ -228,18 +226,7 @@ struct EditorFormatToolbar: View {
                 .foregroundColor(.holoTextSecondary)
                 .frame(width: tapWidth, height: 44)
         }
-        .contextMenu {
-            Button {
-                smartSummaryEnabled.toggle()
-            } label: {
-                Label(
-                    smartSummaryEnabled ? String(localized: "关闭口述整理") : String(localized: "开启口述整理"),
-                    systemImage: smartSummaryEnabled ? "smallcircle.filled.circle" : "sparkle"
-                )
-            }
-        }
         .accessibilityLabel(String(localized: "语音输入"))
-        .accessibilityHint(String(localized: "长按可切换口述整理"))
     }
 
     /// 完成键：统一为 ✔（完成并保存），不再使用纸飞机避免误解为发送给他人或 AI。

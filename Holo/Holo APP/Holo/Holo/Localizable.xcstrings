@@ -32538,6 +32538,22 @@
         }
       }
     },
+    "口述整理未完成，已填入原文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't polish dictation; original inserted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "口述整理未完成，已填入原文"
+          }
+        }
+      }
+    },
     "口述整理结果未完整返回" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -37139,6 +37155,22 @@
         }
       }
     },
+    "复制原文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy original"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制原文"
+          }
+        }
+      }
+    },
     "复制失败，请稍后重试" : {
       "localizations" : {
         "en" : {
@@ -37175,6 +37207,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copy Report"
+          }
+        }
+      }
+    },
+    "复制整理稿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy polished"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制整理稿"
           }
         }
       }
@@ -42790,6 +42838,38 @@
         }
       }
     },
+    "已复制整理稿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied polished draft"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制整理稿"
+          }
+        }
+      }
+    },
+    "已复制转写原文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied original transcript"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制转写原文"
+          }
+        }
+      }
+    },
     "已存入想法" : {
       "localizations" : {
         "en" : {
@@ -43785,6 +43865,22 @@
         }
       }
     },
+    "已换回原文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original restored"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已换回原文"
+          }
+        }
+      }
+    },
     "已换回转写原文" : {
       "localizations" : {
         "en" : {
@@ -44161,6 +44257,22 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "已整理 %1$lld 项 · 跳过 %2$lld 项"
+          }
+        }
+      }
+    },
+    "已整理口述" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polished dictation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已整理口述"
           }
         }
       }
@@ -45266,6 +45378,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Edited"
+          }
+        }
+      }
+    },
+    "已自动整理口述，点「查看原文」可对照或换回原话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polished automatically — tap \"Show original\" to compare or restore"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已自动整理口述，点「查看原文」可对照或换回原话"
           }
         }
       }
@@ -58870,6 +58998,12 @@
             "state" : "translated",
             "value" : "Collapse"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起"
+          }
         }
       }
     },
@@ -58959,6 +59093,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Collapse"
+          }
+        }
+      }
+    },
+    "收起提示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss notice"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起提示"
           }
         }
       }
@@ -60316,6 +60466,12 @@
             "state" : "translated",
             "value" : "Organizing"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整理中"
+          }
         }
       }
     },
@@ -60331,6 +60487,22 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "整理中：已索引 %1$lld 条，剩 %2$lld 条待处理"
+          }
+        }
+      }
+    },
+    "整理仍未完成，原文已保留" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polish still unavailable; original kept"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整理仍未完成，原文已保留"
           }
         }
       }
@@ -60411,6 +60583,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Polished"
+          }
+        }
+      }
+    },
+    "整理稿已保留" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polished draft kept"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整理稿已保留"
           }
         }
       }
@@ -65196,6 +65384,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Replace one schedule item"
+          }
+        }
+      }
+    },
+    "替换为整理稿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace with polished draft"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换为整理稿"
           }
         }
       }
@@ -71264,6 +71468,22 @@
         }
       }
     },
+    "查看整理稿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show polished"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看整理稿"
+          }
+        }
+      }
+    },
     "查看新版本" : {
       "localizations" : {
         "en" : {
@@ -73298,6 +73518,22 @@
         }
       }
     },
+    "正在整理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polishing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在整理"
+          }
+        }
+      }
+    },
     "正在整理今天" : {
       "localizations" : {
         "en" : {
@@ -73354,6 +73590,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Organizing and encrypting data for upload."
+          }
+        }
+      }
+    },
+    "正在整理表达…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polishing your note…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在整理表达…"
           }
         }
       }
@@ -73940,6 +74192,22 @@
         }
       }
     },
+    "正在转成文字…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcribing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在转成文字…"
+          }
+        }
+      }
+    },
     "正在进行" : {
       "localizations" : {
         "en" : {
@@ -74078,6 +74346,38 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "正常区间 %1$@–%2$@"
+          }
+        }
+      }
+    },
+    "正文已手动修改，原文仅供对照" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited manually — original for reference"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正文已手动修改，原文仅供对照"
+          }
+        }
+      }
+    },
+    "正文已手动修改，整理稿仅供对照" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited manually — polished for reference"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正文已手动修改，整理稿仅供对照"
           }
         }
       }
@@ -97643,6 +97943,22 @@
         }
       }
     },
+    "转写原文已保留" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original transcript kept"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "转写原文已保留"
+          }
+        }
+      }
+    },
     "转出" : {
       "localizations" : {
         "en" : {
@@ -99720,6 +100036,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Restore Summary"
+          }
+        }
+      }
+    },
+    "还原整理稿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore polished"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还原整理稿"
           }
         }
       }
@@ -107234,6 +107566,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retry failures (%lld)"
+          }
+        }
+      }
+    },
+    "重试整理" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry polish"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试整理"
           }
         }
       }

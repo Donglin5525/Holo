@@ -12,6 +12,22 @@ protocol SpeechRecognitionProvider {
         audioFileURL: URL,
         locale: String?
     ) async throws -> SpeechRecognitionResult
+
+    func transcribe(
+        audioFileURL: URL,
+        locale: String?,
+        contextHint: String?
+    ) async throws -> SpeechRecognitionResult
+}
+
+extension SpeechRecognitionProvider {
+    func transcribe(
+        audioFileURL: URL,
+        locale: String?,
+        contextHint: String?
+    ) async throws -> SpeechRecognitionResult {
+        try await transcribe(audioFileURL: audioFileURL, locale: locale)
+    }
 }
 
 /// 语音输入的入口标识，随转写请求上报后端。

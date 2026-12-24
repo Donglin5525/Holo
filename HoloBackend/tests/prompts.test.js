@@ -323,14 +323,17 @@ test("Persona Preamble 片段含表达边界，并由 injectServerPrompt 注入�
   }
 });
 
-test("thought_voice_summary 默认 Prompt 升级 v6：Typeless 级口述精修且保留原意与确定程度", async () => {
+test("thought_voice_summary 默认 Prompt 升级 v7：彻底清除中文顽固口癖且保留原意与确定程度", async () => {
   const app = createTestApp();
 
   const response = await app.request("/v1/prompts/thought_voice_summary");
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 6);
+  assert.equal(prompt.version, 7);
+  assert.match(prompt.content, /彻底清除口语废词/);
+  assert.match(prompt.content, /无语义过渡词/);
+  assert.match(prompt.content, /冗余句尾虚词/);
   assert.match(prompt.content, /口误自纠正/);
   assert.match(prompt.content, /语音听写错词/);
   assert.match(prompt.content, /枚举排版/);

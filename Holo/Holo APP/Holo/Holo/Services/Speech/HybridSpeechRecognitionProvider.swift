@@ -29,6 +29,10 @@ final class HybridSpeechRecognitionProvider: StreamingSpeechRecognitionProvider 
     }
 
     func transcribe(audioFileURL: URL, locale: String?) async throws -> SpeechRecognitionResult {
-        try await cloudProvider.transcribe(audioFileURL: audioFileURL, locale: locale)
+        try await cloudProvider.transcribe(audioFileURL: audioFileURL, locale: locale, contextHint: nil)
+    }
+
+    func transcribe(audioFileURL: URL, locale: String?, contextHint: String?) async throws -> SpeechRecognitionResult {
+        try await cloudProvider.transcribe(audioFileURL: audioFileURL, locale: locale, contextHint: contextHint)
     }
 }

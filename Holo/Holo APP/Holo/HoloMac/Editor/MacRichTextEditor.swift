@@ -359,6 +359,7 @@ struct MacRichTextEditor: NSViewRepresentable {
     var placeholder: String? = nil
     var reloadToken: Int = 0
     var onNodesChange: (([HoloContentNode]) -> Void)? = nil
+    var onVoiceNoticeChange: ((ThoughtVoiceNoticeMode?) -> Void)? = nil
     var onSuggestionCommand: ((SuggestionKeyboardCommand) -> Void)? = nil
     var suggestionKeyboardEnabled: Bool = false
     var suggestionKeyboardHasItems: Bool = false
@@ -481,6 +482,7 @@ struct MacRichTextEditor: NSViewRepresentable {
         context.coordinator.nodes = initialNodes
         context.coordinator.presentationStyle = presentationStyle
         context.coordinator.onNodesChange = onNodesChange
+        context.coordinator.onVoiceNoticeChange = onVoiceNoticeChange
         context.coordinator.onSuggestionCommand = onSuggestionCommand
         context.coordinator.onCompositionChange = onCompositionChange
         context.coordinator.onConvertToTask = onConvertToTask
@@ -511,6 +513,7 @@ struct MacRichTextEditor: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? MacEditorTextView else { return }
         context.coordinator.onNodesChange = onNodesChange
+        context.coordinator.onVoiceNoticeChange = onVoiceNoticeChange
         context.coordinator.onSuggestionCommand = onSuggestionCommand
         context.coordinator.onCompositionChange = onCompositionChange
         context.coordinator.onConvertToTask = onConvertToTask
@@ -652,6 +655,14 @@ extension MacRichTextEditor {
         var presentationStyle: ThoughtStyle = .plain
 
         var onNodesChange: (([HoloContentNode]) -> Void)?
+        var onVoiceNoticeChange: ((ThoughtVoiceNoticeMode?) -> Void)?
+        private var voiceReplacement: ThoughtVoiceReplacement?
+        private var voiceSegment: [HoloContentNode] = []
+        private var voiceFailedSource: String?
+        private var voiceFailedRange: NSRange?
+        private var voiceFailedExpectedDocument: String?
+        private var voiceFailedSegment: [HoloContentNode] = []
+        private var activeVoiceNotice: ThoughtVoiceNoticeMode?
         var onSuggestionCommand: ((SuggestionKeyboardCommand) -> Void)?
         var onCompositionChange: ((Bool) -> Void)?
         var onConvertToTask: ((String?, NSRange?) -> Void)?
@@ -1173,6 +1184,7 @@ extension MacRichTextEditor {
         // MARK: - 同步节点与 Markdown
 
         private func syncMarkdown(from textView: NSTextView) {
+            markVoiceNoticeReadOnlyIfEdited(in: textView.editorStorage)
             let serializedNodes = MarkdownTextView.serializeNodes(from: textView.editorStorage)
             nodes = serializedNodes
             let markdown = RichContentSerializer.plainText(from: serializedNodes)
@@ -2338,9 +2350,13 @@ extension MacRichTextEditor {
             case .insertText(let text):
                 insertPlain(text, on: textView)
             case .insertVoiceTranscript(let submission):
-                insertPlain(submission.text, on: textView)
-            case .swapVoiceTranscript, .dismissVoiceReplacement:
-                break
+                insertVoiceTranscript(submission, on: textView)
+            case .swapVoiceTranscript:
+                swapVoiceTranscript(on: textView)
+            case .replaceVoiceTranscriptWithPolished(let polished):
+                replaceVoiceTranscriptWithPolished(polished, on: textView)
+            case .dismissVoiceReplacement:
+                clearVoiceTracking(notify: true)
             case .insertTriggerCharacter(let character):
                 insertTriggerCharacter(character, on: textView)
             case .insertTagToken(let id, let displayPath):
@@ -2663,6 +2679,177 @@ extension MacRichTextEditor {
                 storage.replaceCharacters(in: safeRange, with: insertion)
             }
             refreshTypingAttributes(for: textView)
+        }
+
+        private func insertVoiceTranscript(_ draft: VoiceTranscriptSubmission, on textView: NSTextView) {
+            let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            let safeRange = MarkdownTextView.clampedRange(
+                textView.selectedRange(), for: textView.editorStorage.length)
+            let insertion = makeTaskAwareReplacement(text, range: safeRange, in: textView)
+            performTargetedEdit(
+                on: textView,
+                actionName: String(localized: "插入语音文字"),
+                newSelection: NSRange(location: safeRange.location + insertion.length, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: safeRange, with: insertion)
+            }
+            refreshTypingAttributes(for: textView)
+
+            let insertedRange = NSRange(location: safeRange.location, length: insertion.length)
+            if let failedSource = draft.failedSummarySource, !failedSource.isEmpty {
+                voiceReplacement = nil
+                voiceSegment = []
+                voiceFailedSource = failedSource
+                voiceFailedRange = insertedRange
+                voiceFailedExpectedDocument = textView.editorStorage.string
+                voiceFailedSegment = NSMaxRange(insertedRange) <= textView.editorStorage.length
+                    ? MarkdownTextView.serializeNodes(from: textView.editorStorage.attributedSubstring(from: insertedRange))
+                    : []
+                publishVoiceNotice(.summaryFailed(originalText: text, isRetrying: false))
+                return
+            }
+
+            voiceFailedSource = nil
+            voiceFailedRange = nil
+            voiceFailedExpectedDocument = nil
+            voiceFailedSegment = []
+            if let original = draft.originalToRestore, original != text {
+                let receipt = ThoughtVoiceReplacement(
+                    expectedDocument: textView.editorStorage.string,
+                    range: insertedRange,
+                    alternate: original,
+                    status: .polished
+                )
+                updateVoiceReplacement(receipt, in: textView.editorStorage)
+            } else {
+                clearVoiceTracking(notify: true)
+            }
+        }
+
+        private func swapVoiceTranscript(on textView: NSTextView) {
+            guard let receipt = voiceReplacement,
+                  matchesVoiceSegment(receipt, in: textView.editorStorage),
+                  let next = receipt.reversing(in: textView.editorStorage.string) else {
+                markVoiceNoticeReadOnlyIfEdited(in: textView.editorStorage)
+                return
+            }
+            let attributes = receipt.range.location < textView.editorStorage.length
+                ? textView.editorStorage.attributes(at: receipt.range.location, effectiveRange: nil)
+                : MarkdownTextView.baseAttributes
+            let replacement = NSAttributedString(string: receipt.alternate, attributes: attributes)
+            let actionName = next.status == .restored ? String(localized: "换回原文") : String(localized: "还原整理稿")
+            performTargetedEdit(
+                on: textView,
+                actionName: actionName,
+                newSelection: NSRange(location: receipt.range.location + replacement.length, length: 0)
+            ) { storage in
+                storage.replaceCharacters(in: receipt.range, with: replacement)
+            }
+            refreshTypingAttributes(for: textView)
+            updateVoiceReplacement(next, in: textView.editorStorage)
+        }
+
+        private func replaceVoiceTranscriptWithPolished(_ polished: String, on textView: NSTextView) {
+            let trimmedPolished = polished.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedPolished.isEmpty,
+                  let failedRange = voiceFailedRange,
+                  let expectedDoc = voiceFailedExpectedDocument else { return }
+
+            let originalDisplay: String
+            if case .summaryFailed(let originalText, _) = activeVoiceNotice {
+                originalDisplay = originalText
+            } else {
+                originalDisplay = voiceFailedSource ?? trimmedPolished
+            }
+
+            let canReplace = textView.editorStorage.string.utf16.elementsEqual(expectedDoc.utf16)
+                && NSMaxRange(failedRange) <= textView.editorStorage.length
+                && MarkdownTextView.serializeNodes(from: textView.editorStorage.attributedSubstring(from: failedRange)) == voiceFailedSegment
+
+            voiceFailedSource = nil
+            voiceFailedRange = nil
+            voiceFailedExpectedDocument = nil
+            voiceFailedSegment = []
+
+            if trimmedPolished == originalDisplay {
+                clearVoiceTracking(notify: true)
+                return
+            }
+
+            if canReplace {
+                let attributes = failedRange.location < textView.editorStorage.length
+                    ? textView.editorStorage.attributes(at: failedRange.location, effectiveRange: nil)
+                    : MarkdownTextView.baseAttributes
+                let replacement = NSAttributedString(string: trimmedPolished, attributes: attributes)
+                performTargetedEdit(
+                    on: textView,
+                    actionName: String(localized: "替换为整理稿"),
+                    newSelection: NSRange(location: failedRange.location + replacement.length, length: 0)
+                ) { storage in
+                    storage.replaceCharacters(in: failedRange, with: replacement)
+                }
+                refreshTypingAttributes(for: textView)
+                let receipt = ThoughtVoiceReplacement(
+                    expectedDocument: textView.editorStorage.string,
+                    range: NSRange(location: failedRange.location, length: replacement.length),
+                    alternate: originalDisplay,
+                    status: .polished
+                )
+                updateVoiceReplacement(receipt, in: textView.editorStorage)
+            } else {
+                voiceReplacement = nil
+                voiceSegment = []
+                publishVoiceNotice(.restored(polishedText: trimmedPolished, canSwap: false))
+            }
+        }
+
+        private func matchesVoiceSegment(_ receipt: ThoughtVoiceReplacement, in document: NSAttributedString) -> Bool {
+            guard document.string.utf16.elementsEqual(receipt.expectedDocument.utf16),
+                  NSMaxRange(receipt.range) <= document.length else { return false }
+            return MarkdownTextView.serializeNodes(from: document.attributedSubstring(from: receipt.range)) == voiceSegment
+        }
+
+        private func markVoiceNoticeReadOnlyIfEdited(in document: NSAttributedString) {
+            guard let receipt = voiceReplacement, !matchesVoiceSegment(receipt, in: document) else { return }
+            voiceReplacement = nil
+            voiceSegment = []
+            switch activeVoiceNotice {
+            case .polished(let originalText, true):
+                publishVoiceNotice(.polished(originalText: originalText, canSwap: false))
+            case .restored(let polishedText, true):
+                publishVoiceNotice(.restored(polishedText: polishedText, canSwap: false))
+            default:
+                break
+            }
+        }
+
+        private func updateVoiceReplacement(_ receipt: ThoughtVoiceReplacement?, in document: NSAttributedString) {
+            voiceReplacement = receipt
+            voiceSegment = receipt.map {
+                MarkdownTextView.serializeNodes(from: document.attributedSubstring(from: $0.range))
+            } ?? []
+            publishVoiceNotice(receipt?.noticeMode)
+        }
+
+        private func clearVoiceTracking(notify: Bool) {
+            let hadNotice = activeVoiceNotice != nil || voiceReplacement != nil || voiceFailedSource != nil
+            voiceReplacement = nil
+            voiceSegment = []
+            voiceFailedSource = nil
+            voiceFailedRange = nil
+            voiceFailedExpectedDocument = nil
+            voiceFailedSegment = []
+            activeVoiceNotice = nil
+            if notify && hadNotice {
+                onVoiceNoticeChange?(nil)
+            }
+        }
+
+        private func publishVoiceNotice(_ mode: ThoughtVoiceNoticeMode?) {
+            guard activeVoiceNotice != mode else { return }
+            activeVoiceNotice = mode
+            onVoiceNoticeChange?(mode)
         }
 
         // MARK: - 实时 Markdown 块级 / 行内触发

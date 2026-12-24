@@ -323,6 +323,96 @@ final class VoiceInputViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.didAutoFinishBecauseOfLimit)
         XCTAssertEqual(viewModel.state, .transcriptReady("自动完成测试"))
     }
+
+    func testAutoSubmitSummarizesInModalThenProducesSubmissionAndFailedSource() async {
+        let recorder = FakeVoiceRecordingService()
+        recorder.currentTime = 2.0
+        let provider = FakeSpeechRecognitionProvider()
+        provider.result = SpeechRecognitionResult(text: "嗯，我觉得要改。", duration: 2, confidence: nil)
+        let processor = DelayedVoiceTranscriptPostProcessor(result: "我觉得要改。")
+        let model = VoiceInputViewModel(
+            speechProvider: provider,
+            recordingService: recorder,
+            postProcessor: processor,
+            autoSubmitOnComplete: true
+        )
+
+        await model.startRecording()
+        await model.finishRecording()
+        await provider.streamingSession.waitForFinish()
+        XCTAssertEqual(model.state, .summarizing("嗯，我觉得要改。"))
+
+        processor.finish()
+        await processor.waitForProcessCompletion()
+        await waitUntil { model.summaryPhase == .ready }
+        XCTAssertEqual(model.state, .transcriptReady("我觉得要改。"))
+        XCTAssertEqual(model.submission, VoiceTranscriptSubmission(
+            text: "我觉得要改。",
+            originalToRestore: "嗯，我觉得要改。",
+            failedSummarySource: nil
+        ))
+
+        // 整理失败时保留原文并回传 failedSummarySource 供底栏原地重试
+        let failProcessor = DelayedVoiceTranscriptPostProcessor(result: "unused", firstAttemptFails: true)
+        let failModel = VoiceInputViewModel(
+            speechProvider: provider,
+            recordingService: recorder,
+            postProcessor: failProcessor,
+            autoSubmitOnComplete: true
+        )
+        await failModel.startRecording()
+        await failModel.finishRecording()
+        await provider.streamingSession.waitForFinish()
+        failProcessor.finish()
+        await waitUntil { failModel.summaryPhase == .failed }
+        XCTAssertEqual(failModel.submission, VoiceTranscriptSubmission(
+            text: "嗯，我觉得要改。",
+            originalToRestore: nil,
+            failedSummarySource: "嗯，我觉得要改。"
+        ))
+    }
+
+    func testContextHintIsForwardedToSpeechProvider() async {
+        let recorder = FakeVoiceRecordingService()
+        recorder.currentTime = 2.0
+        let provider = ContextCapturingSpeechProvider()
+        let model = VoiceInputViewModel(
+            speechProvider: provider,
+            recordingService: recorder,
+            contextHint: "常用词：Holo、Typeless"
+        )
+
+        await model.startRecording()
+        await model.finishRecording()
+        await waitUntil { model.state == .transcriptReady("上下文回显") }
+        XCTAssertEqual(provider.capturedContextHint, "常用词：Holo、Typeless")
+    }
+
+    func testWAVHeaderProducesValidPCMHeader() {
+        let header = VoiceRecordingWAVHeader.makeHeader(pcmByteCount: 32000, sampleRate: 16000, channels: 1, bitsPerSample: 16)
+        XCTAssertEqual(header.count, 44)
+        XCTAssertEqual(String(data: header.subdata(in: 0..<4), encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: header.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+        XCTAssertEqual(String(data: header.subdata(in: 12..<16), encoding: .ascii), "fmt ")
+        XCTAssertEqual(String(data: header.subdata(in: 36..<40), encoding: .ascii), "data")
+        let riffSize = header.subdata(in: 4..<8).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        let dataSize = header.subdata(in: 40..<44).withUnsafeBytes { $0.load(as: UInt32.self).littleEndian }
+        XCTAssertEqual(riffSize, 32036)
+        XCTAssertEqual(dataSize, 32000)
+    }
+}
+
+private final class ContextCapturingSpeechProvider: SpeechRecognitionProvider {
+    var capturedContextHint: String?
+
+    func transcribe(audioFileURL: URL, locale: String?) async throws -> SpeechRecognitionResult {
+        SpeechRecognitionResult(text: "上下文回显", duration: 2, confidence: nil)
+    }
+
+    func transcribe(audioFileURL: URL, locale: String?, contextHint: String?) async throws -> SpeechRecognitionResult {
+        capturedContextHint = contextHint
+        return SpeechRecognitionResult(text: "上下文回显", duration: 2, confidence: nil)
+    }
 }
 
 @MainActor

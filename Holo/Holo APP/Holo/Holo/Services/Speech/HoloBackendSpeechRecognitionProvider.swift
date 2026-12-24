@@ -27,6 +27,10 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
     }
 
     func transcribe(audioFileURL: URL, locale: String?) async throws -> SpeechRecognitionResult {
+        try await transcribe(audioFileURL: audioFileURL, locale: locale, contextHint: nil)
+    }
+
+    func transcribe(audioFileURL: URL, locale: String?, contextHint: String?) async throws -> SpeechRecognitionResult {
         guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
             throw SpeechRecognitionError.serverMessage(HoloAIDataProcessingConsent.requiredMessage)
         }
@@ -80,6 +84,7 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
             audioData: audioData,
             fileName: audioFileURL.lastPathComponent.isEmpty ? "recording.wav" : audioFileURL.lastPathComponent,
             locale: locale,
+            contextHint: contextHint,
             durationSeconds: duration,
             usageActionId: UUID().uuidString,
             source: requestSource,
@@ -133,6 +138,7 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
         audioData: Data,
         fileName: String,
         locale: String?,
+        contextHint: String?,
         durationSeconds: TimeInterval,
         usageActionId: String,
         source: String?,
@@ -147,10 +153,14 @@ final class HoloBackendSpeechRecognitionProvider: SpeechRecognitionProvider {
         body.appendString("\r\n")
 
         if let locale, !locale.isEmpty {
-            body.appendString("--\(boundary)\r\n")
-            body.appendString("Content-Disposition: form-data; name=\"locale\"\r\n\r\n")
-            body.appendString(locale)
-            body.appendString("\r\n")
+            appendField("locale", value: locale, to: &body, boundary: boundary)
+        }
+
+        if let contextHint {
+            let trimmedHint = contextHint.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedHint.isEmpty {
+                appendField("contextHint", value: String(trimmedHint.prefix(600)), to: &body, boundary: boundary)
+            }
         }
 
         appendField("durationSeconds", value: String(durationSeconds), to: &body, boundary: boundary)
