@@ -49,7 +49,7 @@ function tryParseObject(text) {
 export const INSIGHT_SCHEMA_DETAILS = Object.freeze([
   "title", "summary", "summary_too_long", "suggested_questions", "used_memory_ids", "cards_count",
   "card_required", "card_type", "card_evidence", "card_severity", "card_hint", "card_memory_candidate",
-  "card_dup_id", "health_hint_conflict", "health_without_context",
+  "card_dup_id", "health_hint_conflict", "health_without_context", "card_leaked_internal_field",
 ]);
 
 /** 修复指令只按白名单原因生成，不回填模型原文 */
@@ -71,6 +71,7 @@ const REPAIR_INSTRUCTIONS = Object.freeze({
   card_dup_id: "cards 之间的 id 不得重复。",
   health_hint_conflict: 'type=health 的卡片 moduleHint 只能是 "health" 或省略。',
   health_without_context: "素材中没有可用的健康数据，不要生成任何健康相关的卡片，也不要在 summary 里提健康。",
+  card_leaked_internal_field: "卡片标题、正文与 evidence.label 必须使用自然中文表述，严禁出现 dataAvailability、partiallyAvailable、recordedDayCount、workoutSessionCount 等 JSON 英文字段名或英文枚举值。",
 });
 
 /** 可进入一次受控修复的原因；其余（上游失败等）不修复 */
@@ -99,7 +100,22 @@ export function healthDataAvailable(health) {
   if (!health || typeof health !== "object") return false;
   const raw = health.dataAvailability;
   const kind = raw && typeof raw === "object" ? raw.kind : raw;
-  return kind === "fullyAvailable" || kind === "partiallyAvailable";
+  if (kind !== "fullyAvailable" && kind !== "partiallyAvailable") return false;
+  // 兜底防线（2026-12-25 生产事故）：老客户端可能因 0 次运动占位把全空健康误报为 partiallyAvailable。
+  // 如果健康对象里带了任何具体数值字段，必须至少有一项真实 > 0 才算有健康数据。
+  const numericFields = [
+    "sleepDurationHours",
+    "stepCount",
+    "standHours",
+    "workoutMinutes",
+    "workoutSessionCount",
+    "activeMinutesPerDay",
+    "activeEnergyKcalPerDay",
+    "distanceKmPerDay",
+  ];
+  const hasAnyMetricKey = numericFields.some((key) => key in health);
+  if (!hasAnyMetricKey) return true;
+  return numericFields.some((key) => typeof health[key] === "number" && Number.isFinite(health[key]) && health[key] > 0);
 }
 
 /**
@@ -190,11 +206,22 @@ function validEvidence(item) {
     && item.matchedSourceId == null;
 }
 
+const LEAKED_INTERNAL_FIELD_PATTERN = /\b(?:dataAvailability|partiallyAvailable|notAvailable|fullyAvailable|recordedDayCount|workoutSessionCount|sleepDurationHours|previousPeriodSleepHours|previousPeriodStepCount|bedtimeMinuteOfDay|wakeMinuteOfDay)\b/i;
+
+function hasLeakedInternalField(value) {
+  return text(value) && LEAKED_INTERNAL_FIELD_PATTERN.test(value);
+}
+
 /** 单卡不合格时返回字段组，合格返回 null */
 function cardProblem(card) {
   if (!required(card?.id) || !required(card.title) || !required(card.body)) return "card_required";
   if (!cardTypes.has(card.type) && card.type !== LEGACY_HEALTH_CARD_TYPE) return "card_type";
   if (card.evidence !== undefined && (!Array.isArray(card.evidence) || !card.evidence.every(validEvidence))) return "card_evidence";
+  if (hasLeakedInternalField(card.title)
+    || hasLeakedInternalField(card.body)
+    || (Array.isArray(card.evidence) && card.evidence.some((item) => hasLeakedInternalField(item?.label)))) {
+    return "card_leaked_internal_field";
+  }
   if (card.anomalySeverity != null && !severity.has(card.anomalySeverity)) return "card_severity";
   if (![card.suggestedQuestion, card.moduleHint, card.patternType].every(v => v == null || text(v))) return "card_hint";
   const candidate = card.memoryCandidate;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { checkInsightOutput } from "../src/agent/insightOutputValidator.js";
+import { checkInsightOutput, healthDataAvailable, insightRepairInstruction } from "../src/agent/insightOutputValidator.js";
 
 const ok = (cards = 1, summary = "一句话总结") => JSON.stringify({
   title: "标题",
@@ -54,4 +54,44 @@ test("旧输出补齐空列表，保留真实字段，拒绝不能解码的卡�
     assert.equal(check({}, extra).ok, false);
   }
   assert.equal(check({}, { summary: "👨‍👩‍👧".repeat(240) }).ok, true);
+});
+
+test("healthDataAvailable：老客户端 0 次运动占位伪装成 partiallyAvailable 时必须判为不可用", () => {
+  assert.equal(healthDataAvailable({
+    dataAvailability: { kind: "partiallyAvailable", availableTypes: ["workout"], missingTypes: ["steps", "sleep", "stand"] },
+    sleepDurationHours: null,
+    stepCount: null,
+    standHours: null,
+    workoutMinutes: null,
+    workoutSessionCount: 0,
+    recordedDayCount: 2,
+  }), false);
+  assert.equal(healthDataAvailable({
+    dataAvailability: { kind: "partiallyAvailable", availableTypes: ["steps"], missingTypes: ["sleep"] },
+    stepCount: 8200,
+    workoutSessionCount: 0,
+  }), true);
+  assert.equal(healthDataAvailable({
+    dataAvailability: { kind: "fullyAvailable" },
+    sleepDurationHours: 7.2,
+    stepCount: 9000,
+  }), true);
+});
+
+test("checkInsightOutput：拦截 evidence/正文泄露底层英文字段名并给出修复指令", () => {
+  const leaked = JSON.stringify({
+    title: "回放",
+    summary: "本周概览",
+    cards: [{
+      id: "health_1",
+      type: "overview",
+      moduleHint: "health",
+      title: "健康数据几乎空着",
+      body: "本期仅运动数据可用",
+      evidence: [{ id: "e1", label: "health dataAvailability: partiallyAvailable, recordedDayCount=2, workoutSessionCount=0" }],
+    }],
+  });
+  const verdict = checkInsightOutput(leaked, { healthAvailable: true });
+  assert.deepEqual(verdict, { ok: false, reason: "invalid_schema", detail: "card_leaked_internal_field" });
+  assert.ok(insightRepairInstruction(verdict)?.includes("自然中文"));
 });
