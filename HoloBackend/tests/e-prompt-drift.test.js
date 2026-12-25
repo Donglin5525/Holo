@@ -88,8 +88,8 @@ test("本轮升级的两个关联模板：后端与 iOS 都是 v2→5、v3→3�
   // 未动的 Prompt 版本不变
   assert.equal(backendVersion("thought_semantic_relate_v1"), 2);
   assert.equal(swiftVersion("thoughtSemanticRelate"), 2);
-  assert.equal(backendVersion("memory_insight_generation"), 12);
-  assert.equal(swiftVersion("memoryInsightGeneration"), 12);
+  assert.equal(backendVersion("memory_insight_generation"), 13);
+  assert.equal(swiftVersion("memoryInsightGeneration"), 13);
 });
 
 test("有意的已知不对齐必须在登记表里（未登记的不对齐 = 漂移）", () => {

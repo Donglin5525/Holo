@@ -114,8 +114,8 @@ if (expectedVersion && String(prompt.version) !== String(expectedVersion)) {
 // 回放必须同时达到最低版本、逐字匹配发布模板（含服务端拼接契约）。不输出正文。
 if (promptType === "memory_insight_generation") {
   const digest = require("node:crypto").createHash("sha256").update(prompt.content ?? "").digest("hex");
-  if (!Number.isSafeInteger(prompt.version) || prompt.version < 12 ||
-      digest !== "ff919ee05ba60331b1e6aac558fb7f99de778637cd074f4a1f12bb5108b62125") {
+  if (!Number.isSafeInteger(prompt.version) || prompt.version < 13 ||
+      digest !== "2480ab2e70c38b55b4aa620dbe203cab7e32241e545360c69818a4739b773de4") {
     throw new Error("memory_insight_generation version or rendered content mismatch");
   }
 }
@@ -237,9 +237,9 @@ PROMPT_TYPE="thought_semantic_relate_v2" EXPECT_PROMPT_VERSION="4" EXPECT_PROMPT
   run_step "Prompt: thought_semantic_relate_v2 v4" check_admin_release_status
 PROMPT_TYPE="thought_semantic_relate_v3" EXPECT_PROMPT_VERSION="2" EXPECT_PROMPT_CONTAINS="输出必须紧凑" \
   run_step "Prompt: thought_semantic_relate_v3 v2" check_admin_release_status
-# 2026-12-22 独立复审 P1-2：回放提示词统一为 v12（健康汇总 = overview + moduleHint=health）
-PROMPT_TYPE="memory_insight_generation" EXPECT_PROMPT_VERSION="" EXPECT_PROMPT_CONTAINS="moduleHint 填" \
-  run_step "Prompt: memory_insight_generation v12+ exact content" check_admin_release_status
+# 2026-12-25 生产事故修复：回放提示词升级为 v13（健康证据强制自然中文、禁输出英文内部字段名）
+PROMPT_TYPE="memory_insight_generation" EXPECT_PROMPT_VERSION="" EXPECT_PROMPT_CONTAINS="严禁在标题、正文或 evidence 中直接输出 JSON 英文字段名或英文枚举" \
+  run_step "Prompt: memory_insight_generation v13+ exact content" check_admin_release_status
 
 if [[ "$SKIP_INTENT_CASES" == "1" ]]; then
   append_report ""

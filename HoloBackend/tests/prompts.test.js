@@ -835,8 +835,8 @@ test("memory insight prompt 强制输出稳定主题键和四字段候选", asyn
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  // 2026-12-22 独立复审 P1-2：健康汇总改为 overview + moduleHint=health，版本 11 → 12
-  assert.equal(prompt.version, 12);
+  // 2026-12-25 生产事故修复：健康证据强制自然中文、禁输出 JSON 英文字段名，版本 12 → 13
+  assert.equal(prompt.version, 13);
   assert.match(prompt.content, /HOLO_MEMORY_SEMANTIC_V2/);
   assert.match(prompt.content, /subjectKey/);
   assert.match(prompt.content, /跨日报、周报、月报稳定不变/);
