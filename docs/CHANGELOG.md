@@ -12,6 +12,11 @@
 
 ## [Unreleased]
 
+### iOS / macOS · 修复凭证原图弹层放大裁切与桌面端大图显示不全问题（2026-12-25；纯客户端，零 CoreData Schema 与后端改动）
+- **根治凭证原图只显示左上角的问题**：`ReceiptReviewEvidenceSheet` 原先将无边界约束的 `Image` 直接放进双向 `ScrollView([.horizontal, .vertical])`，导致高分辨率截屏按原始像素尺寸撑爆可视区、默认只露出左上角一小块。现改为直接复用共享 `ZoomableScrollView`，打开默认完整居中适配整张凭证，支持双指缩放、双击局部放大/还原，未缩放时下拉手势可穿透关闭弹层。
+- **同病同治加固共享大图组件（iOS + macOS）**：`GalleryScrollView` 覆写 `layoutSubviews()` 响应弹层展开、旋转及窗口尺寸变化自动重新居中；macOS 分支同步移除无边界双向 `ScrollView` 撑爆隐患，改为按容器宽高完整居中适配并支持双击放大/还原。
+- **验证**：新增 `ReceiptBookingKernelTests.testEvidenceSheetFitsOversizedScreenshotWithinViewport` 真实渲染回归测试（1170×2532 超屏截图）1/1 通过；iOS 与 `HoloMac`（`platform=macOS`）构建真绿。**未验证**：真机更新开发包后实测待确认。
+
 ### iOS / macOS / Backend · 修复 Holo AI 周期回放异常推送、健康空值英文泄露与卡片交互升级（2026-12-25；后端 Prompt v13 与校验器已上线，客户端待发版，零 CoreData Schema 改动）
 - **下线每日自动回放与对话流分流**：`MemoryInsightBackgroundService` 移除「每日自动回放（`daily`）」前台自动补跑，避免零点刚打开 App 时生成空洞日回放并白扣额度；每周/每月自动回放经 `HoloPeriodReplayCoordinator` 标记为静默归档，仅沉淀至顶部「报告」页签并亮起未读红点，不再插入「对话」流打断用户（历史无父气泡静默回填卡一并从对话流退场、保留在报告档案）；点开静默回放推送通知自动路由至「报告」页签。
 - **根治健康空值误判与英文内部字段泄露（双端同口径）**：`MemoryInsightContextBuilder` 截断健康查询截止日（不纳入未来日期）、仅以真实有效样本（步数/睡眠/站立 > 0 或运动次数/时长 > 0）计算 `recordedDayCount` 与可用性，并识别锁屏未解锁状态；`MemoryInsightResponseParser` 与后端 `insightOutputValidator.js` 同步补齐「全指标空/0 判为不可用」兜底与英文内部字段拦截（`card_leaked_internal_field`）；双端 `memory_insight_generation` 升级至 v13，强制健康证据使用自然中文；展示层兜底清洗历史旧卡片中的英文内部字段行。

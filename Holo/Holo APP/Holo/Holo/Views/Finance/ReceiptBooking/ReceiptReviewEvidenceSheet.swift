@@ -9,13 +9,10 @@
 
 import SwiftUI
 
-/// 原图弹层：统一 HoloSheetScaffold 壳（左上 X 圆钮 + 标题 + 拖拽条）、支持双指缩放与双击放大、底部暂存脚注
+/// 原图弹层：统一 HoloSheetScaffold 壳（左上 X 圆钮 + 标题 + 拖拽条）、复用 ZoomableScrollView 实现默认完整居中适配 + 双指缩放与双击放大、底部暂存脚注
 struct ReceiptReviewEvidenceSheet: View {
     let image: UIImage?
     @Environment(\.dismiss) private var dismiss
-
-    @State private var scale: CGFloat = 1
-    @State private var lastScale: CGFloat = 1
 
     var body: some View {
         HoloSheetScaffold(
@@ -24,29 +21,18 @@ struct ReceiptReviewEvidenceSheet: View {
         ) {
             VStack(spacing: 0) {
                 if let image {
-                    ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                        platformImage(image)
-                            .resizable()
-                            .scaledToFit()
-                            .scaleEffect(scale)
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .gesture(magnificationGesture)
-                            .onTapGesture(count: 2) {
-                                withAnimation(HoloAnimation.standard) {
-                                    scale = scale > 1.05 ? 1 : 2.2
-                                    lastScale = scale
-                                }
-                            }
-                    }
+                    ZoomableScrollView(image: image)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
                 } else {
                     ContentUnavailableView(
                         "原图已清理",
                         systemImage: "photo",
                         description: Text("暂存的凭证原图已不存在。")
                     )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
                 Text("仅在本机暂存，确认或删除后自动清理")
@@ -58,24 +44,6 @@ struct ReceiptReviewEvidenceSheet: View {
             }
         }
         .presentationDetents([.large])
-    }
-
-    private var magnificationGesture: some Gesture {
-        MagnificationGesture()
-            .onChanged { value in
-                scale = min(max(lastScale * value, 1), 4)
-            }
-            .onEnded { _ in
-                lastScale = scale
-            }
-    }
-
-    private func platformImage(_ image: UIImage) -> Image {
-        #if canImport(UIKit)
-        Image(uiImage: image)
-        #else
-        Image(nsImage: image)
-        #endif
     }
 }
 
