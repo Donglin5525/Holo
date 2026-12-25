@@ -125,6 +125,8 @@ struct HomeView: View {
 
     /// 从小组件跳转到想法详情
     @State private var pendingThoughtDetailId: UUID?
+    /// 今日看板睡眠行直达：健康模块打开后切到该结束日的睡眠详情（HealthView 消费后清空）
+    @State private var pendingHealthSleepEndDay: Date?
 
     /// 首页与 Deep Link 触发的快捷创建状态
     @State private var showAddTransactionSheet: Bool = false
@@ -439,6 +441,11 @@ struct HomeView: View {
                         showDailyKanban = false
                         navigateToScreen(.finance)
                     },
+                    onOpenSleepNight: { endDay in
+                        pendingHealthSleepEndDay = endDay
+                        showDailyKanban = false
+                        navigateToScreen(.health)
+                    },
                     onAddTask: {
                         showDailyKanban = false
                         showAddTaskSheet = true
@@ -479,6 +486,11 @@ struct HomeView: View {
                     onOpenFinance: {
                         showDailyKanban = false
                         navigateToScreen(.finance)
+                    },
+                    onOpenSleepNight: { endDay in
+                        pendingHealthSleepEndDay = endDay
+                        showDailyKanban = false
+                        navigateToScreen(.health)
                     },
                     onAddTask: {
                         showDailyKanban = false
@@ -840,7 +852,10 @@ struct HomeView: View {
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
 
         case .health:
-            HealthView()
+            HealthView(
+                initialSleepEndDay: pendingHealthSleepEndDay,
+                onInitialSleepConsumed: { pendingHealthSleepEndDay = nil }
+            )
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
 
         case .thoughts:

@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Holo · 睡眠摘要评审</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f3ee;color:#292824;font:15px/1.58 -apple-system,BlinkMacSystemFont,sans-serif}main{max-width:880px;margin:5vh auto;padding:18px}header{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 25px}button{border:0;border-radius:20px;padding:9px 14px;background:#fff;color:inherit;font:inherit;cursor:pointer}button[aria-pressed=true]{background:#302f2c;color:white}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:22px}article{background:white;padding:20px;border-radius:21px}h1{font-size:26px;margin:0}h2{font-size:14px;color:#70695e;font-weight:500}strong{display:block;font-size:29px;letter-spacing:-.6px}small,p{font-size:13px;color:#726e65;margin:5px 0}aside,summary{display:flex;align-items:center;justify-content:space-between;gap:8px}hr{border:0;border-top:1px solid #edeae3;margin:18px 0 14px}summary{cursor:pointer;font-size:16px;font-weight:600;list-style:none;min-height:44px}summary::-webkit-details-marker{display:none}summary span{font-size:21px;color:#994112}summary span:after{content:' ﹀';font-size:13px}details[open] span:after{content:' ︿'}i{display:block;height:6px;background:#edeae3;border-radius:6px;margin:10px 0 4px;overflow:hidden}i:before{content:'';display:block;background:#e68247;height:100%;width:var(--p)}footer{margin-top:24px;color:#756d60;font-size:13px}details aside{margin:7px 0;font-size:14px}b{font-weight:550}
+</style>
+<main><small>HOLO　/　健康 · 睡眠详情</small><h1>同一个晚上，怎样解释得更清楚？</h1><header></header><section><div><h2>现有逻辑 · 摘要示意</h2><article id="old"></article></div><div><h2>建议方案 · 点击主睡眠评分查看依据</h2><article id="next"></article></div></section><footer>评审用合成记录 · 仅对比摘要区域，原有时间轴、分期、来源与趋势保留。手机上向下滚动查看建议方案。</footer></main>
+<script>
+const rows=[
+['提前入睡',462,0,'22:42','06:42',18],['晚两小时',462,0,'00:42','08:42',18],['白天补觉',360,120,'01:00','07:05',5],['中途清醒较久',462,0,'22:42','07:24',60],['只有时长',462,0,'22:42','06:42',null,'只有睡眠时长，无法判断中途清醒情况。'],['两段长睡',null,450,null,null,null,'两段睡眠时长接近，暂不区分主睡眠。'],['来源冲突',null,null,null,null,null,'设备记录不一致，请查看下方「来源与状态」。']]
+const fmt=m=>Math.floor(m/60)+'小时'+(m%60?m%60+'分钟':'')
+function show(index){
+let [name,m,n,start,end,w,why]=rows[index],t=(m||0)+(n||0),p=Math.min(100,t/4.8)
+let base='总睡眠<strong>'+(t?fmt(t):'未记录')+'</strong>'+(m&&n?'<p>主睡眠 '+fmt(m)+' · 小睡 '+fmt(n)+'</p>':'')+(m?'<p>'+start+' 入睡　'+end+' 记录结束</p>':'')+'<aside><small>时长目标 8小时</small><small>'+(t?Math.round(p)+'%':'未记录')+'</small></aside><i style="--p:'+p+'%"></i>'
+let d=Math.round(Math.min(100,m/4.8)),loss=Math.round(Math.min(25,Math.max(0,w-10)/2)),score=d-loss
+document.querySelector('#old').innerHTML=base
+document.querySelector('#next').innerHTML=base+'<hr>'+(why?'<b>主睡眠暂未评分</b><p>'+why+'</p>':'<details><summary>主睡眠评分<span>'+score+' 分</span></summary><aside>主睡眠 '+fmt(m)+'<b>'+d+' 分</b></aside><aside>中途清醒 '+w+' 分钟<b>'+(loss?'−'+loss:'0')+' 分</b></aside><p>按 8 小时目标折算，最高 100 分。中途清醒合计前 10 分钟不扣分，之后每分钟扣 0.5 分，最多扣 25 分。各项四舍五入。</p><p>只反映记录到的时长和连续性。入睡早晚、小睡和深睡占比不计分。</p></details><p>'+(n?'小睡计入总睡眠，主睡眠单独评分。':'记录到中途清醒 '+w+' 分钟。入睡早晚不影响分数。')+'</p>')
+document.querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-pressed',i===index))}
+rows.forEach(([label],i)=>{let b=document.createElement('button');b.textContent=label;b.onclick=()=>show(i);document.querySelector('header').append(b)});show(0)
+</script></html>

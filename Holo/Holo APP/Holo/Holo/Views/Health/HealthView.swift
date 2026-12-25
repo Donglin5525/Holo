@@ -26,6 +26,9 @@ struct HealthView: View {
     /// 统一关闭入口：优先 holoDismiss，否则 dismiss。
     private var close: () -> Void { holoDismiss ?? { dismiss() } }
     @ObservedObject private var repository = HealthRepository.shared
+    /// 直达入口（今日看板睡眠行）：打开后切到该结束日并进入睡眠详情；消费后由调用方清空，下次打开回今天
+    var initialSleepEndDay: Date? = nil
+    var onInitialSleepConsumed: (() -> Void)? = nil
     @State private var selectedMetric: HealthMetricType?
     @State private var showBodyLoad = false
     @State private var weeklySleepData: [DailyHealthData] = []
@@ -144,6 +147,11 @@ struct HealthView: View {
             }
         }
         .task {
+            if let endDay = initialSleepEndDay {
+                selectedDate = endDay
+                selectedMetric = .sleep
+                onInitialSleepConsumed?()
+            }
             await refreshAll()
         }
         .onChange(of: motionScenePhase) { _, phase in
@@ -356,7 +364,7 @@ struct HealthView: View {
     }
 
     private var healthFootnote: some View {
-        Text("数据来自 Apple Health · 目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。")
+        Text("数据来自 Apple Health · 睡眠项按当天总时长计算，包含小睡；目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。")
             .holoText(.metadata)
             .foregroundColor(.holoToolTextSecondary)
             .multilineTextAlignment(.center)

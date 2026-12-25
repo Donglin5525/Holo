@@ -1,6 +1,366 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "设备记录不一致，请查看来源与状态" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Device records disagree. Check the sources and status."
+          }
+        }
+      }
+    },
+    "两段睡眠时长接近，暂不区分主睡眠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two sleep segments are close in length, so primary sleep isn't determined."
+          }
+        }
+      }
+    },
+    "只记录到较短的睡眠，暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only a short sleep was recorded, so there's no score yet."
+          }
+        }
+      }
+    },
+    "记录可能不完整，暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The record may be incomplete, so there's no score yet."
+          }
+        }
+      }
+    },
+    "无法判断中途清醒情况" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't tell whether you woke during the night."
+          }
+        }
+      }
+    },
+    "中间有一段缺少可靠记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A stretch in the middle lacks reliable data."
+          }
+        }
+      }
+    },
+    "设备记录不一致" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices disagree"
+          }
+        }
+      }
+    },
+    "两段睡眠相近" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two similar segments"
+          }
+        }
+      }
+    },
+    "睡眠较短，暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short sleep, not scored"
+          }
+        }
+      }
+    },
+    "记录可能不完整" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "May be incomplete"
+          }
+        }
+      }
+    },
+    "无法判断中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't judge night wakings"
+          }
+        }
+      }
+    },
+    "记录有缺口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gap in the record"
+          }
+        }
+      }
+    },
+    "%lld小时%lld分%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldh %lldmin %llds"
+          }
+        }
+      }
+    },
+    "%lld小时%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldh %llds"
+          }
+        }
+      }
+    },
+    "%lld分钟%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldmin %llds"
+          }
+        }
+      }
+    },
+    "%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%llds"
+          }
+        }
+      }
+    },
+    "主睡眠 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep %@"
+          }
+        }
+      }
+    },
+    "%@，中途清醒 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, awake for %@ during the night"
+          }
+        }
+      }
+    },
+    "%@，完整分期内未记录到中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, no wake-ups recorded during the staged night"
+          }
+        }
+      }
+    },
+    "入睡早晚、小睡和深睡占比不计分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedtime, naps and deep-sleep share don't affect the score."
+          }
+        }
+      }
+    },
+    "展开查看计算依据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows how the score is calculated"
+          }
+        }
+      }
+    },
+    "%lld分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld pts"
+          }
+        }
+      }
+    },
+    "暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not scored"
+          }
+        }
+      }
+    },
+    "时长基础" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration base"
+          }
+        }
+      }
+    },
+    "中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Night wakings"
+          }
+        }
+      }
+    },
+    "主睡眠 %@ / 目标 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep %@ / goal %@"
+          }
+        }
+      }
+    },
+    "清醒 %@ · 前 10 分钟不扣，之后每 2 分钟扣 1 分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Awake %@ · first 10 min free, then −1 pt per 2 min"
+          }
+        }
+      }
+    },
+    "完整分期内未记录到中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No wake-ups recorded during the staged night"
+          }
+        }
+      }
+    },
+    "−%lld分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−%lld pts"
+          }
+        }
+      }
+    },
+    "主睡眠评分 %lld 分。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep score %lld pts. %@"
+          }
+        }
+      }
+    },
+    "主睡眠评分暂未评分。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep score not available. %@"
+          }
+        }
+      }
+    },
+    "主睡眠评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary Sleep Score"
+          }
+        }
+      }
+    },
+    "%@主睡眠 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ primary sleep %@"
+          }
+        }
+      }
+    },
+    "%@睡眠 %@ 小时" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sleep %@ hr"
+          }
+        }
+      }
+    },
+    "%@。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@. %2$@"
+          }
+        }
+      }
+    },
+    "数据来自 Apple Health · 睡眠项按当天总时长计算，包含小睡；目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data from Apple Health · The sleep item uses total sleep for the day, naps included · Goal completion only reflects progress on sleep, steps and standing or activity, not how recovered you are; insights are for reference only."
+          }
+        }
+      }
+    },
     "" : {
       "localizations" : {
         "en" : {

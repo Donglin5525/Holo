@@ -27,6 +27,8 @@ struct HealthDetailView: View {
     /// 按晚还原结果（方案第三步：详情与首页、「今日」同一晚同源）
     @State private var nightRecord: HealthNightSleepRecord?
     @State private var nightVitals: HealthNightVitals?
+    /// 主睡眠评分行是否展开（切日期后收起）
+    @State private var isSleepScoreExpanded = false
     @State private var hourlySteps: HourlyStepsData?
     @State private var workoutSessions: [WorkoutSessionData] = []
     @State private var selectedSession: WorkoutSessionData?
@@ -124,6 +126,7 @@ struct HealthDetailView: View {
             await loadWeeklyData(for: selectedDate)
         }
         .onChange(of: selectedDate) {
+            isSleepScoreExpanded = false
             Task {
                 await loadDateData(for: selectedDate)
                 await loadWeeklyData(for: selectedDate)
@@ -309,9 +312,21 @@ struct HealthDetailView: View {
             .foregroundStyle(Color.holoToolTextSecondary)
             HoloProgress(value: metric.availability == .available ? metric.progress : nil, color: type.color, lineWidth: 8)
                 .accessibilityHidden(true)
+            // 主睡眠评分：与卡片其余内容出自同一条按晚记录，切日时随记录一起替换，不残留旧日的分
+            if HealthSleepScore.isEnabled, let nightRecord {
+                HealthSleepScoreRow(outcome: sleepScoreOutcome(for: nightRecord), isExpanded: $isSleepScoreExpanded)
+            }
         }
         .padding(HoloSpacing.md)
         .holoSurface()
+    }
+
+    private func sleepScoreOutcome(for record: HealthNightSleepRecord) -> HealthSleepScore.Outcome {
+        HealthSleepScore.evaluate(
+            record: record,
+            goalSeconds: type.dailyGoal * 3600,
+            now: Date()
+        )
     }
 
     /// 来源与状态卡：记录来自哪里、分期可信度、边界完整性、待确认候选

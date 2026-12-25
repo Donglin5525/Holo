@@ -33,6 +33,8 @@ struct DailyKanbanView: View {
     var onOpenChatWithMatter: ((UUID) -> Void)? = nil
     var onOpenAI: (() -> Void)? = nil
     var onOpenFinance: (() -> Void)? = nil
+    /// 睡眠行直达出口（HomeView 提供：关 Today → 健康模块该结束日睡眠详情）
+    var onOpenSleepNight: ((Date) -> Void)? = nil
     var onAddTask: (() -> Void)? = nil
     /// 「对 Holo 说」快速记录出口（原「记录今天」误指想法编辑器，已按激活方案改指向 AI + 预填）
     var onQuickRecord: (() -> Void)? = nil
@@ -45,6 +47,7 @@ struct DailyKanbanView: View {
         onOpenChatWithMatter: ((UUID) -> Void)? = nil,
         onOpenAI: (() -> Void)? = nil,
         onOpenFinance: (() -> Void)? = nil,
+        onOpenSleepNight: ((Date) -> Void)? = nil,
         onAddTask: (() -> Void)? = nil,
         onQuickRecord: (() -> Void)? = nil
     ) {
@@ -53,6 +56,7 @@ struct DailyKanbanView: View {
         self.onOpenChatWithMatter = onOpenChatWithMatter
         self.onOpenAI = onOpenAI
         self.onOpenFinance = onOpenFinance
+        self.onOpenSleepNight = onOpenSleepNight
         self.onAddTask = onAddTask
         self.onQuickRecord = onQuickRecord
         _dispatcher = StateObject(wrappedValue: TodayActionDispatcher(
@@ -686,6 +690,12 @@ struct DailyKanbanView: View {
         }
     }
 
+    /// 与财务入口同一通道：关看板后由 HomeView 切到健康模块并直达该结束日的睡眠详情
+    private func openSleepNight(_ endDay: Date) {
+        dismiss()
+        onOpenSleepNight?(endDay)
+    }
+
     private func toggleHabitFromBrief(_ row: HoloTodayHabitRow) {
         if row.isMeasurable {
             numericEditingRow = row
@@ -898,7 +908,7 @@ struct DailyKanbanView: View {
                             VStack(spacing: 16) {
                                 ScheduleSectionWithDetail()
                                 KanbanTaskSection(todoRepo: todoRepo)
-                                KanbanHealthSection(healthRepo: healthRepo)
+                                KanbanHealthSection(healthRepo: healthRepo, onOpenSleepNight: openSleepNight)
                             }
                         }
                     } else {
@@ -911,7 +921,7 @@ struct DailyKanbanView: View {
                         ScheduleSectionWithDetail()
                         KanbanTaskSection(todoRepo: todoRepo)
                         KanbanMoodSection()
-                        KanbanHealthSection(healthRepo: healthRepo)
+                        KanbanHealthSection(healthRepo: healthRepo, onOpenSleepNight: openSleepNight)
                     }
                     Spacer().frame(height: 80)
                 }
