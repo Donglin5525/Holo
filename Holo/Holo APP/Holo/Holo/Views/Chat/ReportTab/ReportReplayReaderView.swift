@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ReportReplayReaderView: View {
     let message: ChatMessageViewData
+    var onAskFollowUp: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -18,7 +19,14 @@ struct ReportReplayReaderView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
-                    PeriodReplayChatCard(message: message)
+                    PeriodReplayChatCard(
+                        message: message,
+                        mode: .fullReader,
+                        onSelectQuestion: { question in
+                            dismiss()
+                            onAskFollowUp?(question)
+                        }
+                    )
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 6)

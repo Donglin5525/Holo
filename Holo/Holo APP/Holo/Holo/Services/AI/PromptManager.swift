@@ -192,7 +192,7 @@ final class PromptManager {
         .personaPreamble: 1,            // v1: 人格层首版（Persona Preamble 唯一真源见 PROMPT_GUIDELINES.md）
         .systemPrompt: 4,               // v4: 删除重复表达边界块与档案规则块，由 Persona Preamble 接管
         .intentRecognition: 38,         // v38: 纪念日农历日期原样透传（客户端换算，不经模型）；v37: 数量原文与单位的通用契约
-        .memoryInsightGeneration: 12,   // v12（2026-12-22 独立复审 P1-2）：健康汇总改为 overview + moduleHint=health，与后端 defaultPrompts.json 逐字对齐；v11: 健康域入回顾；v10: 按日/周/月/季扩大内容深度
+        .memoryInsightGeneration: 13,   // v13（2026-12-25 生产事故修复）：健康证据强制自然中文、禁输出 JSON 英文字段名或枚举，空指标不产健康卡，与后端 defaultPrompts.json 逐字对齐；v12: 健康汇总改为 overview + moduleHint=health；v11: 健康域入回顾
         .analysisPrompt: 5,             // v5: 温档（洞察方法论+few-shot），删重复边界块与输出格式段由 Preamble/契约接管
         .annualReview: 2,               // v2: 年度回放升级为完整阅读长度
         .thoughtVoiceSummary: 7,        // v7: 彻底清除中文高频口癖/无语义过渡词/句尾虚词与冗余口语结构
@@ -948,7 +948,7 @@ final class PromptManager {
         - 活动与运动：stepCount/standHours/workoutMinutes/activeMinutesPerDay 均为日均；workoutSessionCount 是周期总次数；topWorkoutTypes 是本期主要运动，可自然入题（「跑步撑起了这周的运动量」）。
         - signals 是预计算提醒（sleepShort/stepLow/standLow/workoutSparse/lateBedtime/sleepEfficiencyLow）：有信号时健康卡必须把这些信号读出来——信号是确定性事实，不允许漏报；异常只描述观察到的现象，禁止「你睡眠很差/你太懒了」类评判。
         - 健康与其他模块并发（如睡眠短的周任务逾期多）用 cross_domain 卡承接，只说并发不谈因果。
-        - 健康卡的 type 填 overview、moduleHint 填 "health"，id 用 health_ 前缀以便与其他概览卡区分，可与其他 overview 卡并存；evidence 写「字段名+数值+口径」并给 date=null、sourceType=healthSummary；健康卡不输出 memoryCandidate。健康不可用（dataAvailability.kind=notAvailable，或 context 没有 health）时不生成健康卡，也不在 summary 提及。
+        - 健康卡的 type 填 overview、moduleHint 填 "health"，id 用 health_ 前缀以便与其他概览卡区分，可与其他 overview 卡并存；evidence 必须用自然中文写「指标中文名 + 数值 + 口径」（如「本期日均步数约 8200 步」「7 天里有 6 天睡眠记录」），严禁在标题、正文或 evidence 中直接输出 JSON 英文字段名或英文枚举（如 dataAvailability、partiallyAvailable、recordedDayCount、workoutSessionCount），并给 date=null、sourceType=healthSummary；健康卡不输出 memoryCandidate。健康不可用（dataAvailability.kind=notAvailable，或 context 没有 health，或所有步数/睡眠/站立/运动指标均为空或 0）时不生成健康卡，也不在 summary 提及。
 
         ## 习惯语义口径
 

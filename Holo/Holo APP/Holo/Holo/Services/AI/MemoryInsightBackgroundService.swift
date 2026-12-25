@@ -145,41 +145,11 @@ final class MemoryInsightBackgroundService {
 
         guard settings.backgroundAutoGenerationEnabled else { return }
 
-        // 补生成今日洞察
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) {
-            if let _ = try? repository.fetchInsight(
-                periodType: .daily, start: today, end: tomorrow
-            ) {
-                // 日洞察已存在，跳过
-            } else if case .cloud = autoRoute(for: .daily, periodStart: today) {
-                await HoloPeriodReplayCoordinator.shared.startSilently(
-                    periodType: .daily, start: today, end: tomorrow
-                )
-            } else if case .local = autoRoute(for: .daily, periodStart: today) {
-                logger.info("前台补偿：尝试生成日洞察")
-                do {
-                    _ = try await service.generateInsight(
-                        periodType: .daily,
-                        start: today,
-                        end: tomorrow,
-                        forceRefresh: false
-                    )
-                    logger.info("前台补偿日洞察生成成功")
-                } catch {
-                    if let quotaError = error as? HoloQuotaError {
-                        recordAutomaticQuotaCooldown(quotaError, scope: "前台补偿日洞察")
-                        return
-                    }
-                    logger.error("前台补偿日洞察生成失败：\(error.localizedDescription)")
-                }
-            }
-        }
+        // 2026-12-25 生产事故收口：下线「每日自动回放（daily）」前台自动补跑。
+        // 零点/白天刚打开 App 时当天健康与行为数据几乎为空，强行静默生成既会产出空洞报告、
+        // 又消耗用户的洞察额度；自动生成统一只覆盖已结束的完整自然周与完整自然月。
 
-        guard canAttemptAutomaticInsight() else { return }
-
-        // 补生成月度洞察（使用智能回退）
+        // 补生成月度洞察（使用智能回退，仅在上一完整自然月已结束时触发）
         let (monthStart, monthEnd, monthFallback) = MemoryInsightContextBuilder.effectivePeriodRange(
             periodType: .monthly, referenceDate: Date()
         )

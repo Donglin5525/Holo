@@ -506,6 +506,7 @@ struct ChatView: View {
             onCardTap: { message, cardData in handleCardTap(message: message, cardData: cardData) },
             presentSheet: { activeSheet = $0 },
             onAgentDetail: { message in coverRoute = .reportDetail(message) },
+            onPeriodReplayTap: { message in coverRoute = .replayReader(message) },
             onOpenTransaction: { transactionId in openTransactionDetail(transactionId) },
             onOpenFlexibleQuery: { queryData in openFlexibleQueryResults(queryData) },
             onShowMembership: { activeSheet = .membershipCenter },
@@ -590,7 +591,15 @@ struct ChatView: View {
                     }
                 )
             case .replayReader(let message):
-                ReportReplayReaderView(message: message)
+                ReportReplayReaderView(
+                    message: message,
+                    onAskFollowUp: { question in
+                        closeSidePanel()
+                        selectedPageTab = .chat
+                        reportViewModel.markHidden()
+                        Task { await viewModel.sendFollowUpSuggestion(question) }
+                    }
+                )
             }
         }
         .frame(width: 520)
@@ -658,8 +667,20 @@ struct ChatView: View {
     private func consumeCloudReportDeepLink() {
         guard case .cloudAnalysisReport(let messageID) = deepLinkState.pendingTarget else { return }
         deepLinkState.pendingTarget = nil
-        selectedPageTab = .chat
-        pendingScrollTargetMessageID = messageID
+        // 若推送对应的是静默自动回放（仅沉淀到「报告」Tab，不在对话流建气泡），
+        // 点通知直接切到「报告」Tab 并刷新档案，避免落进对话页找不到卡片。
+        if let messageID,
+           let persisted = ChatMessageRepository.shared.loadMessageViewData(id: messageID),
+           !persisted.isSilentPeriodReplayArchive {
+            selectedPageTab = .chat
+            pendingScrollTargetMessageID = messageID
+        } else if let messageID,
+                  HoloCloudAnalysisService.shared.isActiveTask(forMessageID: messageID) {
+            selectedPageTab = .chat
+            pendingScrollTargetMessageID = messageID
+        } else {
+            switchToReportTab()
+        }
     }
 
     /// 消费来自「今天」快记抽屉的直接发图或免二次点击自动发送。
@@ -1013,8 +1034,16 @@ struct ChatView: View {
             )
             .holoContentColumn()
         case .replayReader(let message):
-            ReportReplayReaderView(message: message)
-                .holoContentColumn()
+            ReportReplayReaderView(
+                message: message,
+                onAskFollowUp: { question in
+                    coverRoute = nil
+                    selectedPageTab = .chat
+                    reportViewModel.markHidden()
+                    Task { await viewModel.sendFollowUpSuggestion(question) }
+                }
+            )
+            .holoContentColumn()
         }
     }
 

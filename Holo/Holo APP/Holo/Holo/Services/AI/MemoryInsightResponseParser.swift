@@ -144,12 +144,22 @@ enum MemoryInsightResponseParser {
 
     // MARK: - Health Data Guard（2026-12-22 二次复审：直连 / 流式回放路径不经云任务校验器）
 
-    /// 上下文是否有可用的健康数据。与后端 `healthDataAvailable` 同口径：只有完全可用 / 部分可用才算，
-    /// 未授权（notAvailable）、上下文没有 health 都不算。
+    /// 上下文是否有可用的健康数据。与后端 `healthDataAvailable` 同口径：只有完全可用 / 部分可用，
+    /// 且至少存在一项有效指标 > 0 才算可用；未授权（notAvailable）、上下文没有 health 或全空占位都不算。
     static func healthDataAvailable(_ health: HealthInsightContext?) -> Bool {
-        switch health?.dataAvailability {
-        case .fullyAvailable, .partiallyAvailable: return true
-        default: return false
+        guard let health else { return false }
+        switch health.dataAvailability {
+        case .fullyAvailable, .partiallyAvailable:
+            return (health.sleepDurationHours ?? 0) > 0
+                || (health.stepCount ?? 0) > 0
+                || (health.standHours ?? 0) > 0
+                || (health.workoutMinutes ?? 0) > 0
+                || (health.workoutSessionCount ?? 0) > 0
+                || (health.activeMinutesPerDay ?? 0) > 0
+                || (health.activeEnergyKcalPerDay ?? 0) > 0
+                || (health.distanceKmPerDay ?? 0) > 0
+        default:
+            return false
         }
     }
 

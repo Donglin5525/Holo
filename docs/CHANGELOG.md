@@ -12,11 +12,34 @@
 
 ## [Unreleased]
 
+### iOS / macOS / Backend · 修复 Holo AI 周期回放异常推送、健康空值英文泄露与卡片交互升级（2026-12-25；后端 Prompt v13 与校验器已上线，客户端待发版，零 CoreData Schema 改动）
+- **下线每日自动回放与对话流分流**：`MemoryInsightBackgroundService` 移除「每日自动回放（`daily`）」前台自动补跑，避免零点刚打开 App 时生成空洞日回放并白扣额度；每周/每月自动回放经 `HoloPeriodReplayCoordinator` 标记为静默归档，仅沉淀至顶部「报告」页签并亮起未读红点，不再插入「对话」流打断用户（历史无父气泡静默回填卡一并从对话流退场、保留在报告档案）；点开静默回放推送通知自动路由至「报告」页签。
+- **根治健康空值误判与英文内部字段泄露（双端同口径）**：`MemoryInsightContextBuilder` 截断健康查询截止日（不纳入未来日期）、仅以真实有效样本（步数/睡眠/站立 > 0 或运动次数/时长 > 0）计算 `recordedDayCount` 与可用性，并识别锁屏未解锁状态；`MemoryInsightResponseParser` 与后端 `insightOutputValidator.js` 同步补齐「全指标空/0 判为不可用」兜底与英文内部字段拦截（`card_leaked_internal_field`）；双端 `memory_insight_generation` 升级至 v13，强制健康证据使用自然中文；展示层兜底清洗历史旧卡片中的英文内部字段行。
+- **周期回放升级为紧凑摘要卡 + 全屏阅读页**：`PeriodReplayChatCard` 对话流默认改为定高紧凑卡（周期标签 + 标题 + 摘要 + 亮点目录 +「查看完整回放」），彻底移除原地展开与底边锚定上顶导致的顶飞内容和输入法冲突；点卡片进入 `ReportReplayReaderView` 全屏阅读页（Mac 进右侧栏），默认完整展开全部洞察并支持边缘右滑返回；「你还可以继续问」升级为可点击追问胶囊，从报告页签点追问后自动收起并切回「对话」页签发起追问。同步补齐简体中文与英文词条。
+- **验证**：后端 `insightOutputValidator` 与回放可靠性测试 37/37 及 v13 提示词守门测试 50/50 全绿，已部署至 `https://api.holoapp.cn`（commit `3e68a9821668`，源码摘要 `fa79ac74eeb9`，Prompt v13 实测生效）；iOS `MemoryInsightResponseParserTests` 15/15 全绿；`HoloMac`（`platform=macOS`）构建真绿；审美、右滑返回与视图限重守门 0 新增违例。**未验证**：真机更新包后新卡片交互与跨页签追问待实测。
+
+### HoloAI · 修复自由对话把内部分析显示为回复（2026-12-25）
+- 工具执行期间保留进度，正文整轮核验后展示。拦截已识别的中英文内部独白，避免带入后续对话。最终正文为空时优先展示实际写入摘要，不再回填工具轮文字。
+
 ### iOS · 修复强提醒并发排期残留孤儿闹钟与重复提醒问题（2026-12-25；纯客户端，零 CoreData Schema 与后端改动）
 - **根治并发排期孤儿闹钟**：`StrongReminderScheduler` 为每个任务/习惯引入排期代际号（`scheduleGenerations`），在异步排期 `await` 返回或被取消时自动检测代际是否过时，过时排期立即撤回自身注册的 AlarmKit 闹钟，杜绝并发重排（如 AI 建任务或快速改期）后旧闹钟脱管导致同一任务多次响铃。
 - **普通推送与强提醒严格互斥**：`TodoNotificationService` 新增 `cancelLocalNotificationsOnly(taskIDs:)` 仅清理普通本地推送而不误撤 AlarmKit 闹钟；强提醒接管排期后同步清理残留普通推送，彻底避免闹钟与普通推送双响。
 - **同病同治新建任务入口**：`TaskCreationSubmitter`、`TaskPaperCreationSheet`、`TaskCreationSheet`、`TaskDetailView` 新建强提醒任务时直接透传 `strongReminder` 参数一步排期，不再先排普通推送再二次覆盖；同步补齐 `TaskCreationSheet` 托管对象 `.isRenderable` 渲染安全守门。
 - **验证**：`StrongReminderTests` 新增并发插队防孤儿闹钟与飞行途中取消回归用例，7/7 全绿；`HoloMac`（`platform=macOS`）构建真绿。**未验证**：真机 AlarmKit 实际响铃待更新手机开发包后实测。
+
+### iOS / macOS · AI 记账记忆升级与高密度纸本重构（2026-12-24；纯客户端，零 CoreData Schema 与后端改动）
+- **升级「AI 记账记忆」并整合小票同款商品词条**：财务设置、Holo AI 设置及 AI 演示页统一升级原「AI 分类记忆」入口，副标题改为「记住商户分类规则与小票同款商品」，角标汇总两类规则总数（为 0 时自动隐藏）。页内顶部双段切换「分类映射 / 同款商品」，两类清空操作彻底隔离。`同款商品`页签按标准商品名分组归集多个写法，区分「对话记住」（靛灰）与「手动添加」（暖灰），支持词条内一键 `+ 别名`、单项底锚定移除及存量无元数据老数据平滑兼容。
+- **高密度可筛选分类映射重构（解决大几十条平铺难找与真机搜索缺失）**：移除易被嵌套导航栏吞掉的系统 `.searchable`，改为双段切换下方常驻页内搜索框（iOS / Mac 通用，支持商户、关键词、一级或二级分类即时过滤与一键清除）；新增按条数排序的横向大类筛选条（`全部` / `包含规则` / 各一级分类）；「包含 / 模糊匹配规则」优先置顶展开，其余大类默认收起、点组头展开/收起，搜索或筛选命中时自动展开；精确行右侧仅保留二级分类减少重复信息。
+- **统一无卡纸本规范、底栏避让与编辑态直删**：两页签统一采用无卡纸底（`holoToolBackground`）+ `0.5pt` 细线（`holoToolBorder`）+ `20pt` 左右边距，移除旧版系统圆角白卡 `List`，对齐「标签与对象」页规范并透传财务底部页签留白（`bottomBarInset`）；右上角 `+` 打开统一新建抽屉（默认跟随当前页签，抽屉内可切换两类），编辑已有分类规则时底部支持直删并走底锚定确认，空草稿直接关闭不弹确认。
+- **多语言同步与验证**：补齐 60 条中英文词条（不补繁体）。**验证**：`aesthetic_guard.py`、`swipe_back_guard.py`、`test_mount_guard.py`、`banned_api_guard.py` 均 0 新增违例；`ReceiptLineItemAIAccessTests` 18/18 通过；iOS 模拟器与 `HoloMac`（`platform=macOS`）构建真绿。**未验证**：真机高密度手势/浅深色切换观感及多设备 iCloud 实时刷新待新包实测。
+
+### iOS / macOS / Backend · 购物小账接入 Holo AI（单票锁定、同款比价对齐、频率追问与补货提醒安全门控）（2026-12-24；待发布，含后端改动需发版）
+- **单票精确锁定与歧义先选（对应单品排行）**：双端 6 工具契约同步为 `query_life_data` 新增可选参数 `transaction_id` 与 `receipt_scope`（`single` / `aggregate`）。同日同店多张小票、跨账本/账户时指代「这单/那张」不再默认合并，先列出候选（时间、金额、账户、商品件数）请用户选定；选定后跨重启精准锁定该单（同时补充 `remaining_items_paid_total` 方便核对整单），无明细单票诚实说明覆盖范围，多单汇总继续可用。增加商家名误填进 `account` 时的自动回落，并在 `ChatMessage.extractedDataJSON` 持久化最近候选小票、锁定单票与商品词（零 CoreData Schema 改动）。
+- **聊天与深度分析口径对齐、截断与隐私加固（对应同款比价）**：`HoloFinanceDataSource` 补齐 `variantKey` / `displayTitle`（含用户别名与款式词隔离）并修复主账单摘要脱敏漏口（遮蔽会员号、单号、二维码链接），隐私排除的小票在主账单与明细两边均不泄露商品；`HoloCloudAnalysisSnapshotBuilder` 超过 1000 行截断改为整单保留不劈裂边界小票。后端 `factComputator.js` 对齐 `variantKey` 分组与老快照回落、先合并同票多行与 0 元买赠再比价、严格取最新一笔对比上一笔（绝不跳过缺规格最新一笔）、拦截异币直接比价并披露截断范围与未分配部分退款。同步增加英制单位换算与单件带规格包装放行门禁。
+- **购买频率与跨年补货窗口修正（对应购买频率）**：修正历史买多袋但购买间隔平稳（如 11/21 两袋、12/05 一袋、12/19 一袋，间隔均为 14 天）时误报历史囤货长间隔的漏洞；纯查 `item_frequency` 不再静默武装待确认提案，仅承接商品上下文供后续追问 `item_replenishment` 精确计算查看余量窗口（不断言实际库存）。
+- **补货提醒客户端强绑定确认门控与多设备同步（对应补货提醒）**：新增 `PendingReplenishmentProposal` 与 `ReplenishmentConfirmationGate`，不再只信任模型 `confirmed=true`——拦截同轮确认、跳过建议直接调用、用户拒绝、改话题、商品/时间/操作偷换及旧确认重放（仅当用户原话亲口改期才放行）；默认上午 09:00、拒建过去时间、查重与防静默改期、授权拒绝/排程失败回滚，支持 `complete` 顺延与取消，并通过 `ReceiptReplenishmentReminderSyncObserver` 监听 iCloud 远端变更重排本地通知。新增 `manage_receipt_ai_preferences` 支持商品别名与单票隐私排除偏好。
+- **旧客户端混用保护与提示词升版**：`app.js` / `serverPromptPolicy.js` 自动检测客户端工具能力，旧客户端或过渡客户端调用新后端时强制提示当前版本能力边界（绝不胡猜明细或伪装普通待办）；`chat_agent` 升级至 v13（精修商户填参、默认近 90 天与追问必调补货工具规则）；`ChatAgentRuntime` 增加偶发 `[TOOL_CALL]` 纯文本漏出的自动纠偏重试。
+- **验证**：后端三套测试（`chat-agent-tool-calling`、`deepReportFactComputator`、`receipt-line-items`）30/30 通过；iOS `ReceiptLineItemAIAccessTests` 18/18 与 `ChatAgentContractTests` 31/31 真绿；`HoloMac`（`platform=macOS`）构建真绿；隔离合成数据真实模型（`qwen3.8-flash`，时钟 `2026-12-20`）跑通单票歧义/锁定、肥牛卷有规格与缺规格比价、咖啡豆频率→补货追问→拒绝/确认双分支及旧客户端诚实提示。**未验证**：真机系统通知弹窗到达、真实小票 OCR 识别链路及两端发版上线后的线上实测。
 
 ### iOS / iPadOS / macOS · 主睡眠评分 v1（2026-12-24；纯客户端，本地开关 `HealthSleepScore.isEnabled` 默认开启，零后端 / CloudKit / HealthKit 写入改动）
 - **新增主睡眠评分规则** `HealthSleepScore`：只读按晚还原结果，先按顺序判定能否评分（来源冲突、双长睡难分主次、主睡不足 3 小时、记录可能不完整、无法判断中途清醒、中间缺可靠记录），通过后按「时长基础分 round(min(100, 100×主睡/8 小时)）− 清醒扣分（前 10 分钟不扣，之后每 2 分钟扣 1 分，最多 25 分）」计分；入睡早晚、小睡、深睡占比、体征均不计分。同一段清醒重复写入只算一次；按秒计算、分别取整。主段最后一段睡着结束不到 15 分钟视为这一晚可能还没结束，不出分（手表分段写入，「末段未结束」永远不成立；睡到一半查看、刚醒未同步完不会先出偏低的分）。
@@ -32,20 +55,6 @@
 - **升级口述精修提示词 v7（双端逐字同步并纳入漂移防线）**：`thought_voice_summary` v5→v7，在口误自纠正、语境同音/中英谐音纠错、自然分段与口述枚举排版基础上，明确彻底清除中文高频填充词、无语义过渡词（「然后/其实/那/就是」）、冗余句尾虚词（「嘛/呗/呀/啊/呢/吧」）与口语赘词（「……的话/这一块」），保留真实态度与转折，支持可选 `<context>/<transcript>` 包裹隔离参考；`ThoughtVoiceSummaryProcessor` 与 `ThoughtVoiceContextBuilder` 透传常用标签与正文尾部；将 `thought_voice_summary` 登记进 `e-prompt-drift.test.js` 永久锁定双端同步；补齐中英文词条（不补繁体）。
 - **精简录音框转译态提示文案**：移除面向开发视角的灰底说明框（「不再弹出中间确认页」等）与宣传腔副标题，恢复为克制的「正在识别 / 正在转成文字…」与「正在整理 / 正在整理表达…」。
 - **验证**：后端全量 1521/1521 全绿（含新增 HTTP ASR 与漂移测试）；iOS 三组语音与原文对照单元测试全绿（`ThoughtVoiceTranscriptInsertionTests` 9、`VoiceInputViewModelTests` 18、`HybridSpeechRecognitionTests` 4）；`HoloMac` Debug 构建真绿；审美守门 0 新增违例；真实百炼盲测 4 组样本与 v7 重口癖样本实测验证；ECS 线上已部署 `cc56fc74a125`（v7 规则已同步生效，识别模型 `qwen3-asr-flash` 在线）。
-
-### iOS / macOS · AI 记账记忆升级与高密度纸本重构（2026-12-24；纯客户端，零 CoreData Schema 与后端改动）
-- **升级「AI 记账记忆」并整合小票同款商品词条**：财务设置、Holo AI 设置及 AI 演示页统一升级原「AI 分类记忆」入口，副标题改为「记住商户分类规则与小票同款商品」，角标汇总两类规则总数（为 0 时自动隐藏）。页内顶部双段切换「分类映射 / 同款商品」，两类清空操作彻底隔离。`同款商品`页签按标准商品名分组归集多个写法，区分「对话记住」（靛灰）与「手动添加」（暖灰），支持词条内一键 `+ 别名`、单项底锚定移除及存量无元数据老数据平滑兼容。
-- **高密度可筛选分类映射重构（解决大几十条平铺难找与真机搜索缺失）**：移除易被嵌套导航栏吞掉的系统 `.searchable`，改为双段切换下方常驻页内搜索框（iOS / Mac 通用，支持商户、关键词、一级或二级分类即时过滤与一键清除）；新增按条数排序的横向大类筛选条（`全部` / `包含规则` / 各一级分类）；「包含 / 模糊匹配规则」优先置顶展开，其余大类默认收起、点组头展开/收起，搜索或筛选命中时自动展开；精确行右侧仅保留二级分类减少重复信息。
-- **统一无卡纸本规范、底栏避让与编辑态直删**：两页签统一采用无卡纸底（`holoToolBackground`）+ `0.5pt` 细线（`holoToolBorder`）+ `20pt` 左右边距，移除旧版系统圆角白卡 `List`，对齐「标签与对象」页规范并透传财务底部页签留白（`bottomBarInset`）；右上角 `+` 打开统一新建抽屉（默认跟随当前页签，抽屉内可切换两类），编辑已有分类规则时底部支持直删并走底锚定确认，空草稿直接关闭不弹确认。
-- **多语言同步与验证**：补齐 60 条中英文词条（不补繁体）。**验证**：`aesthetic_guard.py`、`swipe_back_guard.py`、`test_mount_guard.py`、`banned_api_guard.py` 均 0 新增违例；`ReceiptLineItemAIAccessTests` 18/18 通过；iOS 模拟器与 `HoloMac`（`platform=macOS`）构建真绿。**未验证**：真机高密度手势/浅深色切换观感及多设备 iCloud 实时刷新待新包实测。
-
-### iOS / macOS / Backend · 购物小账接入 Holo AI（单票锁定、同款比价对齐、频率追问与补货提醒安全门控）（2026-12-24；待发布，含后端改动需发版）
-- **单票精确锁定与歧义先选（对应单品排行）**：双端 6 工具契约同步为 `query_life_data` 新增可选参数 `transaction_id` 与 `receipt_scope`（`single` / `aggregate`）。同日同店多张小票、跨账本/账户时指代「这单/那张」不再默认合并，先列出候选（时间、金额、账户、商品件数）请用户选定；选定后跨重启精准锁定该单（同时补充 `remaining_items_paid_total` 方便核对整单），无明细单票诚实说明覆盖范围，多单汇总继续可用。增加商家名误填进 `account` 时的自动回落，并在 `ChatMessage.extractedDataJSON` 持久化最近候选小票、锁定单票与商品词（零 CoreData Schema 改动）。
-- **聊天与深度分析口径对齐、截断与隐私加固（对应同款比价）**：`HoloFinanceDataSource` 补齐 `variantKey` / `displayTitle`（含用户别名与款式词隔离）并修复主账单摘要脱敏漏口（遮蔽会员号、单号、二维码链接），隐私排除的小票在主账单与明细两边均不泄露商品；`HoloCloudAnalysisSnapshotBuilder` 超过 1000 行截断改为整单保留不劈裂边界小票。后端 `factComputator.js` 对齐 `variantKey` 分组与老快照回落、先合并同票多行与 0 元买赠再比价、严格取最新一笔对比上一笔（绝不跳过缺规格最新一笔）、拦截异币直接比价并披露截断范围与未分配部分退款。同步增加英制单位换算与单件带规格包装放行门禁。
-- **购买频率与跨年补货窗口修正（对应购买频率）**：修正历史买多袋但购买间隔平稳（如 11/21 两袋、12/05 一袋、12/19 一袋，间隔均为 14 天）时误报历史囤货长间隔的漏洞；纯查 `item_frequency` 不再静默武装待确认提案，仅承接商品上下文供后续追问 `item_replenishment` 精确计算查看余量窗口（不断言实际库存）。
-- **补货提醒客户端强绑定确认门控与多设备同步（对应补货提醒）**：新增 `PendingReplenishmentProposal` 与 `ReplenishmentConfirmationGate`，不再只信任模型 `confirmed=true`——拦截同轮确认、跳过建议直接调用、用户拒绝、改话题、商品/时间/操作偷换及旧确认重放（仅当用户原话亲口改期才放行）；默认上午 09:00、拒建过去时间、查重与防静默改期、授权拒绝/排程失败回滚，支持 `complete` 顺延与取消，并通过 `ReceiptReplenishmentReminderSyncObserver` 监听 iCloud 远端变更重排本地通知。新增 `manage_receipt_ai_preferences` 支持商品别名与单票隐私排除偏好。
-- **旧客户端混用保护与提示词升版**：`app.js` / `serverPromptPolicy.js` 自动检测客户端工具能力，旧客户端或过渡客户端调用新后端时强制提示当前版本能力边界（绝不胡猜明细或伪装普通待办）；`chat_agent` 升级至 v13（精修商户填参、默认近 90 天与追问必调补货工具规则）；`ChatAgentRuntime` 增加偶发 `[TOOL_CALL]` 纯文本漏出的自动纠偏重试。
-- **验证**：后端三套测试（`chat-agent-tool-calling`、`deepReportFactComputator`、`receipt-line-items`）30/30 通过；iOS `ReceiptLineItemAIAccessTests` 18/18 与 `ChatAgentContractTests` 31/31 真绿；`HoloMac`（`platform=macOS`）构建真绿；隔离合成数据真实模型（`qwen3.8-flash`，时钟 `2026-12-20`）跑通单票歧义/锁定、肥牛卷有规格与缺规格比价、咖啡豆频率→补货追问→拒绝/确认双分支及旧客户端诚实提示。**未验证**：真机系统通知弹窗到达、真实小票 OCR 识别链路及两端发版上线后的线上实测。
 
 ### iOS / iPadOS / macOS · 健康目标达成度、任务未分象限与想法编辑器三项 P0 体验改造 + 输入闪回与空笔记修复（2026-12-23；纯客户端，零 CoreData Schema 与后端改动）
 - **健康模块「目标达成度」口径分离**：三环中心改为百分比（`<100%` / `—`）并配合右侧「目标达成度」副标题、分档状态标题与脚注文案，明确仅反映睡眠、步数与站立/活动完成情况，不代表身体恢复状态；`bodyScore` 计算公式保持不变。补齐 `HealthDashboardStateTests` 20 条测试。
@@ -73,9 +82,31 @@
 - **夜间主睡眠严格独立与文案修正**：整晚睡眠时间轴、睡眠阶段（深睡/核心/REM 占比）、夜间清醒次数、睡眠体征与近 14 天作息回顾保持仅用夜间主睡眠；修复睡眠详情页顶部与睡眠阶段卡「文案写含小睡、数据实际不含」的错位。
 - **短午睡识别与防双算**：将白天 09:00–21:00 之间 10 分钟至 3 小时的非冲突睡眠段识别为「小睡」（覆盖常见 15–25 分钟午休），并对双来源短午睡放宽重叠匹配阈值防双算；同步补齐 16 条中英文多语言词条及单元/UI 测试断言。
 
+### Backend · 服务端全链路优化（2026-12-22；执行包 `docs/_common/plans/2026-12-22-Holo服务端全链路优化执行包/`）
+- **订阅乱序保护**：权益按购买链保存，交易新旧只看苹果签名过的购买时间；旧交易延迟到达不再覆盖较新权益，重复同步幂等，撤销晚到即失效；核验器补购买时间、链内最新交易查询与 8 秒限时；`/v1/subscription/sync` 响应新增 `syncResult`（纯新增字段）。迁移 #40（存量行自动回填）。回滚开关 `HOLO_SUBSCRIPTION_OUT_OF_ORDER_POLICY=shadow`。
+- **发版必须证明版本**：新增 `deploy/verify-release.sh`（运行中的 commit 与后端源码摘要等于目标、公网入口生效、管理端鉴权通过、迁移全部完成，启动期错误有限重试）与 `backend-source-digest.sh`；统一发版技能的远端步骤独立为 `scripts/remote-deploy.sh`，deploy.sh 非零一律算发布失败；管理端发布状态新增 `database.migrations`。
+- **正文采集盘点**：指标区分禁令前存量与禁令后新增（新增即停止级告警，存量不随窗口消失）；新增只读审计 `scripts/audit-log-privacy.mjs` 与默认只演练的 `scripts/purge-captured-log-content.mjs`。
+- **账号删除撤销**：Apple 换取与撤销请求 8 秒总时限。
+- **云任务统计**：实时队列读任务表真实状态（不再随报表窗口变化），历史漏斗按受理时间、任务数与尝试次数分开，跨窗回执单列，缺少回执只记未知。
+- **分类简报证据编号**：发给模型的成员用请求内短编号 m1…mn，映射回原始 ref 后再做原有逐字校验；自造标识一律拒绝（细分 `ref_out_of_range` / `ref_unknown`）。提示词未变。
+- **聊天中断原因**：登记客户端事件 `ai_chat_interrupted` 并按原因汇总。
+- **截图识别分阶段耗时**：三条识图路由记录接收 / 预处理 / 审核 / 模型 / 校验耗时与图片字节数（迁移 #42 新增 `stage_ms`、`image_bytes` 两列），按图片体积档汇总；登记客户端事件 `receipt_first_editable`。
+- **语音识别取消传递**：客户端断开即关闭到供应商的连接、清计时器；结果与取消竞态只结算一次。
+- **成本对账与数据保留**：新增只读 `scripts/cost-reconciliation.mjs`（未知用量单列，不按零成本计）；周期清理新增产品事件、崩溃报告、Agent 遥测与后台成本台账四张表的兜底（保留期数值不变）；毫秒整数时间列未声明时拒绝清理。
+- **想法关联成本口径**：重放命中不计付费调用，给出有效付费率与每个有效结果的 token 成本（按候选规模档）。
+- **容量基准**：新增合成负载基准 `scripts/capacity-benchmark.mjs`（非真实生产容量）。
+
+### iOS · 服务端全链路优化配套（2026-12-22）
+- **删除账号时如实反馈 Apple 登录授权是否撤销**：只有后端确认才算已撤销；身份过期或没有留存凭证时自动重新走一次系统授权再撤销（必须是同一个 Apple 账号）；未确认时两个设置入口都给出「重试撤销」与系统设置指引。顺带修复删除账号后内存登录态没有清掉的问题。新增 `AppleCredentialRevocationTests` 11 条。
+- **分类规律归纳调度**：同一分类在途合并、失败退避、不在前台不发、分类改名或删除后不保存旧结果。新增 `CategoryInductionSchedulerTests` 10 条。
+- **聊天中断原因上报**：停止键 / 插话接管 / 客户端超时 / 额度 / 网络 / 服务端分开记录；识图结果首次可编辑耗时上报。新增 `ChatInterruptionReasonTests` 4 条。
+
 ### iOS · 周期回放与后台上传
 - 回放保存前核对健康素材。未授权或没有可用数据时，拒绝带健康标记或健康汇总证据的结果。同步回放和两套想法关联的后备提示词，健康概览可与普通概览并存。
 - 埋点与崩溃诊断共享上传节奏，每滚动一分钟最多发出 8 次请求。触发分钟或每日限流后分别暂停 1 分钟或 15 分钟，保留队列等待续传。
+
+### iOS / iPadOS
+- **iOS / iPadOS · 右滑返回手势中断后整页停在半路根治（2026-12-22；纯客户端，零模型与后端改动）**：东林实报「今天」页整页向右错开一条底色并卡住不动。与 12-14「切天手势中断卡死」同病不同处——当时只修了 `DaySwipeContainer`，全 App 69 处共用的右滑返回 `SwipeBackModifier` 仍是旧写法：松手回调句首依赖 `view.superview`，手势层在拖拽进行中被拆除或页面失活时结束事件永不送达，`@State offset` 永久停在半路。修法：①拖拽会话收进纯逻辑 `SwipeBackDragSession`，正常结束 / 系统取消 / 识别失败 / 手势层拆除（`dismantleUIView`）四条结束路径统一复位，中断一律无动画归位且绝不误关页面；②坐标系改取识别器自身视图，不再依赖 `superview`；③页面失活（切后台 / 控制中心 / 通知 / 截屏）与手势停用时主动归零偏移。验证：`HorizontalGestureLockTests` 新增 5 条会话复位用例；模拟器「今天」页横滑三次页面零位移、竖滑正常。未覆盖：模拟器合成事件触发不了屏幕边缘手势，中断场景须真机验收。
 
 ### Localization
 - **iOS / iPadOS / macOS / Widgets · 补齐中英文多语言并下线繁体支持（2026-12-21；纯客户端与资源改动，后端暂保持兼容不动）**：

@@ -1,362 +1,102 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "设备记录不一致，请查看来源与状态" : {
+    "你刚才没有说要补卡，所以没有改动。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Device records disagree. Check the sources and status."
+            "value" : "You didn’t ask to backfill a check-in, so nothing was changed."
           }
         }
       }
     },
-    "两段睡眠时长接近，暂不区分主睡眠" : {
+    "你说的是「%@」还没做或要取消，这次没有打卡。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Two sleep segments are close in length, so primary sleep isn't determined."
+            "value" : "You said “%@” hasn’t been done yet or should be cancelled, so it wasn’t checked off."
           }
         }
       }
     },
-    "只记录到较短的睡眠，暂未评分" : {
+    "「%@」是之后要做的事，这次没有打卡。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only a short sleep was recorded, so there's no score yet."
+            "value" : "“%@” is something for later, so it wasn’t checked off."
           }
         }
       }
     },
-    "记录可能不完整，暂未评分" : {
+    "你是在确认「%@」要不要打卡吗？" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The record may be incomplete, so there's no score yet."
+            "value" : "Are you asking whether “%@” should be checked off?"
           }
         }
       }
     },
-    "无法判断中途清醒情况" : {
+    "没能从你的话里确认「%@」已经完成，这次没有打卡。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Can't tell whether you woke during the night."
+            "value" : "I couldn’t confirm from your message that “%@” is done, so it wasn’t checked off."
           }
         }
       }
     },
-    "中间有一段缺少可靠记录" : {
+    "「%@」当前不能打卡（已暂停或已删除），这次没有记录。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A stretch in the middle lacks reliable data."
+            "value" : "“%@” can’t be checked off right now (paused or deleted), so nothing was recorded."
           }
         }
       }
     },
-    "设备记录不一致" : {
+    "「%@」今天已经打过卡了" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Devices disagree"
+            "value" : "“%@” has already been checked off today"
           }
         }
       }
     },
-    "两段睡眠相近" : {
+    "你刚才没有说要取消打卡，所以没有改动。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Two similar segments"
+            "value" : "You didn’t ask to cancel a check-in, so nothing was changed."
           }
         }
       }
     },
-    "睡眠较短，暂未评分" : {
+    "另有 %lld 项没有完成。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Short sleep, not scored"
+            "value" : "%lld more item(s) were not completed."
           }
         }
       }
     },
-    "记录可能不完整" : {
+    "这次没有完成记录。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "May be incomplete"
-          }
-        }
-      }
-    },
-    "无法判断中途清醒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can't judge night wakings"
-          }
-        }
-      }
-    },
-    "记录有缺口" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gap in the record"
-          }
-        }
-      }
-    },
-    "%lld小时%lld分%lld秒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldh %lldmin %llds"
-          }
-        }
-      }
-    },
-    "%lld小时%lld秒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldh %llds"
-          }
-        }
-      }
-    },
-    "%lld分钟%lld秒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldmin %llds"
-          }
-        }
-      }
-    },
-    "%lld秒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%llds"
-          }
-        }
-      }
-    },
-    "主睡眠 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primary sleep %@"
-          }
-        }
-      }
-    },
-    "%@，中途清醒 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, awake for %@ during the night"
-          }
-        }
-      }
-    },
-    "%@，完整分期内未记录到中途清醒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@, no wake-ups recorded during the staged night"
-          }
-        }
-      }
-    },
-    "入睡早晚、小睡和深睡占比不计分" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bedtime, naps and deep-sleep share don't affect the score."
-          }
-        }
-      }
-    },
-    "展开查看计算依据" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shows how the score is calculated"
-          }
-        }
-      }
-    },
-    "%lld分" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld pts"
-          }
-        }
-      }
-    },
-    "暂未评分" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not scored"
-          }
-        }
-      }
-    },
-    "时长基础" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Duration base"
-          }
-        }
-      }
-    },
-    "中途清醒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Night wakings"
-          }
-        }
-      }
-    },
-    "主睡眠 %@ / 目标 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primary sleep %@ / goal %@"
-          }
-        }
-      }
-    },
-    "清醒 %@ · 前 10 分钟不扣，之后每 2 分钟扣 1 分" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Awake %@ · first 10 min free, then −1 pt per 2 min"
-          }
-        }
-      }
-    },
-    "完整分期内未记录到中途清醒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No wake-ups recorded during the staged night"
-          }
-        }
-      }
-    },
-    "−%lld分" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "−%lld pts"
-          }
-        }
-      }
-    },
-    "主睡眠评分 %lld 分。%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primary sleep score %lld pts. %@"
-          }
-        }
-      }
-    },
-    "主睡眠评分暂未评分。%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primary sleep score not available. %@"
-          }
-        }
-      }
-    },
-    "主睡眠评分" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primary Sleep Score"
-          }
-        }
-      }
-    },
-    "%@主睡眠 %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ primary sleep %@"
-          }
-        }
-      }
-    },
-    "%@睡眠 %@ 小时" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ sleep %@ hr"
-          }
-        }
-      }
-    },
-    "%@。%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@. %2$@"
-          }
-        }
-      }
-    },
-    "数据来自 Apple Health · 睡眠项按当天总时长计算，包含小睡；目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Data from Apple Health · The sleep item uses total sleep for the day, naps included · Goal completion only reflects progress on sleep, steps and standing or activity, not how recovered you are; insights are for reference only."
+            "value" : "Nothing was recorded this time."
           }
         }
       }
@@ -476,6 +216,7 @@
       }
     },
     " · 今日剩余 %lld/%lld" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -486,6 +227,7 @@
       }
     },
     " · 农历%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -740,6 +482,7 @@
       }
     },
     " 达成。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -960,16 +703,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "%1$@ %2$@ · %3$@自动续费并记账，可提前确认是否续订"
-          }
-        }
-      }
-    },
-    "%@ %@ – %@ %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$@ – %3$@ %4$@"
           }
         }
       }
@@ -2649,6 +2382,16 @@
       }
     },
     "%@′" : {},
+    "%@。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@. %2$@"
+          }
+        }
+      }
+    },
     "%@「%@」消费结果" : {
       "localizations" : {
         "en" : {
@@ -2699,6 +2442,16 @@
         }
       }
     },
+    "%@主睡眠 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ primary sleep %@"
+          }
+        }
+      }
+    },
     "%@主要被%@记录占据。" : {
       "localizations" : {
         "en" : {
@@ -2730,6 +2483,7 @@
       }
     },
     "%@会有下一件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2779,6 +2533,7 @@
         }
       }
     },
+    "%@分" : {},
     "%@剩余任务" : {
       "localizations" : {
         "en" : {
@@ -2928,6 +2683,7 @@
       }
     },
     "%@已达标。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3248,6 +3004,7 @@
       }
     },
     "%@的%@额度已用完，请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3258,6 +3015,7 @@
       }
     },
     "%@的免费%@额度已用完，升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3314,6 +3072,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Related Basis"
+          }
+        }
+      }
+    },
+    "%@睡眠 %@ 小时" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sleep %@ hr"
           }
         }
       }
@@ -3650,6 +3418,16 @@
         }
       }
     },
+    "%@，中途清醒 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, awake for %@ during the night"
+          }
+        }
+      }
+    },
     "%@，修改时间" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3657,6 +3435,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, change time"
+          }
+        }
+      }
+    },
+    "%@，完整分期内未记录到中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, no wake-ups recorded during the staged night"
           }
         }
       }
@@ -3871,6 +3659,7 @@
       }
     },
     "%lld / %lld 周呈现这个差异 · %lld 天有记录" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5171,6 +4960,7 @@
       }
     },
     "%lld 笔中 %lld 笔在 21 点后 · %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5228,6 +5018,7 @@
       }
     },
     "%lld 笔支出 · %lld 个记账日 · %lld 周" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -5610,12 +5401,32 @@
         }
       }
     },
+    "%lld分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld pts"
+          }
+        }
+      }
+    },
     "%lld分钟" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld Minutes"
+          }
+        }
+      }
+    },
+    "%lld分钟%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldmin %llds"
           }
         }
       }
@@ -5670,6 +5481,16 @@
         }
       }
     },
+    "%lld小时%lld分%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldh %lldmin %llds"
+          }
+        }
+      }
+    },
     "%lld小时%lld分钟" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5677,6 +5498,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lldh %lldm"
+          }
+        }
+      }
+    },
+    "%lld小时%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lldh %llds"
           }
         }
       }
@@ -5797,6 +5628,16 @@
         }
       }
     },
+    "%lld秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%llds"
+          }
+        }
+      }
+    },
     "%lld项任务" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5902,6 +5743,7 @@
       }
     },
     "+ 分组" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6252,6 +6094,7 @@
       }
     },
     "1 件/周" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6362,6 +6205,7 @@
       }
     },
     "1 次/周" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6372,6 +6216,7 @@
       }
     },
     "1 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6464,6 +6309,7 @@
       }
     },
     "1/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6484,6 +6330,7 @@
       }
     },
     "10 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6515,6 +6362,7 @@
       }
     },
     "10/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6525,6 +6373,7 @@
       }
     },
     "100 次/月" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6598,6 +6447,7 @@
       }
     },
     "15 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6608,6 +6458,7 @@
       }
     },
     "15/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6690,6 +6541,7 @@
       }
     },
     "2 次/周" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6752,6 +6604,7 @@
       }
     },
     "20 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6762,6 +6615,7 @@
       }
     },
     "20/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6865,6 +6719,7 @@
       }
     },
     "30 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6875,6 +6730,7 @@
       }
     },
     "30/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6937,6 +6793,7 @@
       }
     },
     "4 类桌面小组件与习惯保护" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6977,6 +6834,7 @@
       }
     },
     "5 次/月" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6987,6 +6845,7 @@
       }
     },
     "50 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6997,6 +6856,7 @@
       }
     },
     "50/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7144,6 +7004,7 @@
       }
     },
     "7 晚中有 %lld 晚记录，其中 %lld 晚达到时长目标。其余 %lld 晚未记录，不参与平均值计算。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7283,6 +7144,7 @@
       }
     },
     "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n    <style>%@</style>\n</head>\n<body>\n\n<h1>Holo 隐私政策</h1>\n<p class=\"meta\">最后更新日期：2026 年 10 月 25 日<br>生效日期：2026 年 10 月 25 日</p>\n\n<p>欢迎使用 Holo（以下简称\"本应用\"）。我们深知个人数据的重要性，并致力于保护您的隐私。本隐私政策旨在向您说明我们如何收集、使用、存储和保护您的信息。</p>\n\n<div class=\"highlight\">\n    <strong>核心原则：</strong>您的数据属于您自己。我们尽可能将数据存储在您的设备本地和您的个人 iCloud 中。我们不会出售您的个人数据，也不会将您的数据用于广告投放。\n</div>\n\n<h2>一、我们收集的信息</h2>\n\n<h3>1.1 您主动提供的信息</h3>\n<ul>\n    <li><strong>账户信息</strong>：当您使用\"通过 Apple 登录\"时，我们会收到您的 Apple ID 关联邮箱地址和唯一用户标识符。您可以选择隐藏邮箱地址。</li>\n    <li><strong>个人资料头像</strong>：当您主动选择照片或拍照设置头像时，Holo 只保存您确认裁剪后的头像，不保存原始照片及其位置等元数据。头像存储在您的设备本地和您的个人 iCloud 中，不会发送给 AI 服务或 Holo 后端。</li>\n    <li><strong>财务记录</strong>：您手动输入的记账数据，包括金额、分类、账户、日期和备注。这些数据存储在您的设备本地和您的 iCloud 中。</li>\n    <li><strong>健康数据</strong>：在您授权后，本应用会从 Apple HealthKit 读取步数、睡眠、站立、运动时长等健康数据。本应用<strong>不会写入或修改</strong>您的健康数据。</li>\n    <li><strong>健康相关 AI 处理</strong>：当您使用需要健康上下文的 AI 功能时，必要的健康摘要会在您同意 AI 数据处理后通过 Holo 后端发送给第三方 AI 服务；健康领域的 AI 派生记忆只保存在本机。</li>\n    <li><strong>习惯与待办</strong>：您创建的习惯追踪记录和待办事项。</li>\n    <li><strong>想法记录</strong>：您创建的想法、标签和引用，存储在您的设备本地和您的 iCloud 中。</li>\n    <li><strong>AI 派生记忆</strong>：在您开启“自动形成记忆”后，Holo 会从各模块的结构化信号和汇总数据中整理领域记忆及综合观察。普通记忆可存储在您的设备本地和个人 iCloud 中；健康领域记忆及包含健康来源的综合记忆只保存在本机。</li>\n    <li><strong>语音输入</strong>：当您使用语音输入功能时，音频数据会发送至我们的服务器进行语音转文字处理，处理完成后音频数据不会被保存。</li>\n</ul>\n\n<h3>1.2 AI 功能处理的数据</h3>\n<p>本应用提供 AI 智能助手功能（包括数据洞察、记忆分析、智能分类等）。当您使用这些功能时：</p>\n<ul>\n    <li>您的问题和相关上下文数据会通过加密连接发送至我们的后端服务器。</li>\n    <li>后端服务器将数据转发至第三方 AI 服务提供商进行处理。</li>\n    <li>AI 服务提供商处理后返回分析结果。我们不会主动保存您发送给 AI 的原始请求正文或完整上下文作为用户资料。</li>\n    <li>生成的分析结果和派生记忆按上述范围保存在本机或您的个人 iCloud 中；您可在“记忆管理”中查看、纠正、停用或忘记单条记忆，也可在设置中删除账号与数据。</li>\n</ul>\n\n<h3>1.3 自动收集的信息</h3>\n<p>为改进产品，本应用会自动收集<strong>匿名使用事件</strong>（例如打开了哪个功能模块、完成了一次记账或打卡、是否发起了 AI 对话）。这些事件<strong>不包含任何您记录的内容</strong>（如金额、标题、备注、习惯名称、消息正文），仅携带功能名称等枚举信息、应用版本和一个匿名设备标识。我们不收集您的位置信息，不使用任何第三方分析工具。使用事件最多保留 180 天，仅用于统计功能使用情况与改进产品设计。</p>\n\n<h2>二、信息的使用目的</h2>\n\n<table>\n    <thead><tr><th>数据类型</th><th>使用目的</th></tr></thead>\n    <tbody>\n        <tr><td>Apple ID 信息</td><td>用户身份认证与登录</td></tr>\n        <tr><td>个人资料头像</td><td>在设置、个人页和 Holo AI 对话中识别您的身份</td></tr>\n        <tr><td>财务记录</td><td>记账功能、数据统计与展示</td></tr>\n        <tr><td>健康数据（只读）</td><td>健康数据展示、趋势分析与经授权的 AI 洞察</td></tr>\n        <tr><td>习惯与待办数据</td><td>习惯追踪与任务管理功能</td></tr>\n        <tr><td>想法数据</td><td>想法记录、标签与引用管理</td></tr>\n        <tr><td>语音音频</td><td>语音转文字，用于记账或 AI 对话输入</td></tr>\n        <tr><td>AI 对话上下文</td><td>生成数据分析、智能建议等 AI 功能</td></tr>\n        <tr><td>AI 派生记忆</td><td>减少重复分析，并在合适的问题中提供个性化上下文</td></tr>\n        <tr><td>匿名使用事件</td><td>统计功能使用情况，改进产品设计（不含任何记录内容）</td></tr>\n    </tbody>\n</table>\n\n<h2>三、数据的存储与安全</h2>\n\n<h3>3.1 本地存储</h3>\n<p>您的核心数据存储在您的设备本地，使用 Apple Core Data 框架进行管理。</p>\n<p>App Store 正式版不会在设备上另存 AI 原始请求、完整上下文或完整响应日志。</p>\n\n<h3>3.2 iCloud 同步</h3>\n<p>在您登录 iCloud 并启用同步后，您的 Holo 本地记录、个人资料头像和普通 AI 派生记忆会通过 Apple CloudKit 在您的设备之间同步。数据传输和存储均受 Apple 的加密保护。我们<strong>无法访问</strong>您 iCloud 中的用户数据。Holo 不会将从 Apple HealthKit 读取的原始健康数据、健康派生记忆或包含健康来源的综合记忆写入或同步到 Holo 的 iCloud 数据库。</p>\n\n<h3>3.3 服务器端处理</h3>\n<ul>\n    <li>AI 和语音识别请求通过 HTTPS 加密传输至我们的后端服务器。</li>\n    <li>服务器主要用于请求转发、限流、安全防护和故障排查。我们不会主动保存您发送给 AI 的原始请求正文、语音音频或完整上下文作为用户资料。</li>\n    <li>为保障服务稳定性，服务器会保存最小化的技术日志或摘要信息，例如设备标识、调用类型、服务商、模型、耗时、错误信息、请求/响应摘要或长度以及调用时间。日志用于安全、限流和排障，默认不保存完整原文，并会按后台配置定期清理。</li>\n</ul>\n\n<h3>3.4 安全措施</h3>\n<ul>\n    <li>所有网络通信使用 TLS 1.2+ 加密。</li>\n    <li>API Key 不存储在客户端应用中，由后端服务器安全保管。</li>\n    <li>服务器部署在受防火墙保护的云环境中。</li>\n</ul>\n\n<h2>四、信息共享</h2>\n<p>我们<strong>不会</strong>出售、出租或交易您的个人信息。</p>\n<ul>\n    <li><strong>AI 服务提供商</strong>：在您使用 AI 功能并同意 AI 数据处理授权后，您的提问和必要上下文会发送至第三方 AI 服务（如阿里云百炼（通义千问）、DeepSeek、Moonshot（Kimi）、智谱（GLM））。</li>\n    <li><strong>Apple 服务</strong>：Sign in with Apple 和 iCloud 同步由 Apple 提供并受 Apple 隐私政策约束。</li>\n    <li><strong>法律要求</strong>：在适用法律法规要求时，我们可能需要披露您的信息。</li>\n</ul>\n\n<h2>五、您的权利</h2>\n<ul>\n    <li><strong>访问数据</strong>：您可随时在应用内查看所有已存储的个人数据。</li>\n    <li><strong>更换或移除头像</strong>：您可随时在“个人资料”中更换或移除头像，移除意图会同步到您的其他设备。</li>\n    <li><strong>删除数据</strong>：您可以在设置中选择\"删除账号与数据\"。</li>\n    <li><strong>撤销授权</strong>：您可以在设备\"设置\"→\"隐私与安全性\"中随时撤销各项权限。</li>\n</ul>\n\n<h2>六、数据保留期限</h2>\n<ul>\n    <li>本地数据：在您主动删除或卸载应用前持续保留。</li>\n    <li>iCloud 数据：随您的 iCloud 账户保留。</li>\n    <li>服务器日志：仅保留最小化技术日志或摘要信息，用于安全、限流和排障，并按后台配置定期清理；我们不会主动保存 AI 原始请求正文、语音音频或完整上下文作为用户资料。</li>\n    <li>语音音频：处理完成后立即销毁。</li>\n</ul>\n\n<h2>七、儿童隐私</h2>\n<p>本应用不面向 13 岁以下儿童。如果我们发现误收集了儿童的数据，将立即删除。</p>\n\n<h2>八、隐私政策的更新</h2>\n<p>重大变更将通过应用内通知告知您。继续使用即表示您同意更新后的政策。</p>\n\n<h2>九、联系我们</h2>\n<ul>\n    <li>邮箱：<a href=\"mailto:%@\">%@</a></li>\n    <li>网站：https://holoapp.cn</li>\n</ul>\n\n<div class=\"footer\">\n    <p>© 2026 Holo. 保留所有权利。</p>\n</div>\n\n</body>\n</html>" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7381,6 +7243,7 @@
       }
     },
     "AI 主动理解与效率" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7411,6 +7274,7 @@
       }
     },
     "AI 任务拆解" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7421,6 +7285,7 @@
       }
     },
     "AI 任务拆解 · 本月 5 次已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7431,6 +7296,7 @@
       }
     },
     "AI 任务拆解：5 次/月 → 100 次/月" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7450,6 +7316,16 @@
         }
       }
     },
+    "AI 修改前的想法 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thought before AI edit · %@"
+          }
+        }
+      }
+    },
     "AI 分析范围" : {
       "localizations" : {
         "en" : {
@@ -7461,6 +7337,7 @@
       }
     },
     "AI 分类记忆" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7825,6 +7702,7 @@
       }
     },
     "AI 根据你的确认自动记录分类映射，下次遇到相同分类时自动匹配" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8203,6 +8081,26 @@
         }
       }
     },
+    "Apple 登录授权尚未确认撤销，可点下方按钮重试；也可以在系统「设置 › Apple 账户 › 登录方式与安全」里管理使用 Apple 账户登录的 App。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Apple authorization could not be confirmed as revoked. Tap the button below to retry, or manage apps that use Sign in with Apple in Settings › Apple Account › Sign-In & Security."
+          }
+        }
+      }
+    },
+    "Apple 登录授权已撤销。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Apple authorization has been revoked."
+          }
+        }
+      }
+    },
     "Apple 登录返回了无法识别的凭证" : {
       "localizations" : {
         "en" : {
@@ -8530,6 +8428,7 @@
       }
     },
     "HOLOAI 对话 · 今日 15 次已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8540,6 +8439,7 @@
       }
     },
     "HRV · 压力与恢复" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -8790,6 +8690,7 @@
       }
     },
     "Holo 会定期翻看你的记录，把你没注意到的联系告诉你。说得对，Holo 就会记住。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9313,6 +9214,7 @@
       }
     },
     "HoloAI 对话" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -9333,6 +9235,7 @@
       }
     },
     "HoloAI 对话：每天 15 次 → 30 次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10542,6 +10445,16 @@
         }
       }
     },
+    "−%lld分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "−%lld pts"
+          }
+        }
+      }
+    },
     "⌘%@" : {},
     "⌘%lld" : {
       "localizations" : {
@@ -10616,6 +10529,7 @@
       }
     },
     "│" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -10952,6 +10866,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "\"%@\" has been reopened"
+          }
+        }
+      }
+    },
+    "「%@」开始日之前的 %lld 笔账单" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”: %lld bill(s) dated before the start date"
           }
         }
       }
@@ -11538,6 +11462,7 @@
       }
     },
     "一个发现 · 周额度已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11568,6 +11493,7 @@
       }
     },
     "一个发现：每周 1 件 → 最多 5 件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -11703,6 +11629,7 @@
       }
     },
     "一句话记账、建待办额度大幅提升，开通后立即可用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12157,6 +12084,7 @@
       }
     },
     "一键导入并由 AI 自动分类历史账单，省去逐笔手动录入的麻烦。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12227,6 +12155,7 @@
       }
     },
     "三步回顾首页的功能入口" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12269,6 +12198,7 @@
       }
     },
     "三环全部达标。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12946,6 +12876,7 @@
       }
     },
     "下一周" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12986,6 +12917,7 @@
       }
     },
     "下一月" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -13714,6 +13646,7 @@
       }
     },
     "不用想“该去哪记”——直接告诉 Holo 一件事，比如“午饭花了 35 元”，它会帮你记好。右边是记忆长廊，你的记录会自动汇成那里。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14001,6 +13934,7 @@
       }
     },
     "不限张数" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14112,11 +14046,22 @@
       }
     },
     "与你自己的 30 天基线比较" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Compared with your own 30-day baseline"
+          }
+        }
+      }
+    },
+    "与现有数据重复" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "matches existing data"
           }
         }
       }
@@ -14252,6 +14197,26 @@
         }
       }
     },
+    "两段睡眠时长接近，暂不区分主睡眠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two sleep segments are close in length, so primary sleep isn't determined."
+          }
+        }
+      }
+    },
+    "两段睡眠相近" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two similar segments"
+          }
+        }
+      }
+    },
     "严格预算模式" : {
       "localizations" : {
         "en" : {
@@ -14263,6 +14228,7 @@
       }
     },
     "严格预算模式已开启" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14469,6 +14435,26 @@
         }
       }
     },
+    "中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Night wakings"
+          }
+        }
+      }
+    },
+    "中间有一段缺少可靠记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A stretch in the middle lacks reliable data."
+          }
+        }
+      }
+    },
     "临时显示 evidence 摘要" : {
       "localizations" : {
         "en" : {
@@ -14651,6 +14637,26 @@
         }
       }
     },
+    "主睡眠 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep %@"
+          }
+        }
+      }
+    },
+    "主睡眠 %@ / 目标 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep %@ / goal %@"
+          }
+        }
+      }
+    },
     "主睡眠 %@ · 额外睡眠 %@" : {
       "localizations" : {
         "en" : {
@@ -14687,6 +14693,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Median Primary Sleep Duration"
+          }
+        }
+      }
+    },
+    "主睡眠评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary Sleep Score"
+          }
+        }
+      }
+    },
+    "主睡眠评分 %lld 分。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep score %lld pts. %@"
+          }
+        }
+      }
+    },
+    "主睡眠评分暂未评分。%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary sleep score not available. %@"
           }
         }
       }
@@ -14967,6 +15003,7 @@
       }
     },
     "久坐提醒" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14977,6 +15014,7 @@
       }
     },
     "久坐日更适合回看压力类想法。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15110,6 +15148,7 @@
       }
     },
     "习" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15238,6 +15277,7 @@
       }
     },
     "习惯关联" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15588,6 +15628,7 @@
       }
     },
     "习惯暂停" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15598,6 +15639,7 @@
       }
     },
     "习惯暂停 · 无限次补签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15669,6 +15711,7 @@
       }
     },
     "习惯补签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -15998,6 +16041,7 @@
       }
     },
     "交易名称只要包含对应关键词就会自动归类，点击可修改或切换匹配方式。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16490,6 +16534,7 @@
       }
     },
     "仅此项" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -16659,6 +16704,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expense Tracking Only"
+          }
+        }
+      }
+    },
+    "仅跳过这一次" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip this occurrence"
           }
         }
       }
@@ -17173,6 +17228,7 @@
       }
     },
     "今天已花" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17549,6 +17605,7 @@
       }
     },
     "今天的免费对话额度已用完（目标规划也使用对话额度），升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17559,6 +17616,7 @@
       }
     },
     "今天的免费对话额度已用完，升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17569,6 +17627,7 @@
       }
     },
     "今天的免费深度分析额度已用完，升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17579,6 +17638,7 @@
       }
     },
     "今天的免费语音识别额度已用完，升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17649,6 +17709,7 @@
       }
     },
     "今天的对话额度已用完（目标规划也使用对话额度），请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17659,6 +17720,7 @@
       }
     },
     "今天的对话额度已用完，请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17689,6 +17751,7 @@
       }
     },
     "今天的日常都完成了" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17699,6 +17762,7 @@
       }
     },
     "今天的深度分析额度已用完，请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17750,6 +17814,7 @@
       }
     },
     "今天的记忆洞察额度已用完，请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17770,6 +17835,7 @@
       }
     },
     "今天的识别次数用完了，明天再试。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17790,6 +17856,7 @@
       }
     },
     "今天的语音识别额度已用完，请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17850,6 +17917,7 @@
       }
     },
     "今天要控制" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -17922,6 +17990,7 @@
       }
     },
     "今天还有" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18214,6 +18283,7 @@
       }
     },
     "今日 AI 整理配额已用完，请稍后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18224,6 +18294,7 @@
       }
     },
     "今日 AI 额度已用尽，剩余条目明天自动续做" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18288,6 +18359,7 @@
       }
     },
     "今日免费深度洞察已用完 · Plus 享 10 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18298,6 +18370,7 @@
       }
     },
     "今日分析额度已用完，明天重置；长期模式问答不受影响" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18328,6 +18401,7 @@
       }
     },
     "今日处理次数已达上限" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18570,6 +18644,7 @@
       }
     },
     "今日深度洞察额度已用完，明天重置后可继续追问；普通对话不受影响" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18671,6 +18746,7 @@
       }
     },
     "今日识别次数已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18875,6 +18951,7 @@
       }
     },
     "从交易记录重建映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18885,6 +18962,7 @@
       }
     },
     "从交易记录重建映射？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -18915,6 +18993,7 @@
       }
     },
     "从交易重建" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19078,6 +19157,7 @@
       }
     },
     "从旧账单整理常用标签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19464,6 +19544,7 @@
       }
     },
     "任" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19515,6 +19596,7 @@
       }
     },
     "任务、财务、习惯、健康、想法，点开就能记录。长按图标还可以拖动，把最常用的放到顺手的位置。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -19793,6 +19875,7 @@
       }
     },
     "任务拆解" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20309,6 +20392,7 @@
       }
     },
     "低步数日适合少排外出任务" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21247,6 +21331,7 @@
       }
     },
     "你看过的发现都会留在这里" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21635,6 +21720,7 @@
       }
     },
     "例外 · %@ 次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21645,6 +21731,7 @@
       }
     },
     "例外 · %lld 次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23148,6 +23235,7 @@
       }
     },
     "健" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24138,6 +24226,7 @@
       }
     },
     "免费每周 1 件；Plus 几乎每天帮你留意生活里值得说的变化" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24158,6 +24247,7 @@
       }
     },
     "免费版 vs Plus" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24209,6 +24299,7 @@
       }
     },
     "免费版与 Plus 完整对比" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24279,6 +24370,7 @@
       }
     },
     "免费版每周可刷新 1 次记忆洞察；升级后每天都能基于最新记录更新。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24289,6 +24381,7 @@
       }
     },
     "免费版每周可生成 1 次生活计划；升级后每周 2 次，节奏有变随时重排。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24299,6 +24392,7 @@
       }
     },
     "免费版每天 15 次对话（含目标规划）已用完；升级后每日额度翻倍，随时接着聊。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24309,6 +24403,7 @@
       }
     },
     "免费版每天 20 次自然语言解析已用完；升级后提升至 50 次/天。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24319,6 +24414,7 @@
       }
     },
     "免费版每天可做 1 次深度洞察；升级 Plus 提升至 10 次/天，跨模块复盘与追问不再中断。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24329,6 +24425,7 @@
       }
     },
     "免费版每天可识别 20 次语音；升级后提升至 50 次/天且单条最长 5 分钟。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24339,6 +24436,7 @@
       }
     },
     "免费版每月 5 次任务拆解已用完；升级后提升至 100 次/月，大任务轻松落地。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24376,6 +24474,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Late bedtime"
+          }
+        }
+      }
+    },
+    "入睡早晚、小睡和深睡占比不计分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bedtime, naps and deep-sleep share don't affect the score."
           }
         }
       }
@@ -24989,6 +25097,7 @@
       }
     },
     "全部项目" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25142,6 +25251,7 @@
       }
     },
     "共 %@ 条映射 · 已随 iCloud 同步" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25284,6 +25394,7 @@
       }
     },
     "共 %lld 条映射 · 已随 iCloud 同步" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25304,6 +25415,7 @@
       }
     },
     "共 %lld 条记忆 · 已随 iCloud 同步" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25314,6 +25426,7 @@
       }
     },
     "共 %lld 条记忆（含 %lld 条包含匹配） · 已随 iCloud 同步" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25706,6 +25819,7 @@
       }
     },
     "关联线索" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25827,6 +25941,7 @@
       }
     },
     "关闭口述整理" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25989,6 +26104,7 @@
       }
     },
     "关闭智能总结" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -26060,6 +26176,7 @@
       }
     },
     "关闭语音输入" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27449,6 +27566,7 @@
       }
     },
     "分析场景共用每日深度洞察额度%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27590,6 +27708,7 @@
       }
     },
     "分类不准？点击修改" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27631,6 +27750,7 @@
       }
     },
     "分类学习映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -27976,6 +28096,7 @@
       }
     },
     "刚刚记录" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28317,6 +28438,7 @@
       }
     },
     "删组" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -28406,12 +28528,12 @@
         }
       }
     },
-    "删除「%@」及全部记录？这项删除无法恢复。" : {
+    "删除「%@」及全部记录？删除后 30 天内可在「设置 → 最近删除」恢复。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Delete \"%@\" and all its records? This can't be undone."
+            "value" : "Delete \"%@\" and all its records? You can restore it from Settings → Recently Deleted within 30 days."
           }
         }
       }
@@ -28453,6 +28575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete Habit"
+          }
+        }
+      }
+    },
+    "删除习惯 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted Habit · %@"
           }
         }
       }
@@ -28669,6 +28801,16 @@
         }
       }
     },
+    "删除后 30 天内可在「设置 → 最近删除」恢复，记录数据一并保留。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can restore it from Settings → Recently Deleted within 30 days, records included."
+          }
+        }
+      }
+    },
     "删除后 30 天内可在最近删除中恢复。" : {
       "localizations" : {
         "en" : {
@@ -28700,6 +28842,16 @@
         }
       }
     },
+    "删除后会移入回收站，30 天内可恢复。将同时移除 %lld 笔关联退款。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It will be moved to the Recycle Bin and can be restored within 30 days. %lld linked refund(s) will be removed as well."
+          }
+        }
+      }
+    },
     "删除后可在「设置 → 最近删除」中恢复。" : {
       "localizations" : {
         "en" : {
@@ -28727,16 +28879,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This cannot be recovered after deletion and will be permanently removed after 30 days."
-          }
-        }
-      }
-    },
-    "删除后将无法恢复，包括所有记录数据。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This cannot be undone, including all recorded data."
           }
         }
       }
@@ -28885,6 +29027,16 @@
         }
       }
     },
+    "删除并结束重复" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete and stop repeating"
+          }
+        }
+      }
+    },
     "删除想法" : {
       "localizations" : {
         "en" : {
@@ -28975,6 +29127,16 @@
         }
       }
     },
+    "删除清单 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted Checklist · %@"
+          }
+        }
+      }
+    },
     "删除目标" : {
       "localizations" : {
         "en" : {
@@ -29005,12 +29167,12 @@
         }
       }
     },
-    "删除目标后，任务和习惯会保留，仅解除关联。" : {
+    "删除目标后，任务和习惯会保留，仅解除关联。目标 30 天内可在「设置 → 最近删除」恢复。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tasks and habits are kept and only unlinked after the goal is deleted."
+            "value" : "After you delete the goal, tasks and habits are kept and only unlinked. The goal can be restored from Settings → Recently Deleted within 30 days."
           }
         }
       }
@@ -29042,6 +29204,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Delete Anniversary"
+          }
+        }
+      }
+    },
+    "删除纪念日 · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted Anniversary · %@"
           }
         }
       }
@@ -29300,6 +29472,7 @@
       }
     },
     "删除这条学习映射？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -29700,6 +29873,7 @@
       }
     },
     "到期/续费日期：%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -30950,6 +31124,7 @@
       }
     },
     "升级后单条语音最长支持 5 分钟，适合睡前复盘、散步记录长想法。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -30970,6 +31145,7 @@
       }
     },
     "升级解锁 2 倍 AI 额度与全部小组件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31062,6 +31238,7 @@
       }
     },
     "单条录音时长同步延长至 5 分钟，口述记账与写想法更顺手" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31102,6 +31279,7 @@
       }
     },
     "单条语音时长：60 秒 → 5 分钟" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31482,6 +31660,7 @@
       }
     },
     "压力关联" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31512,6 +31691,7 @@
       }
     },
     "原 %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31644,6 +31824,7 @@
       }
     },
     "原文：%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -31940,6 +32121,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Go to Reconciliation"
+          }
+        }
+      }
+    },
+    "去已归档里查看" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View in Archive"
           }
         }
       }
@@ -33066,6 +33257,16 @@
         }
       }
     },
+    "只删除这一次，之后仍按重复规则继续；删除并结束重复后，以后不再出现。删除的内容会在「最近删除」里保留 30 天。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete only this occurrence and the series continues. Delete and stop repeating to end it for good. Deleted items stay in Recently Deleted for 30 days."
+          }
+        }
+      }
+    },
     "只刪除%@選定的這一條記錄" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -33242,6 +33443,7 @@
       }
     },
     "只有%@有记录，暂不计算身体分。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -33391,6 +33593,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reorders active habits only"
+          }
+        }
+      }
+    },
+    "只记录到较短的睡眠，暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only a short sleep was recorded, so there's no score yet."
           }
         }
       }
@@ -33671,6 +33883,7 @@
       }
     },
     "可编辑" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -33883,6 +34096,7 @@
       }
     },
     "各阶段占总睡眠时长的比例" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34003,6 +34217,7 @@
       }
     },
     "合并重复标签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34268,6 +34483,7 @@
       }
     },
     "同步提升深度洞察至 10 次/天，随时回看最新生活脉络" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34472,6 +34688,7 @@
       }
     },
     "后台串行整理，受每日配额限制，会占用今日 AI 额度（与聊天等共享，可能影响新想法当天的自动整理）；多余条目会在后续打开 App 时自动续做。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -34625,6 +34842,7 @@
       }
     },
     "含语音启动、快捷控制台、财务概览与随机漫步，开通后立即生效" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36019,6 +36237,7 @@
       }
     },
     "图标类型" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36199,6 +36418,7 @@
       }
     },
     "图片自动记账" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36374,6 +36594,7 @@
       }
     },
     "在 AI 对话中确认「待分类」交易的分类后\n系统会自动记录映射关系" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36660,6 +36881,7 @@
       }
     },
     "在手机桌面直接语音记录、查看财务概览与随手漫步历史想法。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -37648,6 +37870,7 @@
       }
     },
     "复杂事项一键拆成清晰子步骤，智能任务解析同步升至 50 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -37836,6 +38059,7 @@
       }
     },
     "多了 %lld 笔" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -37877,6 +38101,7 @@
       }
     },
     "多记几笔，这里会慢慢清晰起来。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -38662,6 +38887,7 @@
       }
     },
     "如：老妈、Sam's Club" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39682,6 +39908,16 @@
         }
       }
     },
+    "完整分期内未记录到中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No wake-ups recorded during the staged night"
+          }
+        }
+      }
+    },
     "完整回顾" : {
       "localizations" : {
         "en" : {
@@ -39714,6 +39950,7 @@
       }
     },
     "完整权益对比" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -39869,6 +40106,7 @@
       }
     },
     "实际 %@（计划 %@）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40566,6 +40804,7 @@
       }
     },
     "将从 %@ 开始安排" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40586,6 +40825,7 @@
       }
     },
     "将从关联账单中移除该标签，不影响账单金额。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40767,6 +41007,7 @@
       }
     },
     "将扫描 AI 创建的交易，按「AI 原始猜测 → 你最终确认的分类」重建映射。已存在的映射不会被覆盖。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -40948,6 +41189,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This will clear custom content and restore the system default prompt. Are you sure?"
+          }
+        }
+      }
+    },
+    "将移除 %lld 笔已入账账单，可在回收站恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld posted bill(s) will be removed. You can restore them from the Recycle Bin."
           }
         }
       }
@@ -41154,6 +41405,7 @@
       }
     },
     "少了 %lld 笔" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41275,6 +41527,7 @@
       }
     },
     "尚未授权系统闹钟权限，强提醒暂不会响铃" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -41624,6 +41877,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Expand to see each day"
+          }
+        }
+      }
+    },
+    "展开查看计算依据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows how the score is calculated"
           }
         }
       }
@@ -42069,6 +42332,7 @@
       }
     },
     "已专注 %lld 次 · %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -42079,6 +42343,7 @@
       }
     },
     "已为你处理 %lld 件事" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -42129,6 +42394,7 @@
       }
     },
     "已从 AI 创建的交易中恢复 %lld 条分类映射。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -42736,6 +43002,7 @@
       }
     },
     "已删除（可恢复记录保留在 30 天回收站）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -42938,6 +43205,7 @@
       }
     },
     "已取消，未做任何改动" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -43153,6 +43421,7 @@
       }
     },
     "已处理 %lld 项，%lld 项待确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -43608,6 +43877,7 @@
       }
     },
     "已完成转写" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -43955,6 +44225,16 @@
         }
       }
     },
+    "已归档的想法里有 %lld 条提到它" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld archived thoughts mention it"
+          }
+        }
+      }
+    },
     "已归档（%@）" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -44242,6 +44522,7 @@
       }
     },
     "已换回转写原文" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -44373,6 +44654,7 @@
       }
     },
     "已插入整理稿" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -44513,6 +44795,7 @@
       }
     },
     "已改为停用，后续回答不再参考" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -44659,6 +44942,7 @@
       }
     },
     "已整理，可以继续编辑" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -45299,6 +45583,7 @@
       }
     },
     "已用 %lld · 剩余 %lld" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -45468,6 +45753,7 @@
       }
     },
     "已移回待确认，时间未改变" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -45733,6 +46019,7 @@
       }
     },
     "已编辑" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -46933,6 +47220,7 @@
       }
     },
     "已选分类" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -48299,6 +48587,7 @@
       }
     },
     "开启口述整理" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -48483,6 +48772,7 @@
       }
     },
     "开启智能总结" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -48625,6 +48915,7 @@
       }
     },
     "开始使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -48686,6 +48977,7 @@
       }
     },
     "开始要早于结束，且不能选未来" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -48837,6 +49129,7 @@
       }
     },
     "引用了你 %lld 条记忆" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -49017,6 +49310,7 @@
       }
     },
     "归档标签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -49221,6 +49515,7 @@
       }
     },
     "当前使用情况" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -49661,6 +49956,7 @@
       }
     },
     "当前解锁" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50033,6 +50329,7 @@
       }
     },
     "录音并将识别结果插入到任务描述" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50206,6 +50503,7 @@
       }
     },
     "待修改" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50226,6 +50524,7 @@
       }
     },
     "待删除" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50368,6 +50667,7 @@
       }
     },
     "待安排" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50388,6 +50688,7 @@
       }
     },
     "待安排，%lld项" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50522,6 +50823,7 @@
       }
     },
     "待确认 %lld" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50552,6 +50854,7 @@
       }
     },
     "待确认 · %lld 件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50657,6 +50960,7 @@
       }
     },
     "待选择" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50667,6 +50971,7 @@
       }
     },
     "待重试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -50840,6 +51145,7 @@
       }
     },
     "心率偏高与 HRV 偏低同时出现，常与疲劳或恢复不足相关，可适当降低训练强度。均与自己的基线比较；趋势观察，非医疗建议。数据来自 Apple Watch。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -51111,6 +51417,7 @@
       }
     },
     "快捷控制台小组件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -53293,6 +53600,7 @@
       }
     },
     "截止前" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -53303,6 +53611,7 @@
       }
     },
     "截止前提醒" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -53445,6 +53754,7 @@
       }
     },
     "所属分组" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -53475,6 +53785,7 @@
       }
     },
     "所有任务都已明确轻重缓急。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -53846,6 +54157,7 @@
       }
     },
     "手续费 ¥%@/期" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -54720,6 +55032,7 @@
       }
     },
     "把大任务拆成小步骤" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -55870,6 +56183,7 @@
       }
     },
     "按公历年年重复" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -55890,6 +56204,7 @@
       }
     },
     "按农历年年重复 · 适合生日与传统节日" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -56034,6 +56349,7 @@
       }
     },
     "按总睡眠时长计算，含小睡" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -56279,6 +56595,7 @@
       }
     },
     "按月控预算、自动拆解分期、自定义统计周期，并突破免费 3 张卡提醒上限" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -56390,6 +56707,7 @@
       }
     },
     "按清单查看任务，包含未安排与待判断重要性的任务。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -56574,6 +56892,7 @@
       }
     },
     "挑一件放进空档" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -56684,6 +57003,7 @@
       }
     },
     "换个关键词试试。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57455,6 +57775,7 @@
       }
     },
     "提醒%lld项" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57629,6 +57950,7 @@
       }
     },
     "提醒：%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57689,6 +58011,7 @@
       }
     },
     "插入原文" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57699,6 +58022,7 @@
       }
     },
     "插入已编辑文本" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57719,6 +58043,7 @@
       }
     },
     "插入整理稿" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57900,6 +58225,7 @@
       }
     },
     "搜索关键词或分类" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57920,6 +58246,7 @@
       }
     },
     "搜索分类映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -57950,6 +58277,7 @@
       }
     },
     "搜索商户关键词或分类" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -58424,6 +58752,7 @@
       }
     },
     "撤销换回" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -58899,6 +59228,7 @@
       }
     },
     "支出映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -58929,6 +59259,7 @@
       }
     },
     "支出精确记忆" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -58980,6 +59311,7 @@
       }
     },
     "支持 AI 解析导入账单，同时解锁预算、分期与自定义账单周期" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59000,6 +59332,7 @@
       }
     },
     "支持多轮跨模块追问、消费与习惯归因分析，升级后立即解锁今日额度" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59010,6 +59343,7 @@
       }
     },
     "支持微信/支付宝/银行账单（csv/xlsx/zip）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59240,6 +59574,7 @@
       }
     },
     "收入映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59260,6 +59595,7 @@
       }
     },
     "收入精确记忆" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59438,6 +59774,7 @@
       }
     },
     "收起引用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -59474,6 +59811,7 @@
       }
     },
     "收起插入提示" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60257,6 +60595,7 @@
       }
     },
     "数字为当天任务数（去重）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60450,6 +60789,7 @@
       }
     },
     "数据来自 Apple Health · 目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60459,7 +60799,18 @@
         }
       }
     },
+    "数据来自 Apple Health · 睡眠项按当天总时长计算，包含小睡；目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data from Apple Health · The sleep item uses total sleep for the day, naps included · Goal completion only reflects progress on sleep, steps and standing or activity, not how recovered you are; insights are for reference only."
+          }
+        }
+      }
+    },
     "数据来自 Apple Health · 身体分与洞察仅供参考" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60789,6 +61140,7 @@
       }
     },
     "整晚记录与近 7 天趋势" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -60868,6 +61220,7 @@
       }
     },
     "整理口述" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -61767,6 +62120,7 @@
       }
     },
     "无 Apple Watch 时不隐藏健康模块，而是明确显示替代指标和当前数据精度。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -61924,6 +62278,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unable to Initialize Audio Converter"
+          }
+        }
+      }
+    },
+    "无法判断中途清醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't judge night wakings"
+          }
+        }
+      }
+    },
+    "无法判断中途清醒情况" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't tell whether you woke during the night."
           }
         }
       }
@@ -62150,6 +62524,7 @@
       }
     },
     "无限次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -62472,6 +62847,7 @@
       }
     },
     "日常完成 %lld / %lld" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -62538,6 +62914,7 @@
       }
     },
     "日常打卡永久免费；升级 Plus 解锁习惯暂停与无限次补签，护住长期积累。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -62548,6 +62925,7 @@
       }
     },
     "日常提问、回顾检索与目标规划额度翻倍，升级后立即恢复对话" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -62585,6 +62963,7 @@
       }
     },
     "日常记账、待办、想法与习惯打卡永久免费，你的个人记录始终归你所有。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -62595,6 +62974,7 @@
       }
     },
     "日常记账永久免费；升级 Plus 解锁全套进阶财务管理，开通后直接回到刚才的设置。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -63080,6 +63460,16 @@
         }
       }
     },
+    "时长基础" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration base"
+          }
+        }
+      }
+    },
     "时长目标 %@" : {
       "localizations" : {
         "en" : {
@@ -63233,6 +63623,7 @@
       }
     },
     "时间轴" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -63698,6 +64089,7 @@
       }
     },
     "显示全部 %@ 条" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -63708,6 +64100,7 @@
       }
     },
     "显示全部 %lld 条" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -63989,6 +64382,7 @@
       }
     },
     "智能任务" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -64061,6 +64455,7 @@
       }
     },
     "智能解析 · 今日额度已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -64071,6 +64466,7 @@
       }
     },
     "智能记账" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -64092,6 +64488,7 @@
       }
     },
     "智能记账与任务：20 次/天 → 50 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -64155,6 +64552,7 @@
       }
     },
     "暂不判断，收进待确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -64695,6 +65093,7 @@
       }
     },
     "暂无学习映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65225,6 +65624,7 @@
       }
     },
     "暂未判断" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65240,6 +65640,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No Mergeable Topics Found"
+          }
+        }
+      }
+    },
+    "暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not scored"
           }
         }
       }
@@ -65382,6 +65792,7 @@
       }
     },
     "更主动的 AI 洞察、5 分钟长语音，以及财务与习惯的进阶工具。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65452,6 +65863,7 @@
       }
     },
     "更多提醒…" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65818,6 +66230,7 @@
       }
     },
     "最多 3 张" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65838,6 +66251,7 @@
       }
     },
     "最多 5 件/周" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65971,6 +66385,7 @@
       }
     },
     "最晚到晚上 %lld 点" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -65981,6 +66396,7 @@
       }
     },
     "最晚的一顿在凌晨 %lld 点" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -66481,6 +66897,7 @@
       }
     },
     "最近四周，你的「%@」记了 %lld 笔，比上一个四周%@。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -67092,6 +67509,7 @@
       }
     },
     "月览" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -67402,6 +67820,7 @@
       }
     },
     "有值得说的就及时告诉你；想先看某件事，点一下即可优先查看" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -67463,6 +67882,7 @@
       }
     },
     "有备注" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -67668,6 +68088,7 @@
       }
     },
     "有记录晚均" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -68157,6 +68578,7 @@
       }
     },
     "未判断" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -68499,6 +68921,7 @@
       }
     },
     "未找到 AI 创建且分类被你修改过的交易，无法重建。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -68539,6 +68962,7 @@
       }
     },
     "未找到匹配的规则" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -68549,6 +68973,7 @@
       }
     },
     "未找到匹配结果" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -69331,6 +69756,7 @@
       }
     },
     "本周低步数日通常也是久坐日，可以把站立提醒和散步目标合并触发。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -69341,6 +69767,7 @@
       }
     },
     "本周免费 1 件发现已送达；升级后 Holo 几乎每天都会帮你留意值得说的事。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -69625,6 +70052,7 @@
       }
     },
     "本周的免费记忆洞察额度已用完，升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -70283,6 +70711,7 @@
       }
     },
     "本月的任务拆解额度已用完，请在额度重置后再试" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -70293,6 +70722,7 @@
       }
     },
     "本月的免费任务拆解额度已用完，升级 Holo Plus 可继续使用" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -70760,6 +71190,7 @@
       }
     },
     "本条回答引用了 %lld 条已记住的信息" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -71645,6 +72076,7 @@
       }
     },
     "查看和管理 AI 学习的分类映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -71768,6 +72200,7 @@
       }
     },
     "查看当前范围逾期任务 %@ 项" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -71778,6 +72211,7 @@
       }
     },
     "查看当前范围逾期任务 %lld 项" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72020,6 +72454,7 @@
       }
     },
     "查看纪念日" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72061,6 +72496,7 @@
       }
     },
     "查看范围与待确认，当前%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72649,6 +73085,7 @@
       }
     },
     "标题、条目、优先级" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72906,6 +73343,7 @@
       }
     },
     "桌面一键记录与回看，支持习惯暂停与无限次补签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72926,6 +73364,7 @@
       }
     },
     "桌面小组件与习惯保护" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72978,6 +73417,7 @@
       }
     },
     "检测到 %@ 条数据与清空后新产生的数据疑似重复（同日同额/同名等）。默认跳过这些条目、保留现有数据；如确认要恢复，请单独勾选。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -72987,6 +73427,7 @@
         }
       }
     },
+    "检测到 %@ 条数据与清空后新产生的数据疑似重复（同日同额/同名等）。默认跳过这些条目、保留现有数据；被跳过的会继续留在最近删除，到期后自动清除，想找回哪一条就勾选哪一条。" : {},
     "检测到 %@ 条疑似重复数据将跳过，其余 %@ 条将恢复。" : {
       "localizations" : {
         "en" : {
@@ -73003,12 +73444,12 @@
         }
       }
     },
-    "检测到 %lld 条数据与清空后新产生的数据疑似重复（同日同额/同名等）。默认跳过这些条目、保留现有数据；如确认要恢复，请单独勾选。" : {
+    "检测到 %lld 条数据与清空后新产生的数据疑似重复（同日同额/同名等）。默认跳过这些条目、保留现有数据；被跳过的会继续留在最近删除，到期后自动清除，想找回哪一条就勾选哪一条。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detected %lld entries that may be duplicates of data created after the clear (e.g., same day/amount/name). These will be skipped by default, keeping existing data. If you confirm they should be restored, select them individually."
+            "value" : "Detected %lld entries that may be duplicates of data created after the clear (e.g., same day/amount/name). These will be skipped by default, keeping existing data. Skipped entries stay in Recently Deleted until they expire; tick any entry you do want back."
           }
         }
       }
@@ -73981,6 +74422,7 @@
       }
     },
     "正在整理，可以先编辑或插入原文" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -74841,6 +75283,7 @@
       }
     },
     "此操作不可撤销，删除后 AI 将重新学习分类映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -74882,6 +75325,7 @@
       }
     },
     "此操作不可撤销，精确记忆与包含匹配规则都会被清空。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -75607,6 +76051,7 @@
       }
     },
     "每周生活计划" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -75617,6 +76062,7 @@
       }
     },
     "每周生活计划 · 本周已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -75627,6 +76073,7 @@
       }
     },
     "每周生活计划：每周 1 次 → 2 次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -75637,6 +76084,7 @@
       }
     },
     "每周计划" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -76549,6 +76997,7 @@
       }
     },
     "比平日至少多 %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -76559,6 +77008,7 @@
       }
     },
     "比平日至少少 %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -77134,6 +77584,7 @@
       }
     },
     "没有待确认任务" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -77144,6 +77595,7 @@
       }
     },
     "没有待确认的任务了。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -77159,6 +77611,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No content pending confirmation"
+          }
+        }
+      }
+    },
+    "没有恢复任何，%lld 条已跳过：%@（仍留在最近删除，到期后清除）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was restored — skipped %1$lld: %2$@ (still in Recently Deleted, removed when they expire)"
           }
         }
       }
@@ -77245,6 +77707,7 @@
       }
     },
     "没有找到可恢复的映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -77747,6 +78210,7 @@
       }
     },
     "活动不足时，任务安排可以更轻。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -77777,6 +78241,7 @@
       }
     },
     "活动任务中重要性尚未判断" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -77807,6 +78272,7 @@
       }
     },
     "活动建议" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78242,6 +78708,7 @@
       }
     },
     "深度洞察 10 次/天 · 5 分钟长语音" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78252,6 +78719,7 @@
       }
     },
     "深度洞察 · 今日 1 次已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78273,6 +78741,7 @@
       }
     },
     "深度洞察：每天 1 次 → 10 次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78558,6 +79027,7 @@
       }
     },
     "添加子任务，输入后按回车" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78568,6 +79038,7 @@
       }
     },
     "添加描述、完成标准或需要注意的点" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78649,7 +79120,6 @@
       }
     },
     "添加纪念日" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78660,6 +79130,7 @@
       }
     },
     "添加自定义时刻" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -78691,6 +79162,7 @@
       }
     },
     "添加规则" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -79327,7 +79799,18 @@
         }
       }
     },
+    "清醒 %@ · 前 10 分钟不扣，之后每 2 分钟扣 1 分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Awake %@ · first 10 min free, then −1 pt per 2 min"
+          }
+        }
+      }
+    },
     "清醒不计入总睡眠时长；未记录表示没有该阶段样本。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -79378,6 +79861,7 @@
       }
     },
     "清除所有" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -79388,6 +79872,7 @@
       }
     },
     "清除所有映射" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -79398,6 +79883,7 @@
       }
     },
     "清除所有记忆" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -79828,6 +80314,7 @@
       }
     },
     "点击右上角「更新洞察」，Holo 会综合你的财务、健康、习惯、想法与目标生成跨模块推测，供你在「值得确认」里挑选记住。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -80143,6 +80630,7 @@
       }
     },
     "点按，从待排入里选一件放进来" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -80437,6 +80925,7 @@
       }
     },
     "状态不错" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -80467,6 +80956,7 @@
       }
     },
     "状态很好" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -81081,6 +81571,7 @@
       }
     },
     "生活的五个入口" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -81138,6 +81629,7 @@
       }
     },
     "生病或出行可安心暂停不断签，漏打随时补签，开通后自动续接刚才操作" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -82889,6 +83381,7 @@
       }
     },
     "看下一条" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -83002,6 +83495,7 @@
       }
     },
     "看看已经记住的" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -83438,6 +83932,16 @@
         }
       }
     },
+    "睡眠较短，暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short sleep, not scored"
+          }
+        }
+      }
+    },
     "睡眠阶段" : {
       "localizations" : {
         "en" : {
@@ -83491,6 +83995,7 @@
       }
     },
     "短散步和喝水习惯能帮助打断久坐。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -83560,7 +84065,18 @@
         }
       }
     },
+    "确定要删除清单「%@」吗？将移除 %lld 个任务（含 %lld 个已完成），可在回收站恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the list \"%@\"? %lld tasks (including %lld completed) will be removed. You can restore them from Recently Deleted."
+          }
+        }
+      }
+    },
     "确定要删除清单「%@」吗？该清单下的所有任务都将被删除。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -83886,6 +84402,7 @@
       }
     },
     "确认后自动冲减该笔支出，不计入收入" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -84097,6 +84614,7 @@
       }
     },
     "确认清除所有 %lld 条映射？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -84107,6 +84625,7 @@
       }
     },
     "确认清除所有 %lld 条记忆？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -84280,6 +84799,7 @@
       }
     },
     "确认重要与紧急后归入四象限" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -84419,6 +84939,7 @@
       }
     },
     "离目标还远" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -84670,6 +85191,7 @@
       }
     },
     "移动到待确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -85260,6 +85782,7 @@
       }
     },
     "立即开通 · %@%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -85270,6 +85793,7 @@
       }
     },
     "立即开通 · ¥12/月" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -85454,6 +85978,7 @@
       }
     },
     "站立不足时，压力类想法更容易集中出现，下午适合设置轻提醒。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -85592,6 +86117,7 @@
       }
     },
     "第 %@ 条，共 %@ 条" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -85733,6 +86259,7 @@
       }
     },
     "第 %lld 条，共 %lld 条" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -86346,6 +86873,7 @@
       }
     },
     "管理会员" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -86520,6 +87048,7 @@
       }
     },
     "精力关联" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -86765,6 +87294,7 @@
       }
     },
     "紧急分 — · 先判断重要性" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -86815,6 +87345,7 @@
       }
     },
     "紧急度未判断，任务在待确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -86825,6 +87356,7 @@
       }
     },
     "紧急度未判断，收进待确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -87118,6 +87650,7 @@
       }
     },
     "纠正 AI 分类或重复手动记账时会自动沉淀；\n也可以直接手动添加「包含关键词」规则。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -87548,6 +88081,7 @@
       }
     },
     "结合本周待办、预算与习惯动态调整计划，同时解锁深度洞察 10 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -88100,6 +88634,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Continue Focusing"
+          }
+        }
+      }
+    },
+    "继续保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save Anyway"
           }
         }
       }
@@ -89146,6 +89690,7 @@
       }
     },
     "能力" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -89423,6 +89968,7 @@
       }
     },
     "自动续订，可随时在系统设置中取消" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -89463,6 +90009,7 @@
       }
     },
     "自动识别词（顿号或逗号分隔）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -89554,6 +90101,7 @@
       }
     },
     "自定义账单周期" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -89990,6 +90538,7 @@
       }
     },
     "花给谁" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -90136,6 +90685,7 @@
       }
     },
     "范围与待确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -90890,6 +91440,7 @@
       }
     },
     "要%@，请为「%@」选择目标" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -91051,6 +91602,7 @@
       }
     },
     "覆盖全部子分类（%lld 项）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -91240,6 +91792,7 @@
       }
     },
     "规律运动与睡眠恢复互相促进。连续记录后，HOLO 会把运动和睡眠、任务、习惯串起来看。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -91311,6 +91864,7 @@
       }
     },
     "解锁全部 4 类桌面小组件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -91352,6 +91906,7 @@
       }
     },
     "解锁预算、分期、自定义账单周期与不限张数信用卡提醒" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -91501,6 +92056,7 @@
       }
     },
     "计划 / 截止均计入" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -91827,6 +92383,7 @@
       }
     },
     "让 Holo 帮我看看" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92195,6 +92752,7 @@
       }
     },
     "记住你改过的商品与分类对应关系" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92241,6 +92799,7 @@
       }
     },
     "记入 %@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92443,6 +93002,7 @@
       }
     },
     "记录内容" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92478,6 +93038,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Log occurrence count; alert triggers if you exceed your target"
+          }
+        }
+      }
+    },
+    "记录可能不完整" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "May be incomplete"
+          }
+        }
+      }
+    },
+    "记录可能不完整，暂未评分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The record may be incomplete, so there's no score yet."
           }
         }
       }
@@ -92672,6 +93252,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Log details and daily confirmation"
+          }
+        }
+      }
+    },
+    "记录有缺口" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gap in the record"
           }
         }
       }
@@ -92891,6 +93481,7 @@
       }
     },
     "记忆可能已被删除或归档" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92931,6 +93522,7 @@
       }
     },
     "记忆洞察 · 本周已刷新" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92941,6 +93533,7 @@
       }
     },
     "记忆洞察刷新" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -92951,6 +93544,7 @@
       }
     },
     "记忆洞察刷新：每周 1 次 → 每天 1 次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93146,6 +93740,7 @@
       }
     },
     "记账卡片：%@，%@%@元" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93156,6 +93751,7 @@
       }
     },
     "记账卡片：%@，%@%@元，分类%@，%@，已入账" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93378,6 +93974,26 @@
         }
       }
     },
+    "设备记录不一致" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devices disagree"
+          }
+        }
+      }
+    },
+    "设备记录不一致，请查看来源与状态" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Device records disagree. Check the sources and status."
+          }
+        }
+      }
+    },
     "设定目标" : {
       "localizations" : {
         "en" : {
@@ -93439,6 +94055,7 @@
       }
     },
     "设置时间、提醒" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93733,6 +94350,7 @@
       }
     },
     "识别到 %lld 项，待你确认" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -93927,6 +94545,7 @@
       }
     },
     "识别次数同步提升至 50 次/天，长段口述自动整理成条理记录" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94039,6 +94658,7 @@
       }
     },
     "识别词：%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94140,6 +94760,7 @@
       }
     },
     "试用结束后按 %@%@ 自动续订，随时可取消" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94156,6 +94777,7 @@
       }
     },
     "试用结束后按 ¥98/年 自动续订，随时可取消" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94480,6 +95102,16 @@
         }
       }
     },
+    "该纪念日已被删除" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This anniversary has been deleted"
+          }
+        }
+      }
+    },
     "该范围内暂无想法" : {
       "localizations" : {
         "en" : {
@@ -94633,6 +95265,7 @@
       }
     },
     "语音启动小组件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94643,6 +95276,7 @@
       }
     },
     "语音录制已达 60 秒上限" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94704,6 +95338,7 @@
       }
     },
     "语音识别 · 今日额度已用完" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -94794,6 +95429,7 @@
       }
     },
     "语音识别：20 次/天 → 50 次/天" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -95118,6 +95754,7 @@
       }
     },
     "请先打开 Holo 完成设置" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -95594,6 +96231,7 @@
       }
     },
     "请输入有效的金额" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -95975,6 +96613,16 @@
         }
       }
     },
+    "调整开始日期" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Start Date"
+          }
+        }
+      }
+    },
     "调整提醒时间" : {
       "localizations" : {
         "en" : {
@@ -96198,6 +96846,7 @@
       }
     },
     "财务分期" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -96218,6 +96867,7 @@
       }
     },
     "财务小组件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -96289,6 +96939,7 @@
       }
     },
     "财务进阶管理" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -96471,6 +97122,7 @@
       }
     },
     "账单智能导入 · 财务进阶全解锁" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -97961,6 +98613,7 @@
       }
     },
     "跨模块深度复盘更从容，长段口述与记忆洞察刷新不设卡" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98012,6 +98665,7 @@
       }
     },
     "跳当日" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98032,6 +98686,7 @@
       }
     },
     "跳转当日账单" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98102,6 +98757,7 @@
       }
     },
     "跳过导览" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98204,6 +98860,7 @@
       }
     },
     "身体分" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98214,6 +98871,7 @@
       }
     },
     "身体状态" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98234,6 +98892,7 @@
       }
     },
     "身体需要一点照顾" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -98855,6 +99514,7 @@
       }
     },
     "输入关键词，按名称或描述搜索任务" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99354,6 +100014,7 @@
       }
     },
     "运动习惯正在拉动步数" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99374,6 +100035,7 @@
       }
     },
     "运动后的下午，专注类任务完成更稳。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99394,6 +100056,7 @@
       }
     },
     "运动日的深睡通常更多，入睡也更快。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99414,6 +100077,7 @@
       }
     },
     "运动洞察" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99494,6 +100158,7 @@
       }
     },
     "近 %lld %@ · 合计 %@%@ · 点按或横滑查看" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99520,6 +100185,7 @@
       }
     },
     "近 %lld %@ · 平均 %@ %@ · 点按或横滑查看" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99546,6 +100212,7 @@
       }
     },
     "近 %lld %@ · 平均 %lld%% · 点按或横滑查看" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99774,6 +100441,7 @@
       }
     },
     "近 4 周 %lld 笔 · 前 4 周 %lld 笔" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99902,6 +100570,7 @@
       }
     },
     "近 7 天趋势与关联线索" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99923,6 +100592,7 @@
       }
     },
     "近 7 晚尚无睡眠记录，暂无可比较的趋势。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -99933,6 +100603,7 @@
       }
     },
     "近 7 晚记录" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -100552,6 +101223,7 @@
       }
     },
     "还差 %lld 个" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -100900,6 +101572,7 @@
       }
     },
     "还没有专注过" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -101071,6 +101744,7 @@
       }
     },
     "还没有带标签的账单。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -101816,6 +102490,16 @@
         }
       }
     },
+    "这一批全部与现有数据重复，按默认规则不会恢复任何数据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every entry in this batch duplicates existing data, so by default nothing will be restored"
+          }
+        }
+      }
+    },
     "这一晚无入睡区间内样本" : {
       "localizations" : {
         "en" : {
@@ -102127,12 +102811,12 @@
         }
       }
     },
-    "这个目标创建了%@。选「删除目标及其创建的习惯和任务」时：习惯及其全部记录将被永久删除，无法恢复；任务进入回收站，30 天内可恢复。只是手动关联的旧习惯和任务会保留，仅解除关联。" : {
+    "这个目标创建了%@。选「删除目标及其创建的习惯和任务」时：目标、习惯及其全部记录、任务会一起进入最近删除，30 天内可整批恢复。只是手动关联的旧习惯和任务会保留，仅解除关联。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This goal created %@. Choosing “Delete Goal with Its Created Habits & Tasks” permanently deletes those habits and all their records (this cannot be undone); tasks go to the recycle bin and can be restored within 30 days. Habits and tasks you linked manually are kept, only unlinked."
+            "value" : "This goal created %@. If you choose “Delete goal and the habits and tasks it created”: the goal, its habits with all their records, and its tasks go to Recently Deleted together and can be restored as a batch within 30 days. Habits and tasks you linked manually are kept and only unlinked."
           }
         }
       }
@@ -102199,12 +102883,12 @@
         }
       }
     },
-    "这个纪念日已生成 %lld 条关联任务，你想如何处理？" : {
+    "这个纪念日已生成 %lld 条关联任务，你想如何处理？删除后可在「设置 → 最近删除」中整批恢复。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This anniversary has generated %lld related tasks. How would you like to handle them?"
+            "value" : "This anniversary has generated %lld linked tasks. How do you want to handle them? After deletion, you can restore everything together from Settings → Recently Deleted."
           }
         }
       }
@@ -102325,6 +103009,7 @@
       }
     },
     "这些任务尚未判断重要或紧急程度，可以直接在这里归类，不用切离当前视图。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -103053,6 +103738,7 @@
       }
     },
     "这四周里，%lld 周的健康记录可以对照。其中 %lld 周，你周末的日均%@%@。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -103069,6 +103755,7 @@
       }
     },
     "这四周里，你在 %lld 个不同的日子记了「%@」支出，分布在 %lld 周。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -103085,6 +103772,7 @@
       }
     },
     "这四周里，你的「%@」有 %lld%% 发生在晚上九点以后，%@。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -103173,6 +103861,7 @@
       }
     },
     "这天还没有安排，点击时间轴空白处创建任务。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -103243,6 +103932,7 @@
       }
     },
     "这张图我没能可靠地变成一笔账。重新拍一张清楚的，或手动记一笔？" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -103388,6 +104078,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "This is a test notification. Notification feature is working normally."
+          }
+        }
+      }
+    },
+    "这是一条重复任务" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This task repeats"
           }
         }
       }
@@ -104550,6 +105250,7 @@
       }
     },
     "这里显示你今天最值得推进的事、正在进行的事和整体安排。Holo 每天在这里帮你收个尾。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -105036,6 +105737,7 @@
       }
     },
     "连续运动后，步数达标日更稳定。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -105119,6 +105821,7 @@
       }
     },
     "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -105129,6 +105832,7 @@
       }
     },
     "追问会生成一份新报告挂在本报告下 · 消耗深度洞察额度（今日剩 %lld 次）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -105320,6 +106024,7 @@
       }
     },
     "退款 · 关联原支出" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -106268,6 +106973,7 @@
       }
     },
     "选时间" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -107068,6 +107774,7 @@
       }
     },
     "重复%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -107765,6 +108472,7 @@
       }
     },
     "重要性 P1 在重要侧，P2 / P3 在非重要侧。\n紧急性 P1 为紧急，P2 / P3 为非紧急。\n按日期自动折算：逾期、今天 / 明天 / 后天截止 → P1；3–7 天 → P2；更远或无截止 → P3。\n重要性或紧急性未判断的任务在待确认（点左上筛选行打开侧栏），长按拖到对应格归位；拖回侧栏即重置为待确认。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -107774,6 +108482,7 @@
         }
       }
     },
+    "重要性 P1 在重要侧，P2 / P3 在非重要侧。\n紧急性 P1 为紧急，P2 / P3 为非紧急。\n按日期自动折算：逾期、今天 / 明天 / 后天截止 → P1；3–7 天 → P2；更远或无截止 → P3。\n重要性或紧急性未设置的任务会保留在「未分象限」（点左上筛选行打开侧栏），长按拖到对应格归位；拖回侧栏会重置重要性和紧急性并移出象限。" : {},
     "重要性 P1 在重要侧，P2 / P3 在非重要侧。\n紧急性 P1 为紧急，P2 / P3 为非紧急。\n自动：逾期、今天 / 明天 / 后天截止 → P1；3–7 天 → P2；更远或无截止 → P3。\n重要性未判断的任务在待整理，仍保留逾期提示。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -107786,6 +108495,7 @@
       }
     },
     "重要性与紧急性尚未判断" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -107828,6 +108538,7 @@
       }
     },
     "重要性或紧急性未判断" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -107926,6 +108637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Retry failures (%lld)"
+          }
+        }
+      }
+    },
+    "重试撤销 Apple 登录授权" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry Revoking Apple Sign-In"
           }
         }
       }
@@ -108462,6 +109183,7 @@
       }
     },
     "长按可切换口述整理" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -108889,6 +109611,7 @@
       }
     },
     "限次" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109016,6 +109739,7 @@
       }
     },
     "随时找 Holo 聊聊" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109056,6 +109780,7 @@
       }
     },
     "随机漫步小组件" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109493,6 +110218,7 @@
       }
     },
     "静息心率 · HRV · 呼吸频率" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109807,6 +110533,7 @@
       }
     },
     "项目：%@" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109817,6 +110544,7 @@
       }
     },
     "项目：全部" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -109938,6 +110666,7 @@
       }
     },
     "预算、分期、周期与不限张数信用卡提醒" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -110004,6 +110733,7 @@
       }
     },
     "预算分类" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -110034,6 +110764,7 @@
       }
     },
     "预算周期" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -110095,6 +110826,7 @@
       }
     },
     "预算管理" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -110135,6 +110867,7 @@
       }
     },
     "预算金额" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -110758,6 +111491,7 @@
       }
     },
     "高频标签" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -110889,6 +111623,7 @@
       }
     },
     "默认情况下，Apple Watch 在夜间睡眠期间采样最连续，白天每隔约 2～4 小时在手腕安静时自动测一次，因此时间轨上的空白代表未采样而非异常。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -111153,6 +111888,16 @@
       }
     },
     "＋" : {},
+    "，%lld 条已跳过：%@（仍留在最近删除，到期后清除）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ", skipped %1$lld: %2$@ (still in Recently Deleted, removed when they expire)"
+          }
+        }
+      }
+    },
     "，一点就记账。" : {
       "localizations" : {
         "en" : {
@@ -111269,16 +112014,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : ", note \"%@\""
-          }
-        }
-      }
-    },
-    "，跳过 %lld 条重复" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : ", skipped %lld duplicates"
           }
         }
       }
@@ -111437,6 +112172,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "🔥%@"
+          }
+        }
+      }
+    },
+    "查看完整回放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Full Replay"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看完整回放"
+          }
+        }
+      }
+    },
+    "%lld 张洞察" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld insights"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 张洞察"
           }
         }
       }

@@ -81,7 +81,14 @@ struct ReportDetailRoute: View {
                 }
                 #endif
             } else {
-                ReportReplayReaderView(message: message)
+                ReportReplayReaderView(
+                    message: message,
+                    onAskFollowUp: chatViewModel.map { vm in
+                        { question in
+                            Task { await vm.sendFollowUpSuggestion(question) }
+                        }
+                    }
+                )
             }
         }
         .onDisappear {

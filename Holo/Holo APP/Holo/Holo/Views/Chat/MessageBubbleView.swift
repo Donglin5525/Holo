@@ -34,7 +34,7 @@ struct MessageBubbleView: View {
     var onAgentScopeChange: ((AgentScopeChangePreset) -> Void)? = nil
     var onAgentResumePaused: (() -> Void)? = nil
     var onAgentStop: (() -> Void)? = nil
-    var onPeriodReplayExpansionChanged: ((ChatMessageViewData, Bool) -> Void)? = nil
+    var onPeriodReplayTap: ((ChatMessageViewData) -> Void)? = nil
     var onGoalDraftCardTap: (() -> Void)? = nil
     var onOpenMatter: ((UUID) -> Void)? = nil
     /// 方案卡单项「查看」已加入任务（跳任务详情）。
@@ -332,9 +332,13 @@ struct MessageBubbleView: View {
                 }
             } else if message.messageType == .periodReplay {
                 if message.insightResult != nil || message.isStreaming || message.periodReplayJob != nil {
-                    PeriodReplayChatCard(message: message) { isExpanded in
-                        onPeriodReplayExpansionChanged?(message, isExpanded)
-                    }
+                    PeriodReplayChatCard(
+                        message: message,
+                        mode: .compact,
+                        onOpenReader: {
+                            onPeriodReplayTap?(message)
+                        }
+                    )
                 } else {
                     bubbleContent
                 }

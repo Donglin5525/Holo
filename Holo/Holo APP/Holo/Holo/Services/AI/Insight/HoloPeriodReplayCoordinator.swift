@@ -495,12 +495,14 @@ final class HoloPeriodReplayCoordinator {
         var didBackfill = false
         for insight in insights {
             guard let payload = insight.parsedPayload else { continue }
-            let job = HoloPeriodReplayJob(
+            var job = HoloPeriodReplayJob(
                 periodType: insight.insightPeriodType,
                 periodStart: insight.periodStart,
                 periodEnd: insight.periodEnd,
                 state: .completed
             )
+            // 静默补落只服务于「报告」Tab 档案与数据概览，不进入对话流打扰用户
+            job.isSilent = true
             guard let json = job.json else { continue }
             let triple = "\(job.periodType.rawValue)|\(String(job.periodStart.timeIntervalSince1970))|\(String(job.periodEnd.timeIntervalSince1970))"
             guard !existing.contains(triple) else { continue }
