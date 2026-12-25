@@ -12,6 +12,12 @@
 
 ## [Unreleased]
 
+### iOS · 修复强提醒并发排期残留孤儿闹钟与重复提醒问题（2026-12-25；纯客户端，零 CoreData Schema 与后端改动）
+- **根治并发排期孤儿闹钟**：`StrongReminderScheduler` 为每个任务/习惯引入排期代际号（`scheduleGenerations`），在异步排期 `await` 返回或被取消时自动检测代际是否过时，过时排期立即撤回自身注册的 AlarmKit 闹钟，杜绝并发重排（如 AI 建任务或快速改期）后旧闹钟脱管导致同一任务多次响铃。
+- **普通推送与强提醒严格互斥**：`TodoNotificationService` 新增 `cancelLocalNotificationsOnly(taskIDs:)` 仅清理普通本地推送而不误撤 AlarmKit 闹钟；强提醒接管排期后同步清理残留普通推送，彻底避免闹钟与普通推送双响。
+- **同病同治新建任务入口**：`TaskCreationSubmitter`、`TaskPaperCreationSheet`、`TaskCreationSheet`、`TaskDetailView` 新建强提醒任务时直接透传 `strongReminder` 参数一步排期，不再先排普通推送再二次覆盖；同步补齐 `TaskCreationSheet` 托管对象 `.isRenderable` 渲染安全守门。
+- **验证**：`StrongReminderTests` 新增并发插队防孤儿闹钟与飞行途中取消回归用例，7/7 全绿；`HoloMac`（`platform=macOS`）构建真绿。**未验证**：真机 AlarmKit 实际响铃待更新手机开发包后实测。
+
 ### iOS / iPadOS / macOS · 主睡眠评分 v1（2026-12-24；纯客户端，本地开关 `HealthSleepScore.isEnabled` 默认开启，零后端 / CloudKit / HealthKit 写入改动）
 - **新增主睡眠评分规则** `HealthSleepScore`：只读按晚还原结果，先按顺序判定能否评分（来源冲突、双长睡难分主次、主睡不足 3 小时、记录可能不完整、无法判断中途清醒、中间缺可靠记录），通过后按「时长基础分 round(min(100, 100×主睡/8 小时)）− 清醒扣分（前 10 分钟不扣，之后每 2 分钟扣 1 分，最多 25 分）」计分；入睡早晚、小睡、深睡占比、体征均不计分。同一段清醒重复写入只算一次；按秒计算、分别取整。主段最后一段睡着结束不到 15 分钟视为这一晚可能还没结束，不出分（手表分段写入，「末段未结束」永远不成立；睡到一半查看、刚醒未同步完不会先出偏低的分）。
 - **睡眠详情页**：时长目标进度条下新增「主睡眠评分」行，有分时点按就地展开「时长基础 / 中途清醒 / 合计」复算，常驻说明「入睡早晚、小睡和深睡占比不计分」；无分时同位置展示原因，不给 0 分；切日期自动收起。
