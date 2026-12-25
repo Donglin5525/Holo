@@ -147,6 +147,11 @@ struct HoloMemoryCenterDetailView: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .swipeBackToDismiss(ignoreNavigationStack: true) { dismiss() }
+        #if os(macOS)
+        // Mac：已有带返回的纸本页头，只隐藏推入时长出的系统窗口工具栏（否则盖住模块顶栏）
+        .toolbar(.hidden, for: .windowToolbar)
+        #endif
         .task {
             await viewModel.load()
             if viewModel.autoOpenEdit { viewModel.showEditSheet = true }

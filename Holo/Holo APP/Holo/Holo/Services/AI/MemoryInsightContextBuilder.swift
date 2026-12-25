@@ -520,22 +520,19 @@ struct MemoryInsightContextBuilder {
 
         do {
             let transactions = try await financeRepo.getStatisticsTransactions(from: start, to: endDate)
-            let expenses = transactions.filter { $0.type == "expense" }
-            let incomes = transactions.filter { $0.type == "income" }
-            for t in transactions {
-                if t.type == "expense" {
-                    totalExpense += (t.amount as NSDecimalNumber).decimalValue
-                } else {
-                    totalIncome += (t.amount as NSDecimalNumber).decimalValue
-                }
-            }
+            // 统计口径：退款笔按负支出归入支出侧冲减，不计入收入
+            let expenses = transactions.filter { $0.statisticsType == .expense }
+            let incomes = transactions.filter { $0.statisticsType == .income }
+            let totals = transactions.statisticsTotals()
+            totalExpense = totals.expense
+            totalIncome = totals.income
 
             let dateFormatter = DateFormatter()
             dateFormatter.dateFormat = "yyyy-MM-dd"
             var dailyMap: [String: Decimal] = [:]
-            for t in transactions where t.type == "expense" {
+            for t in expenses {
                 let key = dateFormatter.string(from: t.date)
-                dailyMap[key, default: 0] += (t.amount as NSDecimalNumber).decimalValue
+                dailyMap[key, default: 0] += t.statisticsAmount
             }
             dailyExpenses = dailyMap.map { DailyAmountSummary(date: $0.key, amount: $0.value) }
                 .sorted { $0.date < $1.date }
@@ -569,8 +566,8 @@ struct MemoryInsightContextBuilder {
         let prevWindow = Self.previousPeriodWindow(start: start, end: end)
         do {
             let prevTransactions = try await financeRepo.getStatisticsTransactions(from: prevWindow.start, to: prevWindow.end)
-            for t in prevTransactions where t.type == "expense" {
-                previousPeriodExpense += (t.amount as NSDecimalNumber).decimalValue
+            for t in prevTransactions where t.statisticsType == .expense {
+                previousPeriodExpense += t.statisticsAmount
             }
         } catch {
             Self.logger.error("构建上期财务数据失败：\(error.localizedDescription)")
@@ -700,15 +697,15 @@ struct MemoryInsightContextBuilder {
             guard let category = tx.category else { continue }
             let parentName = parentCategoryName(for: category, topLevelNameMap: topLevelNameMap)
             if isFixedNecessaryExpense(categoryName: category.name, parentName: parentName) {
-                fixedMap[category.name, default: 0] += tx.amount.decimalValue
-                fixedTotal += tx.amount.decimalValue
+                fixedMap[category.name, default: 0] += tx.statisticsAmount
+                fixedTotal += tx.statisticsAmount
             }
             if isTransportExpense(categoryName: category.name, parentName: parentName) {
                 transportTransactions.append(tx)
             }
         }
 
-        let totalExpense = expenses.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        let totalExpense = expenses.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
         let fixedCategories = fixedMap
             .sorted { $0.value > $1.value }
             .map { name, amount in
@@ -737,21 +734,24 @@ struct MemoryInsightContextBuilder {
         var longDistanceAmount: Decimal = 0
         var longDistanceCount = 0
         var totalAmount: Decimal = 0
+        var consumptionCount = 0
 
         for tx in transactions {
             guard let category = tx.category else { continue }
-            let amount = tx.amount.decimalValue
+            let amount = tx.statisticsAmount
             totalAmount += amount
+            let isConsumption = !tx.isRefund
+            if isConsumption { consumptionCount += 1 }
             switch category.name {
             case "打车":
                 taxiAmount += amount
-                taxiCount += 1
+                if isConsumption { taxiCount += 1 }
             case "地铁", "公交", "单车":
                 publicTransitAmount += amount
-                publicTransitCount += 1
+                if isConsumption { publicTransitCount += 1 }
             case "火车", "机票", "旅行":
                 longDistanceAmount += amount
-                longDistanceCount += 1
+                if isConsumption { longDistanceCount += 1 }
             default:
                 break
             }
@@ -763,7 +763,7 @@ struct MemoryInsightContextBuilder {
 
         return TransportSpendingSummary(
             totalAmount: totalAmount,
-            transactionCount: transactions.count,
+            transactionCount: consumptionCount,
             taxiAmount: taxiAmount,
             taxiCount: taxiCount,
             publicTransitAmount: publicTransitAmount,
@@ -1231,7 +1231,7 @@ struct MemoryInsightContextBuilder {
             return nil
         }
 
-        let expenses = transactions.filter { $0.type == "expense" }
+        let expenses = transactions.filter { $0.statisticsType == .expense }
         let calendar = Calendar.current
         let weekCount = 4
 
@@ -1885,9 +1885,9 @@ struct MemoryInsightContextBuilder {
             let transactions = try await financeRepo.getStatisticsTransactions(from: start, to: end)
             let dateFormatter = makeDateFormatter()
             var map: [String: Decimal] = [:]
-            for t in transactions where t.type == "expense" {
+            for t in transactions where t.statisticsType == .expense {
                 let key = dateFormatter.string(from: t.date)
-                map[key, default: 0] += t.amount.decimalValue
+                map[key, default: 0] += t.statisticsAmount
             }
             return map
         } catch {
@@ -2014,8 +2014,8 @@ struct MemoryInsightContextBuilder {
         do {
             let transactions = try await financeRepo.getStatisticsTransactions(from: start, to: end)
 
-            // 高额消费事件（> 200）
-            for t in transactions where t.type == "expense" {
+            // 高额消费事件（>= 200，排除退款笔）
+            for t in transactions where t.statisticsType == .expense && !t.isRefund {
                 let amount = t.amount.decimalValue
                 guard amount >= 200 else { continue }
                 events.append(LifeEvent(
@@ -2030,8 +2030,8 @@ struct MemoryInsightContextBuilder {
                 ))
             }
 
-            // 收入事件
-            for t in transactions where t.type == "income" {
+            // 收入事件（排除退款笔，避免退款误报为大额收入）
+            for t in transactions where t.statisticsType == .income {
                 let amount = t.amount.decimalValue
                 guard amount >= 500 else { continue }
                 events.append(LifeEvent(
@@ -2270,7 +2270,7 @@ struct MemoryInsightContextBuilder {
             let daysSinceStart = calendar.dateComponents([.day], from: start, to: transaction.date).day ?? 0
             let weekIndex = min(daysSinceStart / 7, weekCount - 1)
             guard weekIndex >= 0 else { continue }
-            weeklyTotals[weekIndex] += transaction.amount.decimalValue
+            weeklyTotals[weekIndex] += transaction.statisticsAmount
         }
 
         return weeklyTotals
@@ -2285,7 +2285,7 @@ struct MemoryInsightContextBuilder {
         var categoryMap: [String: Decimal] = [:]
         for t in expenses {
             guard let category = t.category else { continue }
-            categoryMap[category.name, default: 0] += t.amount.decimalValue
+            categoryMap[category.name, default: 0] += t.statisticsAmount
         }
 
         let weeklyDivisor = Decimal(validWeekCount)
@@ -2376,8 +2376,10 @@ struct MemoryInsightContextBuilder {
             // weekday: 1=Sunday ... 7=Saturday
             let index = weekday - 1
             guard index >= 0 && index < 7 else { continue }
-            weekdayTotals[index] += t.amount.decimalValue
-            weekdayCounts[index] += 1
+            weekdayTotals[index] += t.statisticsAmount
+            if !t.isRefund {
+                weekdayCounts[index] += 1
+            }
         }
 
         var highWeekdays: [String] = []

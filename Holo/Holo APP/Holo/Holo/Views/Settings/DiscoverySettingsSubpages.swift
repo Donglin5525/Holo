@@ -51,6 +51,8 @@ struct DiscoveryScopeView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Mac：推入子页改用纸本子页头，避免系统工具栏盖住「设置」顶栏
+        .holoMacSubpage(String(localized: "使用范围"))
     }
 
     private var scopeNote: String {
@@ -127,5 +129,7 @@ struct DiscoveryProcessingNoteView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Mac：推入子页改用纸本子页头，避免系统工具栏盖住「设置」顶栏
+        .holoMacSubpage(String(localized: "自动处理如何进行"))
     }
 }

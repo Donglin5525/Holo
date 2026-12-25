@@ -150,7 +150,7 @@ extension FinanceRepository {
                 transaction.account = account
                 transaction.date = item.date
                 transaction.note = item.note
-                transaction.tags = item.tags
+                transaction.tags = Self.mergeAutoMatchedImportTags(existing: item.tags, note: item.note)
                 transaction.importBalance = item.importBalance.map { NSDecimalNumber(decimal: $0) }
                 transaction.createdAt = Date()
                 transaction.updatedAt = Date()
@@ -334,7 +334,7 @@ extension FinanceRepository {
                 transaction.account = account
                 transaction.date = item.date
                 transaction.note = item.note
-                transaction.tags = item.tags
+                transaction.tags = Self.mergeAutoMatchedImportTags(existing: item.tags, note: item.note)
                 transaction.importBalance = item.importBalance.map { NSDecimalNumber(decimal: $0) }
                 transaction.createdAt = Date()
                 transaction.updatedAt = Date()
@@ -644,7 +644,7 @@ extension FinanceRepository {
                 transaction.account = account
                 transaction.date = item.date
                 transaction.note = item.note
-                transaction.tags = item.tags
+                transaction.tags = Self.mergeAutoMatchedImportTags(existing: item.tags, note: item.note)
                 transaction.createdAt = now
                 transaction.updatedAt = now
                 // 导入追踪字段
@@ -1074,6 +1074,17 @@ extension FinanceRepository {
                 accountCache[acc.name] = acc
             }
         }
+    }
+
+    /// 账单导入时自动匹配已有标签（含别名），与账单原有标签合并去重
+    private nonisolated static func mergeAutoMatchedImportTags(existing: [String]?, note: String?) -> [String]? {
+        let snapshot = FinanceTagRepository.loadCachedCatalogSnapshot()
+        let autoMatched = FinanceTagMatcher.matchExistingTags(in: [note], catalog: snapshot).map(\.name)
+        var merged = existing ?? []
+        for name in autoMatched where !merged.contains(name) {
+            merged.append(name)
+        }
+        return merged.isEmpty ? nil : merged
     }
 }
 

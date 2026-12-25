@@ -30,8 +30,26 @@ struct FocusStatsView: View {
         FocusStatsCalculator.compute(sessions: sessions, period: period, offset: offset, filter: filter, now: Date(), calendar: calendar)
     }
 
+    /// 左右滑动切换周期的实时手势状态（与账本共用同一个滑动容器）
+    @State private var periodSwipeState = DaySwipeGestureState()
+
     var body: some View {
         let r = result
+        #if os(macOS)
+        // macOS 没有触摸滑动，鼠标拖拽不该触发切换
+        scroll(r)
+        #else
+        DaySwipeContainer(
+            state: periodSwipeState,
+            onDayChange: { forward in shift(forward ? 1 : -1) },
+            canSwipeForward: offset < 0
+        ) {
+            scroll(r)
+        }
+        #endif
+    }
+
+    private func scroll(_ r: FocusStatsResult) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 datePill(r)

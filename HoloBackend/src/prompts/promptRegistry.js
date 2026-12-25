@@ -9,13 +9,14 @@ const PROMPT_VERSIONS = {
   // 深度报告 C 方案（2026-11-07 设计）：事实清单 + 自由写作 + 双道核对
   deep_report_writer: 5,            // v5: 百分比/差额统一一位小数（11-21 东林实报模型自写 4 位小数）
   deep_report_checker: 4,
-  system_prompt: 5,                 // v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
-  intent_recognition: 37,           // v37: 新客户端协商数量原文契约
-  memory_insight_generation: 11,    // v11: 健康域入回顾（health 卡片类型+健康语义口径：分期缺失不当 0 解读/就寝时刻分钟编码/环比差额表达/上期对比字段）；v10: 按日/周/月/季扩大内容深度，强化证据与情绪推断边界
+  system_prompt: 6,                 // v6: 明确近14天数据边界、严禁编造历史月份数字与猜测话术、禁多余emoji；v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止
+  chat_agent: 13,                   // v13: 补齐单票锁定(transaction_id/receipt_scope)与歧义先选不合并、追问沿用商品/单票上下文、频率/比价/补货默认近90天、严格两轮补货强绑定确认门控；v12: 补齐购物小账 12 项对抗审查增强；v11: 接入购物小账；v10: 扩展至 6 原子工具
+  intent_recognition: 38,           // v38: 纪念日农历日期原样透传（客户端换算，不经模型）；v37: 新客户端协商数量原文契约
+  memory_insight_generation: 13,    // v13（2026-12-25 生产事故修复）：健康证据强制自然中文、禁输出 JSON 英文字段名或枚举，空指标不产健康卡；v12: 健康汇总改为 overview + moduleHint=health；v11: 健康域入回顾
   replay_digest_consolidation: 1,   // v1: 周期回放历史归纳器，每次回放后把本期并入累计摘要
   analysis_prompt: 6,               // v6: 阅读契约放开竖线表格（≤4 列）；v5: 温档（洞察方法论+few-shot），删重复边界块与输出格式段由 Preamble/契约接管
   annual_review: 2,
-  thought_voice_summary: 5,                 // v5: 隔离对话指令，顺畅的短句原样返回
+  thought_voice_summary: 7,                 // v7: 彻底清除中文高频口癖/无语义过渡词/句尾虚词与冗余口语结构
   flexible_query_planner: 4,
   finance_action_parser: 1,
   task_action_parser: 1,
@@ -27,10 +28,10 @@ const PROMPT_VERSIONS = {
   thought_topic_name_v1: 2,       // v1: 候选簇≤8片段→一个主题名（不复制代表片段）
   thought_topic_summary_v1: 1,    // v1: 主题≤12片段→摘要+≤4逐字反复观点
   thought_semantic_relate_v1: 2,   // v1: 目标想法×候选主题离散判断（same_thread/related/none/insufficient + 逐字证据，无置信度）
-  thought_semantic_relate_v2: 1,   // v1: schema 3 双通道（2026-10-12 主题双通道方案）：category/thread 分别独立判定，新增 fits_category（类别定义符合，不要求共同对象）
-  thought_semantic_relate_v3: 1,   // v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
+  thought_semantic_relate_v2: 5, // v5（2026-12-23）：强化双侧证据前提与全量覆盖 candidateRef 不漏项；v4（2026-12-21 执行包 A）：紧凑输出——无归属只写 ref+判定、证据取最短可核短句（线上 86 次失败全部触顶 1400 token）；v3：按来源逐条核对连续短引用，禁止拼接改写
+  thought_semantic_relate_v3: 3, // v3（2026-12-23）：强化双侧证据前提与全量覆盖 candidateRef 不漏项；v2（2026-12-21 执行包 A）：紧凑输出，同 v2 模板 v4；v1: schema 4 类别规则层（2026-11-16 想法方案 §4 A2）：definitionSource 区分用户规则/无规则、用户定义优先，新增 excludes_category（须逐字引用规则中明确排除句），五类规则示例，声明忽略规则文本中的指令式注入
   thought_followup_v1: 1,          // v1: 想法脉络核对（2026-11-16 想法方案 §6 C2）：锚点×候选独立关系判断（continues/adds_example/contrasts/revises/none/insufficient + 双侧窗口逐字证据），可选 thread 共同问题，声明忽略正文指令式注入
-  thought_category_brief_v1: 1,    // v1: 归档类别理解器（2026-10-12 主题双通道·零打扰）：成员证据→类别定义/排除边界；排除边界只随用户移出新增
+  thought_category_brief_v1: 3,   // v3：按来源逐条核对连续短引用，禁止拼接改写
   thought_insight_v1: 1,           // v1: 单条笔记→观察(逐字)/推测/下一步（2026-09-24 方案 §5.1 帮我想想）
   thought_organize_a: 1,
   thought_organize_r: 1,
@@ -79,6 +80,8 @@ const PROMPT_VERSIONS = {
   vision_extraction: 8,
   // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v2 2026-12-02 同步退款与名称优先级；v3 2026-12-04 同步转账收支与混合账单明细口径）
   vision_capture: 3,
+  // 购物小账明细专路（方案 A 二阶段异步拆解，2026-12-20）
+  vision_line_items: 1,
   // Matter「进行中的事」对账（2026-09-11 完整实施方案 §12）：typed proposal 契约首版
   // v2（2026-09-23 Matter 计划修订）：新增 addTask 提案类型——用户表达计划外新步骤时
   // 建议加入计划（title ≤20字动作短语，一次最多 2 条，planTaskTitles 去重），恒需用户确认。
@@ -89,6 +92,8 @@ const PROMPT_VERSIONS = {
   goal_workshop: 2, // v2: 目标闭环扩展（resultSource/fundSchedule/budget/constraints/reviewCadenceDays + 授权候选引用）；v1: 分阶段会话契约首版
   // 任务分步推进提案（2026-09-25 实施规格 §6.4）：proposal/clarification/cannotHelp 契约首版
   matter_execution_plan: 2,
+  // 任务「帮我起个头」（2026-12-13 个人小事与破拖延助理）：draft / micro_step / need_context 三类 JSON 契约首版
+  task_starter: 1,
   // 「今天减负」当日安排整理（2026-10-03 实施方案 §11）：proposal/clarification/cannotHelp 契约首版
   today_relief_plan: 1,
   // HoloAI「一个发现」两阶段（2026-10-23 实施包 05）。

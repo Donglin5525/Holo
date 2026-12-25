@@ -96,6 +96,11 @@ struct HoloMemoryBucketListView: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .swipeBackToDismiss(ignoreNavigationStack: true) { dismiss() }
+        #if os(macOS)
+        // Mac：已有带返回的纸本页头，只隐藏推入时长出的系统窗口工具栏（否则盖住模块顶栏）
+        .toolbar(.hidden, for: .windowToolbar)
+        #endif
         .task { await viewModel.load() }
     }
 
@@ -112,7 +117,7 @@ struct HoloMemoryBucketListView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded(let rows):
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     Text(isStopped
                          ? "停用 = 不再影响回答，内容保留、随时恢复；删除 = 清除内容本身。"
                          : "已经过期、被替代或来源失效的理解。只作回看，不会用于现在的回答。")
@@ -143,7 +148,7 @@ struct HoloMemoryBucketListView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 48)
                     } else {
-                        VStack(spacing: 0) {
+                        LazyVStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.recordID) { index, projection in
                                 row(projection)
                                 if index < rows.count - 1 {

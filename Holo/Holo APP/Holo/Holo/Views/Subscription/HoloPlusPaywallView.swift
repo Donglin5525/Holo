@@ -6,7 +6,7 @@
 //
 //  结构与原则：
 //  - 顶部单行栏（徽章 + Holo Plus + 关闭）→ Hero 徽章+标题 → 7 天试用时间轴（年订且具备资格）或灵活订阅说明卡
-//  - 2 条克制摘要行 + 「查看全部 8 项权益对比」入口 + 永久免费承诺 + App Store 3.1.2 披露
+//  - 2 条克制摘要行 + 「查看全部 9 项权益对比」入口 + 永久免费承诺 + App Store 3.1.2 披露
 //  - 吸底决策区：年/月并排双卡（年订默认选中 + 省 X% 徽章）+ 主购买按钮 + 续订副文 + 恢复/条款链接
 //  - 严禁出现单次动作积分价目表（1/2/3/40）
 //  - 价格与试用资格一律实时取自 StoreKit 商品，无障碍大字体自动取消吸底防死锁
@@ -811,7 +811,7 @@ struct HoloPlusPaywallPresentation {
         id: "core.tools",
         axis: .widgetsAndHabits,
         title: String(localized: "主动发现与进阶工具"),
-        detail: String(localized: "批量导入账单文件、每周 5 件发现与预算分期"),
+        detail: String(localized: "批量导入账单文件、每周 5 件发现与预算工具"),
         badge: String(localized: "全部解锁"),
         isFeatured: false
     )
@@ -938,13 +938,28 @@ struct HoloPlusPaywallPresentation {
                     id: "feat.billImport",
                     axis: .finance,
                     title: String(localized: "账单智能导入与财务进阶"),
-                    detail: String(localized: "批量导入账单文件并自动匹配分类，同步解锁预算、分期与自定义周期"),
+                    detail: String(localized: "批量导入账单文件并自动匹配分类，同步解锁预算与自定义周期"),
                     badge: unlockTag,
                     isFeatured: true
                 )
             )
 
-        case .budget, .financeInstallment, .billingCycle, .creditCardReminder, .subscriptionReminder:
+        // 分期免费版有限开放（3 个、一次一个），不再并入「财务进阶工具全解锁」那一段
+        case .financeInstallment:
+            return (
+                String(localized: "账单分期"),
+                String(localized: "免费版可建 3 个分期、一次进行一个；升级 Holo Plus 分期个数不限、可同时进行。"),
+                HoloPlusPaywallBenefitItem(
+                    id: "feat.installment",
+                    axis: .finance,
+                    title: String(localized: "分期个数不限、可同时进行"),
+                    detail: String(localized: "已有的分期随时可以查看和修改"),
+                    badge: String(localized: "不限个数"),
+                    isFeatured: true
+                )
+            )
+
+        case .budget, .billingCycle, .creditCardReminder, .subscriptionReminder:
             return (
                 String(localized: "财务进阶工具"),
                 String(localized: "日常手动记账永久免费；升级 Holo Plus 解锁全套财务进阶管理。"),
@@ -952,7 +967,7 @@ struct HoloPlusPaywallPresentation {
                     id: "feat.finance",
                     axis: .finance,
                     title: String(localized: "财务进阶工具全解锁"),
-                    detail: String(localized: "含预算、分期、自定义周期及不限张数信用卡与订阅提醒"),
+                    detail: String(localized: "含预算、自定义周期及不限张数信用卡与订阅提醒"),
                     badge: unlockTag,
                     isFeatured: true
                 )

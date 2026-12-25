@@ -13,6 +13,9 @@ import Foundation
 nonisolated enum TaskQueryItemKind: String, Codable, Equatable, Sendable {
     case task
     case habit
+    case anniversary
+    case transaction
+    case goal
 }
 
 nonisolated struct TaskQueryCardItem: Identifiable, Codable, Equatable, Sendable {
@@ -90,6 +93,13 @@ nonisolated struct TaskQuerySourceHabit: Sendable {
     let streakDays: Int
 }
 
+nonisolated struct TaskQuerySourceAnniversary: Sendable {
+    let id: UUID
+    let title: String
+    let occurrenceDate: Date
+    let reminderText: String?
+}
+
 // MARK: - 通用查询条件
 
 nonisolated enum TaskQueryTimeScope: String, Equatable, Sendable {
@@ -116,6 +126,7 @@ nonisolated struct TaskQueryFilter: Equatable, Sendable {
     var keyword: String? = nil
     var isStatsQuery: Bool = false
     var includeHabits: Bool = false
+    var includeAnniversaries: Bool = false
 }
 
 // MARK: - 通用任务查询引擎
@@ -135,9 +146,9 @@ nonisolated enum TaskQueryEngine {
         let scopeHint = (extractedData?["timeScope"] ?? extractedData?["dateRange"] ?? extractedData?["date"] ?? "").lowercased()
         let combinedTime = "\(scopeHint) \(lower)"
 
-        if combinedTime.contains("逾期") || combinedTime.contains("过期") || combinedTime.contains("超期") || combinedTime.contains("拖延") {
+        if combinedTime.contains("逾期") || combinedTime.contains("过期") || combinedTime.contains("超期") || combinedTime.contains("拖延") || scopeHint == "overdue" {
             filter.timeScope = .overdue
-        } else if combinedTime.contains("后天") {
+        } else if combinedTime.contains("后天") || scopeHint == "day_after_tomorrow" {
             filter.timeScope = .dayAfterTomorrow
         } else if combinedTime.contains("明天") || combinedTime.contains("明日") || combinedTime.contains("tomorrow") {
             filter.timeScope = .tomorrow
@@ -181,9 +192,12 @@ nonisolated enum TaskQueryEngine {
             filter.keyword = extractedKeyword
         }
 
-        // 6. 跨模块习惯聚合
-        if lower.contains("习惯") || lower.contains("打卡") || lower.contains("全览") {
+        // 6. 跨模块习惯 / 纪念日聚合（优先读结构化维度，再用自然语言补齐）
+        if extractedData?["includeHabits"] == "true" || lower.contains("习惯") || lower.contains("打卡") || lower.contains("全览") {
             filter.includeHabits = true
+        }
+        if extractedData?["includeAnniversaries"] == "true" || lower.contains("纪念日") || lower.contains("生日") || lower.contains("全览") || lower.contains("留意") {
+            filter.includeAnniversaries = true
         }
 
         return filter
@@ -194,6 +208,7 @@ nonisolated enum TaskQueryEngine {
         filter: TaskQueryFilter,
         tasks: [TaskQuerySourceTask],
         habits: [TaskQuerySourceHabit] = [],
+        anniversaries: [TaskQuerySourceAnniversary] = [],
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> TaskQueryCardPayload {
@@ -291,6 +306,35 @@ nonisolated enum TaskQueryEngine {
             }
             : []
 
+        // 纪念日项（仅跨模块问及纪念日/全览/留意时附带，并按时间范围筛选）
+        let anniversaryCardItems: [TaskQueryCardItem] = filter.includeAnniversaries
+            ? anniversaries.filter { ann in
+                guard let interval = timeRange else { return true }
+                return ann.occurrenceDate >= interval.start && ann.occurrenceDate < interval.end
+            }.map { ann in
+                let dateLabel = formatTaskTime(
+                    dueDate: ann.occurrenceDate,
+                    isAllDay: true,
+                    isOverdue: false,
+                    showDate: true,
+                    now: now,
+                    calendar: calendar
+                )
+                return TaskQueryCardItem(
+                    id: "ann-\(ann.id.uuidString)",
+                    entityID: ann.id.uuidString,
+                    kind: .anniversary,
+                    title: ann.title,
+                    timeText: dateLabel,
+                    isImportant: true,
+                    reminderText: ann.reminderText,
+                    isCompleted: false,
+                    isOverdue: false,
+                    subtitleTag: nil
+                )
+            }
+            : []
+
         let showDateInRow = (filter.timeScope != .today && filter.timeScope != .tomorrow && filter.timeScope != .dayAfterTomorrow)
         let taskCardItems = displayTasks.map {
             makeCardItem(from: $0, now: now, calendar: calendar, showDateInTime: showDateInRow)
@@ -298,7 +342,16 @@ nonisolated enum TaskQueryEngine {
 
         // 组装区块
         var sections: [TaskQueryCardSection] = []
-        if filter.includeHabits {
+        let isCrossModule = filter.includeHabits || !anniversaryCardItems.isEmpty
+        if isCrossModule {
+            if !anniversaryCardItems.isEmpty {
+                sections.append(TaskQueryCardSection(
+                    id: "anniversaries",
+                    title: String(localized: "纪念日"),
+                    countText: "\(anniversaryCardItems.count)",
+                    items: anniversaryCardItems
+                ))
+            }
             if !taskCardItems.isEmpty {
                 sections.append(TaskQueryCardSection(
                     id: "tasks",
@@ -334,12 +387,12 @@ nonisolated enum TaskQueryEngine {
             filter: filter,
             scopedAll: sortedScoped,
             displayTasks: displayTasks,
-            habitCount: habitCardItems.count,
+            extraModuleCount: habitCardItems.count + anniversaryCardItems.count,
             now: now,
             calendar: calendar
         )
 
-        let totalVisibleItems = taskCardItems.count + habitCardItems.count
+        let totalVisibleItems = taskCardItems.count + habitCardItems.count + anniversaryCardItems.count
         let isEmpty = totalVisibleItems == 0 && !filter.isStatsQuery
 
         let emptyCopy = makeEmptyCopy(filter: filter, now: now, calendar: calendar)
@@ -384,7 +437,7 @@ nonisolated enum TaskQueryEngine {
         filter: TaskQueryFilter,
         scopedAll: [TaskQuerySourceTask],
         displayTasks: [TaskQuerySourceTask],
-        habitCount: Int,
+        extraModuleCount: Int,
         now: Date,
         calendar: Calendar
     ) -> HeaderMeta {
@@ -423,9 +476,9 @@ nonisolated enum TaskQueryEngine {
         }
 
         // 3. 跨模块聚合模式
-        if filter.includeHabits {
+        if filter.includeHabits || extraModuleCount > 0 {
             let scopeTitle = scopeMainTitle(filter.timeScope, now: now, calendar: calendar)
-            let totalCount = displayTasks.count + habitCount
+            let totalCount = displayTasks.count + extraModuleCount
             return HeaderMeta(
                 kicker: String(localized: "\(scopeKicker(filter.timeScope, now: now, calendar: calendar)) · 汇总"),
                 title: String(localized: "\(scopeTitle) 全览"),

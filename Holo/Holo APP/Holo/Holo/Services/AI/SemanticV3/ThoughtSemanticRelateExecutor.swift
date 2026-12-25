@@ -36,7 +36,7 @@ actor ThoughtSemanticRelateExecutor {
         guard flag != .off else { return }
 
         var processed = 0
-        while processed < limit {
+        while processed < limit && !store.maintenanceGate.isPaused(.relate) {
             guard ThoughtSemanticFeatureFlags.relation != .off, await MainActor.run(body: { HoloAIDataProcessingConsent.shared.isGranted }) else { break }
             let claimed: ThoughtSemanticStore.SemanticJob? =
                 (try? await store.claimNextDueJob(
@@ -125,13 +125,20 @@ actor ThoughtSemanticRelateExecutor {
             try await store.finishJob(id: job.id, state: "done")
             return .done
         } catch {
+            _ = store.maintenanceGate.pauseIfLimited(error, bucket: .relate)
+            // 冷却/暂停发生在调用模型之前（含整桶连续失败暂停与单条证据冷却），不能把尚未执行的任务记成一次失败。
+            if case APIError.thoughtRateLimited("BACKGROUND_RETRY_DEFERRED", _, _, _, _) = error {
+                try? await store.deferUnstartedJob(id: job.id, until: Date().addingTimeInterval(
+                    ThoughtSemanticRetryPolicy.delay(error, attempt: 1)))
+                return .done
+            }
             let attempt = job.attemptCount + 1
             // C1 重试封顶（2026-11-12 降本四修）：非终态错误此前无限 pending 重试
             //（实测 11 月 9 天 ¥0.14 重复计费）；attempt≥5 转终态失败留诊断，
             // 正文/目录版本变化产生的新任务不受影响（新批次键从头计）。
             let terminal = isTerminalError(error) || attempt >= 5
             let code = ThoughtSemanticRetryPolicy.code(error)
-            let next = Date().addingTimeInterval(ThoughtSemanticRetryPolicy.delay(error, attempt: attempt))
+            let next = Date().addingTimeInterval(ThoughtSemanticRetryPolicy.relateDelay(error, attempt: attempt))
             try? await store.finishJob(id: job.id,
                                        state: terminal ? "failed_terminal" : "pending",
                                        nextAttemptAt: terminal ? nil : next,

@@ -43,7 +43,7 @@ struct OnboardingGuideSheet: View {
             ),
             ModuleGuideItem(
                 title: String(localized: "健康"),
-                summary: String(localized: "如果有 Apple Watch，可以开启苹果健康同步，让 Holo 结合你的睡眠和运动状态一起分析。")
+                summary: String(localized: "开启苹果健康同步后，无论是 iPhone 计步，还是 Apple Watch、运动手环等设备写入的数据，Holo 都能结合你的睡眠和运动状态一起分析。")
             ),
             ModuleGuideItem(
                 title: String(localized: "HoloAI"),

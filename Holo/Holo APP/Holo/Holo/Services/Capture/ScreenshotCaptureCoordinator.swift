@@ -23,6 +23,34 @@ final class ScreenshotCaptureCoordinator {
     // MARK: - 主编排
 
     func capture(_ request: ScreenshotCaptureRequest) async -> ScreenshotCaptureOutcome {
+        let analytics = HoloProductAnalytics.shared
+        var fields = ["operation": HoloProductAnalytics.operationKey(request.invocationID),
+                      "entry": request.source.rawValue, "stage": "started"]
+        analytics.track(.screenshotCapture, fields)
+        let outcome = await performCapture(request)
+        fields["stage"] = "processed"
+        switch outcome {
+        case .committed(let receipt):
+            fields["result"] = "saved"
+            fields["kind"] = receipt.targetKind.rawValue
+        case .duplicate(let kind, _):
+            fields["result"] = "duplicate"
+            fields["kind"] = kind.rawValue
+        case .needsReview(let snapshot):
+            fields["result"] = "needs_review"
+            fields["reviewOperation"] = HoloProductAnalytics.operationKey(snapshot.draftID)
+        case .failed(let failure):
+            fields["result"] = failure.reason == .failureCancelled ? "cancelled" : "failed"
+            fields["reason"] = failure.reason.rawValue
+        case .rejected(let reason, _):
+            fields["result"] = "rejected"
+            fields["reason"] = reason.rawValue
+        }
+        analytics.track(.screenshotCapture, fields)
+        return outcome
+    }
+
+    private func performCapture(_ request: ScreenshotCaptureRequest) async -> ScreenshotCaptureOutcome {
         guard HoloAIFeatureFlags.aiDataProcessingConsentGranted else {
             let failure = ScreenshotCaptureFailure(
                 reason: .failureNotConfigured,
@@ -32,6 +60,28 @@ final class ScreenshotCaptureCoordinator {
             await persistFailure(failure)
             return .failed(failure)
         }
+        guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+            let failure = ScreenshotCaptureFailure(
+                reason: .failureNotConfigured,
+                retryable: false,
+                userMessage: String(localized: "已在 HoloAI 设置中关闭截图捕捉与语音识别，可在 HoloAI 设置中开启。")
+            )
+            await persistFailure(failure)
+            return .failed(failure)
+        }
+
+        // 后台冷启动唤醒时 HoloApp.body.task 不会执行，须先等数据库加载就绪再幂等初始化账本
+        await CoreDataStack.shared.waitUntilReady()
+        guard CoreDataStack.shared.isReady else {
+            let failure = ScreenshotCaptureFailure(
+                reason: .failureNotConfigured,
+                retryable: true,
+                userMessage: String(localized: "请先打开 Holo 完成数据加载后再试。")
+            )
+            await persistFailure(failure)
+            return .failed(failure)
+        }
+        FinanceRepository.shared.setup()
 
         let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: request.rawImageData)
         guard let jpeg else {
@@ -89,10 +139,14 @@ final class ScreenshotCaptureCoordinator {
             await persistFailure(failure)
             return .failed(failure)
         } catch let quotaError as HoloQuotaError {
+            if quotaError.upgradeAvailable {
+                ScreenshotQuotaPaywallSurfacer.recordQuotaExhausted()
+            }
             let failure = ScreenshotCaptureFailure(
                 reason: .failureQuotaExceeded,
                 retryable: false,
-                userMessage: quotaError.userMessage
+                userMessage: quotaError.userMessage,
+                upgradeAvailable: quotaError.upgradeAvailable
             )
             await persistFailure(failure)
             Task { await HoloSubscriptionService.shared.refreshStatus() }
@@ -563,6 +617,12 @@ final class ScreenshotCaptureCoordinator {
         overrideThoughtTitle: String? = nil,
         overrideThoughtContent: String? = nil
     ) async -> ScreenshotCaptureCommitReceipt? {
+        var result = "failed"
+        defer {
+            HoloProductAnalytics.shared.track(.screenshotCapture, [
+                "operation": HoloProductAnalytics.operationKey(draftID), "stage": "review", "result": result
+            ])
+        }
         guard let draft = ScreenshotCaptureResultStore.shared.loadDraftSync(id: draftID) else {
             return nil
         }
@@ -623,7 +683,8 @@ final class ScreenshotCaptureCoordinator {
                 ),
                 quickEvidenceJPEG: jpeg
             )
-            await discardReviewDraft(draftID: draftID)
+            result = "saved"
+            await clearReviewDraft(draftID: draftID)
             return receipt
         }
 
@@ -691,12 +752,12 @@ final class ScreenshotCaptureCoordinator {
                     imageDigest: billDraft.sourceKey,
                     sourceKey: billDraft.sourceKey,
                     schemaVersion: 2,
-                    aiCandidate: item.categoryCandidate
+                    aiCandidate: item.note ?? billDraft.merchant ?? item.categoryCandidate
                 )
                 if let result = try? FinanceTransactionCommandService.shared.commit(draft: resolvedDraft, postNotification: false),
                    result.created {
                     committedTransactionIDs.append(result.transactionID)
-                    HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt"])
+                    HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt", "operation": HoloProductAnalytics.operationKey(draftID)])
                     await FinanceTransactionCommandService.shared.archiveEvidenceIfNeeded(
                         draftID: billDraft.id,
                         transactionID: result.transactionID
@@ -794,11 +855,19 @@ final class ScreenshotCaptureCoordinator {
             ),
             quickEvidenceJPEG: jpeg
         )
-        await discardReviewDraft(draftID: draftID)
+        result = includeBill && committedTransactionIDs.isEmpty ? "partial" : "saved"
+        await clearReviewDraft(draftID: draftID)
         return receipt
     }
 
     func discardReviewDraft(draftID: UUID) async {
+        HoloProductAnalytics.shared.track(.screenshotCapture, [
+            "operation": HoloProductAnalytics.operationKey(draftID), "stage": "review", "result": "cancelled"
+        ])
+        await clearReviewDraft(draftID: draftID)
+    }
+
+    private func clearReviewDraft(draftID: UUID) async {
         if let draft = ScreenshotCaptureResultStore.shared.loadDraftSync(id: draftID),
            let billDraftID = draft.billReceiptDraftID {
             ReceiptBookingCoordinator.discardDraftFiles(draftID: billDraftID)
@@ -1028,6 +1097,7 @@ final class ScreenshotCaptureCoordinator {
     private func mapFailureReason(_ reason: ReceiptBookingReason) -> ScreenshotCaptureReason {
         switch reason {
         case .failureNetwork: return .failureNetwork
+        case .failureQuotaExceeded: return .failureQuotaExceeded
         case .failureRateLimited: return .failureRateLimited
         case .failureCancelled: return .failureCancelled
         case .failureNotConfigured: return .failureNotConfigured

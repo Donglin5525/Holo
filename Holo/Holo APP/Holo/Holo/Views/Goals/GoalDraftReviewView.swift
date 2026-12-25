@@ -102,6 +102,18 @@ struct GoalDraftReviewView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」走放弃确认，保存中不响应；右「保存」）
+            .holoMacSheetHeader(String(localized: "确认目标计划"), onClose: {
+                guard !isSaving else { return }
+                requestCancel()
+            }) {
+                HoloMacSheetPrimaryButton(
+                    title: isSaving ? String(localized: "保存中") : String(localized: "保存"),
+                    isEnabled: !(isSaving || draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                ) { save() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: requestCancel)
@@ -113,6 +125,7 @@ struct GoalDraftReviewView: View {
                         .fontWeight(.semibold)
                 }
             }
+            #endif
             .holoBottomConfirm(
                 isPresented: $showCancelConfirm,
                 title: String(localized: "放弃这次目标计划？"),
@@ -126,11 +139,11 @@ struct GoalDraftReviewView: View {
             .safeAreaInset(edge: .bottom) {
                 bottomActions
             }
+            .swipeBackToDismiss(isEnabled: !isSaving, onDismiss: requestCancel)
         }
         .holoSheetShell()
         .interactiveDismissDisabled(true)
         .sheetDismissGuard(onAttempt: requestCancel)
-        .swipeBackToDismiss(isEnabled: !isSaving, onDismiss: requestCancel)
         .onAppear {
             if workshopSession == nil {
                 localCandidates = GoalWorkshopCandidateBuilder.build()

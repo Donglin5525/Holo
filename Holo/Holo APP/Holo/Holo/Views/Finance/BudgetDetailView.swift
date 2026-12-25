@@ -30,35 +30,7 @@ struct BudgetDetailView: View {
     @State private var showAccountPicker = false
 
     var body: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: HoloSpacing.lg) {
-                    if accounts.count > 1 {
-                        accountSwitcher
-                    }
-                    compositionCard
-                    statGrid
-                    categoryBudgetSection
-                    strictModeCard
-                    if selectedAccountId != nil {
-                        editBudgetButton
-                    }
-                }
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.top, HoloSpacing.lg)
-                .padding(.bottom, HoloSpacing.xl)
-            }
-            .background(Color.holoBackground)
-            .navigationTitle(String(localized: "预算"))
-            #if canImport(UIKit)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                    Button(String(localized: "完成")) { dismiss() }
-                }
-            }
-        }
+        detailShell
         #if os(macOS)
         .sheet(item: macUnifiedSheetBinding) { sheet in
             macUnifiedSheetContent(sheet)
@@ -91,6 +63,46 @@ struct BudgetDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
             reload()
         }
+    }
+
+    /// 外壳。iOS 上这一页是从账本首页 / 看板预算卡弹出的弹层：用统一弹层头（左上关闭），
+    /// 和它里面接着弹出的「新建预算」同一个长相（2026-12-13 页面风格统一样板间）；
+    /// macOS 用纸本弹层头（holoMacSheetHeader）。页面内容（额度构成、统计、分类预算、严格模式）本次未动。
+    @ViewBuilder
+    private var detailShell: some View {
+        #if os(macOS)
+        NavigationStack {
+            detailScroll
+                .navigationTitle(String(localized: "预算"))
+                // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+                .holoMacSheetHeader(String(localized: "预算"))
+        }
+        #else
+        HoloSheetScaffold(title: String(localized: "预算"), onClose: { dismiss() }) {
+            detailScroll
+        }
+        #endif
+    }
+
+    private var detailScroll: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: HoloSpacing.lg) {
+                if accounts.count > 1 {
+                    accountSwitcher
+                }
+                compositionCard
+                statGrid
+                strictModeCard
+                categoryBudgetSection
+                if selectedAccountId != nil {
+                    editBudgetButton
+                }
+            }
+            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.top, HoloSpacing.lg)
+            .padding(.bottom, HoloSpacing.xl)
+        }
+        .background(Color.holoBackground)
     }
 
     #if os(macOS)

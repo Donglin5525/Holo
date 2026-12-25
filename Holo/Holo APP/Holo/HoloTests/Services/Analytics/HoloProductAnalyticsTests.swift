@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import UserNotifications
 @testable import Holo
 
 final class HoloProductAnalyticsTests: XCTestCase {
@@ -46,6 +47,99 @@ final class HoloProductAnalyticsTests: XCTestCase {
             buildChannel: "release",
             sessionId: sessionId
         )
+    }
+
+    // 真源 HoloBackend/src/app.js POST /v1/product/events。改任一端必须同步另一端和本文件，
+    // 禁止只改字面量迁就客户端。
+    func testProductEventsResponseContract() throws {
+        let decoder = JSONDecoder()
+        let accepted = try decoder.decode(HoloProductAnalytics.UploadResponse.self,
+            from: Data(#"{"ok":true,"accepted":3}"#.utf8))
+        XCTAssertEqual(accepted.accepted, 3)
+        XCTAssertTrue(accepted.ok)
+        let disabled = try decoder.decode(HoloProductAnalytics.UploadResponse.self,
+            from: Data(#"{"ok":true,"accepted":0,"disabled":true}"#.utf8))
+        XCTAssertEqual(disabled.disabled, true)
+        XCTAssertThrowsError(try decoder.decode(HoloProductAnalytics.UploadResponse.self,
+            from: Data(#"{"ok":true,"accepted":"3"}"#.utf8)))
+    }
+
+    func testLaunchClassificationAndOrder() throws {
+        let domain = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        func launch(_ build: String) -> [String: String] {
+            HoloProductAnalytics.launchFields(defaults: defaults, version: "1.2.3", build: build)
+        }
+        XCTAssertEqual(launch("68")["kind"], "first_observed")
+        XCTAssertEqual(launch("68")["kind"], "returning")
+        let upgrade = launch("69")
+        XCTAssertEqual(upgrade["kind"], "version_changed")
+        XCTAssertEqual(upgrade["previousBuild"], "68")
+        defaults.removePersistentDomain(forName: domain)
+        defaults.set(true, forKey: "holo.analytics.firstLaunchDone")
+        XCTAssertEqual(launch("69")["kind"], "existing_unknown")
+        let start = HoloProductAnalytics.makeEvent(.appLaunch, upgrade)
+        let root = HoloProductAnalytics.makeEvent(.appLaunch, ["stage": "root_visible"])
+        XCTAssertEqual(start.params?["launchId"], root.params?["launchId"])
+        XCTAssertNotEqual(start.id, root.id)
+        XCTAssertLessThan(try XCTUnwrap(Int(start.params?["seq"] ?? "")), try XCTUnwrap(Int(root.params?["seq"] ?? "")))
+    }
+
+    @MainActor func testOnboardingEditorTraceRetriesAndTerminalState() {
+        var entries = [[String: String]]()
+        let trace = OnboardingEditorTrace(door: .goal, journey: ["journey": "test"]) { entries.append($0) }
+        XCTAssertEqual(trace.closeReason, "before_ready")
+        trace.record(.ready)
+        trace.record(.ready)
+        XCTAssertEqual(trace.closeReason, "without_input")
+        trace.record(.input)
+        trace.record(.input)
+        XCTAssertEqual(trace.closeReason, "after_input")
+        trace.record(.save)
+        trace.record(.failed)
+        XCTAssertEqual(trace.closeReason, "after_save_attempt")
+        trace.record(.save)
+        trace.record(.saved)
+        trace.record(.background)
+        XCTAssertEqual(entries.compactMap { $0["stage"] }, ["ready", "input", "save", "failed", "save", "saved"])
+        XCTAssertEqual(entries.last?["attempt"], "2")
+        XCTAssertEqual(Set(entries.compactMap { $0["selection"] }).count, 1)
+        XCTAssertNotEqual(trace.context["selection"], OnboardingEditorTrace(door: .goal, journey: [:]).context["selection"])
+    }
+
+    @MainActor func testNotificationNoContentAndFollowupWindow() throws {
+        let content = UNMutableNotificationContent()
+        content.categoryIdentifier = TodoNotificationCategory.task
+        content.title = "不应上传"
+        let id = UUID().uuidString
+        let trigger = UNCalendarNotificationTrigger(dateMatching: DateComponents(year: 2027, month: 1, day: 1, hour: 10), repeats: false)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        let fields = try XCTUnwrap(ReminderAnalytics.fields(request))
+        XCTAssertEqual(fields["kind"], "task")
+        XCTAssertFalse(fields.values.contains(content.title))
+        XCTAssertFalse(fields.values.contains(id))
+        let now = Date()
+        let item = ReminderFollowup(key: "test", kind: "task", openedAt: now)
+        XCTAssertFalse(item.matches(.billCreated, now: now))
+        XCTAssertFalse(item.matches(.taskCompleted, now: now.addingTimeInterval(601)))
+        ReminderFollowup.open(item)
+        XCTAssertNotNil(ReminderFollowup.consume(.taskCompleted, now: now))
+        XCTAssertNil(ReminderFollowup.consume(.taskCompleted, now: now))
+    }
+
+    func testRecoveryDedupAndLegacyBatchProtection() async {
+        let queue = makeQueue()
+        let event = makeEvent(name: "app_launch", id: "attempt")
+        await queue.append(event)
+        await queue.append(event)
+        await queue.append(makeEvent(name: "bill_created", id: "bill"))
+        let batch = await queue.prefix(10)
+        XCTAssertEqual(batch.count, 2)
+        XCTAssertEqual(HoloProductAnalytics.rejectedIDs(batch), ["attempt"])
+        let id = UUID()
+        XCTAssertNotEqual(HoloProductAnalytics.operationKey(id), id.uuidString)
+        XCTAssertEqual(HoloProductAnalytics.operationKey(id), HoloProductAnalytics.operationKey(id))
     }
 
     func testAppendPersistsAcrossQueueInstances() async {
@@ -138,6 +232,20 @@ final class HoloProductAnalyticsTests: XCTestCase {
             "notification_prompt",
             // v2.6（2026-12-05）：新手引导 V6 四扇门漏斗（后端白名单同步）
             "onboarding_door",
+            "app_launch",
+            "onboarding_editor",
+            "task_completed",
+            "task_reopened",
+            "goal_created",
+            "thought_revisited",
+            "thought_edited",
+            "health_detail_viewed",
+            "ai_action_result",
+            "notification_schedule",
+            "notification_followup",
+            "screenshot_capture",
+            // v2.8（2026-12-15）：月度积分撞线
+            "quota_exceeded",
         ]
         let actual = Set(HoloProductEventName.allCases.map(\.rawValue))
         XCTAssertEqual(actual, expected)
@@ -379,5 +487,68 @@ final class HoloProductAnalyticsTests: XCTestCase {
 
     func testDiagnosticReportKindContractMatchesBackendWhitelist() {
         XCTAssertEqual(Set(HoloDiagnosticReportKind.allCases.map(\.rawValue)), ["crash", "hang"])
+    }
+
+    // MARK: - 上传节奏器（2026-12-21 后端深度排查 5.1：埋点 429）
+
+    /// 滚动一分钟预算：默认 8 次（服务端分钟限额 10，留 2 次余量），用尽后必须等旧请求滑出窗口
+    func testUploadPacerCapsRequestsPerRollingMinute() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        for second in 0..<8 {
+            XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(TimeInterval(second))), "第 \(second + 1) 次应放行")
+        }
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(8)), "第 9 次超出预算")
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(59)), "窗口内一直不放行")
+        // 第 1 次请求（t0）滑出 60 秒窗口后才有新名额
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(60.5)), "t0 滑出 → 1 个新名额")
+        // 第 2 次请求（t0+1）也滑出 → 再得 1 个名额
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(61)), "t0+1 滑出 → 再 1 个名额")
+        // 窗口内已满 8 个（t0+2…t0+7、60.5、61）→ 不放行
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(61.5)), "窗口内重新满额")
+    }
+
+    /// 模拟线上形态：积压 20 批 + 4 批诊断，同一分钟内连续两次前台化 → 修后只发 8 次，不再撞服务端 10 次限额
+    func testUploadPacerSimulatesBacklogWithRepeatedForegrounding() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var sent = 0
+        for _ in 0..<2 {           // 两次前台化各触发一轮冲刷
+            for _ in 0..<14 {      // 每轮最多 4 诊断 + 10 事件
+                if pacer.tryAcquire(now: t0.addingTimeInterval(TimeInterval(sent))) { sent += 1 }
+            }
+        }
+        XCTAssertEqual(sent, 8, "一分钟内最多发预算内的次数")
+    }
+
+    /// 429 冷却：分钟限额冷却 60 秒；冷却期结束自动恢复
+    func testUploadPacerCooldownAfterRateLimit() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(pacer.tryAcquire(now: t0))
+        pacer.noteRateLimited(now: t0, dailyLimit: false)
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(59)), "冷却期内不再发")
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(61)), "冷却结束后恢复")
+        XCTAssertEqual(pacer.requestTimes.count, 1, "冷却清空旧计数，恢复后从新窗口重新累计")
+    }
+
+    /// 日限额 429：冷却 15 分钟（不是一分钟一撞）
+    func testUploadPacerDailyLimitCooldownIsLonger() {
+        var pacer = HoloAnalyticsUploadPacer()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        pacer.noteRateLimited(now: t0, dailyLimit: true)
+        XCTAssertFalse(pacer.tryAcquire(now: t0.addingTimeInterval(14 * 60)))
+        XCTAssertTrue(pacer.tryAcquire(now: t0.addingTimeInterval(15 * 60 + 1)))
+    }
+
+    /// 429 识别：rateLimited / thoughtRateLimited / HTTP 429 都算；网络错误与 5xx 不算
+    func testUploadRateLimitDetection() {
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.rateLimited(nil)))
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.thoughtRateLimited(code: "RATE_LIMITED", reason: nil, scope: nil, resetAt: nil, message: nil)))
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.httpError(statusCode: 429, message: "x")))
+        XCTAssertTrue(HoloProductAnalytics.isUploadRateLimit(.backendError(statusCode: 429, code: "DAILY_RATE_LIMITED", message: "x", requestId: nil)))
+        XCTAssertFalse(HoloProductAnalytics.isUploadRateLimit(.networkUnavailable))
+        XCTAssertFalse(HoloProductAnalytics.isUploadRateLimit(.backendError(statusCode: 503, code: "MODEL_UNAVAILABLE", message: "x", requestId: nil)))
+        XCTAssertFalse(HoloProductAnalytics.isUploadRateLimit(.httpError(statusCode: 400, message: "x")))
     }
 }

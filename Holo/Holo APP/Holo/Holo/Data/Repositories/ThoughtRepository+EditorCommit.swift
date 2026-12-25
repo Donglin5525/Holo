@@ -12,10 +12,24 @@ import CoreData
 import os.log
 
 /// 编辑器保存回执：committed == false 表示「无变化跳过」，不是失败。
+/// createdNewRecord == true 表示本次调用新创建了记录（而非更新既有记录）。
 struct ThoughtEditorCommitReceipt: Equatable {
     let thoughtId: UUID
     let committed: Bool
     let savedAt: Date
+    let createdNewRecord: Bool
+
+    init(
+        thoughtId: UUID,
+        committed: Bool,
+        savedAt: Date,
+        createdNewRecord: Bool = false
+    ) {
+        self.thoughtId = thoughtId
+        self.committed = committed
+        self.savedAt = savedAt
+        self.createdNewRecord = createdNewRecord
+    }
 }
 
 extension ThoughtRepository {
@@ -48,6 +62,10 @@ extension ThoughtRepository {
         if let existing = try fetchById(thoughtId) {
             thought = existing
             isNewThought = false
+        } else if let softDeleted = try fetchByIdInternal(thoughtId),
+                  softDeleted.deletedAt != nil || softDeleted.isSoftDeleted {
+            // 防复活：已软删的记录 ID 绝不允许被迟到的自动保存或图片回调重新创建
+            throw ThoughtError.notFound
         } else if createIfMissing {
             thought = makeEditorThought(id: thoughtId, content: content, richContentJSON: richContentJSON)
             isNewThought = true
@@ -98,7 +116,12 @@ extension ThoughtRepository {
         if isNewThought {
             HoloProductAnalytics.shared.track(.thoughtCreated, ["source": "editor"])
         }
-        return ThoughtEditorCommitReceipt(thoughtId: thoughtId, committed: true, savedAt: Date())
+        return ThoughtEditorCommitReceipt(
+            thoughtId: thoughtId,
+            committed: true,
+            savedAt: Date(),
+            createdNewRecord: isNewThought
+        )
     }
 
     // MARK: - 新建实体（createIfMissing 路径）

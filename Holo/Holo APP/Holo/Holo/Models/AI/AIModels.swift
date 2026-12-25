@@ -306,7 +306,7 @@ nonisolated struct AIExecutionItem: Codable, Identifiable, Equatable {
     var didExecute: Bool {
         guard status == .success else { return false }
         switch intent {
-        case .checkIn, .recordWeight:
+        case .checkIn, .recordWeight, .logMetricValue:
             // 旧批次有把「请补充信息」也标为成功的记录；这两类写入成功必有关联实体。
             return linkedEntityId != nil || renderData?["entityId"] != nil || renderData?["habitId"] != nil
         default:

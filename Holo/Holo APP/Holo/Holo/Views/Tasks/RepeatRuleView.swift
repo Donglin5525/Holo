@@ -83,7 +83,7 @@ struct RepeatRuleView: View {
                             get: { untilDate ?? Date() },
                             set: { untilDate = $0 }
                         ), displayedComponents: .date)
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                        .environment(\.locale, SeedLanguage.current.displayLocale)
                     }
 
                     //                    Stepper("重复次数：\(untilCount ?? 0)", value: Binding(

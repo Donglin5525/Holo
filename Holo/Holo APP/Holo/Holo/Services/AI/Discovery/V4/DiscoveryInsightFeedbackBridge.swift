@@ -135,8 +135,9 @@ enum DiscoveryInsightFeedbackBridge {
     }
 
     private static func domainsForNewEntry(_ card: DiscoveryTopicStore.QueuedCard) -> [String] {
-        // 卡片未带 sourceDomains 字段——从证据行无法还原，按洞察正文启发映射；
-        // 仅作画像展示用途，错误不影响数据正确性。
+        // 优先直接使用卡片携带的准确 sourceDomains，不再靠正文关键词瞎猜。
+        let explicit = (card.sourceDomains ?? []).filter { !$0.isEmpty }
+        if !explicit.isEmpty { return explicit }
         var domains: [String] = []
         let text = card.body
         if text.contains("花") || text.contains("买") || text.contains("下单") || text.contains("账") { domains.append("finance") }

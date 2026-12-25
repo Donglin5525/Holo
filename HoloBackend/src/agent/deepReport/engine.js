@@ -6,6 +6,7 @@ import { computeFactSheet } from "./factComputator.js";
 import { flagSentenceNumbers, extractStats } from "./numberCheck.js";
 import { mapReportToResult, parseReport } from "./mapper.js";
 import { ProfileCompiler } from "./profileCompiler.js";
+import { DOMAIN_LABELS } from "./domainRouter.js";
 
 export class DeepReportError extends Error {
   constructor(code, message) {
@@ -55,13 +56,20 @@ export function layoutBlock(sheet) {
     } else if (pc.scenarioID === "priorityDrift") {
       lines.push(`【重心校准】开头先给一句直击反差的主判断：账面上立的目标与近 ${pc.windowDays} 天真实花钱、花时间和想法的流向是否一致。按顺序展开「## 嘴上立的目标 vs 实际投入」「## 近 ${pc.windowDays} 天真实投入重心」「## 值得做的减法或校准」三节；所有数字必须严格引用事实清单里的 F 编号数字。若存在停滞 30 天以上的进行中目标，可点出是否考虑在目标页体面放下或调小目标。`);
     }
+  } else if (sheet.scope?.isSingleDomain) {
+    const onlyDomain = sheet.scope.domains[0];
+    const label = DOMAIN_LABELS[onlyDomain] ?? onlyDomain;
+    lines.push(`【聚焦范围】本次仅聚焦「${label}」领域，请围绕该领域的数据深入分析并直接回答问题；不要主动扯其他未参与本次分析的生活领域，也不要在正文或「数据说明」里提及未读取领域的缺失。`);
   }
   return lines.join("\n");
 }
 
 function writerUserContent(sheet, question, profileBlock, confirmedBlock = "") {
   const profile = profileBlock ? `${profileBlock}\n\n` : "";
-  return `${profile}${confirmedBlock}【事实清单（程序从你的数据里算好并核对过，是你唯一的数字来源；每条以 F 编号）】\n${sheet.text}\n【我的问题】\n${question}\n\n${layoutBlock(sheet)}\n\n${WRITER_FORMAT_REMINDER}`;
+  const profileAnchor = profileBlock
+    ? "\n\n【个人档案复核提醒】交稿前请再次逐条核对开头个人档案里的所有要求（称呼、语气、视角、禁忌与格式偏好），与底线不冲突的一律严格照办。"
+    : "";
+  return `${profile}${confirmedBlock}【事实清单（程序从你的数据里算好并核对过，是你唯一的数字来源；每条以 F 编号）】\n${sheet.text}\n【我的问题】\n${question}\n\n${layoutBlock(sheet)}${profileAnchor}\n\n${WRITER_FORMAT_REMINDER}`;
 }
 
 function parseJSONLoose(text) {
@@ -109,18 +117,36 @@ function assertReportShape(text) {
  * @param {(messages: Array, opts: {purpose: string, route: object, responseFormat?: object}) => Promise<string>} p.callModel
  * @param {(…args: any[]) => void} p.log
  */
-export async function generateDeepReport({ snapshot, question, callModel, buildWriterMessages, checkerSystemPrompt, log = () => {}, routes }) {
-  const sheet = computeFactSheet(snapshot);
-  const window = sheet.window;
-
-  // 0) 档案指令化（修复 1，2026-11-07 东林拍板）：任意写法的档案（一句话/模板字段/
-  // 清单/表格/英文）先转成逐条自包含指令——writer 照办、checker 逐条审计；
-  // 转写失败回退原文单条，行为不劣于修复前
+export async function generateDeepReport({ snapshot, question, callModel, buildWriterMessages, checkerSystemPrompt, log = () => {}, routes, onStage = () => {} }) {
+  // 0) 档案指令化（修复 1，2026-11-07 东林拍板）：先于事实计算完成，步骤顺序与前端进度条一致；
+  // 任意写法的档案（一句话/模板字段/清单/表格/英文）先转成逐条自包含指令——writer 照办、
+  // checker 两轮均逐条审计；转写失败回退原文单条，行为不劣于修复前。
+  onStage("read_memory", "running", null);
   const compiler = new ProfileCompiler(callModel, { route: routes.checker, log });
   const compiledProfile = await compiler.compile(snapshot.profileBrief);
-
-  // 1) 写作（档案指令块放开头：对 qwen，明确指令清单比塞在长事实清单后面的原文执行力强）
   const confirmedBlock = confirmedKnowledgeBlock(snapshot.confirmedKnowledgeBrief);
+  const confirmedCount = typeof snapshot.confirmedKnowledgeBrief === "string"
+    ? snapshot.confirmedKnowledgeBrief.split("\n").map((l) => l.trim()).filter(Boolean).length
+    : 0;
+  const hasProfile = Boolean(typeof snapshot.profileBrief === "string" && snapshot.profileBrief.trim());
+  const memoryDetail = hasProfile && confirmedCount > 0
+    ? `参考了个人档案及 ${confirmedCount} 条已确认理解`
+    : hasProfile
+      ? "已加载个人档案"
+      : confirmedCount > 0
+        ? `参考了 ${confirmedCount} 条已确认理解`
+        : "未填写个人档案，仅基于现有记录分析";
+  onStage("read_memory", "done", memoryDetail);
+
+  onStage("compute_facts", "running", null);
+  const sheet = computeFactSheet(snapshot);
+  const window = sheet.window;
+  const factsCount = (sheet.text.match(/^F\d+/gm) ?? []).length;
+  onStage("compute_facts", "done", factsCount > 0 ? `已整理 ${factsCount} 条事实指标` : "已完成基础指标统计");
+
+  // 1) 写作（档案指令块放开头 + 结尾复核锚点，防止被长事实清单稀释注意力）
+
+  onStage("deep_analysis", "running", null);
   const messages = buildWriterMessages(writerUserContent(sheet, question, ProfileCompiler.writerBlock(compiledProfile, snapshot.profileBrief), confirmedBlock));
   let report = await callModel(messages, { purpose: "cloud_deep_report_writer", route: routes.writer });
   let parsed = (() => { try { return assertReportShape(report); } catch (error) { throw error; } })();
@@ -129,12 +155,14 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     report = await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `缺第一行「# 标题」。保留正文不变，只在最前面补一行标题，重新输出完整全文。${WRITER_FORMAT_REMINDER}` }], { purpose: "cloud_deep_report_writer", route: routes.writer });
     parsed = assertReportShape(report);
   }
+  onStage("deep_analysis", "done", null);
 
   const stats = { checkerSkipped: 0, profileSource: compiledProfile.source, profileDirectives: compiledProfile.directives.length, flaggedNumbers: 0, semanticProblems: 0, deleted: [], secondCheckProblems: 0 };
   // 已删句子永不复活：修复轮若原样吐回旧稿（实测会发生），把删过的句子再剥一次
   const stripDeleted = (text) => stats.deleted.reduce((acc, d) => (acc.includes(d) ? acc.replace(d, "") : acc), text);
 
   // 2) 数字核对（程序）→ 修复 → 仍不符的句子保守删除
+  onStage("verify_facts", "running", null);
   const allowed = sheet.whitelist;
   const numFlagged1 = flagSentenceNumbers(report, allowed);
   stats.flaggedNumbers = numFlagged1.length;
@@ -174,7 +202,7 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
   stats.semanticProblems = problems1.length;
   if (problems1.length) {
     report = stripDeleted(await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `核对员发现下面这些句子与事实清单不符：\n${problems1.map((f) => `- 「${f.sentence}」：${f.issue}`).join("\n")}\n请只改这些句子，让它们与事实清单一致（可以改写、改成更准确的说法，或删掉）；不要新增事实清单里没有的内容或比较；其他内容一字不改。直接输出修改后的完整全文，不要解释。` }], { purpose: "cloud_deep_report_repair", route: routes.writer }));
-    const second = await runChecker(checkMessages.slice(0, 1).concat([{ role: "user", content: `${confirmedBlock}【事实清单】\n${sheet.text}\n【报告】\n${report}` }]));
+    const second = await runChecker(checkMessages.slice(0, 1).concat([{ role: "user", content: `${profileBlock}${confirmedBlock}【事实清单】\n${sheet.text}\n【报告】\n${report}` }]));
     const problems2 = semanticProblemsOf(second);
     stats.secondCheckProblems = problems2.length;
     const both = problems2.filter((p2) => problems1.some((p1) => p1.sentence === p2.sentence)).map((p) => p.sentence);
@@ -186,10 +214,18 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     assertReportShape(report);
   }
 
+  const fixedTotal = stats.flaggedNumbers + stats.semanticProblems;
+  const verifyDetail = fixedTotal > 0
+    ? `核对完成，已修正 ${fixedTotal} 处表述或数字偏差`
+    : "数字与事实一致性核对全部通过";
+  onStage("verify_facts", "done", verifyDetail);
+
   log(`深度报告完成 flaggedNumbers=${stats.flaggedNumbers} semantic=${stats.semanticProblems} second=${stats.secondCheckProblems} deleted=${stats.deleted.length} checkerSkipped=${stats.checkerSkipped} whitelist=${allowed.length}`);
 
   // 4) 映射旧契约
+  onStage("finalize_report", "running", null);
   const mapped = mapReportToResult({ reportText: report, sheet, window, question, snapshotCoverage: null });
   if (mapped.empty) throw new DeepReportError("DEEP_REPORT_EMPTY", "报告映射后为空");
+  onStage("finalize_report", "done", null);
   return { result: mapped.result, stats, sheet };
 }

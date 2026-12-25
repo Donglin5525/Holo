@@ -60,6 +60,8 @@ final class HoloTodayBriefService {
             )
         }
 
+        let aiAllowed = aiEnabledOverride ?? (HoloAIDataProcessingConsent.shared.isGranted && HoloAIModuleSettings.isTodayBriefEnabled)
+
         let cacheKey = HoloTodayBriefCacheStore.cacheKey(dayKey: dayKey, userNote: userNote)
         if !forceRefresh {
             let cache = HoloTodayBriefCacheStore.load(directory: dir, currentDayKey: dayKey)
@@ -69,12 +71,12 @@ final class HoloTodayBriefService {
             } else {
                 lookupKey = cacheKey
             }
-            if let existing = cache.recordsByKey[lookupKey] {
+            if let existing = cache.recordsByKey[lookupKey],
+               !(existing.source == .aiFlash && !aiAllowed) {
                 return (existing, snapshot)
             }
         }
 
-        let aiAllowed = aiEnabledOverride ?? HoloAIDataProcessingConsent.shared.isGranted
         var resolvedSource: HoloTodayBriefSource = .deterministicFallback
         var resolvedPayload: HoloTodayBriefPayload?
 

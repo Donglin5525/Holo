@@ -32,6 +32,14 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
         get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
         set {
             UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            if !newValue {
+                Task {
+                    _ = await StrongReminderScheduler.shared.syncHabitAlarms(
+                        inputs: [],
+                        isGlobalHabitReminderEnabled: false
+                    )
+                }
+            }
             refresh()
         }
     }
@@ -116,6 +124,10 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
         }
 
         var requests: [UNNotificationRequest] = []
+        var strongHabitDates: [UUID: [Date]] = [:]
+        let strongScheduler = StrongReminderScheduler.shared
+        let strongReady = StrongReminderScheduler.isPlatformSupported && strongScheduler.isAuthorized
+
         for (offset, day) in weekDays.enumerated() {
             // 今天按当前打卡进度快照（全打完 → 当天不排）；
             // 未来日无法预知进度，视为都未打卡，到点时没打就是没打；
@@ -132,6 +144,14 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
                 soloComps.hour = item.time.hour
                 soloComps.minute = item.time.minute
                 guard let fireDate = calendar.date(from: soloComps), fireDate > now else { continue }
+
+                if strongScheduler.store.isHabitEnabled(item.habitId) {
+                    strongHabitDates[item.habitId, default: []].append(fireDate)
+                    if strongReady {
+                        // 由 AlarmKit 强提醒接管，不重复排普通本地通知
+                        continue
+                    }
+                }
 
                 let soloContent = UNMutableNotificationContent()
                 soloContent.title = String(localized: "「\(item.name.holoTruncated())」还没打卡")
@@ -173,6 +193,29 @@ final class HabitReminderScheduler: RollingNotificationScheduler {
                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
             ))
         }
+
+        // 同步 iOS 26 习惯强提醒闹钟（solo 且已开启强提醒的打卡型习惯）
+        if StrongReminderScheduler.isPlatformSupported {
+            let strongInputs: [StrongHabitScheduleInput] = checkIns
+                .filter { $0.mode == .solo && strongScheduler.store.isHabitEnabled($0.habitId) }
+                .map { item in
+                    StrongHabitScheduleInput(
+                        habitID: item.habitId,
+                        name: item.name,
+                        hour: item.time.hour,
+                        minute: item.time.minute,
+                        nextFireDates: (strongHabitDates[item.habitId] ?? []).sorted()
+                    )
+                }
+            let globalEnabled = isEnabled
+            Task {
+                _ = await StrongReminderScheduler.shared.syncHabitAlarms(
+                    inputs: strongInputs,
+                    isGlobalHabitReminderEnabled: globalEnabled
+                )
+            }
+        }
+
         return requests
     }
 

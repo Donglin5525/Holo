@@ -60,6 +60,12 @@ struct HoloMemoryCenterView: View {
         .toolbar(.hidden, for: .navigationBar)
         #endif
         #endif
+        .swipeBackToDismiss(
+            isEnabled: showsBackButton && !showPastList && !showStoppedList && !showMemorySettings,
+            ignoreNavigationStack: true
+        ) {
+            (onBack ?? { dismiss() })()
+        }
         .navigationDestination(isPresented: $showPastList) {
             HoloMemoryBucketListView(bucket: .history)
         }
@@ -150,7 +156,7 @@ struct HoloMemoryCenterView: View {
     @ViewBuilder
     private var loadedContent: some View {
         ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 0) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 if showSearch {
                     searchBar
                 }
@@ -329,7 +335,7 @@ struct HoloMemoryCenterView: View {
         if !viewModel.activeConfirmedKnowledge.isEmpty {
             // 知识层确认条目（非浅层算术的真实语义确认）：保留展示并作为原料参与新版画像融合。
             groupHeader("你确认的理解")
-            VStack(spacing: 8) {
+            LazyVStack(spacing: 8) {
                 ForEach(viewModel.activeConfirmedKnowledge) { knowledge in
                     HoloMemoryConfirmedKnowledgeRow(
                         knowledge: knowledge,
@@ -349,7 +355,7 @@ struct HoloMemoryCenterView: View {
             DisclosureGroup(
                 isExpanded: $showFoldedLegacyConfirmed,
                 content: {
-                    VStack(spacing: 8) {
+                    LazyVStack(spacing: 8) {
                         ForEach(viewModel.foldedLegacyConfirmedKnowledge) { knowledge in
                             HoloMemoryConfirmedKnowledgeRow(
                                 knowledge: knowledge,
@@ -450,7 +456,7 @@ struct HoloMemoryCenterView: View {
     // MARK: - 列表容器与行（两行卡：一句话 + 一行来源灰字，减法原型 ①）
 
     private func listContainer(_ rows: [HoloMemoryManagementProjection]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.recordID) { index, projection in
                 memoryRow(projection)
                 if index < rows.count - 1 {

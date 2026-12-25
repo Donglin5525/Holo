@@ -3,8 +3,8 @@
 // 为什么服务端也要校验：流/任务「成功」即提交额度，而 iOS 解析器在事后才判断内容可不可用，
 // 一旦模型吐了坏 JSON，用户就是「额度已扣、拿到失败」（2026-12-04 洞察可信度方案 M1）。
 //
-// 口径刻意比 iOS 宽：只拦「肯定无法展示」的输出，其余细则（卡片字段、证据等）仍以 iOS
-// MemoryInsightResponseParser 为真相源，避免服务端把 iOS 本可接受的输出拒掉、白白多付一次。
+// 与 iOS MemoryInsightPayload 的必填字段及枚举同步。省略空数组的旧输出在此补齐，
+// 证据、正文和卡片类型均不能猜测，格式错误走已有的单次修复和额度释放路径。
 // 取 JSON 的三层降级与 iOS 一致：原文 → ```json 代码块 → 首个 { 到最后一个 }。
 
 export const INSIGHT_SUMMARY_MAX_CHARS = 240;
@@ -45,27 +45,207 @@ function tryParseObject(text) {
   }
 }
 
+/** 输出不合格的细分字段组（受控枚举，进日志/事件；不含任何模型原文） */
+export const INSIGHT_SCHEMA_DETAILS = Object.freeze([
+  "title", "summary", "summary_too_long", "suggested_questions", "used_memory_ids", "cards_count",
+  "card_required", "card_type", "card_evidence", "card_severity", "card_hint", "card_memory_candidate",
+  "card_dup_id", "health_hint_conflict", "health_without_context", "card_leaked_internal_field",
+]);
+
+/** 修复指令只按白名单原因生成，不回填模型原文 */
+const REPAIR_INSTRUCTIONS = Object.freeze({
+  empty: "上一次输出为空。请只输出一个 JSON 对象，不要输出任何其他文字。",
+  invalid_json: "上一次输出不是合法 JSON。只输出一个 JSON 对象：不要注释、不要尾逗号、不要省略号、不要对象以外的文字。",
+  title: "顶层 title 必须是非空字符串。",
+  summary: "顶层 summary 必须是非空字符串。",
+  summary_too_long: "顶层 summary 不得超过 240 字。",
+  suggested_questions: "suggestedQuestions 必须是字符串数组（可为空数组）。",
+  used_memory_ids: "usedMemoryIDs 必须是字符串数组。",
+  cards_count: "cards 必须是数组，数量 1 到 8 张。",
+  card_required: "每张卡必须有非空字符串 id、title、body。",
+  card_type: '每张卡的 type 只能取 habit / finance / task / thought / milestone / cross_domain / overview / anomaly。健康汇总卡用 type=overview 并把 moduleHint 设为 "health"，不要输出 type=health。',
+  card_evidence: "evidence 必须是数组，每一项都有非空字符串 id 与 label；不得输出 matchedSourceId。",
+  card_severity: "anomalySeverity 只能是 info / warning / critical 或省略。",
+  card_hint: "suggestedQuestion、moduleHint、patternType 只能是字符串或省略。",
+  card_memory_candidate: "memoryCandidate 若输出，subjectKey / semanticType / displaySummary / aiUseSummary 必须都是非空字符串，否则整项省略。",
+  card_dup_id: "cards 之间的 id 不得重复。",
+  health_hint_conflict: 'type=health 的卡片 moduleHint 只能是 "health" 或省略。',
+  health_without_context: "素材中没有可用的健康数据，不要生成任何健康相关的卡片，也不要在 summary 里提健康。",
+  card_leaked_internal_field: "卡片标题、正文与 evidence.label 必须使用自然中文表述，严禁出现 dataAvailability、partiallyAvailable、recordedDayCount、workoutSessionCount 等 JSON 英文字段名或英文枚举值。",
+});
+
+/** 可进入一次受控修复的原因；其余（上游失败等）不修复 */
+export function insightRepairInstruction(verdict) {
+  if (!verdict || verdict.ok) return null;
+  if (verdict.reason === "empty" || verdict.reason === "invalid_json") return REPAIR_INSTRUCTIONS[verdict.reason];
+  if (verdict.reason === "invalid_schema") return REPAIR_INSTRUCTIONS[verdict.detail] ?? null;
+  return null;
+}
+
+/**
+ * 健康卡线上规范化：提示词允许并要求 health 卡，但已发版的客户端只认 8 类卡型，
+ * 直接把 health 加入白名单会造成「额度已扣、客户端整份解析失败」。
+ * 做法 = 在返回前转换成客户端本来就支持的 overview + moduleHint=health：
+ * - 保留 id / 标题 / 正文 / 证据（含 sourceType=healthSummary）与 suggestedQuestion；
+ * - 健康卡的 moduleHint 只能是 health 或省略，其余视为冲突拒绝（不猜测归属）；
+ * - 丢弃 memoryCandidate：已发版客户端的长期记忆准入不含健康域，不得借转换扩大准入；
+ *   已写成 overview + moduleHint=health（或带 healthSummary 证据）的卡走同一规则。
+ */
+/**
+ * 健康素材是否可用。dataAvailability 的真实线上形态是 iOS 手写 Codable 的对象
+ * { kind: "fullyAvailable" | "partiallyAvailable" | "notAvailable", … }；历史/简化输入可能是裸字符串。
+ * 只认 fullyAvailable / partiallyAvailable；对象缺失、空对象、未知取值一律按「不可用」处理（不默认有数据）。
+ */
+export function healthDataAvailable(health) {
+  if (!health || typeof health !== "object") return false;
+  const raw = health.dataAvailability;
+  const kind = raw && typeof raw === "object" ? raw.kind : raw;
+  if (kind !== "fullyAvailable" && kind !== "partiallyAvailable") return false;
+  // 兜底防线（2026-12-25 生产事故）：老客户端可能因 0 次运动占位把全空健康误报为 partiallyAvailable。
+  // 如果健康对象里带了任何具体数值字段，必须至少有一项真实 > 0 才算有健康数据。
+  const numericFields = [
+    "sleepDurationHours",
+    "stepCount",
+    "standHours",
+    "workoutMinutes",
+    "workoutSessionCount",
+    "activeMinutesPerDay",
+    "activeEnergyKcalPerDay",
+    "distanceKmPerDay",
+  ];
+  const hasAnyMetricKey = numericFields.some((key) => key in health);
+  if (!hasAnyMetricKey) return true;
+  return numericFields.some((key) => typeof health[key] === "number" && Number.isFinite(health[key]) && health[key] > 0);
+}
+
+/**
+ * 一张卡是否带有「明确健康信号」：moduleHint=health，或证据带 sourceType=healthSummary。
+ * （type=health 的历史写法另行识别。）带健康信号的卡受健康素材可用性与记忆准入约束。
+ */
+function carriesHealthSignal(card) {
+  if (!card || typeof card !== "object") return false;
+  if (card.moduleHint === "health") return true;
+  return Array.isArray(card.evidence) && card.evidence.some((item) => item?.sourceType === "healthSummary");
+}
+
+/** 线上合法卡型 = 已发版客户端认识的 8 类；health 是 v12 之前模板的历史写法，只用于兼容转换 */
+const LEGACY_HEALTH_CARD_TYPE = "health";
+
+/**
+ * 健康相关的规范化（在原始类型校验之后执行，传入的每张卡 type 都已在 cardTypes 内或是历史 health）：
+ * 1) 任何带健康信号的卡，素材不可用时按编造拒绝（含 moduleHint=health 与 healthSummary 证据两种表达）；
+ * 2) 只有历史 type=health 需要转换成 overview + moduleHint=health（旧版解析器不认 health）；
+ * 3) 其余合法卡型（anomaly / cross_domain / habit …）即使引用健康证据也**保留原卡型**——
+ *    客户端对它们用不同图标、配色与重排分支，改写成 overview 会改变呈现；
+ * 4) 带健康信号的卡不携带 memoryCandidate：已发版客户端的长期记忆准入不含健康域。
+ */
+function normalizeHealthCards(payload, healthAvailable) {
+  if (!Array.isArray(payload.cards)) return null;
+  const cards = [];
+  for (const card of payload.cards) {
+    const isLegacyHealth = card.type === LEGACY_HEALTH_CARD_TYPE;
+    const healthSignal = carriesHealthSignal(card);
+    if (!isLegacyHealth && !healthSignal) {
+      cards.push(card);
+      continue;
+    }
+    // 素材里没有可用健康数据时的健康内容只能是编造：不采信、不放大健康数据范围
+    if (!healthAvailable) return "health_without_context";
+    const { memoryCandidate: _dropped, ...rest } = card;
+    if (isLegacyHealth) {
+      if (card.moduleHint != null && card.moduleHint !== "health") return "health_hint_conflict";
+      cards.push({ ...rest, type: "overview", moduleHint: "health" });
+      continue;
+    }
+    // 健康概览缺归属时补齐；其他卡型原样保留（只去掉记忆候选）
+    cards.push(card.type === "overview" && card.moduleHint == null ? { ...rest, moduleHint: "health" } : rest);
+  }
+  payload.cards = cards;
+  return null;
+}
+
 /**
  * @param {unknown} output 模型返回的文本
- * @returns {{ ok: true } | { ok: false, reason: "empty" | "invalid_json" | "invalid_schema" }}
+ * @param {{ healthAvailable?: boolean }} [options] 素材是否含可用健康数据（默认 true）；为 false 时拒绝健康卡
+ * @returns {{ ok: true, output: string }
+ *   | { ok: false, reason: "empty" | "invalid_json" }
+ *   | { ok: false, reason: "invalid_schema", detail: INSIGHT_SCHEMA_DETAILS[number] }}
  */
-export function checkInsightOutput(output) {
+export function checkInsightOutput(output, { healthAvailable = true } = {}) {
   if (typeof output !== "string" || output.trim() === "") return { ok: false, reason: "empty" };
 
   for (const candidate of parseCandidates(output)) {
     const payload = tryParseObject(candidate);
     if (!payload) continue;
-    return isUsablePayload(payload) ? { ok: true } : { ok: false, reason: "invalid_schema" };
+    // 先按原始卡型做结构校验（缺 type / 未知 type 按 card_type 拒绝，字段组顺序不变），再做健康规范化——
+    // 顺序反了会把「带健康证据的非法卡型」洗成 overview 而漏掉拒绝（2026-12-22 二次复审）
+    const detail = schemaProblem(payload)
+      ?? normalizeHealthCards(payload, healthAvailable);
+    if (detail) return { ok: false, reason: "invalid_schema", detail };
+    if (payload.suggestedQuestions === undefined) payload.suggestedQuestions = [];
+    for (const card of payload.cards) {
+      if (card.evidence === undefined) card.evidence = [];
+    }
+    return { ok: true, output: JSON.stringify(payload) };
   }
   return { ok: false, reason: "invalid_json" };
 }
 
-function isUsablePayload(payload) {
-  const { title, summary, cards } = payload;
-  if (typeof title !== "string" || title.trim() === "") return false;
-  if (typeof summary !== "string" || summary.trim() === "") return false;
-  // 按字符数而非 UTF-16 码元计，与 Swift String.count 同口径
-  if ([...summary].length > INSIGHT_SUMMARY_MAX_CHARS) return false;
-  if (!Array.isArray(cards)) return false;
-  return cards.length >= INSIGHT_CARDS_MIN && cards.length <= INSIGHT_CARDS_MAX;
+const cardTypes = new Set(["habit", "finance", "task", "thought", "milestone", "cross_domain", "overview", "anomaly"]);
+const severity = new Set(["info", "warning", "critical"]);
+const text = value => typeof value === "string";
+const required = value => text(value) && value.trim().length > 0;
+const strings = value => Array.isArray(value) && value.every(text);
+const graphemes = new Intl.Segmenter("zh", { granularity: "grapheme" });
+
+function validEvidence(item) {
+  return required(item?.id) && required(item.label)
+    && (item.date == null || text(item.date))
+    && (item.sourceType == null || text(item.sourceType))
+    // 真实记录关联只由本地后处理写入，不采信模型传入的标识。
+    && item.matchedSourceId == null;
+}
+
+const LEAKED_INTERNAL_FIELD_PATTERN = /\b(?:dataAvailability|partiallyAvailable|notAvailable|fullyAvailable|recordedDayCount|workoutSessionCount|sleepDurationHours|previousPeriodSleepHours|previousPeriodStepCount|bedtimeMinuteOfDay|wakeMinuteOfDay)\b/i;
+
+function hasLeakedInternalField(value) {
+  return text(value) && LEAKED_INTERNAL_FIELD_PATTERN.test(value);
+}
+
+/** 单卡不合格时返回字段组，合格返回 null */
+function cardProblem(card) {
+  if (!required(card?.id) || !required(card.title) || !required(card.body)) return "card_required";
+  if (!cardTypes.has(card.type) && card.type !== LEGACY_HEALTH_CARD_TYPE) return "card_type";
+  if (card.evidence !== undefined && (!Array.isArray(card.evidence) || !card.evidence.every(validEvidence))) return "card_evidence";
+  if (hasLeakedInternalField(card.title)
+    || hasLeakedInternalField(card.body)
+    || (Array.isArray(card.evidence) && card.evidence.some((item) => hasLeakedInternalField(item?.label)))) {
+    return "card_leaked_internal_field";
+  }
+  if (card.anomalySeverity != null && !severity.has(card.anomalySeverity)) return "card_severity";
+  if (![card.suggestedQuestion, card.moduleHint, card.patternType].every(v => v == null || text(v))) return "card_hint";
+  const candidate = card.memoryCandidate;
+  if (candidate != null && ![candidate.subjectKey, candidate.semanticType, candidate.displaySummary, candidate.aiUseSummary].every(text)) {
+    return "card_memory_candidate";
+  }
+  return null;
+}
+
+/** 载荷结构不合格时返回首个字段组，合格返回 null */
+function schemaProblem(payload) {
+  const { title, summary, cards, suggestedQuestions, usedMemoryIDs } = payload;
+  if (!required(title)) return "title";
+  if (!required(summary)) return "summary";
+  // Swift String.count 以扩展字素簇计数，包括组合表情。
+  let count = 0;
+  for (const _ of graphemes.segment(summary)) if (++count > INSIGHT_SUMMARY_MAX_CHARS) return "summary_too_long";
+  if (suggestedQuestions !== undefined && !strings(suggestedQuestions)) return "suggested_questions";
+  if (usedMemoryIDs != null && !strings(usedMemoryIDs)) return "used_memory_ids";
+  if (!Array.isArray(cards) || cards.length < INSIGHT_CARDS_MIN || cards.length > INSIGHT_CARDS_MAX) return "cards_count";
+  for (const card of cards) {
+    const problem = cardProblem(card);
+    if (problem) return problem;
+  }
+  if (new Set(cards.map(card => card.id)).size !== cards.length) return "card_dup_id";
+  return null;
 }

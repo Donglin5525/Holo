@@ -58,77 +58,20 @@ struct TaskExperienceStatsView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerView
-            ScrollView {
-                VStack(spacing: HoloSpacing.lg) {
-                    if model.loadFailed && model.analytics != nil {
-                        staleDataBanner
-                    }
-                    if model.dataUpdatedWhileViewing {
-                        dataUpdatedBanner
-                    }
-                    if let analytics = model.analytics {
-                        #if os(macOS)
-                        periodBar(analytics)
-                        overviewCard(analytics)
-                        // Mac 宽窗口：卡片两列并排（窄于 880pt 自动退回单栏）
-                        HoloMacTwoColumn(spacing: HoloSpacing.lg) {
-                            VStack(spacing: HoloSpacing.lg) {
-                                trendCard(analytics)
-                                if analytics.completedCount == 0 {
-                                    completedEmptyCard
-                                } else {
-                                    hourCard(analytics)
-                                    matterCard(analytics)
-                                }
-                            }
-                        } right: {
-                            VStack(spacing: HoloSpacing.lg) {
-                                heatCard(analytics)
-                                if analytics.completedCount != 0 {
-                                    listBreakdownCard(analytics)
-                                }
-                                todayPlanCard(startingOn: analytics.start)
-                            }
-                        }
-                        attentionCard(analytics)
-                        #else
-                        periodBar(analytics)
-                        overviewCard(analytics)
-                        trendCard(analytics)
-                        heatCard(analytics)
-                        if analytics.completedCount == 0 {
-                            // 时刻/清单/事项三卡同空：合并成一张空态卡，不再三张同句空卡
-                            completedEmptyCard
-                        } else {
-                            hourCard(analytics)
-                            listBreakdownCard(analytics)
-                            matterCard(analytics)
-                        }
-                        todayPlanCard(startingOn: analytics.start)
-                        attentionCard(analytics)
-                        #endif
-                        footnotes(analytics)
-                    } else if model.isLoading {
-                        loadingView
-                    } else {
-                        failView
-                    }
-                }
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.top, HoloSpacing.md)
-                #if os(macOS)
-                .padding(.bottom, 36)
-                .holoDashboardColumn()
-                #else
-                .padding(.bottom, 100)
-                .holoContentColumn(paintsBackground: false)
-                #endif
-
-                // 右下浮动「新增」让位：expanded 宽无底部栏时浮钮整体更高，末卡需额外 96pt 才不被压住
-                #if !os(macOS)
-                Color.clear.frame(height: 96)
-                #endif
+            #if os(macOS)
+            // macOS 没有触摸滑动，鼠标拖拽不该触发切换
+            statsScroll
+            #else
+            DaySwipeContainer(
+                state: periodSwipeState,
+                onDayChange: { forward in
+                    if forward { model.goNext() } else { model.goPrevious() }
+                },
+                canSwipeForward: model.canGoNext
+            ) {
+                statsScroll
             }
+            #endif
         }
         .background(Color.holoBackground)
         .task {
@@ -164,6 +107,107 @@ struct TaskExperienceStatsView: View {
                 TaskStatsMatterDrilldownSheet(model: model, stat: stat)
                     .holoSheetWidth(.form)
             }
+        }
+    }
+
+    /// 左右滑动切换周期的实时手势状态（与账本共用同一个滑动容器）
+    @State private var periodSwipeState = DaySwipeGestureState()
+
+    private var statsScroll: some View {
+        ScrollView {
+            VStack(spacing: HoloSpacing.lg) {
+                if model.loadFailed && model.analytics != nil {
+                    staleDataBanner
+                }
+                if model.dataUpdatedWhileViewing {
+                    dataUpdatedBanner
+                }
+                if let analytics = model.analytics {
+                    #if os(macOS)
+                    periodBar(analytics)
+                    overviewCard(analytics)
+                    // Mac 宽窗口：卡片两列并排（窄于 880pt 自动退回单栏）
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                        VStack(spacing: HoloSpacing.lg) {
+                            trendCard(analytics)
+                            if analytics.completedCount == 0 {
+                                completedEmptyCard
+                            } else {
+                                hourCard(analytics)
+                                matterCard(analytics)
+                            }
+                        }
+                    } right: {
+                        VStack(spacing: HoloSpacing.lg) {
+                            heatCard(analytics)
+                            if analytics.completedCount != 0 {
+                                listBreakdownCard(analytics)
+                            }
+                            todayPlanCard(startingOn: analytics.start)
+                        }
+                    }
+                    attentionCard(analytics)
+                    #else
+                    periodBar(analytics)
+                    overviewCard(analytics)
+                    if HoloAdaptiveLayout.isPadDevice {
+                        // iPad 宽屏：卡片两列并排（窄于 880pt 自动退回单栏，堆叠顺序与手机一致）
+                        HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                            VStack(spacing: HoloSpacing.lg) {
+                                trendCard(analytics)
+                                heatCard(analytics)
+                                if analytics.completedCount == 0 {
+                                    completedEmptyCard
+                                } else {
+                                    hourCard(analytics)
+                                    listBreakdownCard(analytics)
+                                }
+                            }
+                        } right: {
+                            VStack(spacing: HoloSpacing.lg) {
+                                if analytics.completedCount != 0 {
+                                    matterCard(analytics)
+                                }
+                                todayPlanCard(startingOn: analytics.start)
+                            }
+                        }
+                    } else {
+                    trendCard(analytics)
+                    heatCard(analytics)
+                    if analytics.completedCount == 0 {
+                        // 时刻/清单/事项三卡同空：合并成一张空态卡，不再三张同句空卡
+                        completedEmptyCard
+                    } else {
+                        hourCard(analytics)
+                        listBreakdownCard(analytics)
+                        matterCard(analytics)
+                    }
+                    todayPlanCard(startingOn: analytics.start)
+                    }
+                    attentionCard(analytics)
+                    #endif
+                    footnotes(analytics)
+                } else if model.isLoading {
+                    loadingView
+                } else {
+                    failView
+                }
+            }
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.top, HoloSpacing.md)
+            #if os(macOS)
+            .padding(.bottom, 36)
+            .holoDashboardColumn()
+            #else
+            .padding(.bottom, 100)
+            // iPad 用宽内容栏（卡片两列要放得下）；手机仍是 720 阅读栏
+            .holoDashboardColumn(paintsBackground: false)
+            #endif
+
+            // 右下浮动「新增」让位：expanded 宽无底部栏时浮钮整体更高，末卡需额外 96pt 才不被压住
+            #if !os(macOS)
+            Color.clear.frame(height: 96)
+            #endif
         }
     }
 
@@ -310,7 +354,7 @@ struct TaskExperienceStatsView: View {
                 .datePickerStyle(.compact)
                 .labelsHidden()
                 .fixedSize(horizontal: true, vertical: false)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -478,6 +522,16 @@ struct TaskExperienceStatsView: View {
                     .font(.holoBody.bold())
                     .foregroundColor(.holoTextPrimary)
                 Spacer()
+                #if os(macOS)
+                // Mac：系统分段在 Mac 上是橙色实底，与 App 其它分段不是一套；改用统一胶囊分段
+                FocusSegmented(
+                    items: [(TaskStatsTrendChart.Mode.counts, String(localized: "数量")),
+                            (TaskStatsTrendChart.Mode.dueCompletionRate, String(localized: "完成率"))],
+                    selection: $trendMode,
+                    compact: true
+                )
+                .frame(width: 150)
+                #else
                 Picker(String(localized: "趋势视角"), selection: $trendMode) {
                     Text("数量").tag(TaskStatsTrendChart.Mode.counts)
                     Text("完成率").tag(TaskStatsTrendChart.Mode.dueCompletionRate)
@@ -485,6 +539,7 @@ struct TaskExperienceStatsView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 136)
+                #endif
             }
 
             if isTrendEmpty(analytics) {
@@ -887,7 +942,7 @@ struct TaskExperienceStatsView: View {
                 activeSheet = .drilldown(.attentionUnscheduled)
             }
             attentionRow(
-                title: String(localized: "待确认"),
+                title: String(localized: "未分象限"),
                 count: analytics.attention.unclassifiedIDs.count,
                 action: String(localized: "查看列表")
             ) {

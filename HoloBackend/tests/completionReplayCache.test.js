@@ -162,7 +162,7 @@ function makeRelateApp(responses) {
   return { app, seen };
 }
 
-function postRelate(app, operationId) {
+function postRelate(app, operationId, text = "今晚跑步五公里感觉配速稳了很多") {
   return app.request("/v1/thoughts/semantic-relate", {
     method: "POST",
     headers: { "content-type": "application/json", "user-agent": "Holo/99", "x-holo-device-id": "replay-test" },
@@ -171,7 +171,7 @@ function postRelate(app, operationId) {
       operationId,
       textRevision: "rev-1",
       engineVersion: "v3",
-      target: { ref: "t1", text: "今晚跑步五公里感觉配速稳了很多" },
+      target: { ref: "t1", text },
       candidates: [{
         ref: "c1",
         title: "跑步训练",
@@ -209,7 +209,7 @@ test("HTTP：想法语义关联重发同内容命中重放缓存，响应沿用�
   assert.equal(b2.usage.inputTokens, 0);
 });
 
-test("HTTP：想法语义关联输出不合规（502）不缓存，重试重新调用上游", async () => {
+test("HTTP：关联无效输出不进成功缓存，同证据冷却，修改后重新调用上游", async () => {
   const invalidJson = JSON.stringify({ decisions: "not-an-array" });
   const validJson = JSON.stringify({
     decisions: [{
@@ -219,8 +219,13 @@ test("HTTP：想法语义关联输出不合规（502）不缓存，重试重新�
   });
   const { app, seen } = makeRelateApp([invalidJson, validJson]);
   const first = await postRelate(app, "op-bad");
-  const second = await postRelate(app, "op-good");
   assert.equal(first.status, 502);
+  const cooled = await postRelate(app, "op-again");
+  assert.equal(cooled.status, 429);
+  assert.equal((await cooled.json()).error.code, "BACKGROUND_RETRY_DEFERRED");
+  assert.equal(cooled.headers.get("x-holo-replay"), null);
+  assert.equal(seen.length, 1);
+  const second = await postRelate(app, "op-good", "今天改成游泳训练");
   assert.equal(second.status, 200);
   assert.equal(second.headers.get("x-holo-replay"), null);
   assert.equal(seen.length, 2);

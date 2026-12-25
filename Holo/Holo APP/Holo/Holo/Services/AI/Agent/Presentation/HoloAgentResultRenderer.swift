@@ -260,6 +260,8 @@ nonisolated struct HoloRenderedAgentResult: Codable, Equatable, Sendable {
     /// 供报告理解链路消费；云端轨道在 finalize 填充，本地轨道由 rendered 推导。
     /// 旧消息 JSON 解码为 nil。
     var reportUnderstanding: HoloReportUnderstandingEnvelope? = nil
+    /// Agent 步骤外显完整轨迹（2026-12-12 方案 A）：完成后随报告持久化，历史消息随时可展开回看；旧消息解码为 nil。
+    var executionTrace: HoloAgentExecutionTrace? = nil
     var agentJobID: String? = nil
     var agentResultID: String? = nil
     var lineage: HoloAgentLineage? = nil

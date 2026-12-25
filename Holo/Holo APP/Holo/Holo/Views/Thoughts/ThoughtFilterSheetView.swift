@@ -141,7 +141,7 @@ struct ThoughtFilterSheetView: View {
                 ),
                 displayedComponents: .date
             )
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
             .labelsHidden()
         }
     }

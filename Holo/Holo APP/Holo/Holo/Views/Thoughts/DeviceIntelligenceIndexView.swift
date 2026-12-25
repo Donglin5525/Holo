@@ -43,6 +43,10 @@ struct DeviceIntelligenceIndexView: View {
             .padding(.top, HoloSpacing.sm)
             .padding(.bottom, HoloSpacing.xl)
         }
+        #if os(macOS)
+        // Mac：纸本弹层头（只有关闭）
+        .holoMacSheetHeader(String(localized: "设备智能索引"))
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                 Button {
@@ -55,6 +59,7 @@ struct DeviceIntelligenceIndexView: View {
                 .accessibilityLabel(Text("关闭"))
             }
         }
+        #endif
         .background(Color.holoBackground)
         .navigationTitle(String(localized: "设备智能索引"))
         #if canImport(UIKit)

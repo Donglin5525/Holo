@@ -113,6 +113,15 @@ struct TopicPickerView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（右侧「新建 / 列表」是视图切换，用次要文字按钮）
+            .holoMacSheetHeader(String(localized: "移入主题")) {
+                HoloMacHeaderGhostButton(title: showNewTopicInput ? String(localized: "列表") : String(localized: "新建")) {
+                    showNewTopicInput.toggle()
+                    if !showNewTopicInput { newTopicTitle = "" }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -125,6 +134,7 @@ struct TopicPickerView: View {
                     }
                 }
             }
+            #endif
         }
         .task { await loadTopics() }
     }

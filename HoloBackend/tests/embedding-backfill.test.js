@@ -38,9 +38,10 @@ test("关闭日次数上限后历史回填继续，分钟保护与费用台账�
     assert.equal(usage.consume({ deviceId: "history", purpose: "thought_embedding", minuteLimit: 125, dailyLimit: 0 }).reason, "minute_limit");
   }
   const store = createThoughtOrganizeBudgetStore(database.db);
-  assert.equal(store.beginOperation({ subjectId: "history", operationId: "no-cap", estimateMicro: 1_000_000, dailyBudgetMicro: 0 }).allowed, true);
-  assert.equal(store.reserveMore({ operationId: "no-cap", estimateMicro: 1_000_000, dailyBudgetMicro: 0 }), true);
-  store.settleOperation({ operationId: "no-cap", estimateMicro: 2_000_000, actualMicro: 1_500_000, status: "completed" });
+  const begun = store.beginOperation({ subjectId: "history", operationId: "no-cap", estimateMicro: 1_000_000, dailyBudgetMicro: 0 });
+  assert.equal(begun.allowed, true);
+  assert.deepEqual(store.reserveMore({ handle: begun.handle, estimateMicro: 1_000_000, dailyBudgetMicro: 0 }), { ok: true });
+  store.settleOperation({ handle: begun.handle, actualMicro: 1_500_000, status: "completed" });
   assert.equal(store.dailySnapshot("history").committedMicro, 1_500_000);
   assert.equal(store.dailySnapshot("history").reservedMicro, 0);
   database.db.close();

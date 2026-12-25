@@ -70,12 +70,20 @@ struct GoalAdjustmentReviewSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「关闭」，应用调整中不响应）
+            .holoMacSheetHeader(String(localized: "调整这份计划"), onClose: {
+                guard !isApplying, context.goal.isRenderable else { return }
+                dismiss()
+            })
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                         .disabled(isApplying)
                 }
             }
+            #endif
             .safeAreaInset(edge: .bottom) { bottomBar }
             .holoSheetShell()
             .sheetDismissGuard(onAttempt: { dismiss() })
@@ -296,7 +304,7 @@ struct GoalAdjustmentReviewSheet: View {
 
     private func apply() {
         if appliedSummary != nil { dismiss(); return }
-        guard !isApplying else { return }
+        guard !isApplying, context.goal.isRenderable else { return }
         isApplying = true
         errorText = nil
         needsRefresh = false

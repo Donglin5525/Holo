@@ -1058,6 +1058,12 @@ final class ConversationCoordinator {
         if let taskId = routeResult.taskId {
             data["taskId"] = taskId.uuidString
         }
+        if let taskTitle = routeResult.taskTitle, !taskTitle.isEmpty {
+            data["title"] = taskTitle
+        }
+        if let taskDueDateText = routeResult.taskDueDateText, !taskDueDateText.isEmpty {
+            data["dueDate"] = taskDueDateText
+        }
         if let habitId = routeResult.habitId {
             data["habitId"] = habitId.uuidString
         }

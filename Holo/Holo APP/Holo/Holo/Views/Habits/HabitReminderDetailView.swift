@@ -9,13 +9,14 @@
 //
 
 import SwiftUI
+import CoreData
 
 // MARK: - 习惯打卡提醒详情页
 
 /// sheet(item:) 弹层目标：点击打卡型习惯行时携带该习惯
 private struct HabitReminderEditTarget: Identifiable {
     let habit: Habit
-    var id: UUID { habit.id }
+    var id: NSManagedObjectID { habit.objectID }
 }
 
 /// 习惯打卡提醒详情页：①兜底卡片 ②按习惯设置列表 ③规则说明
@@ -26,7 +27,7 @@ struct HabitReminderDetailView: View {
         let habit: Habit
         /// 连续打卡文案（如 "3天"，无展示价值时为 nil）
         let streakText: String?
-        var id: UUID { habit.id }
+        var id: NSManagedObjectID { habit.objectID }
     }
 
     // MARK: - State
@@ -58,6 +59,10 @@ struct HabitReminderDetailView: View {
         .navigationTitle("习惯打卡提醒")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
+        #if os(macOS)
+        // Mac：从通知设置 / 习惯「更多选项」推入，系统工具栏会盖住纸本顶栏，改用统一纸本子页头
+        .holoMacSubpage(String(localized: "习惯打卡提醒"))
         #endif
         .task {
             loadSchedulerSettings()
@@ -193,6 +198,21 @@ struct HabitReminderDetailView: View {
                     .font(.holoBody)
                     .foregroundColor(.holoTextPrimary)
                     .lineLimit(1)
+
+                if StrongReminderScheduler.isPlatformSupported,
+                   row.habit.isRenderable,
+                   row.habit.habitReminderMode == .solo,
+                   StrongReminderStore.shared.isHabitEnabled(row.habit.id) {
+                    Text("强提醒")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.holoToolAction)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(Color.holoToolAction.opacity(0.12))
+                        )
+                }
 
                 if let streakText = row.streakText {
                     Text("连续 \(streakText)")
@@ -335,10 +355,15 @@ private struct HabitReminderEditSheet: View {
 
     @State private var mode: HabitReminderMode
     @State private var time: Date
+    @State private var isStrongReminder: Bool
 
     init(target: HabitReminderEditTarget) {
         self.target = target
         _mode = State(initialValue: target.habit.habitReminderMode)
+        _isStrongReminder = State(
+            initialValue: target.habit.habitReminderMode == .solo
+                && StrongReminderStore.shared.isHabitEnabled(target.habit.id)
+        )
 
         var comps = DateComponents()
         comps.hour = Int(target.habit.reminderHour)
@@ -355,6 +380,11 @@ private struct HabitReminderEditSheet: View {
                         .foregroundColor(.holoTextSecondary)
 
                     HabitReminderModePicker(mode: $mode, time: $time)
+
+                    if StrongReminderScheduler.isPlatformSupported, mode == .solo {
+                        StrongReminderToggleRow(isEnabled: $isStrongReminder)
+                            .padding(.top, HoloSpacing.sm)
+                    }
                 }
                 .padding(HoloSpacing.md)
             }
@@ -363,6 +393,14 @@ private struct HabitReminderEditSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(String(localized: "打卡提醒")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    confirm()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消") {
@@ -379,11 +417,16 @@ private struct HabitReminderEditSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDetents([.medium, .large])
     }
 
     private func confirm() {
+        StrongReminderStore.shared.setHabitEnabled(
+            target.habit.id,
+            enabled: mode == .solo ? isStrongReminder : false
+        )
         let calendar = Calendar.current
         try? HabitRepository.shared.updateHabit(target.habit, updates: HabitUpdates(
             reminderMode: mode,

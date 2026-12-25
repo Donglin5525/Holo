@@ -79,6 +79,37 @@ struct GoalListView: View {
     var body: some View {
         VStack(spacing: 0) {
             if usesPaper {
+                #if os(macOS)
+                if !showsBackButton {
+                    HoloPageHeader(
+                        title: String(localized: "我的目标"),
+                        style: .large,
+                        onBack: nil,
+                        topInset: 8
+                    )
+                    .holoMacHeaderTrailing(token: "personal.goals") {
+                        HoloMacHeaderActionButton(
+                            title: String(localized: "新建目标"),
+                            systemName: "plus",
+                            accessibilityId: "goal-new"
+                        ) {
+                            openManualCreate(prefill: nil)
+                        }
+                    }
+                } else {
+                    HoloPageHeader(
+                        title: String(localized: "我的目标"),
+                        style: .large,
+                        onBack: { dismiss() },
+                        topInset: 8
+                    ) {
+                        HoloIconButton(systemName: "plus", title: "新建目标", showsSurface: true) {
+                            openManualCreate(prefill: nil)
+                        }
+                        .accessibilityIdentifier("goal-new")
+                    }
+                }
+                #else
                 HoloPageHeader(
                     title: String(localized: "我的目标"),
                     style: .large,
@@ -90,6 +121,7 @@ struct GoalListView: View {
                     }
                     .accessibilityIdentifier("goal-new")
                 }
+                #endif
             }
 
             ScrollView(showsIndicators: false) {
@@ -130,7 +162,7 @@ struct GoalListView: View {
                 }
             }
         }
-        .swipeBackToDismiss(isEnabled: usesPaper && selectedGoalRoute == nil, ignoreNavigationStack: true) {
+        .swipeBackToDismiss(isEnabled: usesPaper && showsBackButton && selectedGoalRoute == nil, ignoreNavigationStack: true) {
             dismiss()
         }
         #if os(macOS)
@@ -891,6 +923,7 @@ private struct GoalEditRoute: Identifiable {
 // MARK: - 手动创建目标 Sheet（HoloSheetScaffold 壳，表单见 GoalEditForm）
 
 struct GoalManualCreateSheet: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
     @Environment(\.dismiss) private var dismiss
     @State private var draft: GoalDraft
     @State private var showDiscardDraft = false
@@ -985,10 +1018,16 @@ struct GoalManualCreateSheet: View {
                 manualCreateBody
             }
         }
+        .onChange(of: selectedStarterTemplate) { _, choice in
+            if choice != nil { onboardingTrace?.record(.input) }
+        }
+        .onChange(of: draft.title) { _, value in
+            if !value.isEmpty { onboardingTrace?.record(.input) }
+        }
+        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
             hasActiveLedgerAccounts = !FinanceRepository.shared.getAccounts().isEmpty
         }
-        .presentationDetents([.large])
         .interactiveDismissDisabled(isSaving || hasDraftChanges)
         .sheetDismissGuard {
             if selectedStarterTemplate != nil {
@@ -1008,6 +1047,7 @@ struct GoalManualCreateSheet: View {
         } message: {
             Text(saveError ?? "")
         }
+        .presentationDetents([.large])
     }
 
     private var manualCreateBody: some View {
@@ -1060,6 +1100,7 @@ struct GoalManualCreateSheet: View {
     }
 
     private func save() {
+        onboardingTrace?.record(.save)
         isSaving = true
         DispatchQueue.main.async {
             do {
@@ -1078,6 +1119,7 @@ struct GoalManualCreateSheet: View {
                 onSaved(result)
                 dismiss()
             } catch {
+                onboardingTrace?.record(.failed)
                 isSaving = false
                 saveError = error.localizedDescription
             }

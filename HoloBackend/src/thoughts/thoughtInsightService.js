@@ -1,4 +1,4 @@
-import { GatewayError } from "../errors.js";
+import { GatewayError, toThoughtDeadlineExceeded } from "../errors.js";
 import { injectServerPrompt } from "../prompts/serverPromptPolicy.js";
 import { parseModelJSON } from "./organizeSchema.js";
 
@@ -15,19 +15,6 @@ import { parseModelJSON } from "./organizeSchema.js";
  */
 
 export const THOUGHT_INSIGHT_POLICY_VERSION = "thought_insight_v1";
-
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
 
 function normalizeUpstreamUsage(usage) {
   const input = Number(usage?.prompt_tokens);
@@ -129,9 +116,13 @@ export function createThoughtInsightService({
     const parsed = validateInsightRequest(body);
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(() => deadlineController.abort(), moduleConfig.deadlineMs);
-    const signal = combineSignals([clientSignal, deadlineController.signal]);
+    // 客户端断开与服务端业务截止分开表达（2026-12-21 执行包 E · 5.2）：此前把两者合成一个信号
+    // 传给供应商，截止一到就被适配器归类为「客户端断开」（CLIENT_ABORTED / 499），线上分不清
+    // 「用户退出了页面」还是「服务端自己到点停了」。现在 clientSignal 只放真正的客户端断开；
+    // 截止走适配器自己的 timeoutMs（到点归 UPSTREAM_TIMEOUT / 504）。
+    const upstreamClientSignal = clientSignal ?? undefined;
+    const startedAtMs = Date.now();
+    const remainingDeadlineMs = () => Math.max(moduleConfig.deadlineMs - (Date.now() - startedAtMs), 1);
 
     const { purpose, route, provider } = routeFor();
     const estimateMicro = costMicroForUsage(
@@ -147,7 +138,6 @@ export function createThoughtInsightService({
       dailyBudgetMicro,
     });
     if (!beginResult.allowed) {
-      clearTimeout(deadlineTimer);
       if (beginResult.reason === "in_progress") {
         throw new GatewayError("OPERATION_IN_PROGRESS", "This operation is already running", 409);
       }
@@ -158,11 +148,11 @@ export function createThoughtInsightService({
     }
 
     const finalize = (status, actualMicro) => {
+      // 带上本次尝试的句柄：迟到的旧尝试、重复结算、主体不符都在存储层被拒且不动账
       budgetStore.settleOperation({
-        operationId: parsed.operationId,
-        estimateMicro,
-        actualMicro: actualMicro ?? estimateMicro,
+        handle: beginResult.handle,
         status,
+        actualMicro: actualMicro ?? undefined,
       });
     };
 
@@ -178,7 +168,6 @@ export function createThoughtInsightService({
         moderationCalls += 1;
         if (!moderation.passed) {
           finalize("completed", moderationFeeMicro());
-          clearTimeout(deadlineTimer);
           return {
             schemaVersion: 1,
             operationId: parsed.operationId,
@@ -192,7 +181,6 @@ export function createThoughtInsightService({
         }
       } catch (error) {
         finalize("failed", moderationFeeMicro());
-        clearTimeout(deadlineTimer);
         throw error;
       }
     }
@@ -234,7 +222,8 @@ export function createThoughtInsightService({
         maxTokens: route.maxTokens,
         responseFormat: { type: "json_object" },
         reasoningEffort: route.reasoningEffort,
-        clientSignal: signal,
+        clientSignal: upstreamClientSignal,
+        timeoutMs: remainingDeadlineMs(),
       });
       content = result?.choices?.[0]?.message?.content;
       usage = normalizeUpstreamUsage(result?.usage);
@@ -259,17 +248,23 @@ export function createThoughtInsightService({
       }
       committedMicro += estimateMicro;
       finalize("failed", committedMicro + moderationFeeMicro());
-      clearTimeout(deadlineTimer);
-      throw error;
+      throw toThoughtDeadlineExceeded(error);
     }
 
-    clearTimeout(deadlineTimer);
     usageTotal.inputTokens += usage.inputTokens;
     usageTotal.outputTokens += usage.outputTokens;
     committedMicro += costMicroForUsage(usage.inputTokens, usage.outputTokens, moduleConfig.pricing);
 
     const validated = validateInsightModelOutput(parseModelJSON(content), parsed);
     if (validated.malformed) {
+      // 输出不合格也要在调用日志里留下受控原因（此前只记了「成功」，502 无法定位到字段组）；
+      // 用量沿用已落下的值，不重复累加
+      if (captureLogs && logId) {
+        adminLogStore.finishAiCall(logId, {
+          status: "error",
+          error: { code: `MODEL_OUTPUT_INVALID/${validated.reason}`, status: 502 },
+        });
+      }
       finalize("failed", committedMicro + moderationFeeMicro());
       throw new GatewayError("MODEL_OUTPUT_INVALID", `Insight output malformed: ${validated.reason}`, 502);
     }

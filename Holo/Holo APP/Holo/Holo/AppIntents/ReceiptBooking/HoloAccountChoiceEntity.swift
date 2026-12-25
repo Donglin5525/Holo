@@ -59,8 +59,11 @@ struct HoloAccountChoiceQuery: EntityStringQuery {
         guard !candidates.isEmpty else { return result }
 
         // 全量对象（含归档，不含已删除）：归档 → 不可用快照；删除 → 不返回（参数失效，需重选）
+        await CoreDataStack.shared.waitUntilReady()
+        guard CoreDataStack.shared.isReady else { return result }
         let requestedCandidates = candidates
         let matched = await MainActor.run {
+            FinanceRepository.shared.setup()
             let accounts = FinanceRepository.shared.getAccounts(includeArchived: true)
             return requestedCandidates.compactMap { candidate -> HoloAccountChoiceEntity? in
                 guard let account = accounts.first(where: { $0.id == candidate.uuid && $0.deletedAt == nil }) else {
@@ -80,8 +83,11 @@ struct HoloAccountChoiceQuery: EntityStringQuery {
 
     func suggestedEntities() async throws -> [HoloAccountChoiceEntity] {
         var suggestions: [HoloAccountChoiceEntity] = [.automatic]
+        await CoreDataStack.shared.waitUntilReady()
+        guard CoreDataStack.shared.isReady else { return suggestions }
         let accountEntities = await MainActor.run {
-            FinanceRepository.shared.getAccounts(includeArchived: false).map { account in
+            FinanceRepository.shared.setup()
+            return FinanceRepository.shared.getAccounts(includeArchived: false).map { account in
                 HoloAccountChoiceEntity(
                     id: "account:\(account.id.uuidString)",
                     name: account.name,

@@ -227,7 +227,8 @@ private struct HoloTodoWidgetView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 8) {
             Link(destination: tasksURL) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(spacing: 5.5) {
+                    HoloWidgetSignalDot(color: primaryTint)
                     Text(value.pendingCount == 0 ? String(localized: "今日待办") : String(localized: "今日待办 · 剩 \(value.pendingCount) 项"))
                         .font(HoloWidgetTypography.serif(family == .systemLarge ? 15.5 : 14, weight: .bold))
                         .monospacedDigit()
@@ -241,13 +242,12 @@ private struct HoloTodoWidgetView: View {
                 }
             }
             Link(destination: addTaskURL) {
-                Text("+ 新建")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(primaryTint)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(HoloWidgetBrand.primarySubtle(for: colorScheme))
-                    .clipShape(Capsule())
+                HoloWidgetTactileKey(style: .secondary, colorScheme: colorScheme, cornerRadius: 6) {
+                    Text("+ 新建")
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                }
             }
         }
     }
@@ -293,15 +293,15 @@ private struct HoloTodoWidgetView: View {
     private func checkCircle(completed: Bool, size: CGFloat) -> some View {
         ZStack {
             if completed {
-                Circle()
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(successTint)
                     .frame(width: size, height: size)
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 0.48, weight: .bold))
                     .foregroundStyle(Color.white)
             } else {
-                Circle()
-                    .strokeBorder(textTertiary, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(textTertiary, lineWidth: 1.4)
                     .frame(width: size, height: size)
             }
         }

@@ -96,6 +96,12 @@ struct AddAccountSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右「保存」）
+            .holoMacSheetHeader(isEditMode ? String(localized: "编辑账户") : String(localized: "新建账户")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "保存"), isEnabled: canSave) { save() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -109,6 +115,7 @@ struct AddAccountSheet: View {
                         .disabled(!canSave)
                 }
             }
+            #endif
             .alert("保存失败", isPresented: $showError) {
                 Button("确定", role: .cancel) {}
             } message: {

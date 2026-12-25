@@ -511,7 +511,8 @@ test("预算：begin/settle 正常闭环按实际金额入账", () => {
   assert.equal(snapshot.reservedMicro, 10_000);
   assert.equal(snapshot.committedMicro, 0);
 
-  store.settleOperation({ operationId: "op1", estimateMicro: 10_000, actualMicro: 6_000, status: "completed" });
+  // 2026-12-21 执行包 D1：结算带 begin 返回的尝试句柄（不再按 operationId 找「正在运行的那一行」）
+  store.settleOperation({ handle: begin.handle, actualMicro: 6_000, status: "completed" });
   snapshot = store.dailySnapshot("s1");
   assert.equal(snapshot.reservedMicro, 0);
   assert.equal(snapshot.committedMicro, 6_000);
@@ -533,8 +534,8 @@ test("预算：日预算不足时拒绝并返回 resetAt", () => {
 
 test("预算：usage 丢失按预留上界计入；悬挂预留由 recoverStale 收口", () => {
   const { store, db } = makeBudgetStore();
-  store.beginOperation({ subjectId: "s1", operationId: "op1", estimateMicro: 10_000, dailyBudgetMicro: 200_000 });
-  store.settleOperation({ operationId: "op1", estimateMicro: 10_000, actualMicro: null, status: "failed" });
+  const lost = store.beginOperation({ subjectId: "s1", operationId: "op1", estimateMicro: 10_000, dailyBudgetMicro: 200_000 });
+  store.settleOperation({ handle: lost.handle, actualMicro: null, status: "failed" });
   assert.equal(store.dailySnapshot("s1").committedMicro, 10_000);
 
   // 悬挂预留：begin 后不结算，把 updated_at 拨回 20 分钟前模拟崩溃残留
@@ -548,8 +549,8 @@ test("预算：usage 丢失按预留上界计入；悬挂预留由 recoverStale 
 
 test("预算：operation 重开保留 attempts 旧记录", () => {
   const { store } = makeBudgetStore();
-  store.beginOperation({ subjectId: "s1", operationId: "op1", estimateMicro: 1_000, dailyBudgetMicro: 200_000 });
-  store.settleOperation({ operationId: "op1", estimateMicro: 1_000, actualMicro: 1_000, status: "completed" });
+  const first = store.beginOperation({ subjectId: "s1", operationId: "op1", estimateMicro: 1_000, dailyBudgetMicro: 200_000 });
+  store.settleOperation({ handle: first.handle, actualMicro: 1_000, status: "completed" });
   const reopen = store.beginOperation({
     subjectId: "s1", operationId: "op1", estimateMicro: 1_000, dailyBudgetMicro: 200_000,
   });

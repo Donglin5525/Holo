@@ -84,7 +84,7 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
         sleep(1)
         attach("02_sleep_detail_timeline")
         app.scrollViews.firstMatch.swipeUp()
-        let stages = anyElement(labelContains: ["各阶段占总睡眠时长", "按总睡眠时长计算"])
+        let stages = anyElement(labelContains: ["各阶段占夜间主睡眠", "按夜间主睡眠计算"])
         XCTAssertTrue(stages.waitForExistence(timeout: 5), "应能滚动查看睡眠阶段比例与时长")
         attach("02_sleep_detail_stages")
     }

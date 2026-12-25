@@ -13,6 +13,7 @@ const PERSONA_PREAMBLE = defaultPrompts._persona_preamble ?? "";
 
 const PURPOSE_PROMPT_TYPES = Object.freeze({
   chat: "system_prompt",
+  chat_agent: "chat_agent",
   analysis: "analysis_prompt",
   intent: "intent_recognition",
   flexible_query_planner: "flexible_query_planner",
@@ -58,9 +59,11 @@ const PURPOSE_PROMPT_TYPES = Object.freeze({
   personal_context_planning: "personal_context_planning",
   vision_extraction: "vision_extraction",
   vision_capture: "vision_capture",
+  vision_line_items: "vision_line_items",
   matter_reconciliation: "matter_reconciliation",
   goal_workshop: "goal_workshop",
   matter_execution_plan: "matter_execution_plan",
+  task_starter: "task_starter",
   today_relief_plan: "today_relief_plan",
   // HoloAI「一个发现」两阶段（2026-10-23）：专用控制器调用，通用 chat 显式拒绝
   discovery_candidate_v1: "discovery_candidate_v1",
@@ -84,6 +87,7 @@ const LANGUAGE_DIRECTIVES = Object.freeze({
 });
 const LANGUAGE_ALLOWED_PURPOSES = new Set([
   "chat",
+  "chat_agent",
   "analysis",
   "insight",
   "replayDigest",
@@ -121,6 +125,7 @@ const PROFILE_CHANNEL_HEADER = defaultPrompts._profile_channel_header ?? "";
 const PROFILE_CHANNEL_RULES = defaultPrompts._profile_channel_rules ?? "";
 const PROFILE_CHANNEL_PURPOSES = new Set([
   "chat",
+  "chat_agent",
   "analysis",
   "insight",
   "health_insight_generation",
@@ -191,6 +196,49 @@ export function injectPromptTypeMessages(promptType, messages, options = {}) {
   return finalMessages;
 }
 
+export function detectChatAgentReceiptCapabilities(clientTools) {
+  if (!Array.isArray(clientTools) || clientTools.length === 0) {
+    return {
+      supportsReceiptAnalytics: false,
+      supportsSingleReceiptLock: false,
+      supportsReplenishmentReminder: false,
+    };
+  }
+  const byName = new Map();
+  for (const tool of clientTools) {
+    const name = tool?.function?.name;
+    if (typeof name === "string") {
+      byName.set(name, tool?.function?.parameters?.properties ?? {});
+    }
+  }
+  const queryProps = byName.get("query_life_data") ?? {};
+  const taskProps = byName.get("manage_tasks") ?? {};
+  const supportsReceiptAnalytics = Boolean(queryProps.analysis_focus && queryProps.item_keyword);
+  const supportsSingleReceiptLock = Boolean(queryProps.transaction_id && queryProps.receipt_scope);
+  const supportsReplenishmentReminder = Boolean(taskProps.reminder_kind && taskProps.item_name);
+  return {
+    supportsReceiptAnalytics,
+    supportsSingleReceiptLock,
+    supportsReplenishmentReminder,
+  };
+}
+
+function buildOldClientReceiptDirective(clientTools) {
+  if (!Array.isArray(clientTools)) return "";
+  const caps = detectChatAgentReceiptCapabilities(clientTools);
+  if (!caps.supportsReceiptAnalytics) {
+    return "\n\n【强制兼容约束 · 覆盖前文第 6 条购物小账规则】当前客户端版本非常旧，工具列表里根本没有 analysis_focus、item_keyword、merchant、transaction_id、receipt_scope、reminder_kind 或 item_name。严禁调用 query_life_data 去查小票单品排行/比价/频率/补货，也严禁在工具参数里传这些未声明字段！只要用户问某单哪几样最贵、某商品买多久/买贵没有、或要求创建补货提醒，**绝对不要调用任何工具**，直接诚实回复：「当前版本暂不支持小票单品级 AI 分析或补货提醒，请升级到最新版本后使用」。";
+  }
+  const notes = [];
+  if (!caps.supportsSingleReceiptLock) {
+    notes.push("当前客户端版本暂不支持按单票 ID 精确锁定单张小票；遇同日同店多张小票时，请诚实说明当前版本限制，不要把多张小票静默合并冒充单张结果。");
+  }
+  if (!caps.supportsReplenishmentReminder) {
+    notes.push("当前客户端版本暂不支持补货提醒安全确认通道；请只给补货建议，并诚实提示需升级最新版本后才能创建补货提醒，严禁伪装成普通待办创建。");
+  }
+  return notes.length ? `\n\n【客户端版本能力边界】${notes.join(" ")}` : "";
+}
+
 export function injectServerPrompt(purpose, messages, options = {}) {
   const promptType = PURPOSE_PROMPT_TYPES[purpose];
   if (!promptType) {
@@ -203,8 +251,9 @@ export function injectServerPrompt(purpose, messages, options = {}) {
   }
 
   const systemContent = renderPromptVariables(prompt.content, options.now);
-  // 口述整理的输出是用户自己的正文。旧客户端传来的系统指令和个人档案不参与编辑。
-  if (purpose === "thought_voice_summary") {
+  // 口述整理和逐字取证只需要原始输入，避免把陪伴语气、个人档案或示例当成引用来源。
+  if (purpose === "thought_voice_summary" || purpose === "thought_semantic_relate_v2"
+      || purpose === "thought_category_brief_v1") {
     return {
       promptType,
       promptVersion: prompt.version,
@@ -223,6 +272,9 @@ export function injectServerPrompt(purpose, messages, options = {}) {
   const languageDirective = LANGUAGE_DIRECTIVES[options.language];
   if (languageDirective && LANGUAGE_ALLOWED_PURPOSES.has(purpose)) {
     finalSystemContent += languageDirective;
+  }
+  if (purpose === "chat_agent" && Array.isArray(options.clientTools)) {
+    finalSystemContent += buildOldClientReceiptDirective(options.clientTools);
   }
   if (purpose === "intent" && options.intentQuantityVersion === "1") {
     const timeIndex = finalSystemContent.lastIndexOf("\n\n[HOLO_INTENT_TIME_V29]");
@@ -268,6 +320,11 @@ export function buildVisionExtractionMessages(userContentParts) {
 /** 全能截图捕捉（记账+任务+想法）：与 vision_extraction 同口径放用户消息位，不注入 persona preamble。 */
 export function buildVisionCaptureMessages(userContentParts) {
   return buildVisionMessagesForPurpose("vision_capture", userContentParts);
+}
+
+/** 购物小账明细专路（方案 A 二阶段异步拆解）：放用户消息位，极简短键输出。 */
+export function buildVisionLineItemsMessages(userContentParts) {
+  return buildVisionMessagesForPurpose("vision_line_items", userContentParts);
 }
 
 function buildVisionMessagesForPurpose(purpose, userContentParts) {

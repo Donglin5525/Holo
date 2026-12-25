@@ -27,6 +27,14 @@ struct DailyKanbanEntryButton: View {
     let action: () -> Void
     /// 新版统一 ViewModel（HomeView 持有唯一实例；注入后才显示下方标题+摘要）。
     var todayViewModel: HoloTodayViewModel? = nil
+    // Onboarding previews must not write the selected skin or query live progress.
+    var previewStyle: HomeTemplateStyle? = nil
+    var previewHour: Int? = nil
+    var previewCaption: String? = nil
+    private var dialDate: Date {
+        guard let hour = previewHour else { return Date() }
+        return Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+    }
 
     @ObservedObject private var displaySettings = HabitStatsDisplaySettings.shared
     @ObservedObject private var homeTemplate = HomeTemplateManager.shared
@@ -46,6 +54,7 @@ struct DailyKanbanEntryButton: View {
 
     /// 统一刷新三环进度（仅在数据变更时调用，而非每次 body 求值）
     private func refreshProgress() {
+        guard previewStyle == nil else { return }
         let todoRepo = TodoRepository.shared
         let habitRepo = HabitRepository.shared
         let t = todoRepo.getDailyKanbanProgress()
@@ -75,14 +84,14 @@ struct DailyKanbanEntryButton: View {
 
     /// 持续运转的门：动效开关开启、首页可见、App 前台。减少动态效果不停转（2026-10-06 拍板）。
     private var ambientMotionActive: Bool {
-        motionEnabled && surfaceActive && scenePhase == .active
+        motionEnabled && surfaceActive && scenePhase == .active && (previewStyle == nil || !reduceMotion)
     }
 
     // MARK: - Body
 
     var body: some View {
         Group {
-            switch homeTemplate.currentStyle {
+            switch previewStyle ?? homeTemplate.currentStyle {
             case .classic:
                 sphere
             case .sundial:
@@ -238,6 +247,7 @@ struct DailyKanbanEntryButton: View {
     }
 
     private var captionText: String {
+        if let previewCaption { return previewCaption }
         guard let vm = todayViewModel else {
             return String(localized: "查看今天")
         }
@@ -342,7 +352,7 @@ extension DailyKanbanEntryButton {
             let tipBreath = 0.72 + 0.28 * sin(2 * .pi * t / 4.2)
             let dialHalo = 0.85 + 0.15 * sin(2 * .pi * t / 5.5)
             // 实时日晷指针角：按 24 小时完整 360° 表盘平滑推进（正午 12:00 指顶 0°，18:00 指右 90°，00:00 指底 180°，06:00 指左 270°） + 极轻微秒级游丝摆动
-            let baseDegrees = Self.sundialHandDegrees(at: now)
+            let baseDegrees = Self.sundialHandDegrees(at: previewHour == nil ? now : dialDate)
             let microSweep = 0.45 * sin(2 * .pi * t / 3.2)
             let handDegrees = baseDegrees + microSweep
 
@@ -557,7 +567,7 @@ extension DailyKanbanEntryButton {
             let lunarBreath = 0.82 + 0.18 * sin(2 * .pi * t / 5.0)
             let starPulse = 0.55 + 0.45 * sin(2 * .pi * t / 3.8)
             // 清晨 06:00 起步（一弯细眉月）→ 傍晚 18:00 半月 → 夜间 21:00 约七分满 → 24:00 满月
-            let phaseProgress = Self.moonDayPhaseProgress(at: now)
+            let phaseProgress = Self.moonDayPhaseProgress(at: previewHour == nil ? now : dialDate)
 
             VStack(spacing: 10) {
                 Button(action: action) {

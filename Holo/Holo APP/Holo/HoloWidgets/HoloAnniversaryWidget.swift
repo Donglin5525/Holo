@@ -113,10 +113,18 @@ private struct HoloAnniversaryWidgetView: View {
     private var smallCard: some View {
         let main = items[0]
         return VStack(alignment: .leading, spacing: 0) {
-            Text(main.subtitleText ?? String(localized: "重要日子"))
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
-                .lineLimit(1)
+            HStack(spacing: 5) {
+                HoloWidgetSignalDot(color: primaryTint)
+                Text(main.subtitleText ?? String(localized: "重要日子"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(textSecondary)
+                    .lineLimit(1)
+                Spacer()
+                Text(main.shortDateText ?? "")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textTertiary)
+            }
 
             Spacer(minLength: 0)
 
@@ -128,7 +136,7 @@ private struct HoloAnniversaryWidgetView: View {
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text("\(main.displayDays)")
-                        .font(.system(size: 42, weight: .bold))
+                        .font(HoloWidgetTypography.serif(44, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(primaryTint)
                         .minimumScaleFactor(0.55)
@@ -145,7 +153,7 @@ private struct HoloAnniversaryWidgetView: View {
                     .font(HoloWidgetTypography.serif(13, weight: .bold))
                     .foregroundStyle(textPrimary)
                     .lineLimit(1)
-                Text(main.dateText)
+                Text(lunarDateLine(main) ?? main.dateText)
                     .font(.system(size: 10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(textTertiary)
@@ -175,7 +183,7 @@ private struct HoloAnniversaryWidgetView: View {
                         .foregroundStyle(textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                    Text(main.dateText + (main.subtitleText.map { " · \($0)" } ?? ""))
+                    Text((lunarDateLine(main) ?? main.dateText) + (main.subtitleText.map { " · \($0)" } ?? ""))
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(textTertiary)
@@ -237,7 +245,8 @@ private struct HoloAnniversaryWidgetView: View {
 
                     Spacer(minLength: 0)
 
-                    Text(main.dateText + (main.subtitleText.map { " · \($0)" } ?? ""))
+                    // 多条态左列是窄位：农历条目让掉周年数，只留「农历八月初五 · 9.15」
+                    Text(lunarDateLine(main) ?? (main.dateText + (main.subtitleText.map { " · \($0)" } ?? "")))
                         .font(.system(size: 10, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(textTertiary)
@@ -255,7 +264,7 @@ private struct HoloAnniversaryWidgetView: View {
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(textPrimary)
                                     .lineLimit(1)
-                                Text(next.isToday ? String(localized: "就是今天") : next.dateText)
+                                Text(next.isToday ? String(localized: "就是今天") : (next.lunarDateText ?? next.dateText))
                                     .font(.system(size: 10, weight: .medium))
                                     .monospacedDigit()
                                     .foregroundStyle(textTertiary)
@@ -351,7 +360,7 @@ private struct HoloAnniversaryWidgetView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(textPrimary)
                     .lineLimit(1)
-                Text(item.subtitleText ?? item.dateText)
+                Text(largeDetailLine(item))
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(textSecondary)
                     .lineLimit(1)
@@ -425,8 +434,8 @@ private struct HoloAnniversaryWidgetView: View {
                         .font(.system(size: 12, weight: .bold))
                         .lineLimit(1)
                     Text(main.isToday
-                         ? String(localized: "就是今天 · \(main.dateText)")
-                         : String(localized: "还有 \(main.displayDays) 天 · \(main.dateText)"))
+                         ? String(localized: "就是今天 · \(main.lunarDateText ?? main.dateText)")
+                         : String(localized: "还有 \(main.displayDays) 天 · \(main.lunarDateText ?? main.dateText)"))
                         .font(.system(size: 10, weight: .medium))
                         .monospacedDigit()
                         .foregroundColor(.white.opacity(0.82))
@@ -442,6 +451,20 @@ private struct HoloAnniversaryWidgetView: View {
         }
         .widgetURL(anniversariesURL)
         .widgetAccentable()
+    }
+
+    // MARK: 日期行（农历条目主显农历；窄位按「去星期 → 去周年数」的顺序让位，非农历原样）
+
+    /// 宽位：「农历八月初五 · 9.15」（先去掉星期）；非农历为 nil，调用处回落 dateText
+    private func lunarDateLine(_ item: HoloWidgetAnniversaryItem) -> String? {
+        guard let lunar = item.lunarDateText else { return nil }
+        return [lunar, item.shortDateText].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// 大尺寸行第二行：「农历八月初五 · 第 3 个周年」；没有周年数时接公历短日期
+    private func largeDetailLine(_ item: HoloWidgetAnniversaryItem) -> String {
+        guard let lunar = item.lunarDateText else { return item.subtitleText ?? item.dateText }
+        return [lunar, item.subtitleText ?? item.shortDateText].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: 空态

@@ -68,6 +68,21 @@ struct RecycleBinView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担，清空中不响应；右侧次要动作「清空最近删除」）
+            .holoMacSheetHeader(String(localized: "最近删除"), onClose: {
+                guard !purgeAction.isRunning else { return }
+                dismiss()
+            }) {
+                if !recycleBin.batches.isEmpty {
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "清空最近删除"),
+                        foregroundColor: .holoToolError
+                    ) { showPurgeAllAlert = true }
+                    .disabled(purgeAction.isRunning)
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
@@ -81,6 +96,7 @@ struct RecycleBinView: View {
                     }
                 }
             }
+            #endif
         }
         .task {
             await recycleBin.reloadBatches()
@@ -219,6 +235,8 @@ struct RecycleBinBatchDetailView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        // Mac：弹层栈内推入的子页，用纸本子页头（返回钮）
+        .holoMacSubpage(String(localized: "删除事件"))
         .alert("恢复数据", isPresented: $showRestoreConfirm) {
             Button("取消", role: .cancel) {}
             Button("恢复", role: .none) {
@@ -440,12 +458,17 @@ struct RestoreConflictSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只有 ✕ 关闭；「跳过重复，恢复其余」仍在底部）
+            .holoMacSheetHeader(String(localized: "恢复预览"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                             .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
             .safeAreaInset(edge: .bottom) {
                 Button {
                     isRestoring = true

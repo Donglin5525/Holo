@@ -10,7 +10,7 @@
  *   顺手清理过期行。
  */
 
-const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
+export const RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
 
 export function createProductEventStore(db) {
   const insertStmt = db.prepare(`

@@ -84,19 +84,17 @@ struct AccountListView: View {
                 #if os(macOS)
                 Color.clear
                     .frame(width: 0, height: 0)
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button {
-                                if pageMode == .accounts {
-                                    showAddAccount = true
-                                } else {
-                                    showAddProject = true
-                                }
-                            } label: {
-                                Image(systemName: "plus")
+                    .holoMacHeaderTrailing(token: "finance.accounts.\(pageMode == .accounts ? "accounts" : "projects")") {
+                        HoloMacHeaderIconButton(
+                            systemName: "plus",
+                            title: pageMode == .accounts ? String(localized: "添加账户") : String(localized: "新建项目"),
+                            accessibilityId: pageMode == .accounts ? "finance.addAccount" : "finance.addProject"
+                        ) {
+                            if pageMode == .accounts {
+                                showAddAccount = true
+                            } else {
+                                showAddProject = true
                             }
-                            .accessibilityLabel(pageMode == .accounts ? String(localized: "添加账户") : String(localized: "新建项目"))
-                            .accessibilityIdentifier(pageMode == .accounts ? "finance.addAccount" : "finance.addProject")
                         }
                     }
                 #else
@@ -130,7 +128,12 @@ struct AccountListView: View {
                             FinanceProjectListView(showAddProject: $showAddProject)
                         }
                     }
+                    #if os(macOS)
+                    // Mac：与财务其它页签同一左缘（= 顶栏页签的 20pt）
+                    .padding(.horizontal, HoloSpacing.page)
+                    #else
                     .padding(.horizontal, HoloSpacing.lg)
+                    #endif
                     .padding(.top, HoloSpacing.xs)
                     #if os(macOS)
                     .padding(.bottom, 36)
@@ -148,6 +151,7 @@ struct AccountListView: View {
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
+            .swipeBackToDismiss(isResidentScreenRoot: true) { onBack() }
             .navigationDestination(isPresented: $showDetail) {
                 if let account = detailAccount {
                     AccountDetailView(account: account)
@@ -294,7 +298,7 @@ struct AccountListView: View {
         )
         .frame(maxWidth: 260)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, HoloSpacing.lg)
+        .padding(.horizontal, HoloSpacing.page)
         .padding(.vertical, HoloSpacing.xs)
         #else
         iosPageSwitcher
@@ -763,20 +767,30 @@ struct AccountListView: View {
 
     private func loadData() {
         let all = FinanceRepository.shared.getAccounts(includeArchived: true)
-        items = all.filter { !$0.isArchived }.map { account in
+        let activeRows = all.filter { !$0.isArchived }.map { account in
             AccountRowItem(
                 account: account,
                 balance: FinanceRepository.shared.getAccountBalance(account),
                 reconcileBadge: reconcileBadge(for: account)
             )
         }
+        items = activeRows
         archivedItems = all.filter { $0.isArchived }.map { account in
             AccountRowItem(
                 account: account,
                 balance: FinanceRepository.shared.getAccountBalance(account)
             )
         }
-        netWorthData = FinanceRepository.shared.getTotalNetWorth()
+        var totalAssets: Decimal = 0
+        var totalLiabilities: Decimal = 0
+        for row in activeRows {
+            if row.balance >= 0 {
+                totalAssets += row.balance
+            } else {
+                totalLiabilities += abs(row.balance)
+            }
+        }
+        netWorthData = (totalAssets, totalLiabilities, totalAssets - totalLiabilities)
     }
 
     private func reconcileBadge(for account: Account) -> AccountRowItem.ReconcileBadge {
@@ -790,11 +804,15 @@ struct AccountListView: View {
         }
     }
 
-    private func formatAmount(_ amount: Decimal) -> String {
+    private static let currencyFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "¥0.00"
+        return formatter
+    }()
+
+    private func formatAmount(_ amount: Decimal) -> String {
+        Self.currencyFormatter.string(from: NSDecimalNumber(decimal: amount)) ?? "¥0.00"
     }
 }

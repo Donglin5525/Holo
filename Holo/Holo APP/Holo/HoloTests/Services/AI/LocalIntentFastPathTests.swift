@@ -188,6 +188,46 @@ final class LocalIntentFastPathTests: XCTestCase {
         // 规划类问句不得误建任务
         let plan = await LocalIntentFastPath.match(text: "帮我规划一下明天的安排", snapshot: snapshot)
         XCTAssertNil(plan)
+
+        // 改期/排期类指令绝对不得被本地快通道误建为新任务（必须回退云端 AI 更新已有任务）
+        let rescheduleSnapshot = makeSnapshot(tasks: [
+            .init(title: "客户投诉报表-数字人需求撰写"),
+            .init(title: "提交报销单"),
+            .init(title: "周报整理")
+        ])
+        let rescheduleCases = [
+            "客户投诉报表任务排到明天11点",
+            "客户投诉报表的任务排到明天11点",
+            "客户投诉报表 明天11点",
+            "周报整理顺延到明天",
+            "提交报销单延到周五",
+            "把报销单提前到下午3点",
+            "提交报销单移到明早9点",
+            "客户投诉报表放到明天上午"
+        ]
+        for input in rescheduleCases {
+            let result = await LocalIntentFastPath.match(text: input, snapshot: rescheduleSnapshot)
+            XCTAssertNil(result, "改期或已有任务指代不应被本地快通道新建任务：\(input)")
+        }
+
+        // 过去式陈述 / 习惯模糊打卡 / 今日无钟点陈述绝对不得被本地快通道误建为新任务
+        let habitSnapshot = makeSnapshot(habits: [
+            .init(name: "猫咪换水", isNumericType: false, unitText: ""),
+            .init(name: "背单词", isNumericType: false, unitText: ""),
+            .init(name: "健身", isNumericType: false, unitText: "")
+        ])
+        let pastOrHabitCases = [
+            "今天给猫换水了",
+            "今天给猫换水",
+            "今天去健身房了",
+            "今天心情不错",
+            "今天背完单词了",
+            "明天要降温了"
+        ]
+        for input in pastOrHabitCases {
+            let result = await LocalIntentFastPath.match(text: input, snapshot: habitSnapshot)
+            XCTAssertNil(result, "过去式/习惯打卡/今日陈述不应被本地快通道误建任务：\(input)")
+        }
     }
 
     // MARK: - P1 完成任务
@@ -281,5 +321,107 @@ final class LocalIntentFastPathTests: XCTestCase {
             let result = await LocalIntentFastPath.match(text: input, snapshot: snapshot)
             XCTAssertNil(result, "不应命中本地快通道：\(input)")
         }
+    }
+
+    // MARK: - 凌晨 12 点换算、次日顺延、过期拦截与强提醒放行
+
+    func testEarlyMorningTwelveHourParsing() {
+        let ref = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 18, minute: 13))!
+
+        let c1 = NLDateParser.parse("今天凌晨 12:20", referenceDate: ref)
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: c1!),
+                       DateComponents(year: 2026, month: 12, day: 20, hour: 0, minute: 20))
+
+        let c2 = NLDateParser.parse("明天凌晨12点半", referenceDate: ref)
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: c2!),
+                       DateComponents(year: 2026, month: 12, day: 21, hour: 0, minute: 30))
+
+        let c3 = NLDateParser.parse("今天半夜12点", referenceDate: ref)
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: c3!),
+                       DateComponents(year: 2026, month: 12, day: 20, hour: 0, minute: 0))
+
+        let c4 = NLDateParser.parse("今天深夜11点", referenceDate: ref)
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: c4!),
+                       DateComponents(year: 2026, month: 12, day: 20, hour: 23, minute: 0))
+    }
+
+    func testEarlyMorningFutureRollover() {
+        let evening = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 18, minute: 13))!
+        let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 12, minute: 20))!
+        let midnight = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 0, minute: 20))!
+        let twoAM = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 2, minute: 0))!
+        let earlyNow = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 0, minute: 5))!
+        let yesterdayTwoAM = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 2, minute: 0))!
+
+        // 上游误把「凌晨 12:20」算成中午 12:20 → 修正为次日 00:20
+        let fixedFromNoon = NLDateParser.adjustEarlyMorningFutureRollover(
+            date: noon,
+            originalInput: "提醒我今天凌晨 12:20 下楼充电",
+            referenceDate: evening
+        )
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fixedFromNoon),
+                       DateComponents(year: 2026, month: 12, day: 21, hour: 0, minute: 20))
+
+        // 18:13 说「今天凌晨 2 点」→ 次日 02:00
+        let rolledTwoAM = NLDateParser.adjustEarlyMorningFutureRollover(
+            date: twoAM,
+            originalInput: "提醒我今天凌晨 2 点抢票",
+            referenceDate: evening
+        )
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: rolledTwoAM),
+                       DateComponents(year: 2026, month: 12, day: 21, hour: 2, minute: 0))
+
+        // 00:05 说「今天凌晨 12:20」→ 当天 00:20（尚未过去）
+        let stayToday = NLDateParser.adjustEarlyMorningFutureRollover(
+            date: midnight,
+            originalInput: "提醒我今天凌晨 12:20 下楼充电",
+            referenceDate: earlyNow
+        )
+        XCTAssertEqual(Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: stayToday),
+                       DateComponents(year: 2026, month: 12, day: 20, hour: 0, minute: 20))
+
+        // 过去日期词「昨天凌晨 2 点」绝不顺延
+        let keepYesterday = NLDateParser.adjustEarlyMorningFutureRollover(
+            date: yesterdayTwoAM,
+            originalInput: "昨天凌晨 2 点睡的",
+            referenceDate: evening
+        )
+        XCTAssertEqual(keepYesterday, yesterdayTwoAM)
+    }
+
+    func testFastPathStrongReminderPassthroughAndEarlyMorningTask() async {
+        let evening = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 18, minute: 13))!
+        let eveningSnapshot = LocalIntentFastPathSnapshot(
+            activeHabits: [],
+            activeTasks: [],
+            accountNames: [],
+            activeProjectNames: [],
+            referenceDate: evening,
+            resolveExpenseCategory: nil
+        )
+
+        // 含「强提醒」「闹钟提醒」的句子放行云端 AI
+        let strong1 = await LocalIntentFastPath.match(text: "提醒我今天凌晨 12:20 下楼充电强提醒", snapshot: eveningSnapshot)
+        XCTAssertNil(strong1)
+        let strong2 = await LocalIntentFastPath.match(text: "明天早上7点闹钟提醒我起床", snapshot: eveningSnapshot)
+        XCTAssertNil(strong2)
+
+        // 无强提醒但含「今天凌晨 12:20」→ 剥离时间词并顺延到次日 00:20
+        let rolled = await LocalIntentFastPath.match(text: "提醒我今天凌晨 12:20 下楼充电", snapshot: eveningSnapshot)
+        XCTAssertEqual(rolled?.first?.intent, .createTask)
+        XCTAssertEqual(rolled?.first?.extractedData?["title"], "下楼充电")
+        XCTAssertEqual(rolled?.first?.extractedData?["dueDate"], "2026-12-21 00:20")
+        XCTAssertEqual(rolled?.first?.extractedData?["reminderDate"], "2026-12-21 00:20")
+
+        // 18:13 说「今天上午9点开会」已过期 → 不静默创建，返回 nil 回退云端
+        let expiredToday = await LocalIntentFastPath.match(text: "提醒我今天上午9点开会", snapshot: eveningSnapshot)
+        XCTAssertNil(expiredToday)
+
+        // 常规参考时间 10:00 下「明天凌晨3点半看球」→ 标题干净、时间正确
+        let morningSnapshot = makeSnapshot()
+        let tomorrowEarly = await LocalIntentFastPath.match(text: "提醒我明天凌晨3点半看球", snapshot: morningSnapshot)
+        XCTAssertEqual(tomorrowEarly?.first?.intent, .createTask)
+        XCTAssertEqual(tomorrowEarly?.first?.extractedData?["title"], "看球")
+        XCTAssertEqual(tomorrowEarly?.first?.extractedData?["dueDate"], "2026-11-29 03:30")
     }
 }

@@ -239,6 +239,12 @@ final class HoloBackendAIProvider: AIProvider {
         try await chat(messages: [ChatMessageDTO(role: "user", content: prompt)], purpose: .matterExecutionPlan, explicitUsageActionId: usageActionId)
     }
 
+    /// 任务「帮我起个头」：后端注入 task_starter 系统 prompt（draft / micro_step / need_context 契约）。
+    /// 最小取材原则：仅发送本条任务与所选单条想法/口述背景，不携带全量画像。
+    func generateTaskStarter(prompt: String, usageActionId: String? = nil) async throws -> String {
+        try await chat(messages: [ChatMessageDTO(role: "user", content: prompt)], purpose: .taskStarter, explicitUsageActionId: usageActionId)
+    }
+
     /// 个人情境萃取：后端注入 personal_context_extraction 系统 prompt（JSON 契约），
     /// prompt 已含来源片段与既有候选；解析由 HoloPersonalContextResponseParser 负责。
     func extractPersonalContext(prompt: String, context: UserContext) async throws -> String {
@@ -368,7 +374,8 @@ final class HoloBackendAIProvider: AIProvider {
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
             ]),
-            body: body
+            body: body,
+            transportRetriesEnabled: false
         )
         return try await apiClient.send(request)
     }
@@ -385,7 +392,8 @@ final class HoloBackendAIProvider: AIProvider {
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
             ],
-            body: body
+            body: body,
+            transportRetriesEnabled: false
         )
         return try await apiClient.send(request)
     }
@@ -437,7 +445,8 @@ final class HoloBackendAIProvider: AIProvider {
                 "Content-Type": "application/json",
                 "X-Holo-Device-Id": deviceIdProvider()
             ]),
-            body: body
+            body: body,
+            transportRetriesEnabled: false
         )
         return try await apiClient.send(request)
     }
@@ -776,6 +785,7 @@ final class HoloBackendAIProvider: AIProvider {
 
 enum HoloBackendPurpose: String {
     case chat
+    case chatAgent = "chat_agent"
     case analysis
     case intent
     case flexibleQueryPlanner = "flexible_query_planner"
@@ -799,6 +809,8 @@ enum HoloBackendPurpose: String {
     case matterReconciliation = "matter_reconciliation"
     /// 任务分步推进提案（2026-09-25 实施规格 §6.3）
     case matterExecutionPlan = "matter_execution_plan"
+    /// 任务「帮我起个头」（2026-12-13 个人小事与破拖延助理）
+    case taskStarter = "task_starter"
     case personalContextExtraction = "personal_context_extraction"
     case personalContextVerification = "personal_context_verification"
     /// 理解引擎提案（2026-11-13 M2.6 发版通道）：主题包语义视图→候选理解提案。
@@ -827,7 +839,7 @@ enum HoloBackendPurpose: String {
     /// 与后端 PROFILE_CHANNEL_PURPOSES（tests/profileChannel.test.js）保持同步。
     var carriesProfileBrief: Bool {
         switch self {
-        case .chat, .analysis, .insight, .agentLoop, .healthInsightGeneration, .weeklyPlanGeneration,
+        case .chat, .chatAgent, .analysis, .insight, .agentLoop, .healthInsightGeneration, .weeklyPlanGeneration,
              .personalContextPlanning, .matterReconciliation, .matterExecutionPlan,
              .goalWorkshop, .todayReliefPlan, .todayDailyBrief, .discoveryInsightV2:
             return true
@@ -835,7 +847,7 @@ enum HoloBackendPurpose: String {
              .memoryCrossDomainFusion, .financeActionParser, .taskActionParser, .thoughtOrganization,
              .thoughtTaskExtraction, .thoughtTagConvergence, .categoryPatternInduction,
              .personalContextExtraction, .personalContextVerification, .understandingProposal, .portraitSynthesis,
-             .billColumnMapping, .billCategorization:
+             .billColumnMapping, .billCategorization, .taskStarter:
             return false
         }
     }
@@ -863,6 +875,52 @@ protocol HoloTodayReliefModelServicing {
 extension HoloBackendAIProvider: HoloTodayReliefModelServicing {
     func sendTodayReliefPlan(bodyJSON: String, usageActionId: String) async throws -> String {
         try await chat(messages: [ChatMessageDTO.user(bodyJSON)], purpose: .todayReliefPlan, explicitUsageActionId: usageActionId)
+    }
+}
+
+extension HoloBackendAIProvider: ChatAgentTransport {
+    func streamChatAgentRound(
+        messages: [ChatAgentMessageDTO],
+        tools: [ChatAgentToolDefinition],
+        usageActionId: String,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> ChatAgentRoundOutcome {
+        try ensureDataProcessingConsent()
+        let profileBrief = HoloProfileService.shared.loadProfile().notEmpty
+        let headers = [
+            "Content-Type": "application/json",
+            "X-Holo-Device-Id": deviceIdProvider(),
+        ]
+        let body = ChatAgentCompletionRequest(
+            messages: messages,
+            stream: true,
+            tools: tools,
+            toolChoice: "auto",
+            parallelToolCalls: true,
+            usageActionId: usageActionId,
+            profileBrief: profileBrief
+        )
+        let request = APIRequest(
+            baseURL: baseURL,
+            path: "/v1/ai/chat/completions",
+            method: .post,
+            headers: headers,
+            body: body
+        )
+
+        var accumulator = ChatAgentSSEAccumulator()
+        for try await line in apiClient.sendStreamingLines(request, onResponse: { [weak self] response in
+            let requestId = response.value(forHTTPHeaderField: "X-Holo-Request-Id")
+            Task { @MainActor [weak self] in
+                self?.lastCallLog?.requestId = requestId
+            }
+        }) {
+            if let deltaText = accumulator.consume(line: line) {
+                await onTextDelta(deltaText)
+            }
+        }
+        Task { await HoloSubscriptionService.shared.refreshStatus() }
+        return accumulator.finalize()
     }
 }
 

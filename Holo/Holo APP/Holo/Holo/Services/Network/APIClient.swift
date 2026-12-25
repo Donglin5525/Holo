@@ -97,8 +97,8 @@ nonisolated final class APIClient {
                     continue
                 }
 
-                // 仅对可重试的错误进行重试
-                if error.isRetryable && attempt < maxRetries {
+                // 仅对可重试的错误进行重试。调用方自管退避的请求关闭传输层重试，一次失败只外发一次
+                if error.isRetryable && request.transportRetriesEnabled && attempt < maxRetries {
                     attempt += 1
                     let delay = pow(2.0, Double(attempt - 1))
                     logger.warning("请求失败，\(delay)秒后重试（第\(attempt)次）：\(error.errorDescription ?? "")")
@@ -114,7 +114,7 @@ nonisolated final class APIClient {
                     throw CancellationError()
                 }
                 let apiError: APIError = urlError.code == .timedOut ? .timeout : .networkUnavailable
-                if apiError.isRetryable && attempt < maxRetries {
+                if apiError.isRetryable && request.transportRetriesEnabled && attempt < maxRetries {
                     attempt += 1
                     let delay = pow(2.0, Double(attempt - 1))
                     logger.warning("网络请求中断，\(delay)秒后重试（第\(attempt)次，\(urlError.code.rawValue)）")
@@ -232,6 +232,90 @@ nonisolated final class APIClient {
         }
     }
 
+    /// 原始 SSE 行流（供原生 Tool Calling 新通道同时解析 `delta.content`、`delta.tool_calls` 与 `finish_reason`）。
+    /// 与 `sendStreaming` 共享同一套鉴权、重试与取消传导纪律，不改动既有文本流调用方。
+    func sendStreamingLines(
+        _ request: APIRequest,
+        onResponse: (@Sendable (HTTPURLResponse) -> Void)? = nil
+    ) -> AsyncThrowingStream<String, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                var lastError: Error?
+
+                for attempt in 0...maxRetries {
+                    var didYieldLine = false
+                    do {
+                        var urlRequest = try request.toURLRequest()
+                        await HoloDeviceSessionManager.shared.attachAuthorization(to: &urlRequest)
+
+                        let (bytes, response) = try await urlSession.bytes(for: urlRequest)
+                        if let httpResponse = response as? HTTPURLResponse,
+                           !(200...299).contains(httpResponse.statusCode) {
+                            var errorData = Data()
+                            for try await byte in bytes {
+                                errorData.append(byte)
+                                if errorData.count >= 64 * 1024 { break }
+                            }
+                            try validateHTTPResponse(response, data: errorData)
+                        }
+                        try validateHTTPResponse(response, data: nil)
+                        if let httpResponse = response as? HTTPURLResponse {
+                            onResponse?(httpResponse)
+                        }
+
+                        for try await line in bytes.lines {
+                            try Task.checkCancellation()
+                            if !line.isEmpty {
+                                didYieldLine = true
+                                continuation.yield(line)
+                            }
+                        }
+
+                        continuation.finish()
+                        return
+                    } catch let error as APIError {
+                        lastError = error
+                        if !didYieldLine, error.isRetryable && attempt < maxRetries {
+                            let delay = pow(2.0, Double(attempt))
+                            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                            continue
+                        }
+                        continuation.finish(throwing: error)
+                        return
+                    } catch let error as HoloQuotaError {
+                        continuation.finish(throwing: error)
+                        return
+                    } catch is CancellationError {
+                        continuation.finish(throwing: CancellationError())
+                        return
+                    } catch let urlError as URLError {
+                        if urlError.code == .cancelled {
+                            continuation.finish(throwing: CancellationError())
+                            return
+                        }
+                        let apiError: APIError = urlError.code == .timedOut ? .timeout : .networkUnavailable
+                        lastError = apiError
+                        if !didYieldLine, attempt < maxRetries {
+                            let delay = pow(2.0, Double(attempt))
+                            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                            continue
+                        }
+                        continuation.finish(throwing: apiError)
+                        return
+                    } catch {
+                        continuation.finish(throwing: APIError.networkUnavailable)
+                        return
+                    }
+                }
+
+                continuation.finish(throwing: lastError ?? APIError.serverError(String(localized: "未知错误")))
+            }
+            continuation.onTermination = { @Sendable _ in
+                task.cancel()
+            }
+        }
+    }
+
     // MARK: - 设备会话注入（S01）
 
     // 注入逻辑统一收敛在 HoloDeviceSessionManager.attachAuthorization(to:)——
@@ -246,6 +330,11 @@ nonisolated final class APIClient {
             let code: String?
             let message: String?
             let reason: String?
+            /// B1：409 APPLE_LINK_STALE 附带的当前写入代次；其余错误不带（解码为 nil）
+            let currentGeneration: Int?
+            /// B3：想法后台入口等待类 429 的作用范围与恢复时间；旧后端不返回时为 nil
+            let scope: String?
+            let resetAt: String?
         }
     }
 
@@ -253,6 +342,15 @@ nonisolated final class APIClient {
     private func extractBackendError(from data: Data?) -> BackendErrorResponse.ErrorPayload? {
         guard let data else { return nil }
         return try? JSONDecoder().decode(BackendErrorResponse.self, from: data).error
+    }
+
+    /// 兼容后端两种 ISO 8601 写法：UTC 带毫秒（`…T09:07:00.000Z`）与固定东八区偏移（`…T00:00:00+08:00`）。
+    /// 解析不出返回 nil，由调用方按已知桶回退——任何情况下不得因此立即重试。
+    static func parseISO8601(_ value: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        return ISO8601DateFormatter().date(from: value)
     }
 
     private func validateHTTPResponse(_ response: URLResponse?, data: Data?) throws {
@@ -278,18 +376,36 @@ nonisolated final class APIClient {
                 throw APIError.stepInProgress(backendMessage)
             case "STEP_ID_CONFLICT":
                 throw APIError.stepIdConflict(backendMessage)
+            // B1：本次绑定/解绑所属的登录已被更新的登录覆盖；带出当前代次供客户端对齐
+            case "APPLE_LINK_STALE":
+                throw APIError.appleLinkStale(currentGeneration: backendError?.currentGeneration)
             default:
                 throw APIError.httpError(statusCode: httpResponse.statusCode, message: backendMessage ?? String(localized: "请求冲突，请稍后重试"))
             }
         case 429:
             // 整理预算、日次数与分钟频率是不同等待条件，不能丢掉后端原因。
-            if backendError?.code == "BUDGET_EXCEEDED" || backendError?.reason == "daily_limit" {
+            // 想法后台路径的 429 一律走下面的结构化分支（带作用范围与恢复时间）；
+            // 当日限流（daily_limit）保留原有映射，其余路径行为不变。
+            let isThoughtPath = httpResponse.url?.path.hasPrefix("/v1/thoughts/") == true
+            if (backendError?.reason == "daily_limit" && (!isThoughtPath || backendError?.resetAt == nil)) ||
+                (backendError?.code == "BUDGET_EXCEEDED" && !isThoughtPath) {
                 let fallbackMessage = backendError?.code == "BUDGET_EXCEEDED"
                     ? String(localized: "本月 AI 积分已用完")
                     : String(localized: "当前请求较频繁，请稍后重试")
                 throw APIError.backendError(statusCode: 429,
                     code: backendError?.reason == "daily_limit" ? "DAILY_RATE_LIMITED" : backendError?.code,
                     message: backendMessage ?? fallbackMessage, requestId: requestId)
+            }
+            // B3：想法后台入口的等待类 429 保留后端受控原因、作用范围与恢复时间，
+            // 让退避按实际原因恢复（分钟限频 / 日预算 / 月预算 / 同一证据冷却各不相同）。
+            // 只在想法路径生效，其余路径的 429 仍是通用形态、既有调用方行为不变。
+            if isThoughtPath {
+                throw APIError.thoughtRateLimited(
+                    code: backendError?.code ?? "RATE_LIMITED",
+                    reason: backendError?.reason,
+                    scope: backendError?.scope,
+                    resetAt: backendError?.resetAt.flatMap(Self.parseISO8601),
+                    message: backendMessage)
             }
             throw APIError.rateLimited(backendMessage)
         case 401:
@@ -298,10 +414,18 @@ nonisolated final class APIClient {
                ["DEVICE_SESSION_REQUIRED", "INVALID_DEVICE_SESSION"].contains(code) {
                 throw APIError.deviceSessionRejected
             }
+            // B1：Apple 身份令牌被拒（过期 / 受众 / 签名）——同一凭证不可重试，须区别于设备会话问题
+            if backendError?.code == "INVALID_APPLE_IDENTITY" {
+                throw APIError.appleIdentityRejected
+            }
             throw APIError.httpError(statusCode: httpResponse.statusCode, message: backendMessage ?? String(localized: "安全校验失败，请重试"))
         case 400...499:
             throw APIError.httpError(statusCode: httpResponse.statusCode, message: backendMessage ?? String(localized: "请求参数无效"))
         case 500...599:
+            // B1：Apple 公钥服务暂不可用——外部依赖故障，不是凭证问题；交业务层退避、不走传输层重试
+            if backendError?.code == "APPLE_IDENTITY_UNAVAILABLE" {
+                throw APIError.appleIdentityUnavailable
+            }
             throw APIError.backendError(
                 statusCode: httpResponse.statusCode,
                 code: backendError?.code,

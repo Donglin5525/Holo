@@ -41,6 +41,8 @@ final class ChatMessageRepository: ObservableObject {
     /// 仅在当前没有任何消息时重拉当前会话，避免用户正在浏览时整体替换列表打断浏览；
     /// 已有本地消息的设备上，新消息本就由本地写入链路刷新，无需整体重载。
     private var cloudSyncObserver: NSObjectProtocol?
+    /// 后台预热历史 AI 回复排版缓存的回调（由 Views/Chat 注入，保持非界面层单向依赖）
+    var responsePrewarmer: (@Sendable ([String]) -> Void)?
 
     private func registerCloudSyncRefreshIfNeeded() {
         guard cloudSyncObserver == nil else { return }
@@ -291,15 +293,24 @@ final class ChatMessageRepository: ObservableObject {
             var snapshots = sessionSnapshots
             let linked = Self.collectLinkedEntityIDs(from: snapshots, idFilter: nil)
             let metadataIDs = snapshots.filter { $0.metadataState == .unloaded }.map(\.id)
+            let prewarmTexts = snapshots
+                .suffix(12)
+                .filter { $0.role != "user" && !$0.isStreaming && !$0.content.isEmpty }
+                .map(\.content)
+            let prewarmer = self.responsePrewarmer
             async let existing = Self.fetchExistingEntityIDs(
                 finance: linked.finance,
                 tasks: linked.tasks,
                 anniversaries: linked.anniversaries
             )
             async let metadataPayloads = Self.fetchMetadataPayloads(for: metadataIDs)
+            async let prewarmDone: Void = Task.detached(priority: .userInitiated) {
+                prewarmer?(prewarmTexts)
+            }.value
             let existingIDs = await existing
             // 元数据取数失败不阻断首屏：留给行 onAppear 的懒加载通道兜底
             let metadata = (try? await metadataPayloads) ?? [:]
+            _ = await prewarmDone
 
             Self.applyDeletionStates(to: &snapshots, linked: linked, existing: existingIDs)
             for index in snapshots.indices {
@@ -404,6 +415,14 @@ final class ChatMessageRepository: ObservableObject {
                 }
                 return .loaded(0, hasEarlierMessages: hasEarlierSessions)
             }
+
+            let earlierPrewarmTexts = uniqueNew
+                .filter { $0.role != "user" && !$0.isStreaming && !$0.content.isEmpty }
+                .map(\.content)
+            let prewarmer = self.responsePrewarmer
+            await Task.detached(priority: .utility) {
+                prewarmer?(earlierPrewarmTexts)
+            }.value
 
             messages = uniqueNew + messages
             oldestLoadedTimestamp = uniqueNew.first?.timestamp
@@ -682,6 +701,26 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 更新消息内容
+    /// 局部更新单条消息的 `extractedDataJSON` 指定键（如红灯确认卡点击确认/取消后的终态持久化）
+    func patchExtractedDataKey(_ messageId: UUID, key: String, value: String) {
+        guard let message = messageForUpdate(messageId) else { return }
+        var dict: [String: String] = [:]
+        if let raw = message.extractedDataJSON,
+           let data = raw.data(using: .utf8),
+           let decoded = try? JSONDecoder().decode([String: String].self, from: data) {
+            dict = decoded
+        }
+        dict[key] = value
+        guard let encoded = try? JSONEncoder().encode(dict),
+              let jsonStr = String(data: encoded, encoding: .utf8) else { return }
+        message.extractedDataJSON = jsonStr
+        save()
+        updateSnapshot(messageId) { snapshot in
+            snapshot.setExtractedDataJSON(jsonStr)
+        }
+    }
+
+    /// 局部更新单条消息的流式正文
     func updateMessage(_ messageId: UUID, content: String) {
         guard let message = messageForUpdate(messageId) else { return }
         message.content = content
@@ -942,8 +981,15 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// 周期回放结果 JSON 回读：云端回放 ack 前的落库校验，确认 insightResultJSON 已持久化再销毁云端副本。
-    func insightResultJSON(_ messageId: UUID) -> String? {
-        messageForUpdate(messageId)?.insightResultJSON
+    func committedInsightResultJSON(_ messageId: UUID) -> String? {
+        // 只读存储快照。保存失败时主上下文仍可能持有刚写入的内容。
+        let request = NSFetchRequest<NSDictionary>(entityName: "ChatMessage")
+        request.resultType = .dictionaryResultType
+        request.includesPendingChanges = false
+        request.propertiesToFetch = ["insightResultJSON"]
+        request.fetchLimit = 1
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", messageId as NSUUID)
+        return (try? context.fetch(request))?.first?["insightResultJSON"] as? String
     }
 
     /// 检查消息是否已被用户手动停止，防止云端迟到结果覆盖复活。
@@ -952,9 +998,12 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     /// Agent 恢复回填：按 message id 结束原 streaming 消息，并写入结构化 Agent 结果。
+    /// - Returns: true = 已真实写盘；false = 消息不存在或保存失败（此时不刷新界面、不通知下游，
+    ///   云端调用方据此保留任务、不发签收，下次恢复时重新领取）。
+    @discardableResult
     func finalizeAgentMessage(_ messageId: UUID,
                               rendered: HoloRenderedAgentResult,
-                              intent: String? = "query_analysis") {
+                              intent: String? = "query_analysis") -> Bool {
         let fallbackText = [rendered.title, rendered.summary]
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
@@ -974,14 +1023,14 @@ final class ChatMessageRepository: ObservableObject {
             request.fetchLimit = 1
             message = try? context.fetch(request).first
         }
-        guard let message else { return }
+        guard let message, let agentResultJSON else { return false }
 
         liveMessageCache[messageId] = message
         message.content = fallbackText
         message.isStreaming = false
         message.intent = intent
         message.agentResultJSON = agentResultJSON
-        save()
+        guard saveReportingSuccess() else { return false }
 
         updateSnapshot(messageId) { snapshot in
             snapshot.content = fallbackText
@@ -1000,6 +1049,7 @@ final class ChatMessageRepository: ObservableObject {
                 "rendered": rendered,
             ]
         )
+        return true
     }
 
     /// Agent 进度同步：用持久化 job 的真实状态更新原 streaming 消息。
@@ -1016,13 +1066,30 @@ final class ChatMessageRepository: ObservableObject {
         guard let message else { return }
 
         liveMessageCache[messageId] = message
-        // 同状态重复写入直接跳过：进度轮询/状态同步在文案未变时不落库、
+        // 合并执行轨迹 JSON 到 extractedDataJSON（零 CoreData Schema 变更，保留既有键如 cloudTaskID/agentJobID）
+        let mergedExtractedJSON: String?
+        if let trace = status.executionTrace, let traceJSON = trace.encodedJSON() {
+            mergedExtractedJSON = Self.mergingExtractedDataKey(
+                HoloAgentExecutionTrace.extractedDataKey,
+                value: traceJSON,
+                into: message.extractedDataJSON
+            )
+        } else {
+            mergedExtractedJSON = nil
+        }
+
+        // 同状态重复写入直接跳过：进度轮询/状态同步在文案与轨迹均未变时不落库、
         // 不触发全量快照发布——Agent 等待期消息列表不会再被无谓重刷。
+        let traceChanged = mergedExtractedJSON != nil && message.extractedDataJSON != mergedExtractedJSON
         guard message.content != status.messageContent
-                || message.isStreaming != status.keepsMessageStreaming else { return }
+                || message.isStreaming != status.keepsMessageStreaming
+                || traceChanged else { return }
         message.content = status.messageContent
         message.isStreaming = status.keepsMessageStreaming
         message.intent = "query_analysis"
+        if let mergedExtractedJSON {
+            message.extractedDataJSON = mergedExtractedJSON
+        }
         if !status.keepsMessageStreaming {
             message.agentResultJSON = nil
         }
@@ -1032,11 +1099,54 @@ final class ChatMessageRepository: ObservableObject {
             snapshot.content = status.messageContent
             snapshot.isStreaming = status.keepsMessageStreaming
             snapshot.intent = "query_analysis"
+            if let mergedExtractedJSON {
+                snapshot.setExtractedDataJSON(mergedExtractedJSON)
+            }
             if !status.keepsMessageStreaming {
                 snapshot.agentResult = nil
                 snapshot.metadataState = .loaded
             }
         }
+    }
+
+    /// 独立写入某条消息的轻量执行轨迹（例如日常本地快查的「已查阅 本周 14 笔餐饮」回执）。
+    func saveAgentExecutionTrace(_ messageId: UUID, trace: HoloAgentExecutionTrace) {
+        guard let traceJSON = trace.encodedJSON(),
+              let message = messageForUpdate(messageId) else { return }
+        let merged = Self.mergingExtractedDataKey(
+            HoloAgentExecutionTrace.extractedDataKey,
+            value: traceJSON,
+            into: message.extractedDataJSON
+        )
+        guard message.extractedDataJSON != merged else { return }
+        message.extractedDataJSON = merged
+        save()
+        updateSnapshot(messageId) { snapshot in
+            snapshot.setExtractedDataJSON(merged)
+        }
+    }
+
+    private static func mergingExtractedDataKey(
+        _ key: String,
+        value: String,
+        into existingJSON: String?
+    ) -> String? {
+        var dict: [String: String] = [:]
+        if let existingJSON,
+           let data = existingJSON.data(using: .utf8),
+           let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for (k, v) in parsed {
+                if let s = v as? String {
+                    dict[k] = s
+                }
+            }
+        }
+        dict[key] = value
+        guard let encoded = try? JSONSerialization.data(withJSONObject: dict),
+              let str = String(data: encoded, encoding: .utf8) else {
+            return existingJSON
+        }
+        return str
     }
 
     /// 更新消息的意图和提取数据（含批量字段）
@@ -1930,12 +2040,19 @@ final class ChatMessageRepository: ObservableObject {
     }
 
     private func save() {
+        _ = saveReportingSuccess()
+    }
+
+    /// 保存并返回是否真实写盘：签收会销毁云端唯一副本，调用方必须凭此结果决定能否签收
+    private func saveReportingSuccess() -> Bool {
         do {
             if context.hasChanges {
                 try context.save()
             }
+            return true
         } catch {
             logger.error("保存消息失败：\(error.localizedDescription)")
+            return false
         }
     }
 

@@ -510,11 +510,11 @@ enum HoloTodaySnapshotBuilder {
             habitTotal: habitTotal,
             habitRows: habitRows,
             allHabitRows: allHabitRows,
-            // 按晚口径（方案第三步）：与首页/详情同一结束日主睡眠
-            sleepHours: healthRepo.lastNightSleep?.mainSession?.asleepHours,
+            // 按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡），与健康首页一致
+            sleepHours: healthRepo.lastNightSleep?.totalAsleepHours,
             steps: healthRepo.todaySteps > 0 ? Int(healthRepo.todaySteps) : nil,
             healthAuthorized: healthRepo.isAuthorized,
-            hasHealthData: healthRepo.todaySteps > 0 || healthRepo.todaySleep > 0
+            hasHealthData: healthRepo.todaySteps > 0 || healthRepo.todaySleep > 0 || (healthRepo.lastNightSleep?.totalAsleepHours ?? 0) > 0
         )
         sectionStates[.routine] = .content
 

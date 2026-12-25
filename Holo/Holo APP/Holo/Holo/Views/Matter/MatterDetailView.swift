@@ -14,6 +14,9 @@ import SwiftUI
 struct MatterDetailView: View {
 
     let matterID: UUID
+    /// 是否作为弹层根页打开（HomeView / ChatView 外部包栈的 sheet）。
+    /// Mac 上只有被推入时才换纸本子页头；弹层根页保留原「关闭」+「⋯」工具栏
+    var isSheetRoot: Bool = false
     /// 「和 Holo 讨论这件事」出口（M1 关闭详情后由上层接管，M2 接 Matter-scoped Chat）。
     var onDiscuss: ((UUID) -> Void)? = nil
 
@@ -36,23 +39,46 @@ struct MatterDetailView: View {
         // （2026-09-20 东林真机+模拟器双复现）。弹窗根视图场景由调用方外部包栈
         // （HomeView / ChatView 的 sheet 已包），先例同 MatterListContent（§10.1）。
         ZStack(alignment: .bottom) {
-            if loadFailed || matter == nil {
+            if loadFailed || matter.renderable == nil {
                 missingView
-            } else if let matter {
+            } else if let matter = matter.renderable {
                 content(matter)
             }
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
-        .navigationTitle(matter?.title ?? String(localized: "详情"))
+        .navigationTitle(matter.renderable?.title ?? String(localized: "详情"))
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：从 Today 看板 / 事情列表推入时系统工具栏会盖住模块纸本顶栏，
+        // 改用统一纸本子页头（返回即原「关闭」的 dismiss，「⋯」菜单迁到右侧）
+        .matterDetailMacChrome(isPushed: !isSheetRoot) { pushed in
+            pushed.holoMacSubpage(matter?.title ?? String(localized: "详情")) {
+                matterActionsMenu {
+                    HoloMacHeaderMenuGlyph()
+                }
+                .holoMacHeaderMenuStyle(help: String(localized: "更多操作"))
+                .accessibilityLabel(String(localized: "更多操作"))
+            }
+        } sheetRoot: { root in
+            // 弹层根页：纸本弹层头（「关闭」由 ✕ / Esc 承担，「⋯」菜单迁到右侧）
+            root.holoMacSheetHeader(matter?.title ?? String(localized: "详情")) {
+                matterActionsMenu {
+                    HoloMacHeaderMenuGlyph()
+                }
+                .holoMacHeaderMenuStyle(help: String(localized: "更多操作"))
+                .accessibilityLabel(String(localized: "更多操作"))
+            }
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
                 Button(String(localized: "关闭")) { dismiss() }
             }
         }
         .toolbar { toolbarTrailing }
+        #endif
         .holoBottomConfirm(
             isPresented: $showCompleteConfirm,
             title: String(localized: "完成这件事？"),
@@ -369,35 +395,42 @@ struct MatterDetailView: View {
     @ToolbarContentBuilder
     private var toolbarTrailing: some ToolbarContent {
         ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-            Menu {
-                if matter?.lifecycle == .active {
-                    Button {
-                        showArchiveConfirm = true
-                    } label: {
-                        Label(String(localized: "归档"), systemImage: "archivebox")
-                    }
-                } else if matter?.lifecycle == .completed {
-                    Button {
-                        showArchiveConfirm = true
-                    } label: {
-                        Label(String(localized: "归档"), systemImage: "archivebox")
-                    }
-                    Button {
-                        Task { try? await repository.reopenMatter(id: matterID) }
-                    } label: {
-                        Label(String(localized: "重新打开"), systemImage: "arrow.uturn.backward")
-                    }
-                } else if matter?.lifecycle == .archived {
-                    Button {
-                        Task { try? await repository.reopenMatter(id: matterID) }
-                    } label: {
-                        Label(String(localized: "重新打开"), systemImage: "arrow.uturn.backward")
-                    }
-                }
-            } label: {
+            matterActionsMenu {
                 Image(systemName: "ellipsis.circle")
             }
             .accessibilityLabel(String(localized: "更多操作"))
+        }
+    }
+
+    /// 归档 / 重新打开菜单（iOS 走导航栏「⋯」，Mac 推入时走纸本子页头右侧）
+    private func matterActionsMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
+        Menu {
+            if matter?.lifecycle == .active {
+                Button {
+                    showArchiveConfirm = true
+                } label: {
+                    Label(String(localized: "归档"), systemImage: "archivebox")
+                }
+            } else if matter?.lifecycle == .completed {
+                Button {
+                    showArchiveConfirm = true
+                } label: {
+                    Label(String(localized: "归档"), systemImage: "archivebox")
+                }
+                Button {
+                    Task { try? await repository.reopenMatter(id: matterID) }
+                } label: {
+                    Label(String(localized: "重新打开"), systemImage: "arrow.uturn.backward")
+                }
+            } else if matter?.lifecycle == .archived {
+                Button {
+                    Task { try? await repository.reopenMatter(id: matterID) }
+                } label: {
+                    Label(String(localized: "重新打开"), systemImage: "arrow.uturn.backward")
+                }
+            }
+        } label: {
+            label()
         }
     }
 
@@ -860,3 +893,21 @@ struct MatterDetailView: View {
         return counts.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 }
+
+#if os(macOS)
+fileprivate extension View {
+    /// 事情详情在 Mac 上按呈现方式二选一：被推入走纸本子页头，弹层根页走纸本弹层头
+    @ViewBuilder
+    func matterDetailMacChrome<Pushed: View, SheetRoot: View>(
+        isPushed: Bool,
+        @ViewBuilder pushed: (Self) -> Pushed,
+        @ViewBuilder sheetRoot: (Self) -> SheetRoot
+    ) -> some View {
+        if isPushed {
+            pushed(self)
+        } else {
+            sheetRoot(self)
+        }
+    }
+}
+#endif

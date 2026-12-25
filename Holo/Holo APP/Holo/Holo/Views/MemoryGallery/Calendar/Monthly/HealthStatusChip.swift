@@ -63,7 +63,7 @@ struct HealthStatusChip: View {
 
         let range = CalendarRangeBuilder.weekRange(around: Date())
         async let stepsData = repo.fetchStepsRange(from: range.start, to: range.end)
-        async let sleepData = repo.fetchSleepRange(from: range.start, to: range.end)
+        async let sleepData = repo.fetchDailyTotalSleepRange(from: range.start, to: range.end)
         let (steps, sleep) = await (stepsData, sleepData)
 
         let avgSteps = Self.average(steps.map(\.value)).map { Int($0.rounded()) }

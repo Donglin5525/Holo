@@ -131,16 +131,21 @@ struct AnniversaryCardView: View {
         }
     }
 
+    /// 非农历为空串，拼出来的文字与改动前逐字一致
+    private var lunarPrefix: String {
+        anniversary.lunarPrimaryText.map { "\($0) · " } ?? ""
+    }
+
     private var infoLine: String {
         if anniversary.repeatYearly {
             let upcoming = anniversary.displayMode.isCountdown
             let date = AnniversaryListFormat.monthDay.string(from: anniversary.nextOccurrenceDate())
             if let age = AnniversaryListFormat.ageText(anniversary, upcoming: upcoming) {
-                return "\(date) · \(age)"
+                return lunarPrefix + "\(date) · \(age)"
             }
-            return date
+            return lunarPrefix + date
         }
-        return AnniversaryListFormat.fullDate.string(from: anniversary.date)
+        return lunarPrefix + AnniversaryListFormat.fullDate.string(from: anniversary.date)
     }
 }
 
@@ -279,17 +284,22 @@ struct AnniversaryHeroCard: View {
         return String(localized: "天后")
     }
 
+    /// 首屏卡农历前缀：与列表行同页同写法（「农历八月初五 · 9月15日 周二 · 第 36 个周年」）；非农历为空串
+    private var lunarPrefix: String {
+        anniversary.lunarPrimaryText.map { "\($0) · " } ?? ""
+    }
+
     private var metaLine: String {
         let base = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
         let date = AnniversaryListFormat.monthDayWeekday.string(from: base)
         if isToday {
             let total = String(anniversary.totalDaysSinceStart)
-            return anniversary.totalDaysSinceStart > 0 ? "\(date) · " + String(localized: "第 \(total) 天") : date
+            return lunarPrefix + (anniversary.totalDaysSinceStart > 0 ? "\(date) · " + String(localized: "第 \(total) 天") : date)
         }
         if let age = AnniversaryListFormat.ageText(anniversary, upcoming: true) {
-            return "\(date) · \(age)"
+            return lunarPrefix + "\(date) · \(age)"
         }
-        return date
+        return lunarPrefix + date
     }
 
     // MARK: 摘一句写过的话（当天取去年的，平时取最近一圈）

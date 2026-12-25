@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>方向一 · 纸笺微印 — Holo 功能生效状态外层轻标注</title>
+<style>
+  :root {
+    --stage-bg: #EFECE4;
+    --stage-surface: #F9F7F2;
+    --stage-border: #DDD7CA;
+    --stage-ink: #24211D;
+    --stage-muted: #615B52;
+    --stage-accent: #C94A11;
+
+    --bg: #FDFCF8;
+    --surface: #FFFFFF;
+    --inset: #F7F1EA;
+    --border: #E9E4DA;
+    --rule-strong: #D6CFC1;
+    --ink: #333333;
+    --ink-2: #6E6E6E;
+    --ink-3: #8F8A82;
+    --action: #EA580C;
+    --on-action: #FFFFFF;
+    --success: #3A6E4D;
+    --success-bg: #E4EEE7;
+    --warning: #93450A;
+    --warning-bg: #FBF1E3;
+    --warning-border: #C47A38;
+    --error: #A8432F;
+    --error-bg: #F5E3DF;
+    --info: #40546B;
+    --info-bg: #EDF1F5;
+    --info-border: #C7D3DF;
+    --ai: #5A6386;
+    --scrim: rgba(24, 21, 18, 0.36);
+    --phone-text: #000000;
+    --home-ind: rgba(0, 0, 0, 0.28);
+    --bubble-user: #F3ECE2;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Text", "Helvetica Neue", sans-serif;
+    --serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0E0E10;
+    --surface: #18181B;
+    --inset: #222226;
+    --border: #2C2C30;
+    --rule-strong: #3F3F46;
+    --ink: #F5F5F5;
+    --ink-2: #A8A8A8;
+    --ink-3: #7A7A80;
+    --action: #FF8A5C;
+    --on-action: #1C1C1E;
+    --success: #86C399;
+    --success-bg: #1F3026;
+    --warning: #FFBE6A;
+    --warning-bg: #2D2216;
+    --warning-border: #A87439;
+    --error: #EDA49B;
+    --error-bg: #36211E;
+    --info: #A5B9CF;
+    --info-bg: #1D252E;
+    --info-border: #3B4B5D;
+    --ai: #AFB6CF;
+    --scrim: rgba(0, 0, 0, 0.56);
+    --phone-text: #FFFFFF;
+    --home-ind: rgba(255, 255, 255, 0.45);
+    --bubble-user: #24211D;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    min-height: 100%;
+    font-family: var(--sans);
+    background: var(--stage-bg);
+    color: var(--stage-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 顶部展示板控制台 */
+  .board-header {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: rgba(239, 236, 228, 0.94);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--stage-border);
+    padding: 14px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .board-title-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 240px; }
+  .board-title {
+    font-family: var(--serif);
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--stage-ink);
+    letter-spacing: 0.2px;
+  }
+  .board-subtitle {
+    font-size: 14px;
+    color: var(--stage-muted);
+  }
+  .board-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ctrl-group {
+    display: inline-flex;
+    background: #E4DFD4;
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid #D8D1C2;
+  }
+  .ctrl-btn {
+    border: none;
+    background: transparent;
+    color: #544E46;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 6px 11px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+  }
+  .ctrl-btn.active {
+    background: #FFFFFF;
+    color: #1F1C18;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .ctrl-btn.warn-active {
+    background: #FBF1E3;
+    color: #93450A;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px #C47A38;
+  }
+  .ctrl-btn.ok-active {
+    background: #E4EEE7;
+    color: #3A6E4D;
+    font-weight: 600;
+    box-shadow: inset 0 0 0 1px #8FB39A;
+  }
+
+  /* 展示板主次聚焦布局 */
+  .stage {
+    max-width: 1460px;
+    margin: 0 auto;
+    padding: 28px 28px 56px;
+    display: grid;
+    grid-template-columns: 356px 432px 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+  .side-col {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    padding-top: 22px;
+  }
+  .center-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .inspector-col {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-top: 22px;
+  }
+  .phone-label {
+    font-size: 13px;
+    color: var(--stage-muted);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 0 6px;
+  }
+  .phone-label strong {
+    color: var(--stage-ink);
+    font-weight: 600;
+  }
+  .phone-scale-side {
+    width: 342px;
+    height: 716px;
+    position: relative;
+  }
+  .phone-scale-side > .ios-frame-wrap {
+    transform: scale(0.818);
+    transform-origin: top left;
+  }
+  .phone-scale-main {
+    width: 417px;
+    height: 876px;
+    position: relative;
+  }
+  .phone-scale-main > .ios-frame-wrap {
+    transform: scale(1);
+    transform-origin: top left;
+  }
+
+  /* 严格遵循 ios_frame.jsx 规格：393×852 + 12px bezel */
+  .ios-frame-wrap {
+    display: inline-block;
+    padding: 12px;
+    background: #000;
+    border-radius: 60px;
+    box-shadow: 0 0 0 2px #1f2937, 0 20px 54px rgba(24, 21, 18, 0.22);
+    position: relative;
+    width: 417px;
+    height: 876px;
+  }
+  .ios-screen {
+    position: relative;
+    width: 393px;
+    height: 852px;
+    border-radius: 48px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .ios-status-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 32px;
+    font-size: 16px;
+    font-weight: 600;
+    font-family: -apple-system, "SF Pro Text", sans-serif;
+    color: var(--phone-text);
+    z-index: 20;
+    pointer-events: none;
+  }
+  .ios-status-icons { display: flex; align-items: center; gap: 6px; }
+  .ios-signal { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+  .ios-signal i { display: block; width: 3px; background: currentColor; border-radius: 1px; }
+  .ios-battery {
+    width: 26px; height: 12px;
+    border: 1.5px solid currentColor;
+    border-radius: 3px; padding: 1px;
+    position: relative; opacity: 0.85;
+  }
+  .ios-battery::after {
+    content: ""; position: absolute; top: 3px; right: -3px;
+    width: 2px; height: 6px; background: currentColor;
+    border-radius: 0 1px 1px 0;
+  }
+  .ios-battery span { display: block; width: 88%; height: 100%; background: currentColor; border-radius: 1px; }
+  .ios-dynamic-island {
+    position: absolute;
+    top: 12px; left: 50%; transform: translateX(-50%);
+    width: 124px; height: 36px;
+    background: #000; border-radius: 999px; z-index: 30;
+  }
+  .ios-content {
+    position: absolute;
+    top: 54px; left: 0; right: 0; bottom: 34px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: var(--bg);
+    -webkit-overflow-scrolling: touch;
+  }
+  .ios-content::-webkit-scrollbar { display: none; }
+  .ios-home-indicator {
+    position: absolute;
+    bottom: 10px; left: 50%; transform: translateX(-50%);
+    width: 140px; height: 5px;
+    background: var(--home-ind);
+    border-radius: 999px;
+    z-index: 40;
+    pointer-events: none;
+  }
+
+  /* App 顶部导航 */
+  .app-nav {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--bg);
+    padding: 10px 16px 8px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 0.5px solid var(--border);
+  }
+  .app-nav-back {
+    width: 30px; height: 30px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 0.5px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--ink);
+  }
+  .app-nav-title { font-size: 16px; font-weight: 600; color: var(--ink); }
+  .app-nav-tag { font-size: 11px; color: var(--ink-2); }
+
+  /* 聊天流 */
+  .chat-feed { padding: 14px 16px 26px; display: flex; flex-direction: column; gap: 12px; }
+  .chat-time { text-align: center; font-size: 11px; color: var(--ink-2); }
+  .user-bubble {
+    align-self: flex-end;
+    max-width: 84%;
+    background: var(--bubble-user);
+    color: var(--ink);
+    padding: 9px 13px;
+    border-radius: 16px 16px 4px 16px;
+    font-size: 14px;
+    line-height: 1.48;
+  }
+  .ai-note {
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--ink);
+    padding: 0 2px;
+  }
+  .ai-dot {
+    display: inline-block; width: 7px; height: 7px;
+    border-radius: 999px; background: var(--ai);
+    margin-right: 6px; vertical-align: middle; transform: translateY(-1px);
+  }
+  .receipt-stack { display: flex; flex-direction: column; }
+
+  /* 已确认 54pt 无卡发丝线回执 */
+  .receipt-row {
+    width: 100%;
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 10px 2px;
+    border-top: 0.5px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: background 0.12s ease;
+    border-radius: 6px;
+  }
+  .receipt-row:last-child { border-bottom: 0.5px solid var(--border); }
+  .receipt-row:active { background: var(--inset); }
+  .receipt-main-line {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+  }
+  .receipt-dot {
+    width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0;
+  }
+  .receipt-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .receipt-title {
+    font-size: 14.5px; font-weight: 500; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .receipt-sub {
+    font-size: 11.5px; color: var(--ink-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .receipt-trailing {
+    display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+  }
+  .receipt-val {
+    font-size: 11.5px; font-weight: 500; color: var(--success);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .receipt-val.amount { font-size: 14px; font-weight: 600; color: var(--ink); }
+  .receipt-val.amount.income { color: var(--success); }
+  .receipt-chev { color: var(--ink-3); display: flex; align-items: center; }
+
+  /* 方向一主角：纸笺微印轨（独立底行 4pt 圆角微纸签） */
+  .stamp-rail {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding-left: 15px;
+    min-height: 20px;
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  .stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 3.5px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 112px;
+    flex-shrink: 0;
+  }
+  .stamp.info {
+    background: var(--info-bg);
+    color: var(--info);
+    border: 0.75px solid var(--info-border);
+  }
+  .stamp.success {
+    background: var(--success-bg);
+    color: var(--success);
+    border: 0.75px solid rgba(58, 110, 77, 0.28);
+  }
+  .stamp.neutral {
+    background: var(--inset);
+    color: var(--ink-2);
+    border: 0.75px solid var(--border);
+  }
+  .stamp.warning-dashed {
+    background: var(--warning-bg);
+    color: var(--warning);
+    border: 1px dashed var(--warning-border);
+  }
+  .stamp.error {
+    background: var(--error-bg);
+    color: var(--error);
+    border: 0.75px solid rgba(168, 67, 47, 0.35);
+  }
+  .stamp.overflow {
+    background: var(--inset);
+    color: var(--ink-2);
+    border: 0.75px solid var(--border);
+    padding: 0 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stamp-dot {
+    width: 4.5px; height: 4.5px; border-radius: 999px;
+    background: currentColor; flex-shrink: 0;
+  }
+  .stamp.warning-dashed .stamp-dot {
+    animation: pulseSoft 2s ease-in-out infinite;
+  }
+  @keyframes pulseSoft {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+  .stamp-link {
+    font-size: 11px; font-weight: 600; color: #C2410C;
+    background: none; border: none; padding: 0 2px; cursor: pointer;
+    margin-left: auto; white-space: nowrap; flex-shrink: 0;
+    font-family: var(--sans);
+  }
+  [data-theme="dark"] .stamp-link { color: var(--action); }
+
+  /* 任务纸感列表 */
+  .paper-list { padding: 8px 18px 24px; }
+  .section-head {
+    padding: 12px 0 6px;
+    font-size: 12px; font-weight: 600; color: var(--ink-2);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .task-row {
+    padding: 12px 0;
+    border-bottom: 0.5px solid var(--border);
+    display: flex; align-items: flex-start; gap: 12px;
+  }
+  .task-check {
+    width: 21px; height: 21px; border-radius: 999px;
+    border: 1.5px solid var(--rule-strong);
+    background: transparent; flex-shrink: 0; margin-top: 1px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .task-check.overdue { border-color: var(--error); }
+  .task-check.done { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .task-title {
+    font-size: 16px; color: var(--ink); line-height: 1.32;
+    word-break: break-word;
+  }
+  .task-title.done { text-decoration: line-through; color: var(--ink-2); }
+  .task-meta {
+    font-size: 12px; color: var(--ink-2);
+    display: flex; align-items: center; gap: 5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .task-meta.overdue { color: var(--error); }
+  .list-dot { width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0; }
+  .task-body .stamp-rail { padding-left: 0; margin-top: 2px; }
+
+  /* 习惯列表 */
+  .habit-row {
+    padding: 12px 16px;
+    border-bottom: 0.5px solid var(--border);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .habit-top { display: flex; align-items: center; gap: 11px; }
+  .habit-icon {
+    width: 34px; height: 34px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .habit-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .habit-name {
+    font-size: 15.5px; font-weight: 500; color: var(--ink);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .habit-sub { font-size: 12px; color: var(--ink-2); }
+  .habit-sub.over { color: var(--error); }
+  .habit-btn {
+    border: none; height: 36px; padding: 0 13px; border-radius: 999px;
+    font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0;
+    font-family: var(--sans);
+  }
+  .habit-lamp {
+    width: 36px; height: 36px; border-radius: 999px; border: none;
+    cursor: pointer; flex-shrink: 0; position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .habit-lamp::after {
+    content: ""; width: 10px; height: 10px; border-radius: 999px; background: #fff;
+  }
+  .habit-row .stamp-rail { padding-left: 45px; }
+  .stitch-bar {
+    display: flex; align-items: center; gap: 5px;
+    padding-left: 0; height: 14px;
+  }
+  .stitch { width: 7px; height: 3px; border-radius: 2px; }
+  .stitch.miss { width: 3px; height: 3px; border-radius: 999px; background: var(--ink-3); opacity: 0.55; }
+  .stitch.pause { width: 7px; height: 1.5px; background: var(--ink-2); opacity: 0.7; }
+  .stitch.future { width: 2px; height: 2px; border-radius: 999px; background: var(--border); }
+
+  /* 轻详情浮层（严格在手机屏幕内） */
+  .sheet-scrim {
+    position: absolute; inset: 0;
+    background: var(--scrim);
+    z-index: 35;
+    display: flex; align-items: flex-end;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .sheet-scrim.open { opacity: 1; pointer-events: auto; }
+  .sheet-panel {
+    width: 100%;
+    max-height: 78%;
+    background: var(--bg);
+    border-radius: 24px 24px 0 0;
+    border-top: 0.5px solid var(--border);
+    padding: 8px 18px 42px;
+    overflow-y: auto;
+    transform: translateY(100%);
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .sheet-scrim.open .sheet-panel { transform: translateY(0); }
+  .sheet-grabber {
+    width: 34px; height: 4px; border-radius: 999px;
+    background: var(--border); margin: 0 auto 2px;
+  }
+  .sheet-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    padding-bottom: 10px; border-bottom: 0.5px solid var(--border);
+  }
+  .sheet-kicker { font-size: 11.5px; font-weight: 600; color: var(--success); margin-bottom: 3px; }
+  .sheet-title { font-size: 18px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+  .sheet-amount {
+    font-family: var(--serif); font-size: 25px; font-weight: 700;
+    color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .sheet-amount.income { color: var(--success); }
+  .sheet-alert {
+    background: var(--warning-bg);
+    border: 1px dashed var(--warning-border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .sheet-alert-text { font-size: 12px; color: var(--warning); line-height: 1.4; }
+  .sheet-alert-btn {
+    border: none; background: var(--action); color: var(--on-action);
+    font-size: 12px; font-weight: 600; padding: 7px 11px;
+    border-radius: 8px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+  }
+  .sheet-ok {
+    background: var(--success-bg);
+    border: 0.75px solid rgba(58, 110, 77, 0.25);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 12px; color: var(--success); font-weight: 500;
+  }
+  .sheet-rows { display: flex; flex-direction: column; }
+  .sheet-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 0; border-bottom: 0.5px solid var(--border);
+    font-size: 13px;
+  }
+  .sheet-row:last-child { border-bottom: none; }
+  .sheet-row-label { color: var(--ink-2); flex-shrink: 0; }
+  .sheet-row-val { color: var(--ink); font-weight: 500; text-align: right; }
+  .sheet-row-val.warn { color: var(--warning); }
+  .sheet-row-val.ok { color: var(--success); }
+  .sheet-row-val.info { color: var(--info); }
+  .sheet-actions { display: flex; gap: 9px; padding-top: 6px; }
+  .sheet-btn {
+    flex: 1; height: 42px; border-radius: 12px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; border: none; font-family: var(--sans);
+  }
+  .sheet-btn.secondary {
+    background: var(--inset); color: var(--ink); border: 0.75px solid var(--border);
+  }
+  .sheet-btn.primary { background: var(--action); color: var(--on-action); }
+  .sheet-btn.danger {
+    background: transparent; color: var(--error); border: 0.75px solid rgba(168, 67, 47, 0.55);
+  }
+
+  /* 右侧 2.2x 纸签微印解剖与规则卡 */
+  .inspector-card {
+    background: var(--stage-surface);
+    border: 1px solid var(--stage-border);
+    border-radius: 16px;
+    padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .inspector-card h2 {
+    font-family: var(--serif); font-size: 18px; color: var(--stage-ink); font-weight: 700;
+  }
+  .inspector-card p { font-size: 13.5px; line-height: 1.55; color: var(--stage-muted); }
+  .zoom-box {
+    background: #FDFCF8;
+    border: 1px solid #E5DFD3;
+    border-radius: 12px;
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .zoom-item { display: flex; flex-direction: column; gap: 6px; }
+  .zoom-label { font-size: 12px; color: #5C554C; font-weight: 500; }
+  .zoom-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .zoom-stamp {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    font-size: 13px; font-weight: 600;
+  }
+  .zoom-stamp.info { background: #EDF1F5; color: #40546B; border: 1px solid #C7D3DF; }
+  .zoom-stamp.success { background: #E4EEE7; color: #3A6E4D; border: 1px solid rgba(58, 110, 77, 0.35); }
+  .zoom-stamp.warn { background: #FBF1E3; color: #93450A; border: 1.5px dashed #C47A38; }
+  .zoom-stamp.neutral { background: #F7F1EA; color: #6E6E6E; border: 1px solid #E9E4DA; }
+  .rule-list { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.5; color: #433E37; }
+  .rule-item { display: flex; gap: 8px; align-items: flex-start; }
+  .rule-tag {
+    font-size: 12px; font-weight: 700; min-width: 28px; text-align: center;
+    padding: 1px 4px; border-radius: 4px; margin-top: 2px; flex-shrink: 0;
+  }
+  .rule-tag.p0 { background: #FBF1E3; color: #93450A; border: 1px dashed #C47A38; }
+  .rule-tag.p1 { background: #EDF1F5; color: #40546B; border: 1px solid #C7D3DF; }
+  .rule-tag.p2 { background: #F7F1EA; color: #5C554C; border: 1px solid #DDD6C8; }
+  .rule-tag.p3 { background: #EFECE4; color: #756F66; }
+
+  .toast {
+    position: absolute; bottom: 48px; left: 50%; transform: translateX(-50%) translateY(12px);
+    background: #24211D; color: #FDFCF8; font-size: 12px; font-weight: 500;
+    padding: 7px 13px; border-radius: 999px; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease; z-index: 45; white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* 展示板底部侧边小屏切换 */
+  .side-tabs {
+    display: inline-flex; gap: 4px; background: #E4DFD4; padding: 3px; border-radius: 9px;
+  }
+  .side-tab {
+    border: none; background: transparent; color: #544E46; font-size: 12px;
+    padding: 4px 10px; border-radius: 6px; cursor: pointer; font-weight: 500;
+  }
+  .side-tab.active { background: #fff; color: #1F1C18; font-weight: 600; }
+
+  @media (max-width: 1280px) {
+    .stage { grid-template-columns: 1fr; justify-items: center; }
+    .side-col, .inspector-col { padding-top: 0; width: 100%; max-width: 440px; align-items: center; }
+    .inspector-card { width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<header class="board-header">
+  <div class="board-title-wrap">
+    <h1 class="board-title">方向一：纸笺微印</h1>
+    <p class="board-subtitle">独立底行 4pt 微圆角检印纸签：实细边表示已生效，琥珀虚线边表示待授权/待核对</p>
+  </div>
+  <div class="board-controls">
+    <div class="ctrl-group" role="group" aria-label="深浅色切换">
+      <button class="ctrl-btn active" id="btnLight" onclick="setTheme('light')">浅色纸本</button>
+      <button class="ctrl-btn" id="btnDark" onclick="setTheme('dark')">深色模式</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="闹钟权限模拟">
+      <button class="ctrl-btn warn-active" id="btnPermOff" onclick="setAlarmPerm(false)">闹钟未授权（异常态）</button>
+      <button class="ctrl-btn" id="btnPermOn" onclick="setAlarmPerm(true)">闹钟已授权（生效态）</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="数据密度">
+      <button class="ctrl-btn active" id="btnNormal" onclick="setDensity('normal')">常规场景</button>
+      <button class="ctrl-btn" id="btnStress" onclick="setDensity('stress')">极限长文案与稀疏态</button>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+  <!-- 左侧：任务/习惯列表页联动 -->
+  <section class="side-col">
+    <div class="phone-label">
+      <strong id="sidePhoneTitle">任务纸感列表页</strong>
+      <div class="side-tabs">
+        <button class="side-tab active" id="tabTasks" onclick="setSideTab('tasks')">任务</button>
+        <button class="side-tab" id="tabHabits" onclick="setSideTab('habits')">习惯</button>
+      </div>
+    </div>
+    <div class="phone-scale-side">
+      <div class="ios-frame-wrap">
+        <div class="ios-screen">
+          <div class="ios-status-bar">
+            <span>9:41</span>
+            <div class="ios-status-icons">
+              <div class="ios-signal"><i style="height:4px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:11px"></i></div>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path d="M8 11.5a1 1 0 100-2 1 1 0 000 2z" fill="currentColor"/><path d="M3 7.5a7 7 0 0110 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M1 4.5a11 11 0 0114 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.7"/></svg>
+              <div class="ios-battery"><span></span></div>
+            </div>
+          </div>
+          <div class="ios-dynamic-island"></div>
+          <div class="ios-content" id="sideScreenContent"></div>
+          <div class="ios-home-indicator"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 中间主聚焦：HoloAI 对话流 + 可点轻详情 -->
+  <section class="center-col">
+    <div class="phone-label">
+      <strong>HoloAI 对话流（点任意回执看轻详情）</strong>
+      <span id="permStatusLabel">当前：闹钟待授权</span>
+    </div>
+    <div class="phone-scale-main">
+      <div class="ios-frame-wrap">
+        <div class="ios-screen">
+          <div class="ios-status-bar">
+            <span>9:41</span>
+            <div class="ios-status-icons">
+              <div class="ios-signal"><i style="height:4px"></i><i style="height:6px"></i><i style="height:9px"></i><i style="height:11px"></i></div>
+              <svg width="16" height="12" viewBox="0 0 16 12" fill="none"><path d="M8 11.5a1 1 0 100-2 1 1 0 000 2z" fill="currentColor"/><path d="M3 7.5a7 7 0 0110 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M1 4.5a11 11 0 0114 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.7"/></svg>
+              <div class="ios-battery"><span></span></div>
+            </div>
+          </div>
+          <div class="ios-dynamic-island"></div>
+          <div class="ios-content" id="chatScreenContent"></div>
+          <div class="sheet-scrim" id="sheetScrim" onclick="closeSheetOnScrim(event)">
+            <div class="sheet-panel" id="sheetPanel"></div>
+          </div>
+          <div class="toast" id="phoneToast"></div>
+          <div class="ios-home-indicator"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右侧：2.2x 解剖与规则说明 -->
+  <aside class="inspector-col">
+    <div class="inspector-card">
+      <h2>微印形态放大检视（2.2×）</h2>
+      <p>把「已生效」与「待授权」从色彩之外再拉开线型差距：前者像纸面落稳的细实框检印，后者用琥珀虚线边框与微点提示尚未闭环。</p>
+      <div class="zoom-box">
+        <div class="zoom-item">
+          <span class="zoom-label">P0 异常 / 待处理（强制第 1 槽，虚线边 + 脉冲微点）</span>
+          <div class="zoom-row">
+            <span class="zoom-stamp warn"><span class="stamp-dot"></span>强提醒·待授权</span>
+            <span class="zoom-stamp warn"><span class="stamp-dot"></span>2件待核</span>
+          </div>
+        </div>
+        <div class="zoom-item">
+          <span class="zoom-label">P1 高感知已生效（实细边，墨蓝 / 苔绿克制语义色）</span>
+          <div class="zoom-row">
+            <span class="zoom-stamp info">强提醒</span>
+            <span class="zoom-stamp info">每周</span>
+            <span class="zoom-stamp info">分12期</span>
+            <span class="zoom-stamp success">退款冲抵</span>
+          </div>
+        </div>
+        <div class="zoom-item">
+          <span class="zoom-label">溢出折叠（单行最多 2 枚，第 3 项起收敛为 +N）</span>
+          <div class="zoom-row">
+            <span class="zoom-stamp info">强提醒</span>
+            <span class="zoom-stamp info">14:00–15:30</span>
+            <span class="zoom-stamp neutral">+1</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="inspector-card">
+      <h2>四级透出漏斗</h2>
+      <div class="rule-list">
+        <div class="rule-item"><span class="rule-tag p0">P0</span><span>强提醒待授权、小账待核对、纪念日通知未授权、坏习惯超限。必露第 1 位，永不折叠。</span></div>
+        <div class="rule-item"><span class="rule-tag p1">P1</span><span>强提醒已生效、重复周期、执行时段、分期、退款冲抵、财务项目、多件明细、农历、提前提醒、自动建待办、连打 N 天。</span></div>
+        <div class="rule-item"><span class="rule-tag p2">P2</span><span>子任务步骤、普通提前 15 分钟提醒、分类路径、账户名、手续费细则、原消费详情，统一收进轻详情。</span></div>
+        <div class="rule-item"><span class="rule-tag p3">P3</span><span>收件箱、默认优先级、默认账户、公历、单笔普通账单、体重/心情极简记录，保持零外层标注。</span></div>
+      </div>
+    </div>
+
+    <div class="inspector-card">
+      <h2>本方向取舍</h2>
+      <p><strong>优势：</strong>独立底行完全不挤占标题宽度，长标题也能完整读完；检印秩序与 Holo 纸本编辑风最融洽。</p>
+      <p><strong>注意：</strong>带微印的条目会比普通回执多出约 20pt 高度，在连续十余条复杂记录时对话流会略长。</p>
+    </div>
+  </aside>
+</main>
+
+<script>
+const state = {
+  theme: 'light',
+  alarmAuthorized: false,
+  density: 'normal',
+  sideTab: 'tasks',
+  completedTasks: {},
+  checkedHabits: { h1: true }
+};
+
+function iconBell(warn) {
+  if (warn) {
+    return `<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M6 1.5a3 3 0 00-3 3v2.1L2 8h8L9 6.6V4.5a3 3 0 00-3-3z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M1.5 1.5l9 9" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+  }
+  return `<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M6 1.5a3 3 0 00-3 3v2.1L2 8h8L9 6.6V4.5a3 3 0 00-3-3z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.8 9.2a1.3 1.3 0 002.4 0" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+}
+function iconRepeat() {
+  return `<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2 4.5h7.2L7.5 2.8M10 7.5H2.8l1.7 1.7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function iconClock() {
+  return `<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="4.3" stroke="currentColor" stroke-width="1.2"/><path d="M6 3.5V6l1.7 1.1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+}
+function iconRefund() {
+  return `<svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M4.2 3L2 5.2l2.2 2.2M2 5.2h5.2a2.5 2.5 0 010 5H6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function iconBack() {
+  return `<svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M10 3.5L5.5 8 10 12.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function iconChev() {
+  return `<svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M4.5 2.5L8 6l-3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+function iconCheck(color) {
+  return `<svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M2.2 6.3l2.4 2.5 5.2-5.4" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}
+
+function getRecords() {
+  const isStress = state.density === 'stress';
+  const auth = state.alarmAuthorized;
+  return [
+    {
+      id: 't1', kind: 'task', dot: 'var(--info)',
+      title: isStress ? '和设计与研发确认下季度多端同步方案并锁死发版窗口' : '提交 Q4 预算复核材料',
+      sub: '明天 10:00 · 工作',
+      trailing: '已创建', trailingClass: '', showCheck: true,
+      tags: [
+        { p: 1, cls: 'info', icon: iconBell(false), text: '强提醒' },
+        { p: 1, cls: 'info', icon: iconClock(), text: '14:00–15:30' },
+        { p: 1, cls: 'neutral', icon: iconRepeat(), text: '每周' }
+      ],
+      detail: {
+        kicker: '已创建 · 工作',
+        title: isStress ? '和设计与研发确认下季度多端同步方案并锁死发版窗口' : '提交 Q4 预算复核材料',
+        statusBanner: 'ok',
+        statusText: '强提醒已就绪：将以「经典来电」响铃，提前 15 分钟触发。',
+        rows: [
+          ['截止时间', '明天 10:00', ''],
+          ['强提醒', '已开启 · 闹钟级响铃', 'ok'],
+          ['重复规则', '每周一重复', 'info'],
+          ['计划时段', '14:00–15:30', 'info'],
+          ['所属清单', '工作', ''],
+          ['子任务', '2 项待完成', '']
+        ],
+        actions: [{ label: '补充条目', cls: 'secondary' }, { label: '前往任务详情 ›', cls: 'primary' }]
+      }
+    },
+    {
+      id: 't2', kind: 'task', dot: auth ? 'var(--info)' : 'var(--warning)',
+      title: '早起吃维生素并量血压',
+      sub: '明天 07:30 · 健康',
+      trailing: '已创建', trailingClass: '', showCheck: true,
+      needsAuth: !auth,
+      tags: [
+        auth
+          ? { p: 1, cls: 'info', icon: iconBell(false), text: '强提醒' }
+          : { p: 0, cls: 'warning-dashed', dot: true, text: '强提醒·待授权' },
+        { p: 1, cls: 'neutral', icon: iconRepeat(), text: '工作日' }
+      ],
+      detail: {
+        kicker: auth ? '已创建 · 健康' : '待授权 · 健康',
+        title: '早起吃维生素并量血压',
+        statusBanner: auth ? 'ok' : 'warn',
+        statusText: auth
+          ? '闹钟权限已开启，明天 07:30 会准时响铃提醒。'
+          : '系统闹钟权限未开启，当前强提醒暂不会响铃。',
+        rows: [
+          ['截止时间', '明天 07:30', ''],
+          ['强提醒', auth ? '已生效 · 07:30 响铃' : '未生效 · 缺闹钟权限', auth ? 'ok' : 'warn'],
+          ['重复规则', '工作日（周一至周五）', 'info'],
+          ['所属清单', '健康', '']
+        ],
+        actions: [{ label: '补充条目', cls: 'secondary' }, { label: '前往任务详情 ›', cls: 'primary' }]
+      }
+    },
+    {
+      id: 't3', kind: 'task', dot: 'var(--info)',
+      title: '买打印纸',
+      sub: '今天 · 收件箱',
+      trailing: '已创建', trailingClass: '', showCheck: true,
+      tags: [],
+      detail: {
+        kicker: '已创建 · 收件箱',
+        title: '买打印纸',
+        rows: [
+          ['截止时间', '今天', ''],
+          ['提醒', '未设置', ''],
+          ['所属清单', '收件箱', '']
+        ],
+        actions: [{ label: '补充条目', cls: 'secondary' }, { label: '前往任务详情 ›', cls: 'primary' }]
+      }
+    },
+    {
+      id: 'tx1', kind: 'tx', dot: 'var(--action)',
+      title: isStress ? '山姆会员商店（西溪印象城店）周末家庭采买' : '山姆会员店采购',
+      sub: '家庭生活 · 招行信用卡 · 今天',
+      trailing: '-¥1,280.00', trailingClass: 'amount', showCheck: true,
+      tags: [
+        { p: 0, cls: 'warning-dashed', dot: true, text: '4件·2待核' },
+        { p: 1, cls: 'info', text: '分12期' },
+        { p: 1, cls: 'neutral', text: '居家焕新' }
+      ],
+      detail: {
+        kicker: '已入账 · 招行信用卡 · 今天',
+        title: isStress ? '山姆会员商店（西溪印象城店）周末家庭采买' : '山姆会员店采购',
+        amount: '-¥1,280.00',
+        statusBanner: 'warn-info',
+        statusText: '小账含 4 件商品明细，其中 2 件规格或分类待确认。',
+        rows: [
+          ['分类', '家庭生活 · 日用百货', ''],
+          ['账户', '招行信用卡', ''],
+          ['分期计划', '每期 ¥106.67 × 12 期 · 免息', 'info'],
+          ['财务项目', '居家焕新', 'info'],
+          ['商品明细', '4 件 · 2 件待核对 ›', 'warn']
+        ],
+        actions: [{ label: '打开完整账单详情 ›', cls: 'secondary' }, { label: '删除这笔记录', cls: 'danger' }]
+      }
+    },
+    {
+      id: 'tx2', kind: 'tx', dot: 'var(--success)',
+      title: '退回耳机差价',
+      sub: '数码配件 · 招行信用卡 · 昨天',
+      trailing: '+¥180.00', trailingClass: 'amount income', showCheck: true,
+      tags: [
+        { p: 1, cls: 'success', icon: iconRefund(), text: '退款冲抵' }
+      ],
+      detail: {
+        kicker: '退款冲抵 · 不计入普通收入 · 昨天',
+        title: '退回耳机差价',
+        amount: '+¥180.00', isIncome: true,
+        rows: [
+          ['原消费', '降噪耳机 · ¥1,499.00', 'ok'],
+          ['分类', '数码配件', ''],
+          ['账户', '招行信用卡', ''],
+          ['入账口径', '冲减原支出', 'ok']
+        ],
+        actions: [{ label: '打开完整账单详情 ›', cls: 'secondary' }, { label: '删除这笔记录', cls: 'danger' }]
+      }
+    },
+    {
+      id: 'h1', kind: 'habit', dot: 'var(--success)',
+      title: '晨间拉伸 15 分钟',
+      sub: '习惯 · 自动记录',
+      trailing: '已打卡', trailingClass: '', showCheck: true,
+      tags: [
+        { p: 1, cls: 'success', text: '连打 14 天' },
+        ...(auth
+          ? [{ p: 1, cls: 'info', icon: iconBell(false), text: '强提醒 07:15' }]
+          : [])
+      ],
+      detail: {
+        kicker: '习惯 · 今日已打卡',
+        title: '晨间拉伸 15 分钟',
+        rows: [
+          ['连续记录', '14 天', 'ok'],
+          ['强提醒', auth ? '已生效 · 07:15 响铃' : '未生效 · 缺闹钟权限', auth ? 'ok' : 'warn'],
+          ['本周进度', '5 / 7 天', '']
+        ],
+        actions: [{ label: '查看今天记录', cls: 'secondary' }, { label: '打开习惯详情 ›', cls: 'primary' }]
+      }
+    },
+    {
+      id: 'a1', kind: 'anniversary', dot: 'var(--info)',
+      title: '妈妈生日',
+      sub: '生日 · 农历八月初五',
+      trailing: '已创建', trailingClass: '', showCheck: true,
+      tags: [
+        { p: 1, cls: 'info', text: '农历' },
+        { p: 1, cls: 'info', text: '提前3天' },
+        { p: 1, cls: 'neutral', text: '自动建待办' }
+      ],
+      detail: {
+        kicker: '纪念日 · 已创建',
+        title: '妈妈生日',
+        rows: [
+          ['历法日期', '农历八月初五（每年重复）', 'info'],
+          ['提醒', '提前 3 天 · 上午 09:00', 'info'],
+          ['自动联动', '到期前自动生成待办', 'ok']
+        ],
+        actions: [{ label: '前往纪念日详情 ›', cls: 'primary' }]
+      }
+    },
+    {
+      id: 'w1', kind: 'weight', dot: 'var(--success)',
+      title: '体重记录',
+      sub: '健康 · 已入账',
+      trailing: '68.4 kg', trailingClass: 'amount', showCheck: true,
+      tags: [],
+      detail: {
+        kicker: '健康 · 极简记录',
+        title: '体重记录',
+        amount: '68.4 kg',
+        rows: [
+          ['记录时间', '今天', ''],
+          ['说明', '常规极简记录，外层保持零标注。', '']
+        ],
+        actions: [{ label: '查看趋势 ›', cls: 'secondary' }]
+      }
+    }
+  ];
+}
+
+function renderStamps(tags, opts = {}) {
+  if (!tags || tags.length === 0) return '';
+  const sorted = [...tags].sort((a, b) => a.p - b.p);
+  const shown = sorted.slice(0, 2);
+  const overflow = sorted.length - shown.length;
+  let html = `<div class="stamp-rail">`;
+  for (const t of shown) {
+    html += `<span class="stamp ${t.cls}">${t.dot ? '<span class="stamp-dot"></span>' : ''}${t.icon || ''}<span>${t.text}</span></span>`;
+  }
+  if (overflow > 0) {
+    html += `<span class="stamp overflow">+${overflow}</span>`;
+  }
+  if (opts.needsAuth) {
+    html += `<button class="stamp-link" onclick="event.stopPropagation(); quickAuthorize();">去授权</button>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderChat() {
+  const isStress = state.density === 'stress';
+  const records = getRecords();
+  const visible = isStress ? records.slice(0, 4).concat([records[6], records[7]]) : records;
+  const userText = isStress
+    ? '帮我记下下季度多端同步方案确认、早起吃维生素开强提醒、山姆大额采买分期和妈妈农历生日'
+    : '明天10点交Q4预算材料开强提醒，早上7点半吃维生素强提醒，记一笔山姆1280分12期，退回耳机差价180，拉伸已打卡，还有妈妈农历生日';
+
+  let rowsHtml = visible.map(r => `
+    <div class="receipt-row" role="button" tabindex="0" onclick="openSheet('${r.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSheet('${r.id}');}">
+      <div class="receipt-main-line">
+        <span class="receipt-dot" style="background:${r.dot}"></span>
+        <div class="receipt-mid">
+          <div class="receipt-title">${r.title}</div>
+          <div class="receipt-sub">${r.sub}</div>
+        </div>
+        <div class="receipt-trailing">
+          <span class="receipt-val ${r.trailingClass}">${r.trailing}</span>
+          ${r.showCheck ? iconCheck('var(--success)') : ''}
+          <span class="receipt-chev">${iconChev()}</span>
+        </div>
+      </div>
+      ${renderStamps(r.tags, { needsAuth: r.needsAuth })}
+    </div>
+  `).join('');
+
+  document.getElementById('chatScreenContent').innerHTML = `
+    <div class="app-nav">
+      <div class="app-nav-back">${iconBack()}</div>
+      <div class="app-nav-title">HoloAI</div>
+      <span class="app-nav-tag">${isStress ? '极限压力' : '常规对话'}</span>
+    </div>
+    <div class="chat-feed">
+      <div class="chat-time">今天 20:14</div>
+      <div class="user-bubble">${userText}</div>
+      <div class="ai-note"><span class="ai-dot"></span>已帮你整理并确认写入，点任意一行可核验完整功能状态：</div>
+      <div class="receipt-stack">${rowsHtml}</div>
+    </div>
+  `;
+}
+
+function renderSideTasks() {
+  const auth = state.alarmAuthorized;
+  const isStress = state.density === 'stress';
+  const tasks = [
+    {
+      id: 'st1',
+      title: isStress ? '和设计与研发确认下季度多端同步方案并锁死发版窗口' : '提交 Q4 预算复核材料',
+      meta: '明天 10:00', list: '工作', listColor: '#40546B', steps: '1/3 步',
+      tags: [
+        { p: 1, cls: 'info', icon: iconBell(false), text: '强提醒' },
+        { p: 1, cls: 'info', icon: iconClock(), text: '14:00–15:30' },
+        { p: 1, cls: 'neutral', icon: iconRepeat(), text: '每周' }
+      ]
+    },
+    {
+      id: 'st2',
+      title: '早起吃维生素并量血压',
+      meta: '明天 07:30', list: '健康', listColor: '#3A6E4D',
+      needsAuth: !auth,
+      tags: [
+        auth
+          ? { p: 1, cls: 'info', icon: iconBell(false), text: '强提醒' }
+          : { p: 0, cls: 'warning-dashed', dot: true, text: '强提醒·待授权' },
+        { p: 1, cls: 'neutral', icon: iconRepeat(), text: '工作日' }
+      ]
+    },
+    {
+      id: 'st3',
+      title: '核对年终差旅报销发票',
+      meta: '昨天 · 过期 1 天', overdue: true,
+      tags: []
+    },
+    {
+      id: 'st4',
+      title: '买打印纸',
+      meta: '今天', list: '收件箱', listColor: '#8F8A82',
+      tags: []
+    }
+  ];
+
+  const list = isStress ? tasks.slice(0, 2) : tasks;
+  document.getElementById('sidePhoneTitle').textContent = '任务纸感列表页';
+  document.getElementById('sideScreenContent').innerHTML = `
+    <div class="app-nav">
+      <div class="app-nav-back">${iconBack()}</div>
+      <div class="app-nav-title">任务</div>
+      <span class="app-nav-tag">${isStress ? '稀疏态' : '4 项'}</span>
+    </div>
+    <div class="paper-list">
+      <div class="section-head"><span>待办清单</span><span>${auth ? '闹钟已就绪' : '待授权 1 项'}</span></div>
+      ${list.map(t => {
+        const done = !!state.completedTasks[t.id];
+        return `
+          <div class="task-row">
+            <button class="task-check ${t.overdue ? 'overdue' : ''} ${done ? 'done' : ''}" onclick="toggleTask('${t.id}')" aria-label="完成">
+              ${done ? iconCheck('var(--bg)') : ''}
+            </button>
+            <div class="task-body">
+              <div class="task-title ${done ? 'done' : ''}">${t.title}</div>
+              <div class="task-meta ${t.overdue ? 'overdue' : ''}">
+                <span>${t.meta}</span>
+                ${t.list ? `<span>·</span><span class="list-dot" style="background:${t.listColor}"></span><span>${t.list}</span>` : ''}
+                ${t.steps ? `<span>·</span><span>${t.steps}</span>` : ''}
+              </div>
+              ${renderStamps(t.tags, { needsAuth: t.needsAuth })}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function renderStitches(pattern, color) {
+  return `<div class="stitch-bar">${pattern.map(s => {
+    if (s === 1) return `<span class="stitch" style="background:${color}"></span>`;
+    if (s === 2) return `<span class="stitch pause"></span>`;
+    if (s === 3) return `<span class="stitch future"></span>`;
+    return `<span class="stitch miss"></span>`;
+  }).join('')}</div>`;
+}
+
+function renderSideHabits() {
+  const auth = state.alarmAuthorized;
+  const habits = [
+    {
+      id: 'h1', name: '晨间拉伸 15 分钟', sub: '连续记录 14 天 · 已达标', color: '#4E8C64', bg: 'rgba(78,140,100,0.14)',
+      stitches: [1,1,1,1,1,0,1,1,1,1,1,1,1,1,3,3],
+      needsAuth: !auth,
+      tags: [auth ? { p: 1, cls: 'info', icon: iconBell(false), text: '强提醒 07:15' } : { p: 0, cls: 'warning-dashed', dot: true, text: '强提醒·待授权' }]
+    },
+    {
+      id: 'h2', name: '晚上 11 点前放下手机', sub: '连续记录 5 天 · 未记录', color: '#40546B', bg: 'rgba(64,84,107,0.14)',
+      stitches: [1,0,1,1,0,1,1,1,1,1,0,0,0,0,3,3],
+      tags: []
+    },
+    {
+      id: 'h3', name: '含糖饮料控制', sub: '今日 2 杯 · 已超当日限额', color: '#A8432F', bg: 'rgba(168,67,47,0.14)',
+      over: true,
+      stitches: [1,1,0,0,1,1,0,1,1,1,1,0,1,1,3,3],
+      tags: [{ p: 0, cls: 'error', text: '已超限' }]
+    },
+    {
+      id: 'h4', name: '户外快走 30 分钟', sub: '暂停至 12月24日', color: '#8F8A82', bg: 'rgba(143,138,130,0.14)',
+      paused: true,
+      stitches: [1,1,1,0,1,1,1,2,2,2,2,2,2,2,3,3],
+      tags: [{ p: 1, cls: 'neutral', text: '已暂停' }]
+    }
+  ];
+
+  document.getElementById('sidePhoneTitle').textContent = '习惯今天页';
+  document.getElementById('sideScreenContent').innerHTML = `
+    <div class="app-nav">
+      <div class="app-nav-back">${iconBack()}</div>
+      <div class="app-nav-title">今天</div>
+      <span class="app-nav-tag">${auth ? '闹钟已就绪' : '待授权 1 项'}</span>
+    </div>
+    <div>
+      ${habits.map(h => {
+        const done = !!state.checkedHabits[h.id];
+        return `
+          <div class="habit-row">
+            <div class="habit-top">
+              <div class="habit-icon" style="background:${h.bg};color:${h.color}">${iconBell(false)}</div>
+              <div class="habit-mid">
+                <div class="habit-name">${h.name}</div>
+                <div class="habit-sub ${h.over ? 'over' : ''}">${h.sub}</div>
+              </div>
+              ${h.paused
+                ? `<span class="habit-btn" style="background:var(--inset);color:var(--ink-2);display:inline-flex;align-items:center;">暂停中</span>`
+                : done
+                  ? `<button class="habit-lamp" style="background:${h.color}" onclick="toggleHabit('${h.id}')" aria-label="已打卡"></button>`
+                  : `<button class="habit-btn" style="background:${h.bg};color:${h.color}" onclick="toggleHabit('${h.id}')">打卡</button>`
+              }
+            </div>
+            ${renderStamps(h.tags, { needsAuth: h.needsAuth })}
+            <div style="padding-left:45px">${renderStitches(h.stitches, h.color)}</div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+function openSheet(id) {
+  const rec = getRecords().find(r => r.id === id);
+  if (!rec) return;
+  const d = rec.detail;
+  let banner = '';
+  if (d.statusBanner === 'warn') {
+    banner = `
+      <div class="sheet-alert">
+        <div class="sheet-alert-text">${d.statusText}</div>
+        <button class="sheet-alert-btn" onclick="quickAuthorize('${id}')">立即开启</button>
+      </div>
+    `;
+  } else if (d.statusBanner === 'ok') {
+    banner = `<div class="sheet-ok">${d.statusText}</div>`;
+  } else if (d.statusBanner === 'warn-info') {
+    banner = `<div class="sheet-alert"><div class="sheet-alert-text">${d.statusText}</div></div>`;
+  }
+  const amountHtml = d.amount
+    ? `<div class="sheet-amount ${d.isIncome ? 'income' : ''}">${d.amount}</div>`
+    : '';
+  const rowsHtml = d.rows.map(([k, v, cls]) => `
+    <div class="sheet-row">
+      <span class="sheet-row-label">${k}</span>
+      <span class="sheet-row-val ${cls}">${v}</span>
+    </div>
+  `).join('');
+  const actionsHtml = (d.actions || []).map(a =>
+    `<button class="sheet-btn ${a.cls}" onclick="showToast('原型演示：${a.label.replace(' ›','')}')">${a.label}</button>`
+  ).join('');
+
+  document.getElementById('sheetPanel').innerHTML = `
+    <div class="sheet-grabber"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-kicker">${d.kicker}</div>
+        <div class="sheet-title">${d.title}</div>
+      </div>
+      ${amountHtml}
+    </div>
+    ${banner}
+    <div class="sheet-rows">${rowsHtml}</div>
+    <div class="sheet-actions">${actionsHtml}</div>
+  `;
+  document.getElementById('sheetScrim').classList.add('open');
+}
+
+function closeSheetOnScrim(e) {
+  if (e.target.id === 'sheetScrim') {
+    document.getElementById('sheetScrim').classList.remove('open');
+  }
+}
+
+function quickAuthorize(reopenId) {
+  setAlarmPerm(true);
+  showToast('已模拟开启系统闹钟权限，外层状态已刷新');
+  if (reopenId) openSheet(reopenId);
+}
+
+function setTheme(theme) {
+  state.theme = theme;
+  document.documentElement.setAttribute('data-theme', theme);
+  document.getElementById('btnLight').classList.toggle('active', theme === 'light');
+  document.getElementById('btnDark').classList.toggle('active', theme === 'dark');
+}
+
+function setAlarmPerm(on) {
+  state.alarmAuthorized = on;
+  const offBtn = document.getElementById('btnPermOff');
+  const onBtn = document.getElementById('btnPermOn');
+  offBtn.className = 'ctrl-btn' + (!on ? ' warn-active' : '');
+  onBtn.className = 'ctrl-btn' + (on ? ' ok-active' : '');
+  document.getElementById('permStatusLabel').textContent = on ? '当前：闹钟已授权' : '当前：闹钟待授权';
+  renderAll();
+}
+
+function setDensity(mode) {
+  state.density = mode;
+  document.getElementById('btnNormal').classList.toggle('active', mode === 'normal');
+  document.getElementById('btnStress').classList.toggle('active', mode === 'stress');
+  renderAll();
+}
+
+function setSideTab(tab) {
+  state.sideTab = tab;
+  document.getElementById('tabTasks').classList.toggle('active', tab === 'tasks');
+  document.getElementById('tabHabits').classList.toggle('active', tab === 'habits');
+  renderSide();
+}
+
+function toggleTask(id) {
+  state.completedTasks[id] = !state.completedTasks[id];
+  renderSide();
+}
+
+function toggleHabit(id) {
+  state.checkedHabits[id] = !state.checkedHabits[id];
+  renderSide();
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('phoneToast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function renderSide() {
+  if (state.sideTab === 'tasks') renderSideTasks();
+  else renderSideHabits();
+}
+
+function renderAll() {
+  renderChat();
+  renderSide();
+}
+
+renderAll();
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@
 import SwiftUI
 
 struct TaskCreationSheet: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
 
     @ObservedObject var repository: TodoRepository
 
@@ -22,6 +23,7 @@ struct TaskCreationSheet: View {
     // MARK: 时间（截止·全天·提醒·重复，与详情同一弹窗编辑）
 
     @State private var selectedReminders: Set<TaskReminder> = []
+    @State private var isStrongReminder: Bool = false
     @State private var hasRepeat = false
     @State private var repeatType: RepeatType = .daily
     @State private var selectedWeekdays: Set<Weekday> = []
@@ -51,16 +53,45 @@ struct TaskCreationSheet: View {
     private let initialContext: TaskCreationContext
     /// 保存成功回调（仅新建成功落库时调用，供新手引导 V6 接管完成页）
     private let onSave: (() -> Void)?
+    private let onCreatedTask: ((TodoTask) -> Void)?
 
     init(
         repository: TodoRepository,
         context: TaskCreationContext = TaskCreationContext(),
+        onCreatedTask: ((TodoTask) -> Void)? = nil,
         onSave: (() -> Void)? = nil
     ) {
         self.repository = repository
         self.initialContext = context
         self.onSave = onSave
+        self.onCreatedTask = onCreatedTask
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
+    }
+
+    /// 跨模块便捷入口（避免 DailyKanban/Schedule 额外耦合 TaskCreationContext）
+    init(
+        repository: TodoRepository,
+        defaultDueDate: Date?,
+        dueIsAllDay: Bool = true,
+        prefilledTitle: String? = nil,
+        prefilledNote: String? = nil,
+        prefilledPlannedRange: (start: Date, end: Date)? = nil,
+        onCreatedTask: ((TodoTask) -> Void)? = nil,
+        onSave: (() -> Void)? = nil
+    ) {
+        self.init(
+            repository: repository,
+            context: TaskCreationContext(
+                dueDate: defaultDueDate,
+                dueIsAllDay: dueIsAllDay,
+                plannedStart: prefilledPlannedRange?.start,
+                plannedEnd: prefilledPlannedRange?.end,
+                prefilledTitle: prefilledTitle,
+                prefilledNote: prefilledNote
+            ),
+            onCreatedTask: onCreatedTask,
+            onSave: onSave
+        )
     }
 
     /// 两轴都已判断（任一未选 → 落待确认）
@@ -74,7 +105,7 @@ struct TaskCreationSheet: View {
 
     var body: some View {
         if TaskPaperFlag.isEnabled {
-            TaskPaperCreationSheet(repository: repository, context: initialContext, onSave: onSave)
+            TaskPaperCreationSheet(repository: repository, context: initialContext, onCreatedTask: onCreatedTask, onSave: onSave)
         } else {
             legacyBody
         }
@@ -99,11 +130,12 @@ struct TaskCreationSheet: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        // HoloSheetScaffold 撑满型壳，补全屏档避免冲突提示展开或大字号下内容受限
-        .presentationDetents([.height(hasConflictBanner ? 446 : 372), .large])
-        .presentationBackground(Color.holoToolBackground)
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { handleCancel() }
+        .onChange(of: draft.title) { _, value in
+            if !value.isEmpty { onboardingTrace?.record(.input) }
+        }
+        .onAppear { onboardingTrace?.record(.ready) }
         .task(id: conflictCheckKey) {
             await refreshConflictReport()
         }
@@ -128,7 +160,8 @@ struct TaskCreationSheet: View {
                 monthlyRepeatMode: $monthlyRepeatMode,
                 endConditionType: $endConditionType,
                 repeatEndDate: $repeatEndDate,
-                repeatEndCount: $repeatEndCount
+                repeatEndCount: $repeatEndCount,
+                strongReminderEnabled: $isStrongReminder
             )
         }
         .onChange(of: selectedReminders) { _, _ in
@@ -145,6 +178,8 @@ struct TaskCreationSheet: View {
         ) {
             dismiss()
         }
+        // HoloSheetScaffold 撑满型壳，补全屏档避免冲突提示展开或大字号下内容受限（放 unsavedChangesAlert 外层防 iOS 17 死循环）
+        .presentationDetents([.height(hasConflictBanner ? 446 : 372), .large])
         .alert(
             String(localized: "没有保存成功"),
             isPresented: Binding(
@@ -363,6 +398,7 @@ struct TaskCreationSheet: View {
 
     private func save() {
         guard let title = draft.submitTitle, draft.isPlannedRangeValid, !isSaving else { return }
+        onboardingTrace?.record(.save)
         isSaving = true
         let quadrant = draft.previewQuadrant
         Task { @MainActor in
@@ -384,7 +420,8 @@ struct TaskCreationSheet: View {
                         checkItemTitles: nil,
                         plannedStart: draft.hasPlannedRange ? draft.plannedStart : nil,
                         plannedEnd: draft.hasPlannedRange ? draft.plannedEnd : nil,
-                        timeWindow: selectedTimeWindow
+                        timeWindow: selectedTimeWindow,
+                        strongReminder: !selectedReminders.isEmpty && isStrongReminder
                     )
                     createdTask = task
                     pendingConflictMove?.apply(using: repository)
@@ -410,16 +447,20 @@ struct TaskCreationSheet: View {
                 }
 
                 HapticManager.success()
+                onCreatedTask?(task)
                 onSave?()
                 isSaving = false
                 dismiss()
                 // 统一创建回执：首页展开定位、容器切回任务页（底部+/统计页入口同样生效）
-                NotificationCenter.default.post(
-                    name: .taskExperienceCreated,
-                    object: nil,
-                    userInfo: ["id": task.id, "quadrant": quadrant]
-                )
+                if task.isRenderable {
+                    NotificationCenter.default.post(
+                        name: .taskExperienceCreated,
+                        object: nil,
+                        userInfo: ["id": task.id, "quadrant": quadrant]
+                    )
+                }
             } catch {
+                onboardingTrace?.record(.failed)
                 // 失败保留草稿可重试；已建成的主任务在重试中续跑不重建（§5.4/R11）
                 isSaving = false
                 saveErrorMessage = String(localized: "没有保存成功，请重试")

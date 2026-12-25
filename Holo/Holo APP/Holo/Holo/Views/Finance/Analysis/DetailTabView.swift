@@ -104,9 +104,9 @@ struct DetailTabView: View {
             filtered = state.transactions
         }
 
-        let stats = filtered.filter { !$0.isReconciliationAdjustment }
-        let exp = stats.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-        let inc = stats.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+        let totals = filtered.statisticsTotals()
+        let exp = totals.expense
+        let inc = totals.income
 
         let calendar = Calendar.current
         let grouped = Dictionary(grouping: filtered) { tx in
@@ -149,13 +149,9 @@ struct DetailTabView: View {
                     tx.date >= current && tx.date < nextDate
                 }
             }
-            let bucketStats = bucketTxns.filter { !$0.isReconciliationAdjustment }
-            let bucketExp = bucketStats
-                .filter { $0.statisticsType == .expense }
-                .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            let bucketInc = bucketStats
-                .filter { $0.statisticsType == .income }
-                .reduce(Decimal(0)) { $0 + $1.statisticsAmount }
+            let bucketTotals = bucketTxns.statisticsTotals()
+            let bucketExp = bucketTotals.expense
+            let bucketInc = bucketTotals.income
             points.append(ChartDataPoint(
                 date: current,
                 label: label,
@@ -171,18 +167,13 @@ struct DetailTabView: View {
         }
         let groups: [DayGroup] = dates.map { date in
             let dayTx = sortedTransactions(grouped[date] ?? [])
-            let dayExp = dayTx.filter { $0.statisticsType == .expense }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            let dayInc = dayTx.filter { $0.statisticsType == .income }.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
-            return DayGroup(date: date, transactions: dayTx, expense: dayExp, income: dayInc)
+            let dayTotals = dayTx.statisticsTotals()
+            return DayGroup(date: date, transactions: dayTx, expense: dayTotals.expense, income: dayTotals.income)
         }
 
-        // 一次遍历按原交易 ID 汇总当期退款总额，消除百行 TransactionRowView 各自跑 .task N+1 查库
-        var refundMap: [UUID: Decimal] = [:]
-        for tx in state.transactions where tx.isRefund {
-            if let origID = tx.refundOfTransactionId {
-                refundMap[origID, default: 0] += tx.amountAsDecimal
-            }
-        }
+        // 批量按原交易 ID 汇总累计退款总额（含跨月退款），消除百行各自跑 .task N+1 查库
+        let expenseIDs = filtered.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        let refundMap = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
 
         cachedFilteredTransactions = filtered
         cachedTotals = (exp, inc)
@@ -455,6 +446,13 @@ struct DetailTabView: View {
                     .font(.holoLabel)
                     .monospacedDigit()
                     .foregroundColor(.holoToolError)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            } else if expense < 0 {
+                Text(String(localized: "退 \(NumberFormatter.compactCurrency(-expense))"))
+                    .font(.holoLabel)
+                    .monospacedDigit()
+                    .foregroundColor(.holoSuccess)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }

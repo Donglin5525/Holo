@@ -15,6 +15,8 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
     let scopeTitle: String
     let countText: String?
     let pendingCount: Int
+    /// 是否显示「未分象限 N」印记（四象限 true，列表/日历 false）
+    var showsPendingStamp: Bool = true
     /// true = 四象限：点范围名拉出侧栏；false = 点范围名弹原生下拉
     let isMatrix: Bool
     let activeViewMode: TaskViewMode
@@ -26,9 +28,9 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
     var body: some View {
         HStack(spacing: HoloSpacing.sm) {
             scopeControl
-            if pendingCount > 0 {
+            if showsPendingStamp && pendingCount > 0 {
                 Button(action: onTapPending) {
-                    Text(String(localized: "待确认 \(pendingCount)"))
+                    Text(String(localized: "未分象限 \(pendingCount)"))
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                         .foregroundColor(.holoToolTextSecondary)
@@ -37,7 +39,8 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
                         .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.holoToolBorder, lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "待确认 \(pendingCount) 项"))
+                .accessibilityLabel(String(localized: "未分象限 \(pendingCount) 项"))
+                .accessibilityIdentifier("tasks.unclassified.stamp")
             }
             Spacer(minLength: HoloSpacing.sm)
             segment
@@ -53,7 +56,7 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
         if isMatrix {
             Button(action: onToggleScope) { scopeLabel(showsChevron: false) }
                 .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "查看范围与待确认，当前\(scopeTitle)"))
+                .accessibilityLabel(String(localized: "查看范围与未分象限，当前\(scopeTitle)"))
                 .accessibilityIdentifier("tasks.scope")
         } else {
             Menu { scopeMenu() } label: { scopeLabel(showsChevron: true) }
@@ -92,7 +95,7 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
         let items: [(mode: TaskViewMode, title: String)] = [
             (.matrix, String(localized: "四象限")),
             (.list, String(localized: "列表")),
-            (.calendar, String(localized: "时间轴"))
+            (.calendar, String(localized: "日历"))
         ]
         return HStack(spacing: 2) {
             ForEach(items, id: \.mode) { item in

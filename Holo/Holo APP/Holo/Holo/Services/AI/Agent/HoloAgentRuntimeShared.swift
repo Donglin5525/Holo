@@ -65,6 +65,9 @@ struct HoloDefaultCrossDomainDataSource: HoloCrossDomainDataSource, HoloDynamicR
         if source == "finance.transactions" {
             return await HoloDefaultFinanceDataSource().queryRows(timeRange: timeRange, parameters: [:])
         }
+        if source == "finance.line_items" {
+            return await HoloDefaultFinanceDataSource().queryLineItemRows(timeRange: timeRange, parameters: [:])
+        }
         if source == "habit.daily" {
             let habits = await HoloDefaultHabitDataSource().habits(timeRange: timeRange)
             let calendar = Calendar.current

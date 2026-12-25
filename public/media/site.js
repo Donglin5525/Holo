@@ -1,17 +1,38 @@
 (function () {
   var ENDPOINT = 'https://api.holoapp.cn/v1/web/hit';
+  // 仅透传活动短码。站内跳转时沿用同一标签页的来源，不写永久标识。
+  function campaignFields() {
+    var params = new URLSearchParams(location.search);
+    var fields = {};
+    function code(value) { return value && /^[a-zA-Z0-9_-]{1,48}$/.test(value) ? value : null; }
+    if (params.has('utm_source') || params.has('utm_campaign')) {
+      fields = { trafficSource: code(params.get('utm_source')), campaign: code(params.get('utm_campaign')) };
+      try { sessionStorage.setItem('holo-campaign', JSON.stringify(fields)); } catch (e) {}
+    } else if (document.referrer && new URL(document.referrer).origin === location.origin) {
+      try { fields = JSON.parse(sessionStorage.getItem('holo-campaign') || '{}'); } catch (e) {}
+    } else {
+      try { sessionStorage.removeItem('holo-campaign'); } catch (e) {}
+    }
+    return fields;
+  }
+  var attribution = campaignFields();
+
 
   function sendHit(kind) {
     try {
       navigator.sendBeacon(
         ENDPOINT,
         new Blob(
-          [JSON.stringify({ kind: kind, path: location.pathname, referrer: (document.referrer || '').slice(0, 300) })],
+          [JSON.stringify({ kind: kind, path: location.pathname, referrer: document.referrer ? new URL(document.referrer).origin : '',
+            campaign: attribution.campaign, trafficSource: attribution.trafficSource })],
           { type: 'text/plain' }
         )
       );
     } catch (e) {}
   }
+
+  // React 首页与静态落地页共用同一上报口径。
+  window.holoSendWebHit = sendHit;
 
   if (document.documentElement.dataset.noHit !== '1') {
     sendHit('view');

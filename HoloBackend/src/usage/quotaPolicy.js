@@ -9,6 +9,7 @@ export const QUOTA_TYPES = Object.freeze({
   memoryInsight: "memoryInsight",
   lifePlan: "lifePlan",
   taskSplit: "taskSplit",
+  receiptBooking: "receiptBooking",
 });
 
 // 老版本客户端（<=1.2.1）的独立限次池口径：仅 8 个既有 key，不含 credits 与 vision。
@@ -51,6 +52,16 @@ export const CREDIT_POOL_LIMITS = Object.freeze({
   plus: Object.freeze({ limit: 1000, period: "month" }),
 });
 
+// 积分规则 v2（2026-12-22《Holo积分与触顶体验产品方案》）。服务端按稳定主体逐个开启；
+// 未开启的主体沿用上面的 v1 上限与「余额不够全价就拒绝」。
+// - 免费月额度提到 100，不累积；首次用完月额度赠一笔体验积分，30×24 小时有效、一生一次
+// - 受理时余额为正就做完这一次：实扣不超过受理时的可用余额，差额由 Holo 承担
+export const CREDIT_RULES_V2 = Object.freeze({
+  rulesVersion: 2,
+  freeLimit: 100,
+  firstCapGrant: Object.freeze({ kind: "first_cap", amount: 60, ttlMs: 30 * 24 * 60 * 60 * 1000 }),
+});
+
 export const ASR_MAX_SECONDS = Object.freeze({
   free: 60,
   plus: 300,
@@ -60,6 +71,7 @@ export const ASR_MAX_SECONDS = Object.freeze({
 // - 一句话记账 / 待办：1 分/次
 // - 对话 / 任务拆解 / 每周计划 / 记忆刷新：2 分/次
 // - 截图识别：3 分/次；语音转写：3 分/分钟（向上取整）
+// - 截图记账（进入记账流程的一次操作，含明细、重试、复核）：2 分/次
 // - 深度洞察：40 分/次
 export const CREDIT_COST_BY_ACTION = Object.freeze({
   [QUOTA_TYPES.naturalLanguageFinance]: 1,
@@ -69,6 +81,7 @@ export const CREDIT_COST_BY_ACTION = Object.freeze({
   [QUOTA_TYPES.lifePlan]: 2,
   [QUOTA_TYPES.memoryInsight]: 2,
   [QUOTA_TYPES.vision]: 3,
+  [QUOTA_TYPES.receiptBooking]: 2,
   [QUOTA_TYPES.asr]: 3,
   [QUOTA_TYPES.deepAnalysis]: 40,
 });

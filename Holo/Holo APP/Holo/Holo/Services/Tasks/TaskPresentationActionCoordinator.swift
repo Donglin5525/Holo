@@ -187,7 +187,7 @@ final class TaskPresentationActionCoordinator: ObservableObject {
 
         let applied = TaskQuadrantMovePolicy.Patch(importance: .unknown, urgencyMode: .unknown)
         let revert = TaskQuadrantMovePolicy.revertPatch(importance: importance, urgencyMode: urgencyMode)
-        let message = String(localized: "已移回待确认，时间未改变")
+        let message = String(localized: "已移出象限，时间未改变")
         openUndoWindow(UndoableAction(
             kind: .quadrantMove(taskID: taskID, applied: applied, revert: revert),
             message: message

@@ -184,3 +184,20 @@ test("buildClientSecret tolerates a PEM whose newlines were flattened to literal
     subject: CLIENT_ID,
   });
 });
+
+// 2026-12-22 P1-05：换取与撤销都有明确总时限，超时按失败上抛，不无限等待
+test("revoke / exchange 超过总时限即抛 APPLE_REQUEST_TIMEOUT，不再等 Apple", async () => {
+  const { generateKeyPairSync } = await import("node:crypto");
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const hanging = () => new Promise(() => {});
+  const service = createAppleRevokeService({
+    teamId: "T", keyId: "K", clientId: "C",
+    privateKeyPem: privateKey.export({ type: "pkcs8", format: "pem" }),
+    fetch: hanging,
+    requestTimeoutMs: 20,
+  });
+  const startedAt = Date.now();
+  await assert.rejects(() => service.revoke("refresh-token"), /APPLE_REQUEST_TIMEOUT|TimeoutError|timed out/i);
+  await assert.rejects(() => service.exchangeAuthorizationCode("code"), /APPLE_REQUEST_TIMEOUT|TimeoutError|timed out/i);
+  assert.ok(Date.now() - startedAt < 3000, "超时后必须及时返回");
+});

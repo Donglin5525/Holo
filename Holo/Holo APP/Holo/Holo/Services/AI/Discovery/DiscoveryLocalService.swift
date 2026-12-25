@@ -71,7 +71,7 @@ final class DiscoveryLocalService: DiscoveryService {
     func buildConversationDraft() -> DiscoveryConversationDraft? { nil }
 
     func resetFeedbackSuppression() async {
-        DiscoverySettings.shared.resetAll()
+        DiscoveryTopicStore.shared.resetFeedbackSuppression()
         await refresh()
     }
 

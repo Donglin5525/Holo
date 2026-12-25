@@ -53,6 +53,8 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
             let questionKind: String
             let primaryTimeRange: TimeRangePayload?
             let answerChecklist: [String]
+            var requestedDomains: [String]? = nil
+            var includeCrossDomain: Bool? = nil
         }
         let version: Int
         let generatedAt: Date
@@ -153,6 +155,50 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         )
     }
 
+    /// 购物小账明细截断：按时间倒序保留最新整张小票，绝不把边界那张小票拦腰截断成半张。
+    /// 仅当最新单张小票本身超出 cap 时，才退回前缀截断。
+    static func truncateLineItemRowsPreservingWholeTransactions(
+        _ sorted: [HoloQueryRow],
+        cap: Int
+    ) -> [HoloQueryRow] {
+        guard sorted.count > cap, cap > 0 else { return sorted }
+        var countsByTx: [String: Int] = [:]
+        var txOrder: [String] = []
+        for row in sorted {
+            let txKey: String
+            if case .text(let tid) = row.fields["transactionId"], !tid.isEmpty {
+                txKey = tid
+            } else {
+                txKey = row.id
+            }
+            if countsByTx[txKey] == nil { txOrder.append(txKey) }
+            countsByTx[txKey, default: 0] += 1
+        }
+        var keptTxIDs = Set<String>()
+        var accumulated = 0
+        for txKey in txOrder {
+            let count = countsByTx[txKey] ?? 0
+            if accumulated + count <= cap {
+                keptTxIDs.insert(txKey)
+                accumulated += count
+            } else if keptTxIDs.isEmpty {
+                // 最新单张小票本身超过上限：退回前缀截断
+                return Array(sorted.prefix(cap))
+            } else {
+                break
+            }
+        }
+        return sorted.filter { row in
+            let txKey: String
+            if case .text(let tid) = row.fields["transactionId"], !tid.isEmpty {
+                txKey = tid
+            } else {
+                txKey = row.id
+            }
+            return keptTxIDs.contains(txKey)
+        }
+    }
+
     private static let isoFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime]
@@ -166,6 +212,39 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
     /// 以「用户原话优先」覆盖）；nil = 常规深度分析，不带任务元数据。
     /// goalScope/goalReview：目标回顾（§6.4）——范围与事实由代码冻结，只装载与该目标
     /// 判断相关的数据集（财务/习惯/任务按绑定决定），不把全部生活记录当默认上下文。
+    /// 按云端智能定域结果判断单个数据集是否应打包上传（2026-12-18）。
+    /// mode == "all" 或 domains 为空时全部放行；单域/定向多域只采集对应领域的数据集。
+    static func datasetAllowed(
+        _ datasetName: String,
+        for domainScope: HoloCloudAnalysisClient.StartResponse.DomainScope?
+    ) -> Bool {
+        guard let domainScope, domainScope.mode != "all", !domainScope.domains.isEmpty else {
+            return true
+        }
+        let selected = Set(domainScope.domains.map { $0.lowercased() })
+        if selected.contains("finance"),
+           datasetName.hasPrefix("finance.") || datasetName == "project.items" {
+            return true
+        }
+        if selected.contains("habit"), datasetName.hasPrefix("habit.") {
+            return true
+        }
+        if selected.contains("health"), datasetName.hasPrefix("health.") {
+            return true
+        }
+        if selected.contains("task"),
+           datasetName.hasPrefix("task.") || datasetName.hasPrefix("schedule.") || datasetName.hasPrefix("matter.") {
+            return true
+        }
+        if selected.contains("thought"), datasetName.hasPrefix("thought.") {
+            return true
+        }
+        if selected.contains("goal"), datasetName.hasPrefix("goal.") {
+            return true
+        }
+        return false
+    }
+
     static func buildJSON(
         now: Date = Date(),
         historyDays: Int = defaultHistoryDays,
@@ -174,7 +253,8 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         userQuestion: String? = nil,
         goalScope: HoloAgentGoalScope? = nil,
         goalReview: GoalEvaluationSnapshot? = nil,
-        parentReportBrief: String? = nil
+        parentReportBrief: String? = nil,
+        domainScope: HoloCloudAnalysisClient.StartResponse.DomainScope? = nil
     ) async throws -> Data {
         let start = Calendar.current.date(byAdding: .day, value: -historyDays, to: now) ?? now
         let range = HoloAgentTimeRange(label: "云端分析快照窗口", start: start, end: now)
@@ -190,7 +270,11 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         var datasets: [String: Snapshot.Dataset] = [:]
         for catalog in snapshotCatalogs {
             for schema in catalog.datasets {
-                if let goalDatasetFilter, !goalDatasetFilter.contains(schema.name) { continue }
+                if let goalDatasetFilter {
+                    if !goalDatasetFilter.contains(schema.name) { continue }
+                } else if !Self.datasetAllowed(schema.name, for: domainScope) {
+                    continue
+                }
                 var rows = await source.rows(source: schema.name, timeRange: range)
                 // habit.daily 在云端快照中剔除 value == 0 的未打卡零行（后端按时间窗口天数算完成率与日均），
                 // 避免 50+ 习惯 × 180 天产生近万条零行撑爆 2000 行截断线，同时大幅缩减快照体积。
@@ -199,7 +283,10 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
                 }
                 guard !rows.isEmpty else { continue }
                 let sorted = rows.sorted { $0.occurredAt > $1.occurredAt }
-                let limited = Array(sorted.prefix(maxRows))
+                let effectiveCap = schema.name == "finance.line_items" ? min(maxRows, 1_000) : maxRows
+                let limited = schema.name == "finance.line_items"
+                    ? Self.truncateLineItemRowsPreservingWholeTransactions(sorted, cap: effectiveCap)
+                    : Array(sorted.prefix(effectiveCap))
                 datasets[schema.name] = Snapshot.Dataset(
                     fields: schema.fields.map {
                         Snapshot.FieldDef(name: $0.name, type: $0.type.rawValue, unit: $0.unit, description: $0.description)
@@ -226,6 +313,11 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
                 )
             }
         }
+        let requestedDomainsPayload: [String]? = (goalScope == nil && domainScope != nil && !domainScope!.domains.isEmpty)
+            ? domainScope!.domains
+            : nil
+        let includeCrossDomainPayload: Bool? = (goalScope == nil) ? domainScope?.includeCrossDomain : nil
+
         let answerTask: Snapshot.AnswerTask?
         if let goalScope {
             // 目标回顾：范围由代码冻结（观察窗 [start, min(endExclusive, cutoff))），
@@ -258,7 +350,9 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
                             end: now.timeIntervalSince1970.rounded()
                         )
                     },
-                answerChecklist: scenario.answerChecklist
+                answerChecklist: scenario.answerChecklist,
+                requestedDomains: requestedDomainsPayload,
+                includeCrossDomain: includeCrossDomainPayload
             )
         } else if let question = userQuestion, !question.isEmpty {
             // 自由问句同样冻结时间窗：此前只有场景卡带窗，聊天打字问「最近一周」
@@ -269,7 +363,9 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
                 userQuestion: question,
                 questionKind: "general",
                 primaryTimeRange: Self.resolvedQuestionTimeRange(question: question, now: now),
-                answerChecklist: []
+                answerChecklist: [],
+                requestedDomains: requestedDomainsPayload,
+                includeCrossDomain: includeCrossDomainPayload
             )
         } else {
             answerTask = nil
@@ -335,6 +431,159 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(snapshot)
+    }
+
+    /// 带真实读取数据清单的快照构建结果（2026-12-12 Agent 步骤外显用）。
+    struct BuildOutput: Sendable {
+        let data: Data
+        let dataSources: [HoloAgentReadDataSource]
+        let includesMemory: Bool
+        let windowLabel: String?
+    }
+
+    static func buildJSONWithSummary(
+        now: Date = Date(),
+        historyDays: Int = defaultHistoryDays,
+        maxRows: Int = maxRowsPerDataset,
+        scenario: AnalysisScenario? = nil,
+        userQuestion: String? = nil,
+        goalScope: HoloAgentGoalScope? = nil,
+        goalReview: GoalEvaluationSnapshot? = nil,
+        parentReportBrief: String? = nil,
+        domainScope: HoloCloudAnalysisClient.StartResponse.DomainScope? = nil
+    ) async throws -> BuildOutput {
+        let data = try await buildJSON(
+            now: now,
+            historyDays: historyDays,
+            maxRows: maxRows,
+            scenario: scenario,
+            userQuestion: userQuestion,
+            goalScope: goalScope,
+            goalReview: goalReview,
+            parentReportBrief: parentReportBrief,
+            domainScope: domainScope
+        )
+        let summary = summarizeEncodedSnapshot(
+            data,
+            fallbackHistoryDays: historyDays,
+            now: now,
+            domainScope: domainScope
+        )
+        return BuildOutput(
+            data: data,
+            dataSources: summary.sources,
+            includesMemory: summary.includesMemory,
+            windowLabel: summary.windowLabel
+        )
+    }
+
+    /// 从已编码的快照 JSON 提取真实可读数据清单（纯函数，便于单测）。
+    /// 当 domainScope 指定了单域或定向多域时，仅展示对应领域的数据源，未选中的领域彻底隐藏。
+    static func summarizeEncodedSnapshot(
+        _ data: Data,
+        fallbackHistoryDays: Int = defaultHistoryDays,
+        now: Date = Date(),
+        domainScope: HoloCloudAnalysisClient.StartResponse.DomainScope? = nil
+    ) -> (sources: [HoloAgentReadDataSource], includesMemory: Bool, windowLabel: String?) {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ([], false, nil)
+        }
+        let datasets = root["datasets"] as? [String: [String: Any]] ?? [:]
+        let profileBrief = (root["profileBrief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let confirmedBrief = (root["confirmedKnowledgeBrief"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let includesMemory = !profileBrief.isEmpty || !confirmedBrief.isEmpty
+
+        let answerTask = root["answerTask"] as? [String: Any]
+        let timeRange = answerTask?["primaryTimeRange"] as? [String: Any]
+        let rawWindowLabel = (timeRange?["label"] as? String)?
+            .replacingOccurrences(of: "问句指定：", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let windowLabel: String?
+        if let rawWindowLabel, !rawWindowLabel.isEmpty {
+            windowLabel = rawWindowLabel
+        } else {
+            windowLabel = "近 \(fallbackHistoryDays) 天"
+        }
+
+        let selectedDomainSet: Set<String>? = {
+            if let domainScope, domainScope.mode != "all", !domainScope.domains.isEmpty {
+                return Set(domainScope.domains.map { $0.lowercased() })
+            }
+            if let requested = answerTask?["requestedDomains"] as? [String],
+               !requested.isEmpty, requested.count < 6 {
+                return Set(requested.map { $0.lowercased() })
+            }
+            return nil
+        }()
+
+        let catalogSpecs: [(domain: String, keys: [String], primaryKey: String, name: String, unit: String, core: Bool)] = [
+            ("finance", ["finance.transactions"], "finance.transactions", String(localized: "消费与收支"), String(localized: "笔"), true),
+            ("finance", ["finance.line_items"], "finance.line_items", String(localized: "购物商品明细"), String(localized: "条"), false),
+            ("habit", ["habit.daily"], "habit.daily", String(localized: "习惯打卡"), String(localized: "条"), true),
+            ("health", ["health.daily", "health.sleep", "health.steps"], "health.daily", String(localized: "健康与睡眠摘要"), String(localized: "天日聚合"), true),
+            ("task", ["task.daily"], "task.daily", String(localized: "任务与待办"), String(localized: "项"), false),
+            ("thought", ["thought.entries", "thought.daily"], "thought.entries", String(localized: "想法与记录"), String(localized: "条"), false),
+            ("goal", ["goal.progress.daily"], "goal.progress.daily", String(localized: "目标进度"), String(localized: "条"), false),
+            ("task", ["matter.items"], "matter.items", String(localized: "事项进展"), String(localized: "项"), false),
+        ]
+
+        let endMonthDay = Self.shortMonthDay(now)
+        var sources: [HoloAgentReadDataSource] = []
+
+        for spec in catalogSpecs {
+            if let selectedDomainSet, !selectedDomainSet.contains(spec.domain) {
+                continue
+            }
+            var totalCount = 0
+            var earliestCoveredFrom: String? = nil
+            for key in spec.keys {
+                guard let ds = datasets[key] else { continue }
+                let rows = ds["rows"] as? [[String: Any]] ?? []
+                totalCount += rows.count
+                if let cf = ds["coveredFrom"] as? String {
+                    if earliestCoveredFrom == nil || cf < earliestCoveredFrom! {
+                        earliestCoveredFrom = cf
+                    }
+                }
+            }
+            if totalCount > 0 {
+                var meta = "\(totalCount) \(spec.unit)"
+                if let coveredFrom = earliestCoveredFrom,
+                   let startMD = Self.shortMonthDay(fromISO: coveredFrom) {
+                    meta += " · \(startMD)–\(endMonthDay)"
+                }
+                sources.append(HoloAgentReadDataSource(
+                    key: spec.primaryKey,
+                    displayName: spec.name,
+                    metaText: meta,
+                    count: totalCount,
+                    isMissing: false
+                ))
+            } else if selectedDomainSet != nil ? (spec.primaryKey != "matter.items" && spec.primaryKey != "finance.line_items") : spec.core {
+                sources.append(HoloAgentReadDataSource(
+                    key: spec.primaryKey,
+                    displayName: spec.name,
+                    metaText: String(localized: "暂无记录"),
+                    count: 0,
+                    isMissing: true
+                ))
+            }
+        }
+        return (sources, includesMemory, windowLabel)
+    }
+
+    private static func shortMonthDay(_ date: Date) -> String {
+        let cal = Calendar.current
+        let m = cal.component(.month, from: date)
+        let d = cal.component(.day, from: date)
+        return String(format: "%02d/%02d", m, d)
+    }
+
+    private static func shortMonthDay(fromISO iso: String) -> String? {
+        // ISO8601 前缀形如 "2026-11-12T..."
+        let parts = iso.prefix(10).split(separator: "-")
+        guard parts.count == 3 else { return nil }
+        return "\(parts[1])/\(parts[2])"
     }
 
     // MARK: - 目标回顾（§3.3 / §6.4）

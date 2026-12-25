@@ -67,9 +67,33 @@ struct HoloAIUserSettingsView: View {
             memoryDestination: { AnyView(PersonalMemorySettingsView(onOpenMemoryGallery: onOpenMemoryGallery)) },
             thoughtOrganizationSheet: { AnyView(ThoughtOrganizationSettingsView()) },
             thoughtAIScopeSheet: { AnyView(ThoughtAIScopeSettingsView()) },
+            categoryLearnedMappingSheet: { AnyView(HoloAICategoryMappingSheet()) },
+            receiptBookingSettingsSheet: { AnyView(ReceiptBookingSettingsView()) },
+            loadExcludedTagCount: { ThoughtRepository().countExcludedTags() },
             isPushed: isPushed,
             showsBackButton: showsBackButton
         )
+    }
+}
+
+private struct HoloAICategoryMappingSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            CategoryLearnedMappingView()
+                .toolbar {
+                    ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
+                        Button(String(localized: "关闭")) {
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("settings.holoai.categoryMapping.close")
+                    }
+                }
+        }
+        #if os(macOS)
+        .holoMacSheetContainer(minWidth: 520, idealWidth: 620, minHeight: 480, idealHeight: 580)
+        #endif
     }
 }
 
@@ -81,7 +105,7 @@ struct HoloAIUserSettingsContent: View {
     let discoveryService: any DiscoveryService
     let onOpenMemoryGallery: () -> Void
 
-    private enum Destination: String, Hashable {
+    private enum HoloAIUserSettingsRoute: String, Hashable {
         case discovery
         case memory
         case replay
@@ -121,7 +145,7 @@ struct HoloAIUserSettingsContent: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .navigationDestination(for: Destination.self) { destination in
+        .navigationDestination(for: HoloAIUserSettingsRoute.self) { destination in
             switch destination {
             case .discovery:
                 DiscoverySettingsView(state: discoveryState, service: discoveryService)
@@ -204,7 +228,7 @@ struct HoloAIUserSettingsContent: View {
 
     private var mainGroup: some View {
         HoloSettingsSection {
-            NavigationLink(value: Destination.discovery) {
+            NavigationLink(value: HoloAIUserSettingsRoute.discovery) {
                 HoloSettingsRow(
                     icon: "smallcircle.filled.circle",
                     title: "一个发现",
@@ -237,7 +261,7 @@ struct HoloAIUserSettingsContent: View {
 
             HoloSettingsDivider()
 
-            NavigationLink(value: Destination.memory) {
+            NavigationLink(value: HoloAIUserSettingsRoute.memory) {
                 HoloSettingsRow(
                     icon: "brain",
                     iconColor: .holoPurple,
@@ -272,7 +296,7 @@ struct HoloAIUserSettingsContent: View {
 
                 HoloSettingsDivider()
 
-                NavigationLink(value: Destination.replay) {
+                NavigationLink(value: HoloAIUserSettingsRoute.replay) {
                     HoloSettingsRow(
                         icon: "calendar.day.timeline.left",
                         iconColor: .holoSuccess,

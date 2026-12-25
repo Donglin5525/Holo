@@ -2,8 +2,9 @@
 //  TaskDetailAttachmentSection.swift
 //  Holo
 //
-//  任务详情附件区（附件网格 / 添加来源选择 / 相机权限）——
-//  2026-10-24 随真机主线程栈溢出排险从 TaskDetailView 拆出（纯搬移，界面/行为零变化）。
+//  任务详情附件区（纸感无卡重构）：
+//  - 空态彻底去掉占半屏的大正方形虚线框，收敛为 44pt 极简一行（「附件」|「添加附件」）。
+//  - 有附件时横向展示 68×68 紧凑缩略图 + 右端轻虚线「+」按钮。
 //
 
 import SwiftUI
@@ -31,33 +32,59 @@ struct TaskDetailAttachmentSection: View {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "TaskDetailView")
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("附件")
-                    .font(.holoLabel)
-                    .foregroundColor(.holoTextSecondary)
+    private var totalCount: Int {
+        let _ = attachmentsRevision
+        return existingTask != nil ? (existingTask?.sortedAttachments.count ?? 0) : pendingImages.count
+    }
 
-                let count = existingTask != nil ? (existingTask?.sortedAttachments.count ?? 0) : pendingImages.count
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.holoTextSecondary)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if totalCount == 0 {
+                Button(action: triggerAdd) {
+                    HStack {
+                        Text(String(localized: "附件"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer()
+                        Text(String(localized: "添加附件"))
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(Color.holoToolText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else {
+                HStack(spacing: 6) {
+                    Text(String(localized: "附件"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("\(totalCount)")
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                    Spacer()
+                }
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+                if let task = existingTask {
+                    existingStrip(task)
+                        .padding(.bottom, 12)
+                } else {
+                    pendingStrip
+                        .padding(.bottom, 12)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
 
-            if let task = existingTask {
-                existingTaskAttachmentGrid(task)
-                    .padding(12)
-            } else {
-                newTaskAttachmentGrid
-                    .padding(12)
-            }
+            HoloHairlineDivider()
         }
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
         .holoBottomActionSheet(
             isPresented: $showAttachmentSourceChoice,
             title: String(localized: "添加附件"),
@@ -69,7 +96,6 @@ struct TaskDetailAttachmentSection: View {
                 },
                 HoloBottomAction(String(localized: "从相册选择")) {
                     Task { @MainActor in
-                        // 相册读取权限前置申请：iCloud 原图自动下载的前提；被拒不阻断选图
                         await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
                         showAttachmentPhotoPicker = true
                     }
@@ -95,122 +121,113 @@ struct TaskDetailAttachmentSection: View {
     }
 
     @ViewBuilder
-    private func existingTaskAttachmentGrid(_ task: TodoTask) -> some View {
+    private func existingStrip(_ task: TodoTask) -> some View {
         let _ = attachmentsRevision
         let attachments = task.sortedAttachments
-        let attachmentItems = attachments.map {
-            TaskAttachmentGridItem(id: $0.id, objectID: $0.objectID, thumbnailFileName: $0.thumbnailFileName, thumbnailData: $0.thumbnailData)
-        }
 
-        TaskAttachmentGrid(
-            attachments: attachmentItems,
-            taskId: task.id,
-            maxCount: 9,
-            onAdd: {
-                #if os(macOS)
-                showAttachmentPhotoPicker = true
-                #else
-                showAttachmentSourceChoice = true
-                #endif
-            },
-            onDelete: { attachmentID in
-                do {
-                    try repository.deleteAttachment(with: attachmentID)
-                    attachmentsRevision += 1
-                } catch {
-                    Self.logger.error("删除附件失败：\(error.localizedDescription)")
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(attachments.enumerated()), id: \.element.id) { index, attachment in
+                    ZStack(alignment: .topTrailing) {
+                        AttachmentThumbnailView(
+                            fileName: attachment.thumbnailFileName,
+                            taskId: task.id,
+                            thumbnailData: attachment.thumbnailData
+                        )
+                        .frame(width: 68, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .onTapGesture {
+                            galleryStartIndex = index
+                            showAttachmentGallery = true
+                        }
+
+                        Button {
+                            do {
+                                try repository.deleteAttachment(with: attachment.objectID)
+                                attachmentsRevision += 1
+                            } catch {
+                                Self.logger.error("删除附件失败：\(error.localizedDescription)")
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.black.opacity(0.65)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(3)
+                    }
                 }
-            },
-            onTap: { index in
-                galleryStartIndex = index
-                showAttachmentGallery = true
+
+                if attachments.count < 9 {
+                    addMiniSquare
+                }
             }
-        )
+        }
     }
 
-    private var newTaskAttachmentGrid: some View {
-        VStack(spacing: 8) {
-            if !pendingImages.isEmpty {
-                LazyVGrid(columns: [
-                    GridItem(.flexible(), spacing: 8),
-                    GridItem(.flexible(), spacing: 8),
-                    GridItem(.flexible(), spacing: 8)
-                ], spacing: 8) {
-                    ForEach(Array(pendingImages.enumerated()), id: \.offset) { index, image in
+    private var pendingStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(pendingImages.enumerated()), id: \.offset) { index, image in
+                    ZStack(alignment: .topTrailing) {
                         #if canImport(UIKit)
                         Image(uiImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .frame(maxWidth: .infinity)
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm))
-                            .overlay(alignment: .topTrailing) {
-                                Button {
-                                    pendingImages.remove(at: index)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundColor(.white)
-                                        .shadow(color: .black.opacity(0.3), radius: 2)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(4)
-                            }
+                            .frame(width: 68, height: 68)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         #else
                         Image(nsImage: image)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
-                            .frame(maxWidth: .infinity)
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm))
-                            .overlay(alignment: .topTrailing) {
-                                Button {
-                                    pendingImages.remove(at: index)
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 20))
-                                        .foregroundColor(.white)
-                                        .shadow(color: .black.opacity(0.3), radius: 2)
-                                }
-                                .buttonStyle(.plain)
-                                .padding(4)
-                            }
+                            .frame(width: 68, height: 68)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         #endif
-                    }
 
-                    if pendingImages.count < 9 {
-                        addAttachmentButton
+                        Button {
+                            pendingImages.remove(at: index)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.black.opacity(0.65)))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(3)
                     }
                 }
-            } else {
-                addAttachmentButton
+
+                if pendingImages.count < 9 {
+                    addMiniSquare
+                }
             }
         }
     }
 
-    private var addAttachmentButton: some View {
-        Button {
-            #if os(macOS)
-            showAttachmentPhotoPicker = true
-            #else
-            showAttachmentSourceChoice = true
-            #endif
-        } label: {
-            HStack {
-                Image(systemName: "paperclip")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.holoTextSecondary)
-
-                Text("添加附件")
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextPlaceholder)
-
-                Spacer()
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+    private var addMiniSquare: some View {
+        Button(action: triggerAdd) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                .foregroundStyle(Color.holoToolBorder)
+                .frame(width: 68, height: 68)
+                .overlay(
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                )
         }
         .buttonStyle(.plain)
+    }
+
+    private func triggerAdd() {
+        #if os(macOS)
+        showAttachmentPhotoPicker = true
+        #else
+        showAttachmentSourceChoice = true
+        #endif
     }
 
     private func requestCameraAccess() {

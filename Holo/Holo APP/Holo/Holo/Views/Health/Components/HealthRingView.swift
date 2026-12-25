@@ -52,28 +52,22 @@ struct TripleHealthRingView: View {
             ring(for: snapshot.sleep, size: 108, lineWidth: 12, sweepDelay: 0.08)
             ring(for: snapshot.standOrActivity, size: 68, lineWidth: 12, sweepDelay: 0.16)
 
-            VStack(spacing: 1) {
-                Text(snapshot.bodyScoreText)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundColor(.holoToolText)
-                    .contentTransition(.numericText())
-                    .animation(HoloAnimation.smooth, value: snapshot.bodyScore)
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-
-                Text("身体分")
-                    .font(.holoTinyLabel)
-                    .foregroundColor(.holoToolTextSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            .frame(width: 48)
+            Text(snapshot.goalCompletionDisplayText)
+                .font(.system(size: 19, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundColor(.holoToolText)
+                .contentTransition(.numericText())
+                .animation(HoloAnimation.smooth, value: snapshot.bodyScore)
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .frame(width: 50)
         }
         // 布局框 = 最外环中心线直径 148 + 线宽 12
         .frame(width: 160, height: 160)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("身体分"))
-        .accessibilityValue(Text(snapshot.bodyScoreText))
+        .accessibilityLabel(Text("目标达成度"))
+        .accessibilityValue(Text(snapshot.goalCompletionAccessibilityValue))
+        .accessibilityIdentifier("health.goalCompletionRing")
     }
 
     private func ring(for metric: HealthMetricSnapshot, size: CGFloat, lineWidth: CGFloat, sweepDelay: Double) -> some View {

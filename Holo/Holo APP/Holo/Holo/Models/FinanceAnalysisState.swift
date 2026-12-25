@@ -64,6 +64,21 @@ class FinanceAnalysisState: ObservableObject {
     /// 下钻选中的一级分类（用于类别 Tab 下钻）
     @Published var selectedTopCategory: Category?
 
+    /// 一期 M3：分类统计是否按购物小账拆类（默认开；仅当本期存在小账时露出切换）
+    @Published var useLineItemCategorySplit: Bool = {
+        if UserDefaults.standard.object(forKey: "finance.analysis.useLineItemSplit") == nil {
+            return true
+        }
+        return UserDefaults.standard.bool(forKey: "finance.analysis.useLineItemSplit")
+    }() {
+        didSet {
+            UserDefaults.standard.set(useLineItemCategorySplit, forKey: "finance.analysis.useLineItemSplit")
+        }
+    }
+
+    /// 一期 M3：当前周期内是否存在挂购物小账的支出记录
+    @Published var hasLineItemTransactionsInPeriod: Bool = false
+
     /// 下钻后的二级分类聚合
     @Published var drillDownAggregations: [CategoryAggregation] = []
 
@@ -93,18 +108,37 @@ class FinanceAnalysisState: ObservableObject {
     /// 本期各账户收支聚合（账户页签列表；支出口径含退款负冲）
     @Published private(set) var accountAggregations: [AccountAggregation] = []
 
-    /// 本期各项目支出聚合（项目页签列表）
+    /// 本期各项目支出聚合（项目页签列表，受全局筛选约束）
     @Published private(set) var financeProjectAggregations: [FinanceProjectAggregation] = []
 
-    // MARK: - 类别页签项目筛选（2026-10-04 东林需求：项目×分类交叉查看）
+    /// 本期全量各项目支出聚合（不受项目筛选影响，供全局筛选面板展示各项目本期花费）
+    @Published private(set) var allPeriodProjectAggregations: [FinanceProjectAggregation] = []
 
-    /// 类别页签的项目筛选（nil = 全部项目）。只驱动本页签的独立取数，
-    /// 不污染共享的 expense/incomeCategoryAggregations（总览页签也在用）
-    @Published var categoryProjectFilter: FinanceProject?
+    // MARK: - 统计页推入页
 
-    /// 类别页签筛选态聚合（categoryProjectFilter 非 nil 时有效；nil 时视图直接读共享聚合）
-    @Published private(set) var categoryTabExpenseAggregations: [CategoryAggregation] = []
-    @Published private(set) var categoryTabIncomeAggregations: [CategoryAggregation] = []
+    /// 「标签」页签点行推入的明细（某个对象 / 标签，或「没有标」的那批账）。
+    @Published var pushedTagDetail: FinanceTagDetailTarget?
+
+    /// 分类明细 / 分类下钻这两个推入页是否在场。它们的状态类型属于界面层，放不进状态层
+    ///（非界面层不得依赖功能界面），由 FinanceAnalysisView 在推入 / 收起时同步过来
+    @Published var hasCategoryPushedPage = false
+
+    /// 是否有推入页在场。财务模块根视图的模块级右滑手势据此整层让位——推入页自带右滑返回，
+    /// 外层不让的话左缘触摸会被它截留，右滑越过推入页直接关掉整个财务模块（见 FinanceView）
+    var hasPushedPage: Bool {
+        hasCategoryPushedPage || pushedTagDetail != nil
+    }
+
+    // MARK: - 统计页全局筛选（2026-12-16 东林拍板：升级为全页可扩展全局筛选，联动全部页签）
+
+    /// 全局筛选条件（在统计页内切页签、滑月份保持生效；离开统计页或重启自动回到默认全部）
+    @Published var globalFilter: FinanceAnalysisFilter = .empty
+
+    /// 按当前全局筛选过滤后的项目列表（供项目页签渲染）
+    var filteredFinanceProjects: [FinanceProject] {
+        guard !globalFilter.projectFilter.isEmpty else { return availableFinanceProjects }
+        return availableFinanceProjects.filter { globalFilter.projectFilter.matches(projectId: $0.id) }
+    }
 
     // MARK: - 私有属性
 
@@ -273,10 +307,12 @@ class FinanceAnalysisState: ObservableObject {
 
     private func loadData(generation: Int, start: Date, end: Date) async {
         do {
-            // 加载交易数据（全局口径，明细语义；项目/账户页签子视图另走 loadScopeInsight 局部取数）
-            let txns = try await repository.getTransactions(from: start, to: end)
+            let scope = globalFilter.statisticsScope
 
-            // 年档同比：拉上一个同口径年（本地库查询，两次串行取数毫秒级）
+            // 加载交易数据（按全局筛选口径；项目/账户页签子视图另走 loadScopeInsight 局部取数）
+            let txns = try await repository.getTransactions(from: start, to: end, scope: scope)
+
+            // 年档同比：拉上一个同口径年（同全局筛选口径）
             var previousSummary = PeriodSummary.empty()
             var comparisonPoints: [YearComparisonPoint] = []
             if isYearView {
@@ -287,7 +323,11 @@ class FinanceAnalysisState: ObservableObject {
                     basis: yearBasis,
                     startDay: FinancePeriodSettings.shared.billingCycleStartDay
                 )
-                if let prevTxns = try? await repository.getTransactions(from: previousRange.start, to: previousRange.end) {
+                if let prevTxns = try? await repository.getTransactions(
+                    from: previousRange.start,
+                    to: previousRange.end,
+                    scope: scope
+                ) {
                     previousSummary = computePeriodSummary(from: prevTxns, range: previousRange)
                     comparisonPoints = buildYearComparisonPoints(
                         currentTxns: txns,
@@ -310,27 +350,37 @@ class FinanceAnalysisState: ObservableObject {
                 initialBalance: balanceAtStart
             )
 
-            // 计算分类聚合
+            // 计算分类聚合（同全局筛选口径；一期 M3：支出侧支持按购物小账拆类）
+            let hasLineItems = await repository.hasLineItemTransactions(from: start, to: end, scope: scope)
             let expenseAggregations = try await repository.getTopLevelCategoryAggregations(
-                from: start, to: end, type: .expense
+                from: start, to: end, type: .expense, scope: scope, useLineItems: useLineItemCategorySplit
             )
             let incomeAggregations = try await repository.getTopLevelCategoryAggregations(
-                from: start, to: end, type: .income
+                from: start, to: end, type: .income, scope: scope, useLineItems: false
             )
 
-            // 项目/账户页签列表数据（本期聚合，列表随时间档变化）
+            // 项目/账户页签列表数据（受全局筛选约束）
             let accountRankings = try await repository.getAccountAggregations(
-                from: start, to: end
+                from: start, to: end, scope: scope
             )
             let projectRankings = try await repository.getFinanceProjectAggregations(
-                from: start, to: end
+                from: start, to: end, scope: scope
             )
+            // 筛选面板始终需要展示本期全部项目及其真实支出（避免排除后看不到原项目金额）
+            let unfilteredProjectRankings: [FinanceProjectAggregation]
+            if scope.isUnfiltered {
+                unfilteredProjectRankings = projectRankings
+            } else {
+                unfilteredProjectRankings = try await repository.getFinanceProjectAggregations(
+                    from: start, to: end, scope: .all
+                )
+            }
 
-            // 页签列表：账户活在前归档在后；项目本期有支出的按支出降序在前
+            // 页签列表：账户活在前归档在后；项目按全量本期支出降序在前（保证筛选面板顺序稳定）
             let accounts = repository.getAccounts(includeArchived: true)
             let allProjects = FinanceProjectRepository.shared.allProjects()
-            let rankedProjectIds = Set(projectRankings.map { $0.project.id })
-            let sortedProjects = projectRankings.map { $0.project }
+            let rankedProjectIds = Set(unfilteredProjectRankings.map { $0.project.id })
+            let sortedProjects = unfilteredProjectRankings.map { $0.project }
                 + allProjects.filter { !rankedProjectIds.contains($0.id) }
 
             // 计算周期汇总（年档带已过周期数，供月均口径）
@@ -344,9 +394,11 @@ class FinanceAnalysisState: ObservableObject {
             yearComparisonPoints = comparisonPoints
             expenseCategoryAggregations = expenseAggregations
             incomeCategoryAggregations = incomeAggregations
+            hasLineItemTransactionsInPeriod = hasLineItems
             periodSummary = summary
             accountAggregations = accountRankings
             financeProjectAggregations = projectRankings
+            allPeriodProjectAggregations = unfilteredProjectRankings
             cashflowItems = FinanceAnalysisState.cashflowItems(
                 points: points,
                 expenseAggregations: expenseAggregations,
@@ -357,11 +409,6 @@ class FinanceAnalysisState: ObservableObject {
             // 清除下钻状态
             selectedTopCategory = nil
             drillDownAggregations = []
-
-            // 类别页签项目筛选随时间档联动重算（独立聚合，不影响共享数据）
-            if categoryProjectFilter != nil {
-                await loadCategoryTabAggregations(start: start, end: end)
-            }
 
         } catch {
             if loadGate.accepts(generation) {
@@ -418,43 +465,58 @@ class FinanceAnalysisState: ObservableObject {
         setCustomDateRange(start: span.start, end: span.end)
     }
 
-    // MARK: - 类别页签项目筛选
+    // MARK: - 全局筛选操作
 
-    /// 类别页签切换项目筛选：清下钻（二级数据是旧口径）并重取本页签聚合
-    func setCategoryProjectFilter(_ project: FinanceProject?) {
-        guard categoryProjectFilter?.id != project?.id else { return }
-        categoryProjectFilter = project
+    /// 应用新的全局筛选条件，清除下钻与图表选中点并重新加载全页数据
+    func applyGlobalFilter(_ filter: FinanceAnalysisFilter) {
+        guard globalFilter != filter else { return }
+        globalFilter = filter
         selectedTopCategory = nil
         drillDownAggregations = []
-        if project != nil {
-            let (start, end) = currentDateRange
-            Task {
-                await loadCategoryTabAggregations(start: start, end: end)
-            }
-        } else {
-            categoryTabExpenseAggregations = []
-            categoryTabIncomeAggregations = []
-        }
+        selectedChartDate = nil
+        scheduleLoad()
     }
 
-    /// 类别页签筛选态聚合取数（fetch 后再校验筛选未变，防旧请求覆盖新选择）
-    private func loadCategoryTabAggregations(start: Date, end: Date) async {
-        guard let project = categoryProjectFilter else { return }
-        let scope = StatisticsScope(accountId: nil, financeProjectId: project.id)
-        let expense = (try? await repository.getTopLevelCategoryAggregations(
-            from: start, to: end, type: .expense, scope: scope
-        )) ?? []
-        let income = (try? await repository.getTopLevelCategoryAggregations(
-            from: start, to: end, type: .income, scope: scope
-        )) ?? []
-        guard categoryProjectFilter?.id == project.id else { return }
-        categoryTabExpenseAggregations = expense
-        categoryTabIncomeAggregations = income
+    /// 清除项目维度筛选
+    func clearProjectFilter() {
+        var next = globalFilter
+        next.projectFilter.projectIds = []
+        applyGlobalFilter(next)
     }
 
-    /// 类别页签下钻/弹窗取数应带的项目范围
-    private var categoryScope: StatisticsScope {
-        categoryProjectFilter.map { StatisticsScope(accountId: nil, financeProjectId: $0.id) } ?? .all
+    /// 清除对象维度筛选
+    func clearObjectFilter() {
+        var next = globalFilter
+        next.objectFilter.names = []
+        applyGlobalFilter(next)
+    }
+
+    /// 清除标签维度筛选
+    func clearTagFilter() {
+        var next = globalFilter
+        next.tagFilter.names = []
+        applyGlobalFilter(next)
+    }
+
+    /// 把全局对象 / 标签条件并入任意维度 scope（项目、账户页签子视图用：
+    /// 保留调用方自己的账户 / 项目限定，只叠加对象 / 标签条件）
+    func applyingGlobalTagFilters(to scope: StatisticsScope) -> StatisticsScope {
+        StatisticsScope(
+            accountId: scope.accountId,
+            projectFilter: scope.projectFilter,
+            objectFilter: globalFilter.objectFilter,
+            tagFilter: globalFilter.tagFilter
+        )
+    }
+
+    /// 清空全部全局筛选条件
+    func clearGlobalFilter() {
+        applyGlobalFilter(.empty)
+    }
+
+    /// 类别页签下钻/弹窗取数应带的筛选范围（跟随全局筛选）
+    var categoryScope: StatisticsScope {
+        globalFilter.statisticsScope
     }
 
     // MARK: - 现金流瀑布（收支卡「现金流」档）
@@ -575,7 +637,8 @@ class FinanceAnalysisState: ObservableObject {
                     parentId: category.id,
                     from: start,
                     to: end,
-                    scope: scope
+                    scope: scope,
+                    useLineItems: useLineItemCategorySplit
                 )
             } catch {
                     logger.error("下钻加载失败: \(error)")
@@ -597,7 +660,8 @@ class FinanceAnalysisState: ObservableObject {
             parentId: category.id,
             from: start,
             to: end,
-            scope: categoryScope
+            scope: categoryScope,
+            useLineItems: useLineItemCategorySplit
         )) ?? []
     }
 
@@ -614,15 +678,9 @@ class FinanceAnalysisState: ObservableObject {
         selectedChartDate = nil
     }
 
-    /// 判断交易是否命中当前分类筛选
+    /// 判断交易是否命中当前分类筛选（退款笔按负支出归入原消费分类，排除对账调整）
     func transaction(_ transaction: Transaction, matchesDetailCategory category: Category) -> Bool {
-        guard transaction.transactionType == category.transactionType else { return false }
-        guard let transactionCategory = transaction.category else { return false }
-
-        if category.isTopLevel {
-            return transactionCategory.id == category.id || transactionCategory.parentId == category.id
-        }
-        return transactionCategory.id == category.id
+        transaction.matchesStatisticsCategory(category)
     }
 
     // MARK: - 私有方法

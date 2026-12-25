@@ -196,6 +196,10 @@ struct TransactionRowView: View {
     var ledgerStyle: Bool = false
     /// 父列表已批量预取退款总额时直接传入（nil = 行内自行按需查询；.some(amount) = 已预取，跳过逐行 .task 查库）
     var preloadedRefundTotal: Decimal?? = nil
+    /// 父列表已批量预取转账记录时直接传入（nil = 行内按需查库；.some(record) = 已预取，消除 body 重复查库）
+    var preloadedTransferRecord: FinanceRepository.TransferRecord?? = nil
+    /// 一期 M3：父列表预取的购物小账件数（nil / 0 时不显示任何标识，零高度变动）
+    var preloadedLineItemCount: Int? = nil
     /// 定位高亮（2026-12-02）：搜索「跳当日」/长按退款「查看原消费」的落点行。
     /// 左侧朱砂竖标 + 暖色浅底，与双栏选中态（主色浅底）互斥——选中是用户主动点，定位是系统引导
     var isLocateHighlighted: Bool = false
@@ -221,6 +225,62 @@ struct TransactionRowView: View {
         return account.name
     }
 
+    /// 账本行统一轻标注信号（方向二：无框字标；退款/分期/明细/财务项目同源收口，最多 2 枚 + +N）
+    private var rowSignals: [HoloStatusSignal] {
+        guard !transaction.isTransfer else { return [] }
+        var list: [HoloStatusSignal] = []
+
+        if let label = transaction.installmentLabel, !label.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "installment",
+                    priority: .p1Active,
+                    tone: .info,
+                    text: label
+                )
+            )
+        }
+
+        if let refundBadgeText, !refundBadgeText.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "refund",
+                    priority: .p1Active,
+                    tone: .success,
+                    iconName: "arrow.uturn.backward",
+                    text: refundBadgeText
+                )
+            )
+        }
+
+        if !isCompact && !showsDate, let itemCount = preloadedLineItemCount, itemCount > 0 {
+            list.append(
+                HoloStatusSignal(
+                    id: "lineItems",
+                    priority: .p1Active,
+                    tone: .info,
+                    iconName: "list.bullet",
+                    text: String(localized: "\(itemCount)件明细")
+                )
+            )
+        }
+
+        if !isCompact && !showsDate, let tag = FinanceProjectTagCache.lookup(transaction.financeProjectId) {
+            list.append(
+                HoloStatusSignal(
+                    id: "financeProject",
+                    priority: .p1Active,
+                    tone: .neutral,
+                    iconName: "folder",
+                    text: tag.name,
+                    maxWidth: 88
+                )
+            )
+        }
+
+        return list
+    }
+
     /// 标题下方的退款族徽章：退款笔「退款」/ 原交易「已退 ¥X」。
     /// 独立成行不与标题挤同一行（徽章带金额太长会把科目名挤成省略号）
     private var refundBadgeText: String? {
@@ -233,15 +293,18 @@ struct TransactionRowView: View {
         return nil
     }
 
-    /// 转账行聚合信息（仅当 transaction.isTransfer 时懒解析）
-    private var transferRecord: FinanceRepository.TransferRecord? {
+    /// 转账行聚合信息（优先用父列表批量预取结果，回退时才按需查库）
+    private var resolvedTransferRecord: FinanceRepository.TransferRecord? {
+        if let preloaded = preloadedTransferRecord {
+            return preloaded
+        }
         guard let gid = transaction.transferGroupId, !transaction.isInvalidated else { return nil }
         return FinanceRepository.shared.fetchTransferRecord(groupId: gid)
     }
 
     /// 转账行主标题：总账本显示「A → B」，单账户详情页显示「转出至 B」/「自 A 转入」
-    private var transferTitleText: String {
-        guard let record = transferRecord else {
+    private func transferTitleText(record: FinanceRepository.TransferRecord?) -> String {
+        guard let record else {
             return String(localized: "账户间转账")
         }
         let fromName = record.fromAccount?.name ?? String(localized: "转出账户")
@@ -256,12 +319,12 @@ struct TransactionRowView: View {
     }
 
     /// 转账行副标题：备注 + 含手续费提示 / 不计收支
-    private var transferSubtitleText: String {
+    private func transferSubtitleText(record: FinanceRepository.TransferRecord?) -> String {
         var parts: [String] = []
         if let note = transaction.note, !note.isEmpty {
             parts.append(note)
         }
-        if let record = transferRecord, record.fee > 0 {
+        if let record, record.fee > 0 {
             let feeStr = NumberFormatter.currency.string(from: NSDecimalNumber(decimal: record.fee)) ?? ""
             parts.append(String(localized: "含手续费 \(feeStr)"))
         } else if parts.isEmpty {
@@ -316,6 +379,7 @@ struct TransactionRowView: View {
     }
 
     var body: some View {
+        let transferRec = transaction.isTransfer ? resolvedTransferRecord : nil
         Button(action: onTap) {
             // 列表行风格：左侧分类信息，右侧金额严格对齐
             HStack(alignment: .top, spacing: isCompact ? 10 : HoloSpacing.md) {
@@ -325,7 +389,7 @@ struct TransactionRowView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     // 主标题 + 分期/转账标签
                     HStack(spacing: 4) {
-                        titleText
+                        titleText(transferRecord: transferRec)
                             .foregroundColor(.holoToolText)
                             .lineLimit(1)
                             .layoutPriority(1)
@@ -342,35 +406,16 @@ struct TransactionRowView: View {
                                 )
                                 .fixedSize()
                         }
-
-                        // 分期期数胶囊，如 "3/12期"
-                        if let label = transaction.installmentLabel {
-                            CardBadge(text: label, color: .holoPrimary)
-                                .fixedSize()
-                        }
                     }
 
                     // 分类路径（父级 > 分类）：转账行展示简洁转账副标题，不走普通分类路径
                     if transaction.isTransfer {
-                        Text(transferSubtitleText)
+                        Text(transferSubtitleText(record: transferRec))
                             .font(subtitleFont)
                             .foregroundColor(.holoToolTextSecondary)
                             .lineLimit(1)
                     } else if !isCompact || hasRemark {
                         TransactionCategoryPathView(presentation: categoryPresentation)
-                    }
-
-                    // 退款标记排在分类之后，保持分类路径的固定位置。
-                    if let refundBadgeText {
-                        Text(refundBadgeText)
-                            .font(.holoTinyLabel)
-                            .foregroundColor(.holoSuccessDark)
-                            .lineLimit(1)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2.5)
-                            .background(Color.holoSuccessDark.opacity(0.12))
-                            .clipShape(Capsule())
-                            .fixedSize(horizontal: true, vertical: false)
                     }
 
                     if isCompact {
@@ -385,22 +430,18 @@ struct TransactionRowView: View {
                             .font(.holoLabel)
                             .foregroundColor(.holoToolTextSecondary)
                             .lineLimit(1)
-                    } else {
+                    } else if hasRemark, let remark = transaction.remark {
                         // 副标题：有备注显示备注，无备注不显示副标题
-                        if hasRemark, let remark = transaction.remark {
-                            Text(remark)
-                                .font(subtitleFont)
-                                .foregroundColor(.holoToolTextSecondary)
-                                .lineLimit(1)
-                        }
+                        Text(remark)
+                            .font(subtitleFont)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .lineLimit(1)
+                    }
 
-                        // 挂靠的财务项目（如东京旅行）
-                        if let tag = FinanceProjectTagCache.lookup(transaction.financeProjectId) {
-                            Text("\(tag.icon) \(tag.name)")
-                                .font(subtitleFont)
-                                .foregroundColor(.holoToolTextSecondary.opacity(0.7))
-                                .lineLimit(1)
-                        }
+                    // 统一功能生效状态轻标注轨（方向二：与 HoloAI 对话回执同源，最多 2 枚 + +N）
+                    if !transaction.isTransfer && !rowSignals.isEmpty {
+                        HoloStatusSignalStrip(signals: rowSignals)
+                            .padding(.top, 1)
                     }
                 }
 
@@ -476,8 +517,8 @@ struct TransactionRowView: View {
     }
 
     @ViewBuilder
-    private var titleText: some View {
-        let displayTitle = transaction.isTransfer ? transferTitleText : categoryPresentation.title
+    private func titleText(transferRecord: FinanceRepository.TransferRecord?) -> some View {
+        let displayTitle = transaction.isTransfer ? transferTitleText(record: transferRecord) : categoryPresentation.title
         if ledgerStyle {
             Text(displayTitle)
                 .font(.system(size: 15, weight: .medium))

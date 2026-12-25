@@ -26,6 +26,9 @@ struct HealthView: View {
     /// 统一关闭入口：优先 holoDismiss，否则 dismiss。
     private var close: () -> Void { holoDismiss ?? { dismiss() } }
     @ObservedObject private var repository = HealthRepository.shared
+    /// 直达入口（今日看板睡眠行）：打开后切到该结束日并进入睡眠详情；消费后由调用方清空，下次打开回今天
+    var initialSleepEndDay: Date? = nil
+    var onInitialSleepConsumed: (() -> Void)? = nil
     @State private var selectedMetric: HealthMetricType?
     @State private var showBodyLoad = false
     @State private var weeklySleepData: [DailyHealthData] = []
@@ -52,6 +55,7 @@ struct HealthView: View {
     /// 近期作息回顾（周期区，锚定今天不随切日变化）
     @State private var routineReview: HealthRoutineReview?
     @State private var showRoutineDetail = false
+    @State private var showHealthSettingsGuide = false
     /// 日期数据加载代数（R10，2026-10-04 体检）：快速切天时旧请求不得覆盖新日期
     @State private var dateLoadGeneration = 0
 
@@ -64,10 +68,10 @@ struct HealthView: View {
 
     private var snapshot: HealthDashboardSnapshot {
         let stepsAvail: HealthMetricAvailability = dayData.steps > 0 ? .available : .noData
-        // 睡眠走按晚口径：主睡眠缺失时如实缺数（「暂无可用睡眠记录」），
-        // 不回退自然日合计，保证首页与详情、「今日」同一晚数字一致（方案第三步）
-        let nightHours = nightRecord?.mainSession?.asleepHours
-        let sleepAvail: HealthMetricAvailability = nightHours != nil ? .available : .noData
+        // 睡眠走按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡/额外睡眠），
+        // 无可用记录时如实缺数，保证首页与详情页顶部总睡眠及近 7 天趋势一致
+        let totalSleepHours = nightRecord?.totalAsleepHours
+        let sleepAvail: HealthMetricAvailability = totalSleepHours != nil ? .available : .noData
         let workoutAvail: HealthMetricAvailability = dayData.workoutMinutes > 0 ? .available : .noData
         let standAvail: HealthMetricAvailability
         if dayData.standHours > 0 {
@@ -80,7 +84,7 @@ struct HealthView: View {
 
         return HealthDashboardSnapshot(
             steps: HealthMetricSnapshot(type: .steps, value: dayData.steps, availability: stepsAvail),
-            sleep: HealthMetricSnapshot(type: .sleep, value: nightHours ?? 0, availability: sleepAvail),
+            sleep: HealthMetricSnapshot(type: .sleep, value: totalSleepHours ?? 0, availability: sleepAvail),
             workout: HealthMetricSnapshot(type: .workout, value: dayData.workoutMinutes, availability: workoutAvail),
             standOrActivity: HealthDashboardSnapshot.standOrActivitySnapshot(
                 standHours: dayData.standHours,
@@ -143,10 +147,15 @@ struct HealthView: View {
             }
         }
         .task {
+            if let endDay = initialSleepEndDay {
+                selectedDate = endDay
+                selectedMetric = .sleep
+                onInitialSleepConsumed?()
+            }
             await refreshAll()
         }
         .onChange(of: motionScenePhase) { _, phase in
-            if phase == .active && (shouldShowUnavailableView || shouldShowPermissionView) {
+            if phase == .active && (shouldShowUnavailableView || shouldShowPermissionView || showsTodayReauthorizePrompt) {
                 Task { await refreshAll() }
             }
         }
@@ -156,6 +165,12 @@ struct HealthView: View {
         .sheet(isPresented: $showRoutineDetail) {
             HealthRoutineReviewDetailSheet(review: routineReview)
         }
+        .alert("请在苹果「健康」中开启权限", isPresented: $showHealthSettingsGuide) {
+            Button("打开系统设置") { openSystemSettings() }
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("系统已记录过 Holo 的授权请求，无法重复弹窗。请打开「健康」App →「共享」→「App」→「Holo」（或前往「设置 → App → 健康 → 数据访问与设备」），确认读取开关已开启。")
+        }
     }
 
     private var shouldShowPermissionView: Bool {
@@ -164,6 +179,24 @@ struct HealthView: View {
 
     private var shouldShowUnavailableView: Bool {
         repository.dataSourceState == .denied || repository.dataSourceState == .unavailable
+    }
+
+    private var showsTodayReauthorizePrompt: Bool {
+        Calendar.current.isDateInToday(selectedDate)
+            && snapshot.metrics.allSatisfy { $0.availability != .available }
+            && !isRefreshing
+    }
+
+    private func openSystemSettings() {
+        #if canImport(UIKit)
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+        #else
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
+            NSWorkspace.shared.open(url)
+        }
+        #endif
     }
 
     private var healthContent: some View {
@@ -331,9 +364,10 @@ struct HealthView: View {
     }
 
     private var healthFootnote: some View {
-        Text("数据来自 Apple Health · 身体分与洞察仅供参考")
+        Text("数据来自 Apple Health · 睡眠项按当天总时长计算，包含小睡；目标达成度仅反映睡眠、步数和站立或活动的完成情况，不代表身体恢复状态；洞察仅供参考。")
             .holoText(.metadata)
             .foregroundColor(.holoToolTextSecondary)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, alignment: .center)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -405,21 +439,28 @@ struct HealthView: View {
                 TripleHealthRingView(snapshot: snapshot)
 
                 VStack(alignment: .leading, spacing: 6) {
+                    Text("目标达成度")
+                        .font(.holoTinyLabel)
+                        .foregroundColor(.holoToolTextSecondary)
+                        .accessibilityHidden(true)
+
                     Text(snapshot.statusTitle)
                         .holoText(.body)
                         .fontWeight(.semibold)
                         .foregroundColor(.holoToolText)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .minimumScaleFactor(0.85)
 
                     // 判词按句分行（达标一句、差距一句）：整段自动换行会把「睡眠」拆到两行
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(snapshot.verdictClauses.enumerated()), id: \.offset) { _, clause in
-                            Text(clause)
-                                .holoText(.supporting)
-                                .foregroundColor(.holoToolTextSecondary)
-                                .lineSpacing(2)
-                                .fixedSize(horizontal: false, vertical: true)
+                    if !snapshot.verdictClauses.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(snapshot.verdictClauses.enumerated()), id: \.offset) { _, clause in
+                                Text(clause)
+                                    .holoText(.supporting)
+                                    .foregroundColor(.holoToolTextSecondary)
+                                    .lineSpacing(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
 
@@ -442,6 +483,33 @@ struct HealthView: View {
             }
             .padding(HoloSpacing.md)
             .accessibilityElement(children: .combine)
+
+            if showsTodayReauthorizePrompt {
+                Button {
+                    Task {
+                        let outcome = await repository.requestOrCheckAuthorization()
+                        if outcome == .openSystemSettings {
+                            showHealthSettingsGuide = true
+                        } else {
+                            await loadDateData(for: selectedDate)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("重新授权健康数据")
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .holoText(.supporting)
+                    .foregroundColor(.holoPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, HoloSpacing.md)
+                    .padding(.bottom, HoloSpacing.sm)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("health.reauthorize")
+            }
 
             Rectangle()
                 .fill(Color.holoToolBorder)
@@ -641,15 +709,7 @@ struct HealthView: View {
         .onTapGesture {
             // 部分连接时点按跳转系统设置，引导用户补全健康权限
             guard !daySwipeState.isSwiping, repository.dataSourceState == .partiallyConnected else { return }
-            #if canImport(UIKit)
-            if let url = URL(string: UIApplication.openSettingsURLString) {
-                UIApplication.shared.open(url)
-            }
-            #else
-            if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
-                NSWorkspace.shared.open(url)
-            }
-            #endif
+            openSystemSettings()
         }
     }
 
@@ -765,11 +825,7 @@ struct HealthView: View {
     /// 「MMMd」按 App 语言取模板（沿用既有种子语言做法）
     private static let routineDayFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        switch SeedLanguage.current {
-        case .simplifiedChinese: formatter.locale = Locale(identifier: "zh_CN")
-        case .traditionalChinese: formatter.locale = Locale(identifier: "zh_TW")
-        case .english: formatter.locale = Locale(identifier: "en_US")
-        }
+        formatter.locale = SeedLanguage.current.displayLocale
         formatter.setLocalizedDateFormatFromTemplate("MMMd")
         return formatter
     }()
@@ -854,16 +910,16 @@ struct HealthView: View {
 
             if repository.dataSourceState == .denied {
                 VStack(spacing: HoloSpacing.sm) {
+                    if !repository.hasRequestedPermission {
+                        Button("重新授权 Apple Health") {
+                            requestPermission()
+                        }
+                        .holoText(.body)
+                        .foregroundColor(.holoPrimary)
+                    }
+
                     Button("打开系统设置") {
-                        #if canImport(UIKit)
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                        #else
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
-                            NSWorkspace.shared.open(url)
-                        }
-                        #endif
+                        openSystemSettings()
                     }
                     .holoText(.body)
                     .foregroundColor(.holoPrimary)

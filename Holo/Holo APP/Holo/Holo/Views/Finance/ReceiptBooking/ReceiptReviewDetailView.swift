@@ -674,6 +674,27 @@ struct ReceiptReviewDetailView: View {
                projects.contains(where: { $0.id == projectID }) {
                 state.selectedProjectID = projectID
             }
+            // 标签只提示不预选（2026-12-19 东林口径：自动预选容易误伤）：
+            // 命中的已有标签与未入库的清晰商户/转账对象都进候选虚线胶囊，点了才带上
+            let tagCatalog = FinanceTagRepository.shared.catalog
+            let matched = FinanceTagMatcher.matchExistingTags(
+                in: [draft.merchant, item.note, item.transferCounterparty],
+                catalog: tagCatalog
+            )
+            var suggestions = matched.map {
+                ReceiptSuggestedTag(name: $0.name, isObject: tagCatalog.isObjectTag($0), isNew: false)
+            }
+            if let candidate = FinanceTagMatcher.suggestAdoptableCandidate(
+                merchant: draft.merchant,
+                counterparty: item.transferCounterparty,
+                alreadyMatchedNames: Set(matched.map(\.name)),
+                catalog: tagCatalog
+            ) {
+                suggestions.append(
+                    ReceiptSuggestedTag(name: candidate.name, isObject: candidate.isObject, isNew: true)
+                )
+            }
+            state.suggestedTags = suggestions
             return state
         }
 
@@ -776,10 +797,12 @@ struct ReceiptReviewDetailView: View {
                 // 分类学习写回：用户在确认页改选过科目才学，AI 建议被直接确认不学；
                 // 用户所选科目已失效（解析落空）时目标不可信，同样不学
                 if item.selectedCategoryID != nil, category != nil {
+                    let trimmedNote = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let preferredMerchant = !trimmedNote.isEmpty ? trimmedNote : draft.merchant
                     ReceiptBookingCoordinator.recordCategoryLearningIfNeeded(
                         userSelectedCategoryID: item.selectedCategoryID,
                         categoryCandidate: item.item.categoryCandidate,
-                        merchant: draft.merchant,
+                        merchant: preferredMerchant,
                         typeIsIncome: item.typeIsIncome,
                         targetPrimary: names.primary,
                         targetSub: names.sub ?? names.primary
@@ -815,7 +838,8 @@ struct ReceiptReviewDetailView: View {
                     imageDigest: draft.sourceKey,
                     sourceKey: draft.sourceKey,
                     schemaVersion: 2,
-                    aiCandidate: item.item.categoryCandidate
+                    aiCandidate: item.note.isEmpty ? (draft.merchant ?? item.item.categoryCandidate) : item.note,
+                    tags: item.selectedTags
                 )
 
                 do {
@@ -825,7 +849,7 @@ struct ReceiptReviewDetailView: View {
                         committedIDs.append(result.transactionID)
                         // 产品埋点：识图复核确认入账成功（此路径不经过 FinanceRepository 的手动/聊天汇聚点；
                         // 一图多笔逐笔上报，与字典「记账一笔落库成功」口径一致；不收金额内容）
-                        HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt"])
+                        HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt", "operation": HoloProductAnalytics.operationKey(draft.id)])
                         // 一图多笔：每笔都挂证据票根（开关关时方法内直接返回；
                         // await 保证读证据文件先于循环后的草案删除）
                         await FinanceTransactionCommandService.shared.archiveEvidenceIfNeeded(
@@ -843,11 +867,13 @@ struct ReceiptReviewDetailView: View {
             guard !committedIDs.isEmpty || duplicateCount > 0 else {
                 errorMessage = String(localized: "保存失败，请稍后重试。")
                 // 产品埋点：复核确认落库失败（漏斗终点；「稍后处理」不算放弃，草案保留）
-                HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "review", "result": "failed"])
+                HoloProductAnalytics.shared.receiptOutcome(draft.id, step: "review", result: "failed")
                 return
             }
 
             let resultID = UUID()
+            let outcome = failureCount > 0 ? "partial" : (committedIDs.isEmpty ? "duplicate" : "saved")
+            HoloProductAnalytics.shared.receiptOutcome(draft.id, step: "review", result: outcome)
             let summary = summaryText(for: committedIDs.count, duplicates: duplicateCount)
             await ReceiptBookingResultStore.shared.append(result: .init(
                 id: resultID, createdAt: Date(),
@@ -926,7 +952,7 @@ struct ReceiptReviewDetailView: View {
                 if result.created {
                     committedID = result.transactionID
                     // 合并只落一条：埋点与票根归档都只跑一次（开关关时归档方法内直接返回）
-                    HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt"])
+                    HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt", "operation": HoloProductAnalytics.operationKey(draft.id)])
                     await FinanceTransactionCommandService.shared.archiveEvidenceIfNeeded(
                         draftID: draft.id,
                         transactionID: result.transactionID
@@ -935,11 +961,12 @@ struct ReceiptReviewDetailView: View {
             } catch {
                 errorMessage = String(localized: "保存失败，请稍后重试。")
                 // 产品埋点：合并确认落库失败（漏斗终点，与逐笔确认失败同口径）
-                HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "review", "result": "failed"])
+                HoloProductAnalytics.shared.receiptOutcome(draft.id, step: "review", result: "failed")
                 return
             }
 
             let resultID = UUID()
+            HoloProductAnalytics.shared.receiptOutcome(draft.id, step: "review", result: committedID == nil ? "duplicate" : "saved")
             let summary = committedID != nil
                 ? String(localized: "复核入账 1 笔 · \(included.count) 笔合并")
                 : summaryText(for: 0, duplicates: 1)
@@ -1005,7 +1032,7 @@ struct ReceiptReviewDetailView: View {
 
     private func deleteDraft() {
         // 产品埋点：复核页放弃草案（漏斗终点；「稍后处理」保留草案不算放弃，不报）
-        HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "review", "result": "cancelled"])
+        HoloProductAnalytics.shared.receiptOutcome(draft.id, step: "review", result: "cancelled")
         ReceiptBookingCoordinator.discardDraftFiles(draftID: draft.id)
         Task {
             await ReceiptBookingResultStore.shared.append(result: .init(

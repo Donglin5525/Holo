@@ -1066,10 +1066,20 @@ struct HoloSheetShellModifier: ViewModifier {
             .scrollContentBackground(.hidden)
             .presentationBackground(Color.holoBackground)
         #else
-        content
-            .background(Color.holoBackground.ignoresSafeArea())
-            .scrollContentBackground(.hidden)
-            .presentationBackground(Color.holoBackground)
+        // iOS 17 SwiftUI 缺陷（2026-12-12 线上 iOS 17.5.1 真机 0x8BADF00D 实锤）：
+        // 若 `.presentationBackground` 等展示修饰器写在 `.unsavedChangesAlert` / `.holoBottomConfirm`
+        // （`.overlay`）内层，UISheetPresentationController 过渡布局会触发 AttributeGraph 无限死循环。
+        // iOS 17 下仅用 `.background(...ignoresSafeArea())` 铺底，不在外壳内挂 `.presentationBackground`。
+        if #available(iOS 18.0, *) {
+            content
+                .background(Color.holoBackground.ignoresSafeArea())
+                .scrollContentBackground(.hidden)
+                .presentationBackground(Color.holoBackground)
+        } else {
+            content
+                .background(Color.holoBackground.ignoresSafeArea())
+                .scrollContentBackground(.hidden)
+        }
         #endif
     }
 }

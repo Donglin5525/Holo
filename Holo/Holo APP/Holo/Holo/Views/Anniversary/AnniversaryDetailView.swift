@@ -32,21 +32,23 @@ struct AnniversaryDetailView: View {
     init(anniversary: Anniversary, onBack: @escaping () -> Void) {
         _anniversary = ObservedObject(wrappedValue: anniversary)
         self.onBack = onBack
-        _showOpening = State(initialValue: anniversary.isToday && !AnniversaryOpeningLedger.hasPlayed(anniversary.id))
+        _showOpening = State(initialValue: anniversary.isRenderable && anniversary.isToday && !AnniversaryOpeningLedger.hasPlayed(anniversary.id))
     }
 
     var body: some View {
         ZStack {
             Color.holoToolBackground.ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                topBar
-                ScrollView(showsIndicators: false) {
-                    page
-                        .padding(.horizontal, HoloSpacing.lg)
-                        .padding(.bottom, HoloSpacing.xl)
+            if anniversary.isRenderable {
+                VStack(spacing: 0) {
+                    topBar
+                    ScrollView(showsIndicators: false) {
+                        page
+                            .padding(.horizontal, HoloSpacing.lg)
+                            .padding(.bottom, HoloSpacing.xl)
+                    }
+                    footerArea
                 }
-                footerArea
             }
 
             if showOpening {
@@ -399,13 +401,16 @@ struct AnniversaryDetailView: View {
         formatter.setLocalizedDateFormatFromTemplate("y年M月d日")
         let latestWords = currentCycle.flatMap { cycle in rings.first { $0.cycleIndex == cycle }?.text }
         let words = (latestWords?.isEmpty == false) ? latestWords : nil
+        // 农历纪念日：公历日前加「农历八月初五 · 」；非农历原样
+        let solarText = formatter.string(from: anniversary.date)
+        let shareDateText = anniversary.lunarPrimaryText.map { "\($0) · \(solarText)" } ?? solarText
 
         if anniversary.isToday {
             let hasNumber = anniversary.repeatYearly && currentCycle != nil
             return AnniversaryShareCard(
                 icon: anniversary.icon,
                 title: anniversary.title,
-                dateText: formatter.string(from: anniversary.date),
+                dateText: shareDateText,
                 bigText: hasNumber ? heroNumber : String(localized: "今天"),
                 unitLine: hasNumber ? heroUnit : String(localized: "就是这一天"),
                 wishText: words,
@@ -420,7 +425,7 @@ struct AnniversaryDetailView: View {
         return AnniversaryShareCard(
             icon: anniversary.icon,
             title: anniversary.title,
-            dateText: formatter.string(from: anniversary.date),
+            dateText: shareDateText,
             bigText: "\(anniversary.displayDays)",
             unitLine: unit,
             wishText: words ?? anniversary.note,
@@ -448,12 +453,12 @@ struct AnniversaryDetailView: View {
         formatter.locale = Locale(identifier: "zh_CN")
         let baseDate = anniversary.repeatYearly ? anniversary.nextOccurrenceDate() : anniversary.date
         formatter.setLocalizedDateFormatFromTemplate("y年M月d日EEEE")
-        var label = formatter.string(from: baseDate)
-        if anniversary.isLunar {
-            label += String(localized: " · 农历\(anniversary.lunarDateText)")
-        } else if anniversary.repeatYearly {
-            label += String(localized: " · 每年")
+        let solarText = formatter.string(from: baseDate)
+        let yearlySuffix = anniversary.repeatYearly ? String(localized: " · 每年") : ""
+        // 农历纪念日主显农历、公历日跟在其后；非农历原样
+        if let lunar = anniversary.lunarPrimaryText {
+            return lunar + " · " + solarText + yearlySuffix
         }
-        return label
+        return solarText + yearlySuffix
     }
 }

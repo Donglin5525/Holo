@@ -101,6 +101,7 @@ test("POST /v1/asr/transcriptions passes uploaded audio to configured ASR provid
   const body = new FormData();
   body.set("audio", new Blob(["voice-bytes"], { type: "audio/wav" }), "voice.wav");
   body.set("locale", "zh-CN");
+  body.set("contextHint", "Holo, Typeless, CoreData");
 
   const response = await app.request("/v1/asr/transcriptions", {
     method: "POST",
@@ -120,5 +121,6 @@ test("POST /v1/asr/transcriptions passes uploaded audio to configured ASR provid
   assert.equal(captured.fileName, "voice.wav");
   assert.equal(captured.mimeType, "audio/wav");
   assert.equal(captured.locale, "zh-CN");
+  assert.equal(captured.contextHint, "Holo, Typeless, CoreData");
   assert.deepEqual(new Uint8Array(captured.audio), new Uint8Array(await new Blob(["voice-bytes"]).arrayBuffer()));
 });

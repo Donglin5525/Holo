@@ -125,10 +125,10 @@ struct HoloMemoryEditView: View {
             .padding(.bottom, 26)
         }
         .background(Color.holoToolBackground)
-        .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled(canSave || isSaving)
         .sheetDismissGuard { requestDismiss() }
         .unsavedChangesAlert(isPresented: $showDiscardConfirm, onConfirmDismiss: { dismiss() })
+        .presentationDragIndicator(.hidden)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isStatementFocused = true

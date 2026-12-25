@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-wall="sand">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>定稿原型 · 纸匣仪轨（B + A 混搭）— Holo 桌面小组件</title>
+<style>
+  :root {
+    --font-serif: "Songti SC", "STSong", "New York", Georgia, serif;
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* ===== Light · 精装纸匣 (75% B + 25% A) ===== */
+    --stage-bg: #EAE5DC;
+    --stage-grid: rgba(36, 31, 24, 0.032);
+    --stage-ink: #221F1A;
+    --stage-muted: #6A6359;
+    --stage-dim: #928A7F;
+    --stage-border: rgba(36, 31, 24, 0.11);
+    --topbar-bg: rgba(242, 238, 230, 0.88);
+    --panel-bg: rgba(253, 252, 248, 0.68);
+    --chip-bg: rgba(36, 31, 24, 0.06);
+
+    /* Widget Surface (ALL widgets strictly follow system theme!) */
+    --w-bg: #FDFCF8;
+    --w-inset: #F3EDE4;
+    --w-border: rgba(36, 31, 24, 0.09);
+    --w-inner: inset 0 1px 0 rgba(255, 255, 255, 0.96);
+    --w-shadow: 0 14px 30px rgba(42, 34, 24, 0.10), 0 1px 3px rgba(42, 34, 24, 0.06), 0 0 0 0.5px rgba(36, 31, 24, 0.06);
+    --w-ink: #24211D;
+    --w-ink-2: #6B655D;
+    --w-ink-3: #9A9389;
+    --w-rule: #E7E0D4;
+    --w-track: #EAE3D8;
+    --w-tick: rgba(36, 31, 24, 0.15);
+
+    /* Tactile Hardware Keys (from Direction A) */
+    --key-bg: linear-gradient(180deg, #FFFFFF 0%, #EFE8DD 100%);
+    --key-border: rgba(36, 31, 24, 0.14);
+    --key-shadow: 0 1px 3px rgba(42, 34, 24, 0.08), inset 0 1px 0 rgba(255, 255, 255, 1);
+    --key-pri-bg: linear-gradient(180deg, #E85E2B 0%, #CE4618 100%);
+    --key-pri-border: rgba(145, 42, 10, 0.25);
+    --key-pri-shadow: 0 3px 9px rgba(217, 78, 31, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    --key-ok-bg: linear-gradient(180deg, #3F7D56 0%, #2F6242 100%);
+    --key-err-bg: linear-gradient(180deg, #C94D41 0%, #A9382E 100%);
+
+    /* Semantic Pigments */
+    --accent: #D94E1F;
+    --accent-soft: rgba(217, 78, 31, 0.10);
+    --ok: #356B49;
+    --ok-soft: rgba(53, 107, 73, 0.11);
+    --warn: #B37014;
+    --warn-soft: rgba(179, 112, 20, 0.12);
+    --danger: #B23E33;
+    --danger-soft: rgba(178, 62, 51, 0.12);
+    --slate: #41556C;
+
+    /* Sleep Stages — Light calibrated high-contrast */
+    --s-deep: #294A8A;
+    --s-core: #5B88C9;
+    --s-rem: #99BCE0;
+    --s-awake: #D9785B;
+    --s-bar: #3A64AB;
+    --s-bar-today: #224482;
+
+    /* Body Load Scale */
+    --bl-sleep-band: rgba(91, 136, 201, 0.16);
+    --bl-relax: #356B49;
+    --bl-steady: #5B7087;
+    --bl-tense: #C47A1E;
+    --bl-high: #B23E33;
+
+    /* Heatmap Mist Blue */
+    --hm-0: #EFECE6;
+    --hm-1: #D4E2F0;
+    --hm-2: #A4C2DC;
+    --hm-3: #6B98BD;
+    --hm-4: #376184;
+
+    /* Wallpaper */
+    --wall: linear-gradient(162deg, #E7DDD0 0%, #D8CCBC 50%, #C5B8A6 100%);
+    --wall-ink: #25201B;
+    --dock-bg: rgba(255, 255, 255, 0.44);
+    --app-bg: rgba(253, 252, 248, 0.72);
+    --app-border: rgba(36, 31, 24, 0.08);
+    --app-ink: #342F29;
+  }
+
+  [data-wall="mist"] {
+    --wall: linear-gradient(155deg, #BFD0DE 0%, #8CA7BD 48%, #5D7B94 100%);
+    --wall-ink: #FFFFFF;
+    --dock-bg: rgba(255, 255, 255, 0.24);
+    --app-bg: rgba(255, 255, 255, 0.22);
+    --app-border: rgba(255, 255, 255, 0.30);
+    --app-ink: #FFFFFF;
+  }
+  [data-wall="dusk"] {
+    --wall: radial-gradient(circle at 25% 18%, #2B3345 0%, #171B24 50%, #0D0F14 100%);
+    --wall-ink: #F4F1EC;
+    --dock-bg: rgba(255, 255, 255, 0.12);
+    --app-bg: rgba(255, 255, 255, 0.10);
+    --app-border: rgba(255, 255, 255, 0.14);
+    --app-ink: #F4F1EC;
+  }
+
+  /* ===== Dark · 暖暗曜表盘 ===== */
+  [data-theme="dark"] {
+    --stage-bg: #0D0E10;
+    --stage-grid: rgba(255, 255, 255, 0.028);
+    --stage-ink: #F4F1EC;
+    --stage-muted: #9A958C;
+    --stage-dim: #66615A;
+    --stage-border: rgba(255, 255, 255, 0.09);
+    --topbar-bg: rgba(14, 15, 18, 0.86);
+    --panel-bg: rgba(22, 23, 27, 0.72);
+    --chip-bg: rgba(255, 255, 255, 0.07);
+
+    --w-bg: #151517;
+    --w-inset: #1E1F23;
+    --w-border: rgba(255, 255, 255, 0.09);
+    --w-inner: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --w-shadow: 0 18px 38px rgba(0, 0, 0, 0.54), 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+    --w-ink: #F4F1EC;
+    --w-ink-2: #9E9990;
+    --w-ink-3: #68645E;
+    --w-rule: rgba(255, 255, 255, 0.09);
+    --w-track: #26282E;
+    --w-tick: rgba(255, 255, 255, 0.16);
+
+    --key-bg: linear-gradient(180deg, #2A2C33 0%, #1F2127 100%);
+    --key-border: rgba(255, 255, 255, 0.12);
+    --key-shadow: 0 2px 6px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    --key-pri-bg: linear-gradient(180deg, #F57343 0%, #DA5220 100%);
+    --key-pri-border: rgba(0, 0, 0, 0.16);
+    --key-pri-shadow: 0 3px 10px rgba(242, 108, 61, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    --key-ok-bg: linear-gradient(180deg, #4D986A 0%, #387550 100%);
+    --key-err-bg: linear-gradient(180deg, #D95F53 0%, #B7453A 100%);
+
+    --accent: #F26C3D;
+    --accent-soft: rgba(242, 108, 61, 0.16);
+    --ok: #6BC18D;
+    --ok-soft: rgba(107, 193, 141, 0.16);
+    --warn: #E4A84E;
+    --warn-soft: rgba(228, 168, 78, 0.16);
+    --danger: #E57A6E;
+    --danger-soft: rgba(229, 122, 110, 0.16);
+    --slate: #98B2CF;
+
+    --s-deep: #4C75C4;
+    --s-core: #7DA6E8;
+    --s-rem: #B5D3F0;
+    --s-awake: #E38A6E;
+    --s-bar: #537CC7;
+    --s-bar-today: #8DB6F0;
+
+    --bl-sleep-band: rgba(125, 166, 232, 0.16);
+    --bl-relax: #6BC18D;
+    --bl-steady: #90A4B8;
+    --bl-tense: #E4A84E;
+    --bl-high: #E57A6E;
+
+    --hm-0: #24262B;
+    --hm-1: #2B425B;
+    --hm-2: #3A638A;
+    --hm-3: #5286B5;
+    --hm-4: #89B8E3;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image:
+      linear-gradient(var(--stage-grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--stage-grid) 1px, transparent 1px);
+    background-size: 32px 32px;
+    color: var(--stage-ink);
+    min-height: 100vh;
+    padding-bottom: 84px;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.22s ease, color 0.22s ease;
+  }
+
+  .serif { font-family: var(--font-serif); }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  /* Sticky Topbar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 80;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    background: var(--topbar-bg);
+    border-bottom: 1px solid var(--stage-border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  .tb-left { display: flex; align-items: center; gap: 14px; }
+  .back-link {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12.5px; color: var(--stage-muted); text-decoration: none;
+    padding: 5px 10px; border: 1px solid var(--stage-border); border-radius: 8px;
+  }
+  .back-link:hover { color: var(--stage-ink); border-color: var(--accent); }
+  .brand-title {
+    font-family: var(--font-serif);
+    font-size: 17px; font-weight: 700;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .brand-seal {
+    width: 9px; height: 9px; border-radius: 2px;
+    background: var(--accent); display: inline-block;
+  }
+  .brand-tag {
+    font-family: var(--font-sans);
+    font-size: 10.5px; font-weight: 700;
+    padding: 2px 8px; border-radius: 99px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .brand-sub { font-size: 12px; color: var(--stage-muted); }
+
+  .tb-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill-group {
+    display: inline-flex;
+    background: var(--chip-bg);
+    border: 1px solid var(--stage-border);
+    border-radius: 9px;
+    padding: 2px;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .pill-group button {
+    border: none;
+    background: transparent;
+    color: var(--stage-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+  .pill-group button.active {
+    background: var(--w-bg);
+    color: var(--w-ink);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  }
+  .ctrl-btn {
+    border: 1px solid var(--stage-border);
+    background: var(--chip-bg);
+    color: var(--stage-ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); }
+  .ctrl-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+  /* Page Wrapper */
+  .wrap { max-width: 1360px; margin: 0 auto; padding: 26px 24px 0; }
+
+  .hero {
+    padding-bottom: 20px;
+    border-bottom: 1.5px solid var(--stage-ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 22px;
+  }
+  .hero h1 { font-family: var(--font-serif); font-size: 32px; font-weight: 700; line-height: 1.15; }
+  .hero p { margin-top: 8px; font-size: 14px; color: var(--stage-muted); max-width: 760px; line-height: 1.55; }
+
+  /* Confirmed 5 rules bar */
+  .rules-bar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  @media (max-width: 1040px) { .rules-bar { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .rules-bar { grid-template-columns: 1fr; } }
+  .rule-chip {
+    background: var(--panel-bg);
+    border: 1px solid var(--stage-border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 11.5px;
+    color: var(--stage-muted);
+    line-height: 1.4;
+  }
+  .rule-chip b { display: block; color: var(--stage-ink); font-size: 12.5px; margin-bottom: 2px; }
+
+  /* Section Block */
+  .sec-panel {
+    background: var(--panel-bg);
+    border: 1px solid var(--stage-border);
+    border-radius: 22px;
+    padding: 22px 24px;
+    margin-bottom: 22px;
+  }
+  .sec-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+  .sec-title {
+    font-family: var(--font-serif);
+    font-size: 19px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .sec-phase {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--chip-bg);
+    color: var(--stage-muted);
+  }
+  .sec-phase.p0 { background: var(--accent-soft); color: var(--accent); }
+  .sec-sub { font-size: 12.5px; color: var(--stage-muted); margin-top: 2px; }
+
+  /* ===== Dual iPhone Stage ===== */
+  .dual-stage {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 38px;
+    flex-wrap: wrap;
+  }
+  .phone-col { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+  .phone-lbl { font-size: 12px; font-weight: 600; color: var(--stage-muted); }
+  .iphone-frame {
+    width: 316px;
+    border-radius: 44px;
+    background: #22201E;
+    padding: 10px;
+    box-shadow: 0 26px 54px rgba(18, 16, 14, 0.28), inset 0 0 0 1px rgba(255,255,255,0.12);
+  }
+  .iphone-screen {
+    border-radius: 35px;
+    background: var(--wall);
+    padding: 12px 14px 16px;
+    min-height: 556px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    transition: background 0.3s ease;
+  }
+  .i-status {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 2px 8px 4px; font-size: 11px; font-weight: 600; color: var(--wall-ink);
+  }
+  .i-island { width: 82px; height: 22px; border-radius: 99px; background: #000; }
+  .p-row { display: flex; justify-content: center; gap: 10px; }
+  .ps-s { width: 128px; height: 128px; position: relative; }
+  .ps-s > div { transform: scale(0.7529); transform-origin: top left; }
+  .ps-m { width: 266px; height: 126px; position: relative; }
+  .ps-m > div { transform: scale(0.7388); transform-origin: top left; }
+  .ps-l { width: 266px; height: 272px; position: relative; }
+  .ps-l > div { transform: scale(0.7388); transform-origin: top left; }
+  .p-apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 4px; }
+  .a-t { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .a-sq {
+    width: 46px; height: 46px; border-radius: 12px;
+    background: var(--app-bg); border: 0.5px solid var(--app-border);
+    display: flex; align-items: center; justify-content: center; color: var(--app-ink);
+    backdrop-filter: blur(12px);
+  }
+  .a-sq.holo { color: var(--accent); border-color: rgba(217, 78, 31, 0.32); }
+  .a-lbl { font-size: 9.5px; color: var(--wall-ink); opacity: 0.88; }
+  .p-dock {
+    margin-top: auto;
+    background: var(--dock-bg);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border-radius: 24px;
+    padding: 9px 12px;
+    display: flex; justify-content: space-between;
+    border: 0.5px solid var(--app-border);
+  }
+  .d-ic { width: 44px; height: 44px; border-radius: 11px; background: var(--app-bg); display: flex; align-items: center; justify-content: center; color: var(--app-ink); }
+
+  /* ===== Core Widget Shell: 纸匣仪轨 ===== */
+  .w-s, .w-m, .w-l {
+    width: 170px;
+    background: var(--w-bg);
+    border: 1px solid var(--w-border);
+    border-radius: 24px;
+    box-shadow: var(--w-shadow), var(--w-inner);
+    color: var(--w-ink);
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.22s ease, border-color 0.22s ease, color 0.22s ease;
+  }
+  .w-s { width: 170px; height: 170px; padding: 14px; }
+  .w-m { width: 360px; height: 170px; padding: 14px 16px; }
+  .w-l { width: 360px; height: 368px; padding: 16px 17px; }
+
+  /* Subtle paper texture + machined sheen */
+  .w-s::after, .w-m::after, .w-l::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 23px;
+    pointer-events: none;
+    opacity: 0.026;
+    background-image: radial-gradient(rgba(36, 31, 24, 0.9) 0.45px, transparent 0.45px);
+    background-size: 4px 4px;
+  }
+  [data-theme="dark"] .w-s::after,
+  [data-theme="dark"] .w-m::after,
+  [data-theme="dark"] .w-l::after {
+    opacity: 0.02;
+    background-image: linear-gradient(160deg, rgba(255,255,255,0.6) 0%, transparent 40%);
+    background-size: 100% 100%;
+  }
+
+  /* Signal Dot (6px from A) */
+  .sig-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+    display: inline-block;
+  }
+  .sig-dot.ok { background: var(--ok); }
+  .sig-dot.warn { background: var(--warn); }
+  .sig-dot.danger { background: var(--danger); }
+  .sig-dot.blue { background: var(--s-bar); }
+  .sig-dot.slate { background: var(--slate); }
+
+  /* Widget Header Row */
+  .wk { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
+  .wk-l { display: inline-flex; align-items: center; gap: 5.5px; color: var(--w-ink-2); font-weight: 600; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .wk-r { color: var(--w-ink-3); font-size: 10px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+
+  .w-rule { height: 0.5px; background: var(--w-rule); width: 100%; flex-shrink: 0; }
+  .w-rule-v { width: 0.5px; background: var(--w-rule); align-self: stretch; flex-shrink: 0; }
+
+  /* Hardware Tactile Key (from A) */
+  .t-key {
+    border: 1px solid var(--key-border);
+    background: var(--key-bg);
+    box-shadow: var(--key-shadow);
+    color: var(--w-ink);
+    font-family: var(--font-sans);
+    font-weight: 700;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: transform 0.08s ease, opacity 0.14s ease;
+    user-select: none;
+    position: relative;
+    z-index: 2;
+  }
+  .t-key:active:not(:disabled) { transform: scale(0.95); }
+  .t-key:disabled { opacity: 0.34; cursor: not-allowed; }
+  .t-key.pri { background: var(--key-pri-bg); border-color: var(--key-pri-border); box-shadow: var(--key-pri-shadow); color: #FFF; }
+  .t-key.ok { background: var(--key-ok-bg); border-color: rgba(0,0,0,0.14); box-shadow: 0 2px 7px rgba(53,107,73,0.25), inset 0 1px 0 rgba(255,255,255,0.22); color: #FFF; }
+  .t-key.err { background: var(--key-err-bg); border-color: rgba(0,0,0,0.14); box-shadow: 0 2px 7px rgba(178,62,51,0.25), inset 0 1px 0 rgba(255,255,255,0.22); color: #FFF; }
+
+  .mini-key {
+    border: 1px solid var(--w-border);
+    background: var(--w-inset);
+    color: var(--w-ink-2);
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2.5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    position: relative;
+    z-index: 2;
+  }
+  .mini-key:hover { border-color: var(--accent); color: var(--w-ink); }
+  .mini-key.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+  /* Hero Numbers */
+  .hero-n { font-family: var(--font-serif); font-size: 44px; font-weight: 700; line-height: 0.96; font-variant-numeric: tabular-nums; }
+  .hero-den { font-family: var(--font-sans); font-size: 12.5px; font-weight: 500; color: var(--w-ink-3); margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .meta-line { font-size: 10.5px; color: var(--w-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .btn-pair { display: grid; grid-template-columns: 36px 1fr; gap: 6px; margin-top: auto; }
+  .btn-pair button { height: 32px; font-size: 12.5px; }
+  .btn-full { width: 100%; height: 32px; font-size: 12.5px; margin-top: auto; }
+
+  .m-split { display: grid; grid-template-columns: 146px 0.5px 1fr; gap: 14px; height: 100%; align-items: stretch; }
+  .m-col { display: flex; flex-direction: column; min-width: 0; }
+
+  /* Precision Linear Ruler (from A) */
+  .ruler-wrap { position: relative; padding: 12px 0 18px; }
+  .ruler-track { height: 7px; border-radius: 3.5px; background: var(--w-track); position: relative; overflow: hidden; }
+  .ruler-fill { height: 100%; border-radius: 3.5px; transition: width 0.25s ease, background 0.2s; }
+  .ruler-ticks {
+    position: absolute; top: 12px; left: 0; right: 0; height: 7px;
+    display: flex; justify-content: space-between; pointer-events: none;
+  }
+  .ruler-ticks span { width: 1px; height: 7px; background: var(--w-tick); }
+  .ruler-cursor {
+    position: absolute; top: 7px; width: 2px; height: 17px;
+    background: var(--w-ink); border-radius: 1px; transition: left 0.25s ease;
+  }
+  .ruler-lbl {
+    position: absolute; top: 26px; transform: translateX(-50%);
+    font-family: var(--font-mono); font-size: 9px; color: var(--w-ink-2); white-space: nowrap;
+  }
+
+  /* 7-day Bars with Dashed Limit Line */
+  .bars-box { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; padding-top: 10px; }
+  .bars-7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 100%; align-items: end; position: relative; z-index: 1; }
+  .b-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; height: 100%; }
+  .b-val { font-family: var(--font-mono); font-size: 8.5px; color: var(--w-ink-3); line-height: 1; }
+  .b-fill { width: 11px; border-radius: 2.5px 2.5px 1px 1px; min-height: 3px; transition: height 0.24s ease, background 0.2s; }
+  .b-day { font-size: 9.5px; color: var(--w-ink-3); line-height: 1; }
+  .b-day.today { color: var(--w-ink); font-weight: 700; }
+  .limit-dash { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--w-ink-3); opacity: 0.42; pointer-events: none; }
+
+  /* 28-day Dot Matrix */
+  .dots-28 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5.5px; margin: auto 0; }
+  .dot-c { aspect-ratio: 1; border-radius: 50%; background: var(--w-track); }
+  .dot-c.on { background: var(--ok); }
+  .dot-c.today { box-shadow: 0 0 0 1.5px var(--accent); }
+
+  /* Sleep Stage Ribbon */
+  .s-rib { display: flex; height: 13px; border-radius: 3.5px; overflow: hidden; gap: 1.5px; background: var(--w-track); padding: 1.5px; }
+  .s-rib span { height: 100%; border-radius: 2px; }
+  .s-rib.thin { height: 6px; padding: 1px; border-radius: 3px; }
+  .s-legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 9.5px; color: var(--w-ink-2); font-variant-numeric: tabular-nums; }
+  .s-legend span { display: inline-flex; align-items: center; gap: 3px; }
+  .s-legend i { width: 6px; height: 6px; border-radius: 1.5px; display: inline-block; }
+
+  /* 7-day Sleep Float Chart (32px right gutter prevents overlap!) */
+  .s-float { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; flex: 1; position: relative; padding-top: 10px; padding-right: 32px; }
+  .sf-col { display: flex; flex-direction: column; align-items: center; height: 100%; gap: 3px; }
+  .sf-trk { width: 9px; flex: 1; background: var(--w-track); border-radius: 4.5px; position: relative; overflow: hidden; }
+  .sf-b { position: absolute; left: 0; right: 0; border-radius: 4.5px; background: var(--s-bar); }
+  .sf-b.today { background: var(--s-bar-today); }
+  .sf-line { position: absolute; left: 0; right: 32px; top: 34%; border-top: 1px dashed var(--s-core); opacity: 0.72; pointer-events: none; }
+  .sf-tag { position: absolute; left: calc(100% + 4px); top: -5px; font-family: var(--font-mono); font-size: 8px; line-height: 1; color: var(--s-bar); white-space: nowrap; }
+
+  /* Body Load 24h Scale Ruler inside Sleep L */
+  .bl-chart {
+    position: relative;
+    height: 76px;
+    border-radius: 10px;
+    background: var(--w-inset);
+    border: 0.5px solid var(--w-rule);
+    overflow: hidden;
+    padding: 8px 10px 18px;
+  }
+  .bl-sleep-zone {
+    position: absolute;
+    top: 0; bottom: 18px;
+    left: 0; width: 29%;
+    background: var(--bl-sleep-band);
+    border-right: 1px dashed var(--s-core);
+  }
+  .bl-needles {
+    position: relative;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 2px 0 32%;
+  }
+  .bl-needle {
+    width: 2.5px;
+    border-radius: 2px;
+    background: var(--bl-steady);
+    position: relative;
+  }
+  .bl-ticks {
+    position: absolute;
+    left: 10px; right: 10px; bottom: 4px;
+    display: flex; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 8px; color: var(--w-ink-3);
+  }
+
+  /* Row Layouts */
+  .shelf { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+  .note-col {
+    flex: 1; min-width: 210px; max-width: 310px;
+    padding-left: 14px; border-left: 1.5px solid var(--stage-border);
+    font-size: 12.5px; color: var(--stage-muted); line-height: 1.6;
+  }
+  .note-col b { display: block; font-family: var(--font-serif); font-size: 13.5px; color: var(--stage-ink); margin-bottom: 3px; }
+  .quota-badge {
+    display: inline-block; font-size: 10px; font-weight: 700;
+    padding: 2px 7px; border-radius: 99px; margin-bottom: 6px;
+  }
+  .quota-free { background: var(--ok-soft); color: var(--ok); }
+  .quota-plus { background: var(--accent-soft); color: var(--accent); }
+
+  /* Compare Bars */
+  .cmp-row { display: grid; grid-template-columns: 52px 1fr 48px; align-items: center; gap: 8px; font-size: 10.5px; color: var(--w-ink-2); }
+  .cmp-t { height: 5.5px; background: var(--w-track); border-radius: 3px; overflow: hidden; }
+  .cmp-f { height: 100%; border-radius: 3px; }
+  .blur-mask { filter: blur(5px); user-select: none; }
+
+  /* Heatmap */
+  .hm-g { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3.5px; margin: auto 0; }
+  .hm-c { aspect-ratio: 1; border-radius: 2.5px; }
+
+  /* Kanban L */
+  .kb-top { display: grid; grid-template-columns: 1fr 0.5px 1fr 0.5px 1fr; gap: 10px; padding: 11px 0; }
+  .kb-l { font-size: 10px; color: var(--w-ink-2); }
+  .kb-v { font-family: var(--font-serif); font-size: 21px; font-weight: 700; line-height: 1.1; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kb-s { font-size: 9.5px; color: var(--w-ink-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .td-r { display: flex; align-items: center; gap: 8px; padding: 7.5px 0; border: none; border-bottom: 0.5px solid var(--w-rule); background: transparent; width: 100%; text-align: left; color: inherit; font-family: inherit; cursor: pointer; }
+  .td-r:last-child { border-bottom: none; }
+  .td-ck { width: 16.5px; height: 16.5px; border-radius: 5px; border: 1.4px solid var(--w-ink-3); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .td-r.done .td-ck { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .td-r.done .td-t { text-decoration: line-through; color: var(--w-ink-3); }
+  .td-t { font-size: 12.5px; font-weight: 500; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .td-p { font-family: var(--font-mono); font-size: 9.5px; font-weight: 700; padding: 2px 5.5px; border-radius: 4px; background: var(--accent-soft); color: var(--accent); }
+  .td-p.p2 { background: var(--w-inset); color: var(--w-ink-2); }
+  .h-chip { border: 1px solid var(--key-border); background: var(--key-bg); box-shadow: var(--key-shadow); color: var(--w-ink); padding: 5.5px 10px; border-radius: 8px; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .h-chip.done { background: var(--ok-soft); border-color: rgba(53,107,73,0.3); color: var(--ok); box-shadow: none; }
+  .kb-qb { margin-top: auto; display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; padding-top: 10px; border-top: 0.5px solid var(--w-rule); }
+  .kb-qb button { height: 32px; font-size: 11.5px; }
+
+  /* Quick Console 2x2 */
+  .qc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; flex: 1; margin-top: 6px; }
+  .qc-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 10.5px; font-weight: 600; }
+
+  /* Lockscreen & Control Center */
+  .lc-stage {
+    background: var(--wall);
+    border-radius: 20px;
+    padding: 18px 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    border: 1px solid var(--stage-border);
+  }
+  .ls-c {
+    width: 56px; height: 56px; border-radius: 50%;
+    background: rgba(18, 22, 30, 0.42); backdrop-filter: blur(12px);
+    color: #F4F1EC;
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .ls-c svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .ls-r {
+    width: 172px; height: 56px; border-radius: 15px; padding: 8px 11px;
+    background: rgba(18, 22, 30, 0.46); backdrop-filter: blur(14px);
+    color: #F4F1EC;
+    border: 0.5px solid rgba(255,255,255,0.18);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .cc-cap {
+    width: 152px; height: 64px; border-radius: 99px;
+    background: rgba(18, 22, 30, 0.52); backdrop-filter: blur(18px);
+    border: 0.5px solid rgba(255,255,255,0.20);
+    color: #F4F1EC; display: flex; align-items: center; gap: 9px; padding: 0 11px;
+    cursor: pointer; font-family: inherit; text-align: left;
+  }
+  .cc-cap:active, .cc-btn:active { transform: scale(0.95); }
+  .cc-btn {
+    width: 64px; height: 64px; border-radius: 50%;
+    background: rgba(18, 22, 30, 0.52); backdrop-filter: blur(18px);
+    border: 0.5px solid rgba(255,255,255,0.20);
+    color: #F4F1EC; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    cursor: pointer; font-family: inherit; font-size: 9.5px; font-weight: 600;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: #221F1A;
+    color: #FDFCF8;
+    border: 1px solid rgba(255,255,255,0.14);
+    padding: 9px 18px;
+    border-radius: 99px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.34);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 200;
+    white-space: nowrap;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Two-column balanced grid for Section 4 */
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="tb-left">
+    <a class="back-link" href="index.html">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+      三方向对比
+    </a>
+    <div>
+      <div class="brand-title"><span class="brand-seal"></span>纸匣仪轨 <span class="brand-tag">B + A 定稿版</span></div>
+      <div class="brand-sub">75% 物候纸匣（温润衬线）+ 25% 暗曜仪轨（物理按键 · 信号点 · 刻度游标）</div>
+    </div>
+  </div>
+  <div class="tb-right">
+    <div class="pill-group" id="wallTabs" title="测试不同桌面壁纸下的融合度">
+      <button class="active" data-wall="sand" type="button">暖沙纸壁</button>
+      <button data-wall="mist" type="button">山岚晨雾</button>
+      <button data-wall="dusk" type="button">夜幕炭灰</button>
+    </div>
+    <button class="ctrl-btn" id="themeToggle" type="button">切换深色（暖暗曜）</button>
+    <button class="ctrl-btn" id="resetBtn" type="button">重置演示数据</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <h1>精装纸匣的温润，精密仪表的手感</h1>
+      <p>完全按你拍板的 5 条口径与「B 主体 + A 混搭」思路收口：所有组件（含睡眠与专注）严格跟随系统浅/深模式切换；浅色是精雕内高光暖纸匣，深色是暖暗曜磨砂表盘；操作键保留微立体物理边界。</p>
+    </div>
+    <div style="font-family:var(--font-mono);font-size:11px;color:var(--stage-muted);display:flex;gap:7px;flex-wrap:wrap;">
+      <span style="padding:4px 8px;border:1px solid var(--stage-border);border-radius:6px;">S 170×170</span>
+      <span style="padding:4px 8px;border:1px solid var(--stage-border);border-radius:6px;">M 360×170</span>
+      <span style="padding:4px 8px;border:1px solid var(--stage-border);border-radius:6px;">L 360×368</span>
+    </div>
+  </section>
+
+  <!-- 5 Confirmed Decisions Strip -->
+  <section class="rules-bar">
+    <div class="rule-chip"><b>1. 保留 +1 / −1 双键</b>附「距上次计时」与 7 日柱图，归零禁用 −1</div>
+    <div class="rule-chip"><b>2. 跨入口全联动</b>控制中心与锁屏圆环同步支持戒烟 +1</div>
+    <div class="rule-chip"><b>3. 严格随系统浅/深</b>睡眠与专注均随系统切换浅纸或暗曜</div>
+    <div class="rule-chip"><b>4. 财务默认今日可用</b>可一键切换本月大盘，支持隐藏金额</div>
+    <div class="rule-chip"><b>5. 开放 1 个免费位</b>第 1 个单习惯卡免费，第 2 个起需 Plus</div>
+  </section>
+
+  <!-- Zone 1: Live Dual iPhone Home Preview -->
+  <section class="sec-panel">
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">实境主屏双机预览 <span class="sec-phase p0">实时同步</span></div>
+        <div class="sec-sub">左侧「自律控量主屏」，右侧「负一屏全生活陪伴」——点下方任意按钮或切换浅/深色立即同步</div>
+      </div>
+      <div class="pill-group" id="periodTabs">
+        <button data-period="morning" type="button">清晨</button>
+        <button class="active" data-period="day" type="button">白天</button>
+        <button data-period="night" type="button">夜间</button>
+      </div>
+    </div>
+
+    <div class="dual-stage">
+      <div class="phone-col">
+        <div class="iphone-frame">
+          <div class="iphone-screen">
+            <div class="i-status"><span class="phoneClock">14:20</span><div class="i-island"></div><svg width="20" height="10" viewBox="0 0 24 12" fill="none"><rect x="1" y="1" width="18" height="10" rx="2.5" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="13" height="6" rx="1" fill="currentColor"/><path d="M21 4.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <div class="p-row">
+              <div class="ps-s" id="p1HabitS"></div>
+              <div class="ps-s" id="p1SleepS"></div>
+            </div>
+            <div class="p-row">
+              <div class="ps-m" id="p1FinanceM"></div>
+            </div>
+            <div class="p-apps">
+              <div class="a-t"><div class="a-sq holo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg></div><span class="a-lbl">Holo</span></div>
+              <div class="a-t"><div class="a-sq"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg></div><span class="a-lbl">日历</span></div>
+              <div class="a-t"><div class="a-sq"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 5"/></svg></div><span class="a-lbl">照片</span></div>
+              <div class="a-t"><div class="a-sq"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 15a4 4 0 1 1 1.2-7.8A5 5 0 0 1 17 8a3.5 3.5 0 0 1-.5 7H6z"/></svg></div><span class="a-lbl">天气</span></div>
+            </div>
+            <div class="p-dock">
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 3.1 5.2 2 2 0 0 1 5.1 3h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L9.1 10.9a16 16 0 0 0 4 4l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></div>
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/></svg></div>
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="phone-lbl">主屏第一页（自律控量 + 睡眠 + 今日可用）</div>
+      </div>
+
+      <div class="phone-col">
+        <div class="iphone-frame">
+          <div class="iphone-screen">
+            <div class="i-status"><span class="phoneClock">14:20</span><div class="i-island"></div><svg width="20" height="10" viewBox="0 0 24 12" fill="none"><rect x="1" y="1" width="18" height="10" rx="2.5" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="13" height="6" rx="1" fill="currentColor"/><path d="M21 4.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+            <div class="p-row"><div class="ps-l" id="p2KanbanL"></div></div>
+            <div class="p-row"><div class="ps-m" id="p2InsightM"></div></div>
+            <div class="p-dock">
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 3.1 5.2 2 2 0 0 1 5.1 3h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L9.1 10.9a16 16 0 0 0 4 4l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></div>
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/></svg></div>
+              <div class="d-ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="phone-lbl">负一屏 / 第二页（动态今日全览 + 一个发现）</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Zone 2: Single Habit Quick Card (5 modes + Free/Plus) -->
+  <section class="sec-panel">
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">单习惯快捷卡 <span class="sec-phase p0">P0 · 开放 1 个免费位</span></div>
+        <div class="sec-sub">保留 −1 撤回与 +1 物理按键、6px 状态信号点、7 日柱图（虚线为每日上限）</div>
+      </div>
+      <div class="pill-group" id="habitScenarioTabs">
+        <button class="active" data-scenario="smoke" type="button">控量 · 戒烟</button>
+        <button data-scenario="water" type="button">正向 · 喝水</button>
+        <button data-scenario="meditate" type="button">打卡 · 冥想</button>
+        <button data-scenario="weight" type="button">测量 · 体重</button>
+        <button data-scenario="sparse" type="button">稀疏 · 第1天</button>
+      </div>
+    </div>
+
+    <div class="shelf">
+      <div>
+        <span class="quota-badge quota-free">第 1 个 · 免费开放</span>
+        <div id="habitSmallSlot"></div>
+      </div>
+      <div>
+        <span class="quota-badge quota-free">中号 4×2 · 左操作 + 右趋势</span>
+        <div id="habitMediumSlot"></div>
+      </div>
+      <div>
+        <span class="quota-badge quota-plus">第 2 个起 · Holo Plus 锁定态</span>
+        <div id="habitLockedSlot"></div>
+      </div>
+      <div class="note-col">
+        <b>B + A 混搭细节</b>
+        数字沿用 B 的衬线张力，按键换用 A 的微立体物理键（顶部 1px 高光 + 按压微缩）；左上 6px 信号点代替铺底色块：守住苔绿、触顶琥珀、超限印泥红。
+      </div>
+    </div>
+  </section>
+
+  <!-- Zone 3: Sleep & 24h Body Load (STRICTLY FOLLOWS SYSTEM LIGHT/DARK) -->
+  <section class="sec-panel">
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">昨晚睡眠与身体负荷 <span class="sec-phase p0">P0 · 严格随系统浅/深</span></div>
+        <div class="sec-sub">浅色桌面同样保持暖纸匣质感；深色桌面切换暖暗曜表盘。右侧 23:30 虚线留出专属刻度槽</div>
+      </div>
+      <div class="pill-group" id="sleepStateTabs">
+        <button class="active" data-sleep="watch" type="button">戴表饱满态</button>
+        <button data-sleep="phone" type="button">仅手机简略</button>
+        <button data-sleep="empty" type="button">未同步空态</button>
+      </div>
+    </div>
+
+    <div class="shelf" style="align-items:flex-start;">
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div class="shelf">
+          <div id="sleepSmallSlot"></div>
+          <div id="sleepMediumSlot"></div>
+        </div>
+        <div class="note-col" style="max-width:548px;">
+          <b>双模分期色板已独立校准</b>
+          为了保证浅色暖纸底上的睡眠色带不发灰、不脏，浅色模式采用高辨识度深靛/雾蓝/天青/珊瑚暖点；切换到深色后自动提亮为低刺眼夜光蓝系。
+        </div>
+      </div>
+      <div id="sleepLargeSlot"></div>
+    </div>
+  </section>
+
+  <!-- Zone 4: Finance Pace (default TODAY) + P1 Suite -->
+  <section class="sec-panel">
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">收支节奏 & 高价值补充组件 <span class="sec-phase">P0 收支 / P1 洞察·热力·专注</span></div>
+        <div class="sec-sub">收支默认「今日花销 + 日均可用」，支持一键切换「本月大盘」与隐私隐藏；全部取消占位大圆环</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="pill-group" id="financeViewTabs">
+          <button class="active" data-fview="today" type="button">今日可用（默认）</button>
+          <button data-fview="month" type="button">本月大盘</button>
+        </div>
+        <button class="ctrl-btn" id="privacyBtn" type="button">隐私隐藏</button>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:18px;">
+      <div class="shelf">
+        <div id="financeSmallSlot"></div>
+        <div id="financeMediumSlot"></div>
+        <div id="insightMediumSlot"></div>
+      </div>
+      <div class="shelf">
+        <div id="heatmapSmallSlot"></div>
+        <div id="focusSmallSlot"></div>
+        <div id="focusMediumSlot"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Zone 5: Dynamic Kanban + Refreshed Existing Trio -->
+  <section class="sec-panel">
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">动态「今日全览」与既有主力统一换装 <span class="sec-phase p0">P0 · 全套语言一致</span></div>
+        <div class="sec-sub">待办、纪念日、快捷控制台同步去掉多余装饰，全部接入「纸匣仪轨」语言</div>
+      </div>
+    </div>
+
+    <div class="shelf" style="align-items:flex-start;">
+      <div id="kanbanLargeSlot"></div>
+      <div style="display:flex;flex-direction:column;gap:18px;">
+        <div id="todoMediumSlot"></div>
+        <div class="shelf">
+          <div id="annivSmallSlot"></div>
+          <div id="quickSmallSlot"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Zone 6: Lockscreen + iOS 18 Control Center -->
+  <section class="sec-panel">
+    <div class="sec-bar">
+      <div>
+        <div class="sec-title">锁屏配件与控制中心 <span class="sec-phase p0">P0 · 全链路实时联动</span></div>
+        <div class="sec-sub">点击「戒烟 +1」直接静默累加，无需解锁进 App，并即时同步到上方主屏、单习惯卡与今日全览</div>
+      </div>
+    </div>
+
+    <div class="lc-stage">
+      <div id="lockSmokeCircle"></div>
+      <div id="lockSleepCircle"></div>
+      <div id="lockSleepRect"></div>
+      <div style="width:1px;height:44px;background:rgba(255,255,255,0.22);"></div>
+      <button class="cc-cap" id="ccSmokeBtn" type="button">
+        <span style="width:38px;height:38px;border-radius:50%;background:linear-gradient(180deg,#E85E2B,#CE4618);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0;box-shadow:inset 0 1px 0 rgba(255,255,255,0.28);">+1</span>
+        <span style="display:flex;flex-direction:column;line-height:1.25;">
+          <strong style="font-size:12.5px;">戒烟计数</strong>
+          <span style="font-size:10.5px;opacity:0.82;" class="tnum" id="ccSmokeSub">今日 3 / 5 支</span>
+        </span>
+      </button>
+      <button class="cc-btn" data-toast="控制中心：已开始 25m 专注并唤起灵动岛" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>
+        <span>专注25m</span>
+      </button>
+      <button class="cc-btn" data-toast="控制中心：拉起 Holo 记一笔" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9 9l3 3.5L15 9M12 12.5v4.5M9.5 14h5"/></svg>
+        <span>记一笔</span>
+      </button>
+      <button class="cc-btn" data-toast="控制中心：直达 Holo 语音输入" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <span>问Holo</span>
+      </button>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const initialState = () => ({
+    theme: 'light',
+    wall: 'sand',
+    scenario: 'smoke', // smoke | water | meditate | weight | sparse
+    smoke: { count: 3, limit: 5, lastText: '2h 15m', week: [5, 4, 5, 4, 3, 5, 3] },
+    water: { count: 5, limit: 8, lastText: '38m', week: [6, 7, 8, 6, 7, 8, 5] },
+    meditate: { done: false, streak: 21, dots: [
+      1,1,0,1,1,1,0, 1,1,1,1,0,1,1, 1,0,1,1,1,1,1, 1,1,1,1,1,1,0
+    ]},
+    weight: { val: 68.4, delta: '-0.3 kg', week: [69.1, 68.9, 68.8, 68.7, 68.8, 68.7, 68.4] },
+    sparse: { count: 0, limit: 5 },
+    sleepMode: 'watch', // watch | phone | empty
+    financeView: 'today', // DEFAULT TODAY per Donglin decision #4!
+    hideAmount: false,
+    insightIdx: 0,
+    insightBlur: false,
+    focusActive: null, // null | '25m' | '45m' | '10m'
+    focusMinutes: 45,
+    period: 'day',
+    todos: [
+      { id: 1, title: '确认新版小组件开发排期', tag: 'P1', done: false },
+      { id: 2, title: '预约牙医复诊时间', tag: 'P1', done: false },
+      { id: 3, title: '整理本周读书笔记', tag: 'P2', done: true }
+    ]
+  });
+
+  let state = initialState();
+
+  const insights = [
+    { cat: '睡眠 × 消费', title: '23:30 前入睡的日子，次日外卖支出低了 18%', aLbl: '早睡日', aPct: 54, aVal: '¥42', aC: 'var(--ok)', bLbl: '晚睡日', bPct: 86, bVal: '¥68', bC: 'var(--warn)', meta: '近 14 天跨模块观察' },
+    { cat: '习惯 × 节律', title: '本周抽烟比上周少 5 支，68% 集中在 16:00 后', aLbl: '本周均', aPct: 62, aVal: '3.1 支', aC: 'var(--accent)', bLbl: '上周均', bPct: 82, bVal: '3.9 支', bC: 'var(--w-ink-3)', meta: '基于最近 14 天计数' },
+    { cat: '待办 × 专注', title: '高优待办有 74% 在中午前完成，下午易拖延', aLbl: '上午', aPct: 74, aVal: '74%', aC: 'var(--s-bar)', bLbl: '下午', bPct: 26, bVal: '26%', bC: 'var(--w-ink-3)', meta: '近 21 天任务记录' }
+  ];
+
+  const sleep7 = [
+    { d: '一', start: 0.24, end: 0.80, h: 6.7 },
+    { d: '二', start: 0.31, end: 0.85, h: 6.4 },
+    { d: '三', start: 0.20, end: 0.78, h: 7.2 },
+    { d: '四', start: 0.28, end: 0.82, h: 6.6 },
+    { d: '五', start: 0.38, end: 0.90, h: 6.2 },
+    { d: '六', start: 0.34, end: 0.93, h: 7.8 },
+    { d: '今', start: 0.21, end: 0.76, h: 7.4, today: true }
+  ];
+
+  // 24h body load needles (quiet daytime samples)
+  const blSamples = [
+    { h: 20, t: 'relax' }, { h: 26, t: 'relax' }, { h: 32, t: 'steady' }, { h: 48, t: 'steady' },
+    { h: 62, t: 'tense' }, { h: 40, t: 'steady' }, { h: 35, t: 'steady' }, { h: 72, t: 'tense' },
+    { h: 86, t: 'high' },  { h: 52, t: 'steady' }, { h: 38, t: 'steady' }, { h: 30, t: 'relax' },
+    { h: 44, t: 'steady' }, { h: 28, t: 'relax' }, { h: 24, t: 'relax' }
+  ];
+
+  const wk = ['一','二','三','四','五','六','今'];
+  const hm = [
+    1,2,3,2,0,1,2,4,3,2, 2,4,3,1,2,3,2,2,4,3, 0,1,3,4,4,2,1,3,3,4,
+    2,2,3,3,2,1,0,2,4,3, 1,3,4,2,3,4,3,2,3,4, 2,4,2,1,2,3,4,4,2,3, 3,2,4,3,2,1,3,4,3,2
+  ];
+
+  let tt;
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(tt);
+    tt = setTimeout(() => el.classList.remove('show'), 1900);
+  }
+
+  function renderRibbon(thin = false) {
+    return `<div class="s-rib ${thin ? 'thin' : ''}">
+      <span style="width:14%;background:var(--s-core);"></span>
+      <span style="width:11%;background:var(--s-deep);"></span>
+      <span style="width:13%;background:var(--s-core);"></span>
+      <span style="width:6%;background:var(--s-rem);"></span>
+      <span style="width:3%;background:var(--s-awake);"></span>
+      <span style="width:10%;background:var(--s-deep);"></span>
+      <span style="width:15%;background:var(--s-core);"></span>
+      <span style="width:9%;background:var(--s-rem);"></span>
+      <span style="width:2%;background:var(--s-awake);"></span>
+      <span style="width:12%;background:var(--s-core);"></span>
+      <span style="width:5%;background:var(--s-rem);"></span>
+    </div>`;
+  }
+
+  function renderWeightSVG() {
+    const pts = state.weight.week;
+    const min = 68.1, max = 69.3;
+    const w = 166, h = 68;
+    const coords = pts.map((v, i) => {
+      const x = 14 + (i / (pts.length - 1)) * (w - 28);
+      const y = h - 16 - ((v - min) / (max - min)) * (h - 28);
+      return [x, y, v];
+    });
+    const pathD = coords.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    const areaD = `${pathD} L${coords[coords.length-1][0].toFixed(1)},${h-11} L${coords[0][0].toFixed(1)},${h-11} Z`;
+    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:78px;display:block;margin:auto 0;">
+      <path d="${areaD}" fill="var(--accent-soft)" opacity="0.6"/>
+      <path d="${pathD}" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      ${coords.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i===coords.length-1?3.6:2.2}" fill="${i===coords.length-1?'var(--accent)':'var(--w-bg)'}" stroke="var(--accent)" stroke-width="1.5"/>`).join('')}
+      <text x="${coords[0][0]}" y="${h-1}" font-size="8.5" fill="var(--w-ink-3)" text-anchor="middle">一</text>
+      <text x="${coords[coords.length-1][0]}" y="${h-1}" font-size="8.5" fill="var(--w-ink)" font-weight="700" text-anchor="middle">今</text>
+    </svg>`;
+  }
+
+  function habitMeta(sc) {
+    if (sc === 'smoke') {
+      const { count, limit } = state.smoke;
+      if (count > limit) return { dot: 'danger', numC: 'var(--danger)', btn: 'err', bar: 'var(--danger)', short: `超 ${count-limit} 支`, note: `已超 ${count-limit} 支 · 留意触发` };
+      if (count === limit) return { dot: 'warn', numC: 'var(--warn)', btn: 'pri', bar: 'var(--warn)', short: '触及上限', note: '已达今日上限' };
+      return { dot: 'ok', numC: 'var(--w-ink)', btn: 'pri', bar: 'var(--accent)', short: count===0 ? '零支' : `少 ${Math.max(0,5-count)} 支`, note: count===0 ? '今日零支保持' : `比昨日少 ${Math.max(0,5-count)} 支` };
+    }
+    if (sc === 'water') {
+      return state.water.count >= state.water.limit
+        ? { dot: 'ok', numC: 'var(--ok)', btn: 'ok', bar: 'var(--ok)', short: '已达标', note: '今日已达标' }
+        : { dot: 'blue', numC: 'var(--w-ink)', btn: 'pri', bar: 'var(--s-bar)', short: `差 ${state.water.limit-state.water.count} 杯`, note: `还差 ${state.water.limit-state.water.count} 杯` };
+    }
+    if (sc === 'meditate') {
+      return state.meditate.done
+        ? { dot: 'ok', numC: 'var(--ok)', btn: 'ok', bar: 'var(--ok)', short: '已打卡', note: '今日已落戳' }
+        : { dot: '', numC: 'var(--w-ink)', btn: 'pri', bar: 'var(--accent)', short: '待打卡', note: '待今日打卡' };
+    }
+    if (sc === 'weight') {
+      return { dot: 'slate', numC: 'var(--w-ink)', btn: 'pri', bar: 'var(--slate)', short: state.weight.delta, note: '较上次下降 0.3kg' };
+    }
+    return { dot: 'ok', numC: 'var(--w-ink)', btn: 'pri', bar: 'var(--accent)', short: '第1天', note: '新建第 1 天' };
+  }
+
+  function habitS() {
+    const sc = state.scenario;
+    const m = habitMeta(sc);
+    if (sc === 'meditate') {
+      return `<div class="w-s">
+        <div class="wk"><span class="wk-l"><span class="sig-dot ${m.dot}"></span>冥想</span><span class="wk-r">10m</span></div>
+        <div style="margin:auto 0;">
+          <div style="display:flex;align-items:baseline;"><span class="hero-n" style="color:${m.numC}">${state.meditate.streak}</span><span class="hero-den">天</span></div>
+          <div class="meta-line" style="margin-top:6px;">${m.note}</div>
+        </div>
+        <button class="t-key btn-full ${m.btn}" data-act="toggle-meditate" type="button">${state.meditate.done ? '已完成 · 撤销' : '立即打卡'}</button>
+      </div>`;
+    }
+    if (sc === 'weight') {
+      return `<div class="w-s">
+        <div class="wk"><span class="wk-l"><span class="sig-dot ${m.dot}"></span>体重</span><span class="wk-r">${state.weight.delta}</span></div>
+        <div style="margin:auto 0;">
+          <div style="display:flex;align-items:baseline;"><span class="hero-n" style="font-size:38px;">${state.weight.val.toFixed(1)}</span><span class="hero-den">kg</span></div>
+          <div class="meta-line" style="margin-top:6px;">测量型 · 今晨空腹</div>
+        </div>
+        <button class="t-key btn-full" data-toast="直达「体重」数值键盘，省掉找习惯步骤" type="button">记一次数值</button>
+      </div>`;
+    }
+    const d = sc === 'smoke' ? state.smoke : sc === 'water' ? state.water : state.sparse;
+    const lbl = sc === 'water' ? '喝水' : '戒烟';
+    const unit = sc === 'water' ? '杯' : '支';
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot ${m.dot}"></span>${lbl}</span><span class="wk-r">${m.short}</span></div>
+      <div style="margin:auto 0;">
+        <div style="display:flex;align-items:baseline;"><span class="hero-n" style="color:${m.numC}">${d.count}</span><span class="hero-den">/ ${d.limit}${unit}</span></div>
+        <div class="meta-line" style="margin-top:5px;">${sc==='sparse' ? (d.count ? `刚记第 ${d.count} ${unit}` : '今日尚无记录') : `距上次 ${d.lastText}`}</div>
+      </div>
+      <div class="btn-pair">
+        <button class="t-key" data-act="habit-dec" ${d.count<=0?'disabled':''} type="button">−1</button>
+        <button class="t-key ${m.btn}" data-act="habit-inc" type="button">+1 ${unit}</button>
+      </div>
+    </div>`;
+  }
+
+  function habitM() {
+    const sc = state.scenario;
+    const m = habitMeta(sc);
+    if (sc === 'meditate') {
+      return `<div class="w-m">
+        <div class="m-split">
+          <div class="m-col">
+            <div class="wk"><span class="wk-l"><span class="sig-dot ${m.dot}"></span>冥想 10 分钟</span></div>
+            <div style="margin:auto 0;">
+              <div style="display:flex;align-items:baseline;"><span class="hero-n" style="font-size:38px;color:${m.numC}">${state.meditate.streak}</span><span class="hero-den">天</span></div>
+              <div class="meta-line" style="margin-top:4px;">${m.note}</div>
+            </div>
+            <button class="t-key btn-full ${m.btn}" data-act="toggle-meditate" type="button">${state.meditate.done ? '已完成打卡' : '立即打卡'}</button>
+          </div>
+          <div class="w-rule-v"></div>
+          <div class="m-col">
+            <div class="wk"><span class="wk-l">近 4 周节律</span><span class="wk-r">${state.meditate.dots.filter(Boolean).length}/28</span></div>
+            <div class="dots-28">${state.meditate.dots.map((on,i)=>`<span class="dot-c ${on?'on':''} ${i===27?'today':''}"></span>`).join('')}</div>
+            <div class="meta-line">空白的日子同样被如实记录</div>
+          </div>
+        </div>
+      </div>`;
+    }
+    if (sc === 'weight') {
+      return `<div class="w-m">
+        <div class="m-split">
+          <div class="m-col">
+            <div class="wk"><span class="wk-l"><span class="sig-dot ${m.dot}"></span>体重测量</span></div>
+            <div style="margin:auto 0;">
+              <div style="display:flex;align-items:baseline;"><span class="hero-n" style="font-size:36px;">${state.weight.val.toFixed(1)}</span><span class="hero-den">kg</span></div>
+              <div class="meta-line" style="margin-top:4px;">${m.note}</div>
+            </div>
+            <button class="t-key btn-full" data-toast="直达「体重」数值键盘" type="button">记一次数值</button>
+          </div>
+          <div class="w-rule-v"></div>
+          <div class="m-col">
+            <div class="wk"><span class="wk-l">近 7 次趋势</span><span class="wk-r">${state.weight.delta}</span></div>
+            ${renderWeightSVG()}
+            <div class="meta-line">测量型不设盲按 +1，防误录</div>
+          </div>
+        </div>
+      </div>`;
+    }
+    const d = sc === 'smoke' ? state.smoke : sc === 'water' ? state.water : state.sparse;
+    const lbl = sc === 'water' ? '喝水记录' : '戒烟计数';
+    const unit = sc === 'water' ? '杯' : '支';
+    const maxV = sc === 'water' ? 9 : Math.max(6, ...(sc === 'sparse' ? [5] : d.week));
+    const dashBottom = 16 + (d.limit / maxV) * 68;
+    const right = sc === 'sparse'
+      ? `<div style="flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px;">
+           <div class="serif" style="font-size:14px;font-weight:700;">新建第 1 天。</div>
+           <div class="meta-line" style="white-space:normal;line-height:1.5;">先记下今天的第一笔，明天起这里会长出 7 日对比柱图与上限标尺。</div>
+         </div>`
+      : `<div class="bars-box">
+           <div class="limit-dash" style="bottom:${dashBottom}px;"></div>
+           <div class="bars-7">
+             ${d.week.map((v,i)=>{
+               const isT = i === 6;
+               const c = isT ? m.bar : 'var(--w-track)';
+               return `<div class="b-col"><span class="b-val">${v}</span><div class="b-fill" style="height:${Math.max(5,(v/maxV)*72)}%;background:${c};"></div><span class="b-day ${isT?'today':''}">${wk[i]}</span></div>`;
+             }).join('')}
+           </div>
+         </div>`;
+
+    return `<div class="w-m">
+      <div class="m-split">
+        <div class="m-col">
+          <div class="wk"><span class="wk-l"><span class="sig-dot ${m.dot}"></span>${lbl}</span></div>
+          <div style="margin:auto 0;">
+            <div style="display:flex;align-items:baseline;"><span class="hero-n" style="font-size:38px;color:${m.numC}">${d.count}</span><span class="hero-den">/ ${d.limit}${unit}</span></div>
+            <div class="meta-line" style="margin-top:4px;">${sc==='sparse' ? (d.count ? `刚记第 ${d.count} ${unit}` : '今日尚无记录') : `距上次 ${d.lastText}`}</div>
+          </div>
+          <div class="btn-pair">
+            <button class="t-key" data-act="habit-dec" ${d.count<=0?'disabled':''} type="button">−1</button>
+            <button class="t-key ${m.btn}" data-act="habit-inc" type="button">+1 ${unit}</button>
+          </div>
+        </div>
+        <div class="w-rule-v"></div>
+        <div class="m-col">
+          <div class="wk"><span class="wk-l">${sc==='sparse'?'趋势蓄力':'近 7 日'}</span><span class="wk-r" style="color:${sc==='smoke'&&d.count>d.limit?'var(--danger)':'var(--w-ink-3)'}">${sc==='sparse'?`上限 ${d.limit}${unit}`:m.short}</span></div>
+          ${right}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function habitLockedS() {
+    return `<div class="w-s" style="justify-content:space-between;">
+      <div class="wk">
+        <span class="wk-l"><span class="sig-dot"></span>第 2 个快捷位</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--w-ink-3)" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      </div>
+      <div style="margin:auto 0;">
+        <div class="serif" style="font-size:16px;font-weight:700;line-height:1.3;">免费名额已用满</div>
+        <div class="meta-line" style="white-space:normal;line-height:1.45;margin-top:5px;">已放 1/1 个单习惯卡。升级 Plus 可多开。</div>
+      </div>
+      <button class="t-key btn-full pri" data-toast="跳转 Holo Plus 订阅页" type="button">解锁多开</button>
+    </div>`;
+  }
+
+  function sleepS() {
+    if (state.sleepMode === 'empty') {
+      return `<div class="w-s">
+        <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>昨晚睡眠</span></div>
+        <div style="margin:auto 0;">
+          <div class="serif" style="font-size:28px;color:var(--w-ink-3);">待同步</div>
+          <div class="meta-line" style="white-space:normal;margin-top:6px;line-height:1.45;">近 7 日均值 7h 12m</div>
+        </div>
+        <div class="meta-line">戴表后自动更新</div>
+      </div>`;
+    }
+    if (state.sleepMode === 'phone') {
+      return `<div class="w-s">
+        <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>昨晚睡眠</span><span class="wk-r">手机</span></div>
+        <div style="margin:auto 0;">
+          <div class="serif" style="font-size:31px;font-weight:700;line-height:1;">7h05m</div>
+          <div class="meta-line" style="margin-top:6px;">23:55 – 07:00</div>
+        </div>
+        <div>
+          <div class="ruler-track"><div class="ruler-fill" style="width:88%;background:var(--s-bar);"></div></div>
+          <div class="meta-line" style="margin-top:5px;">达 8h 目标 88%</div>
+        </div>
+      </div>`;
+    }
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>昨晚睡眠</span><span class="wk-r">23:40</span></div>
+      <div style="margin:auto 0;">
+        <div class="serif" style="font-size:32px;font-weight:700;line-height:1;">7h24m</div>
+        <div style="margin-top:11px;">${renderRibbon(false)}</div>
+      </div>
+      <div class="meta-line" style="color:var(--ok);font-weight:600;">恢复充沛 · 深睡 22%</div>
+    </div>`;
+  }
+
+  function sleepM() {
+    if (state.sleepMode === 'empty') {
+      return `<div class="w-m">
+        <div class="m-split">
+          <div class="m-col">
+            <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>昨晚睡眠</span></div>
+            <div style="margin:auto 0;">
+              <div class="serif" style="font-size:27px;color:var(--w-ink-3);">静候数据</div>
+              <div class="meta-line" style="white-space:normal;margin-top:6px;line-height:1.45;">参考均值 7h 12m，同步健康权限后自动更新。</div>
+            </div>
+          </div>
+          <div class="w-rule-v"></div>
+          <div class="m-col">
+            <div class="wk"><span class="wk-l">近 7 夜作息</span><span class="wk-r">无昨晚</span></div>
+            <div class="s-float">${sleep7.map(s=>`<div class="sf-col"><div class="sf-trk">${s.today?'':`<div class="sf-b" style="top:${s.start*100}%;bottom:${(1-s.end)*100}%;opacity:0.4;"></div>`}</div><span class="b-day">${s.d}</span></div>`).join('')}</div>
+          </div>
+        </div>
+      </div>`;
+    }
+    if (state.sleepMode === 'phone') {
+      return `<div class="w-m">
+        <div class="m-split">
+          <div class="m-col">
+            <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>昨晚睡眠</span><span class="wk-r">简略</span></div>
+            <div style="margin:auto 0;">
+              <div class="serif" style="font-size:30px;font-weight:700;">7h05m</div>
+              <div class="meta-line" style="margin-top:4px;">23:55 – 07:00</div>
+              <div class="ruler-track" style="margin-top:8px;"><div class="ruler-fill" style="width:88%;background:var(--s-bar);"></div></div>
+            </div>
+            <div class="meta-line">未戴表 · 仅统计时长</div>
+          </div>
+          <div class="w-rule-v"></div>
+          <div class="m-col">
+            <div class="wk"><span class="wk-l">近 7 夜时长</span><span class="wk-r">目标 8h</span></div>
+            <div class="bars-box">
+              <div class="bars-7">${sleep7.map(s=>`<div class="b-col"><span class="b-val">${s.h}</span><div class="b-fill" style="height:${(s.h/9)*72}%;background:${s.today?'var(--s-bar-today)':'var(--w-track)'};"></div><span class="b-day ${s.today?'today':''}">${s.d}</span></div>`).join('')}</div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+    return `<div class="w-m">
+      <div class="m-split">
+        <div class="m-col">
+          <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>昨晚睡眠</span><span class="wk-r">23:40</span></div>
+          <div style="margin:auto 0;">
+            <div class="serif" style="font-size:30px;font-weight:700;line-height:1.05;">7h24m</div>
+            <div style="margin-top:9px;">${renderRibbon(false)}</div>
+            <div class="s-legend" style="margin-top:6px;">
+              <span><i style="background:var(--s-deep)"></i>深22%</span>
+              <span><i style="background:var(--s-core)"></i>核54%</span>
+              <span><i style="background:var(--s-rem)"></i>REM19%</span>
+            </div>
+          </div>
+          <div class="meta-line" style="color:var(--ok);font-weight:600;">恢复充沛 · HRV +6ms</div>
+        </div>
+        <div class="w-rule-v"></div>
+        <div class="m-col">
+          <div class="wk"><span class="wk-l">近 7 夜节律</span><span class="wk-r">均 6h58m</span></div>
+          <div class="s-float">
+            <div class="sf-line"><span class="sf-tag">23:30</span></div>
+            ${sleep7.map(s=>`<div class="sf-col"><div class="sf-trk"><div class="sf-b ${s.today?'today':''}" style="top:${s.start*100}%;bottom:${(1-s.end)*100}%;"></div></div><span class="b-day ${s.today?'today':''}">${s.d}</span></div>`).join('')}
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function sleepL() {
+    const empty = state.sleepMode === 'empty';
+    const phone = state.sleepMode === 'phone';
+    const blColors = { relax: 'var(--bl-relax)', steady: 'var(--bl-steady)', tense: 'var(--bl-tense)', high: 'var(--bl-high)' };
+    return `<div class="w-l">
+      <div class="wk" style="margin-bottom:8px;">
+        <span class="wk-l"><span class="sig-dot blue"></span><strong class="serif" style="font-size:15.5px;color:var(--w-ink);">昨晚睡眠 × 今日身体负荷</strong></span>
+        <span class="wk-r">${empty ? '待同步' : phone ? '23:55–07:00' : '23:40–07:04'}</span>
+      </div>
+      <div class="w-rule"></div>
+
+      <div style="padding:12px 0;display:flex;justify-content:space-between;align-items:flex-end;gap:10px;">
+        <div>
+          <div class="meta-line">${empty ? '尚未收到昨晚记录' : phone ? '手机估算时长' : '主睡眠时长'}</div>
+          <div class="serif" style="font-size:38px;font-weight:700;line-height:1.05;margin-top:2px;color:${empty?'var(--w-ink-3)':'var(--w-ink)'};">${empty ? '--' : phone ? '7h05m' : '7h24m'}</div>
+        </div>
+        <div style="text-align:right;">
+          <span style="display:inline-block;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:6px;background:${empty?'var(--w-inset)':'var(--ok-soft)'};color:${empty?'var(--w-ink-3)':'var(--ok)'};">${empty ? '参考均值 7h12m' : phone ? '达标 88%' : '晨起恢复充沛'}</span>
+        </div>
+      </div>
+
+      ${empty ? `<div class="ruler-track"><div class="ruler-fill" style="width:0%;"></div></div>` : phone ? `<div class="ruler-track"><div class="ruler-fill" style="width:88%;background:var(--s-bar);"></div></div>` : `${renderRibbon(false)}`}
+
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 0;border-bottom:0.5px solid var(--w-rule);">
+        <div><div class="kb-l">夜间心率</div><div class="mono" style="font-size:14.5px;font-weight:700;margin-top:2px;">${empty||phone ? '--' : '54 bpm'}</div><div class="kb-s">${empty||phone ? '需手表' : '较均值 −2'}</div></div>
+        <div style="padding-left:8px;border-left:0.5px solid var(--w-rule);"><div class="kb-l">呼吸频率</div><div class="mono" style="font-size:14.5px;font-weight:700;margin-top:2px;">${empty||phone ? '--' : '14.2/分'}</div><div class="kb-s">${empty||phone ? '需手表' : '区间平稳'}</div></div>
+        <div style="padding-left:8px;border-left:0.5px solid var(--w-rule);"><div class="kb-l">睡眠 HRV</div><div class="mono" style="font-size:14.5px;font-weight:700;margin-top:2px;color:${empty||phone?'var(--w-ink)':'var(--ok)'};">${empty||phone ? '--' : '58 ms'}</div><div class="kb-s">${empty||phone ? '需手表' : '高于常态 +6'}</div></div>
+      </div>
+
+      <div style="padding-top:12px;display:flex;flex-direction:column;gap:8px;flex:1;">
+        <div class="wk">
+          <span class="wk-l">24 小时身体负荷刻度尺</span>
+          <span class="wk-r" style="color:var(--ok);">当前 · 平稳</span>
+        </div>
+        <div class="bl-chart">
+          <div class="bl-sleep-zone"></div>
+          <div class="bl-needles">
+            ${blSamples.map(s => `<span class="bl-needle" style="height:${Math.max(18, s.h)}%;background:${blColors[s.t]};"></span>`).join('')}
+          </div>
+          <div class="bl-ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+        </div>
+        <div class="meta-line" style="white-space:normal;line-height:1.4;">蓝带为昨晚恢复窗；16:00 短暂偏紧绷，晚间已回落。</div>
+      </div>
+    </div>`;
+  }
+
+  function financeS() {
+    const t = state.financeView === 'today';
+    const val = state.hideAmount ? '¥****' : (t ? '¥68' : '¥2,480');
+    const pct = t ? 43 : 49.6;
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot"></span>${t?'今日支出':'本月支出'}</span><span class="wk-r">${t?'43%':'50%'}</span></div>
+      <div style="margin:auto 0;">
+        <div class="serif" style="font-size:30px;font-weight:700;line-height:1;">${val}</div>
+        <div class="meta-line" style="margin-top:6px;">${state.hideAmount ? '隐私已隐藏' : (t ? '日均可用 ¥158' : '预算剩余 ¥2,520')}</div>
+      </div>
+      <div>
+        <div class="ruler-track"><div class="ruler-fill" style="width:${pct}%;background:var(--accent);"></div></div>
+        <div class="meta-line" style="margin-top:5px;">${t ? '低于日均线 · 节奏稳' : '已过月度 47%'}</div>
+      </div>
+    </div>`;
+  }
+
+  function financeM() {
+    const t = state.financeView === 'today';
+    const val = state.hideAmount ? '¥****' : (t ? '¥68' : '¥2,480');
+    const rem = state.hideAmount ? '¥****' : (t ? '¥158' : '¥2,520');
+    const pct = t ? 43 : 49.6;
+    const cursor = t ? 60 : 46.7;
+    return `<div class="w-m" style="justify-content:space-between;">
+      <div class="wk">
+        <span class="wk-l"><span class="sig-dot"></span>${t ? '今日花销与日均可用' : '本月收支与预算刻度'}</span>
+        <button class="mini-key" data-act="toggle-fview" type="button">${t ? '切本月大盘' : '切今日可用'}</button>
+      </div>
+      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;">
+        <div>
+          <span class="serif" style="font-size:35px;font-weight:700;line-height:1;">${val}</span>
+          <span class="hero-den">${t ? '/ 日均 ¥158' : '/ 预算 ¥5,000'}</span>
+        </div>
+        <div style="text-align:right;">
+          <div class="kb-l">${t ? '今日剩余' : '预算剩余'}</div>
+          <div class="mono" style="font-size:14px;font-weight:700;color:var(--ok);">${rem}</div>
+        </div>
+      </div>
+      <div class="ruler-wrap">
+        <div class="ruler-track"><div class="ruler-fill" style="width:${pct}%;background:var(--accent);"></div></div>
+        <div class="ruler-ticks">${'<span></span>'.repeat(11)}</div>
+        <div class="ruler-cursor" style="left:${cursor}%;"></div>
+        <div class="ruler-lbl" style="left:${cursor}%;">${t ? '此刻 14:20' : '14日 · 47%'}</div>
+      </div>
+    </div>`;
+  }
+
+  function insightM() {
+    const it = insights[state.insightIdx];
+    return `<div class="w-m" style="justify-content:space-between;">
+      <div class="wk">
+        <span class="wk-l"><span class="sig-dot slate"></span>一个发现 · ${it.cat}</span>
+        <div style="display:flex;gap:5px;">
+          <button class="mini-key ${state.insightBlur?'active':''}" data-act="toggle-iblur" type="button">${state.insightBlur?'显示':'隐私'}</button>
+          <button class="mini-key" data-act="next-insight" type="button">换一条</button>
+        </div>
+      </div>
+      <div class="${state.insightBlur?'blur-mask':''}" style="display:flex;flex-direction:column;gap:8px;margin:auto 0;">
+        <div class="serif" style="font-size:14px;font-weight:700;line-height:1.36;">${it.title}</div>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <div class="cmp-row"><span>${it.aLbl}</span><div class="cmp-t"><div class="cmp-f" style="width:${it.aPct}%;background:${it.aC};"></div></div><span class="mono" style="text-align:right;font-weight:700;color:var(--w-ink);">${it.aVal}</span></div>
+          <div class="cmp-row"><span>${it.bLbl}</span><div class="cmp-t"><div class="cmp-f" style="width:${it.bPct}%;background:${it.bC};"></div></div><span class="mono" style="text-align:right;">${it.bVal}</span></div>
+        </div>
+      </div>
+      <div class="wk">
+        <span class="meta-line" style="font-size:9.5px;color:var(--w-ink-3);">${it.meta}</span>
+        <button class="mini-key" data-act="ask-insight" type="button">追问 Holo</button>
+      </div>
+    </div>`;
+  }
+
+  function heatmapS() {
+    const cs = ['var(--hm-0)','var(--hm-1)','var(--hm-2)','var(--hm-3)','var(--hm-4)'];
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot blue"></span>生活热力</span><span class="wk-r">70日</span></div>
+      <div class="hm-g">${hm.map(l=>`<span class="hm-c" style="background:${cs[l]};"></span>`).join('')}</div>
+      <div class="wk"><span class="meta-line">连续 <strong style="color:var(--w-ink);">28</strong> 天</span><span class="wk-r">本月 64</span></div>
+    </div>`;
+  }
+
+  function focusMoonSVG(size = 34) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 36 36" fill="none">
+      <circle cx="18" cy="18" r="15" stroke="var(--w-ink-3)" stroke-width="1.1" stroke-dasharray="2.5 2.5"/>
+      <path d="M18 4a14 14 0 0 1 0 28z" fill="var(--w-ink)"/>
+      <circle cx="18" cy="4" r="2.2" fill="var(--accent)"/>
+    </svg>`;
+  }
+
+  function focusS() {
+    const active = state.focusActive;
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot ${active?'ok':'slate'}"></span>专注</span><span class="wk-r">${active ? '进行中' : `${state.focusMinutes}m`}</span></div>
+      <div style="display:flex;align-items:center;gap:10px;margin:auto 0;">
+        ${focusMoonSVG(36)}
+        <div>
+          <div class="serif" style="font-size:24px;font-weight:700;line-height:1;">${active || '25m'}</div>
+          <div class="meta-line" style="margin-top:4px;">${active ? '灵动岛已开启' : '月相 · 静默计时'}</div>
+        </div>
+      </div>
+      <button class="t-key btn-full ${active?'ok':'pri'}" data-focus="25m" type="button">${active ? '专注中 · 点击结束' : '开始 25m'}</button>
+    </div>`;
+  }
+
+  function focusM() {
+    const active = state.focusActive;
+    return `<div class="w-m">
+      <div class="m-split">
+        <div class="m-col">
+          <div class="wk"><span class="wk-l"><span class="sig-dot ${active?'ok':'slate'}"></span>今日专注</span></div>
+          <div style="display:flex;align-items:center;gap:9px;margin:auto 0;">
+            ${focusMoonSVG(30)}
+            <div>
+              <div class="serif" style="font-size:26px;font-weight:700;line-height:1;">${state.focusMinutes}<span class="hero-den" style="margin-left:2px;">分</span></div>
+              <div class="meta-line" style="margin-top:3px;">${active ? `${active} 计时中` : '2 段完成'}</div>
+            </div>
+          </div>
+          <div class="meta-line">一键唤起灵动岛</div>
+        </div>
+        <div class="w-rule-v"></div>
+        <div class="m-col" style="justify-content:center;gap:8px;">
+          <div class="wk"><span class="wk-l">常用预设</span><span class="wk-r">静默启动</span></div>
+          <button class="t-key ${active==='45m'?'ok':'pri'}" style="height:31px;font-size:11.5px;justify-content:space-between;padding:0 12px;" data-focus="45m" type="button"><span>深度工作</span><span class="mono">45m</span></button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button class="t-key ${active==='25m'?'ok':''}" style="height:30px;font-size:11px;" data-focus="25m" type="button">阅读 25m</button>
+            <button class="t-key ${active==='10m'?'ok':''}" style="height:30px;font-size:11px;" data-focus="10m" type="button">放空 10m</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function kanbanL() {
+    const fm = {
+      morning: { b: '清晨焦点', m: [['昨晚睡眠','7h24m','恢复充沛','var(--s-bar)'],['戒烟计数',`${state.smoke.count}/${state.smoke.limit}`,`距上次 ${state.smoke.lastText}`,state.smoke.count>state.smoke.limit?'var(--danger)':'var(--ok)'],['待办',`${state.todos.filter(t=>!t.done).length} 项`,'上午黄金窗','var(--w-ink)']] },
+      day: { b: '白天推进', m: [['今日支出',state.hideAmount?'¥****':'¥68','日均可用 ¥158','var(--w-ink)'],['戒烟计数',`${state.smoke.count}/${state.smoke.limit}`,state.smoke.count>state.smoke.limit?'已超上限':`距上次 ${state.smoke.lastText}`,state.smoke.count>state.smoke.limit?'var(--danger)':'var(--accent)'],['习惯',`${state.meditate.done?4:3}/5`,state.meditate.done?'仅剩 1 项':'还差 2 项','var(--w-ink)']] },
+      night: { b: '夜间收尾', m: [['待收尾',state.meditate.done?'0 项':'1 项',state.meditate.done?'已圆满':'冥想 10m',state.meditate.done?'var(--ok)':'var(--warn)'],['今日戒烟',`${state.smoke.count}/${state.smoke.limit}`,`比昨少 ${Math.max(0,5-state.smoke.count)} 支`,state.smoke.count>state.smoke.limit?'var(--danger)':'var(--ok)'],['建议入睡','23:30','距今 1h40m','var(--s-bar)']] }
+    }[state.period];
+
+    return `<div class="w-l">
+      <div class="wk" style="margin-bottom:8px;">
+        <span class="wk-l"><span class="sig-dot"></span><strong class="serif" style="font-size:15.5px;color:var(--w-ink);">12月22日 · 周二</strong></span>
+        <span class="wk-r" style="color:var(--accent);font-weight:700;">${fm.b}</span>
+      </div>
+      <div class="w-rule"></div>
+      <div class="kb-top">
+        <div><div class="kb-l">${fm.m[0][0]}</div><div class="kb-v" style="color:${fm.m[0][3]}">${fm.m[0][1]}</div><div class="kb-s">${fm.m[0][2]}</div></div>
+        <div class="w-rule-v"></div>
+        <div><div class="kb-l">${fm.m[1][0]}</div><div class="kb-v" style="color:${fm.m[1][3]}">${fm.m[1][1]}</div><div class="kb-s">${fm.m[1][2]}</div></div>
+        <div class="w-rule-v"></div>
+        <div><div class="kb-l">${fm.m[2][0]}</div><div class="kb-v" style="color:${fm.m[2][3]}">${fm.m[2][1]}</div><div class="kb-s">${fm.m[2][2]}</div></div>
+      </div>
+      <div class="w-rule"></div>
+      <div style="padding-top:10px;">
+        <div class="wk" style="margin-bottom:3px;"><span class="wk-l">今日待办</span><span class="wk-r">剩 ${state.todos.filter(t=>!t.done).length} 项</span></div>
+        ${state.todos.map(t=>`<button class="td-r ${t.done?'done':''}" data-todo="${t.id}" type="button">
+          <span class="td-ck">${t.done?'<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M5 12l5 5L20 7"/></svg>':''}</span>
+          <span class="td-t">${t.title}</span>
+          <span class="td-p ${t.tag==='P2'?'p2':''}">${t.tag}</span>
+        </button>`).join('')}
+      </div>
+      <div style="display:flex;gap:7px;flex-wrap:wrap;padding-top:10px;">
+        <button class="h-chip" data-act="smoke-quick-inc" type="button">戒烟 +1 (${state.smoke.count}/${state.smoke.limit})</button>
+        <button class="h-chip ${state.meditate.done?'done':''}" data-act="toggle-meditate" type="button">${state.meditate.done?'冥想已打卡':'冥想打卡'}</button>
+      </div>
+      <div class="kb-qb">
+        <button class="t-key" data-toast="拉起 Holo 记一笔" type="button">记一笔</button>
+        <button class="t-key" data-toast="拉起闪念编辑器" type="button">写想法</button>
+        <button class="t-key pri" data-toast="拉起语音问 Holo" type="button">问 Holo</button>
+      </div>
+    </div>`;
+  }
+
+  function todoMedium() {
+    return `<div class="w-m">
+      <div class="wk" style="margin-bottom:6px;">
+        <span class="wk-l"><span class="sig-dot"></span>今日待办 · 剩 ${state.todos.filter(t=>!t.done).length} 项</span>
+        <button class="mini-key" data-toast="拉起新建待办" type="button">+ 新建</button>
+      </div>
+      <div class="w-rule"></div>
+      <div style="display:flex;flex-direction:column;justify-content:space-around;flex:1;padding-top:3px;">
+        ${state.todos.map(t=>`<button class="td-r ${t.done?'done':''}" style="padding:5px 0;" data-todo="${t.id}" type="button">
+          <span class="td-ck">${t.done?'<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M5 12l5 5L20 7"/></svg>':''}</span>
+          <span class="td-t">${t.title}</span>
+          <span class="td-p ${t.tag==='P2'?'p2':''}">${t.tag}</span>
+        </button>`).join('')}
+      </div>
+    </div>`;
+  }
+
+  function annivSmall() {
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot"></span>重要日子</span><span class="wk-r">1.18</span></div>
+      <div style="margin:auto 0;">
+        <div style="display:flex;align-items:baseline;"><span class="hero-n" style="color:var(--accent);">27</span><span class="hero-den">天后</span></div>
+        <div class="serif" style="font-size:13.5px;font-weight:700;margin-top:6px;">领证纪念日</div>
+      </div>
+      <div class="meta-line">农历腊月初十 · 第 3 年</div>
+    </div>`;
+  }
+
+  function quickSmall() {
+    return `<div class="w-s">
+      <div class="wk"><span class="wk-l"><span class="sig-dot slate"></span>快捷入口</span></div>
+      <div class="qc-grid">
+        <button class="t-key pri qc-btn" data-toast="拉起语音问 Holo" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>
+          <span>问Holo</span>
+        </button>
+        <button class="t-key qc-btn" data-toast="拉起记一笔" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="8"/><path d="M9.5 9l2.5 3 2.5-3M12 12v4M9.5 13.5h5"/></svg>
+          <span>记一笔</span>
+        </button>
+        <button class="t-key qc-btn" data-toast="拉起闪念" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3z"/></svg>
+          <span>写想法</span>
+        </button>
+        <button class="t-key qc-btn" data-toast="拉起新建待办" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 11l3 3 7-7"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>
+          <span>加待办</span>
+        </button>
+      </div>
+    </div>`;
+  }
+
+  function renderLock() {
+    const circ = 2 * Math.PI * 24;
+    const sr = Math.min(1, state.smoke.count / state.smoke.limit);
+    document.getElementById('lockSmokeCircle').innerHTML = `<div class="ls-c">
+      <svg width="56" height="56" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" stroke="rgba(255,255,255,0.22)" stroke-width="3.8" fill="none"/><circle cx="28" cy="28" r="24" stroke="${state.smoke.count>state.smoke.limit?'#E57A6E':'#F26C3D'}" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ*(1-sr)}"/></svg>
+      <span class="mono" style="font-size:13px;font-weight:700;line-height:1;">${state.smoke.count}/${state.smoke.limit}</span>
+      <span style="font-size:8px;opacity:0.78;margin-top:2px;">戒烟</span>
+    </div>`;
+    const slr = state.sleepMode==='empty' ? 0 : state.sleepMode==='phone' ? 0.88 : 0.925;
+    document.getElementById('lockSleepCircle').innerHTML = `<div class="ls-c">
+      <svg width="56" height="56" viewBox="0 0 56 56"><circle cx="28" cy="28" r="24" stroke="rgba(255,255,255,0.22)" stroke-width="3.8" fill="none"/><circle cx="28" cy="28" r="24" stroke="#7DA6E8" stroke-width="3.8" fill="none" stroke-linecap="round" stroke-dasharray="${circ}" stroke-dashoffset="${circ*(1-slr)}"/></svg>
+      <span class="mono" style="font-size:13px;font-weight:700;line-height:1;">${state.sleepMode==='empty'?'--':state.sleepMode==='phone'?'7.1h':'7.4h'}</span>
+      <span style="font-size:8px;opacity:0.78;margin-top:2px;">睡眠</span>
+    </div>`;
+    document.getElementById('lockSleepRect').innerHTML = `<div class="ls-r">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;">
+        <strong class="serif" style="font-size:12px;">${state.sleepMode==='empty'?'睡眠待同步':state.sleepMode==='phone'?'昨晚 7h05m':'昨晚 7h24m'}</strong>
+        <span style="font-size:9px;color:#8ED6AA;">${state.sleepMode==='watch'?'恢复充沛':state.sleepMode==='phone'?'估算':'--'}</span>
+      </div>
+      ${state.sleepMode==='watch' ? renderRibbon(true) : `<div style="height:5px;border-radius:3px;background:rgba(255,255,255,0.2);overflow:hidden;"><div style="height:100%;width:${state.sleepMode==='phone'?88:0}%;background:#7DA6E8;"></div></div>`}
+    </div>`;
+    document.getElementById('ccSmokeSub').textContent = `今日 ${state.smoke.count} / ${state.smoke.limit} 支`;
+  }
+
+  function renderAll() {
+    document.getElementById('p1HabitS').innerHTML = habitS();
+    document.getElementById('p1SleepS').innerHTML = sleepS();
+    document.getElementById('p1FinanceM').innerHTML = financeM();
+    document.getElementById('p2KanbanL').innerHTML = kanbanL();
+    document.getElementById('p2InsightM').innerHTML = insightM();
+
+    document.getElementById('habitSmallSlot').innerHTML = habitS();
+    document.getElementById('habitMediumSlot').innerHTML = habitM();
+    document.getElementById('habitLockedSlot').innerHTML = habitLockedS();
+
+    document.getElementById('sleepSmallSlot').innerHTML = sleepS();
+    document.getElementById('sleepMediumSlot').innerHTML = sleepM();
+    document.getElementById('sleepLargeSlot').innerHTML = sleepL();
+
+    document.getElementById('financeSmallSlot').innerHTML = financeS();
+    document.getElementById('financeMediumSlot').innerHTML = financeM();
+    document.getElementById('insightMediumSlot').innerHTML = insightM();
+    document.getElementById('heatmapSmallSlot').innerHTML = heatmapS();
+    document.getElementById('focusSmallSlot').innerHTML = focusS();
+    document.getElementById('focusMediumSlot').innerHTML = focusM();
+
+    document.getElementById('kanbanLargeSlot').innerHTML = kanbanL();
+    document.getElementById('todoMediumSlot').innerHTML = todoMedium();
+    document.getElementById('annivSmallSlot').innerHTML = annivSmall();
+    document.getElementById('quickSmallSlot').innerHTML = quickSmall();
+
+    document.querySelectorAll('.phoneClock').forEach(el => {
+      el.textContent = state.period === 'morning' ? '07:45' : state.period === 'night' ? '22:15' : '14:20';
+    });
+    renderLock();
+  }
+
+  function incHabit(forceSmoke = false) {
+    const sc = forceSmoke ? 'smoke' : state.scenario;
+    if (sc === 'smoke') {
+      state.smoke.count++; state.smoke.lastText = '刚刚'; state.smoke.week[6] = state.smoke.count;
+      showToast(state.smoke.count > state.smoke.limit ? `戒烟 +1 → 今日 ${state.smoke.count} 支（已超上限）` : `戒烟 +1 → 今日 ${state.smoke.count} / ${state.smoke.limit} 支`);
+    } else if (sc === 'water') {
+      state.water.count++; state.water.lastText = '刚刚'; state.water.week[6] = state.water.count;
+      showToast(`喝水 +1 → 今日 ${state.water.count} / ${state.water.limit} 杯`);
+    } else if (sc === 'sparse') {
+      state.sparse.count++;
+      showToast(`新建习惯 +1 → 今日 ${state.sparse.count} / ${state.sparse.limit} 支`);
+    }
+    renderAll();
+  }
+
+  function decHabit() {
+    const sc = state.scenario;
+    if (sc === 'smoke' && state.smoke.count > 0) { state.smoke.count--; state.smoke.week[6] = state.smoke.count; showToast(`已撤回 → 今日 ${state.smoke.count} / ${state.smoke.limit} 支`); }
+    else if (sc === 'water' && state.water.count > 0) { state.water.count--; state.water.week[6] = state.water.count; showToast(`已撤回 → 今日 ${state.water.count} / ${state.water.limit} 杯`); }
+    else if (sc === 'sparse' && state.sparse.count > 0) { state.sparse.count--; showToast('已撤回'); }
+    renderAll();
+  }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'habit-inc') return incHabit(false);
+    if (act === 'smoke-quick-inc') return incHabit(true);
+    if (act === 'habit-dec') return decHabit();
+    if (act === 'toggle-meditate') {
+      state.meditate.done = !state.meditate.done;
+      state.meditate.streak = state.meditate.done ? 22 : 21;
+      state.meditate.dots[27] = state.meditate.done ? 1 : 0;
+      showToast(state.meditate.done ? '冥想已打卡 · 连续 22 天' : '已撤销今日冥想打卡');
+      return renderAll();
+    }
+    if (act === 'toggle-fview') {
+      state.financeView = state.financeView === 'today' ? 'month' : 'today';
+      document.querySelectorAll('#financeViewTabs button').forEach(x => x.classList.toggle('active', x.dataset.fview === state.financeView));
+      return renderAll();
+    }
+    if (act === 'toggle-iblur') { state.insightBlur = !state.insightBlur; return renderAll(); }
+    if (act === 'next-insight') { state.insightIdx = (state.insightIdx + 1) % insights.length; showToast(`已切换发现 ${state.insightIdx+1}/${insights.length}`); return renderAll(); }
+    if (act === 'ask-insight') return showToast('将携带当前发现上下文进入 Holo 对话');
+    if (b.dataset.focus) {
+      const dur = b.dataset.focus;
+      if (state.focusActive === dur) { state.focusActive = null; showToast('已结束专注计时'); }
+      else { state.focusActive = dur; showToast(`已启动 ${dur} 专注并唤起灵动岛`); }
+      return renderAll();
+    }
+    if (b.dataset.todo) {
+      const t = state.todos.find(x => x.id === Number(b.dataset.todo));
+      if (t) { t.done = !t.done; showToast(t.done ? `已完成「${t.title}」` : `已恢复「${t.title}」`); renderAll(); }
+      return;
+    }
+    if (b.dataset.toast) return showToast(b.dataset.toast);
+  });
+
+  document.getElementById('wallTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.wall = b.dataset.wall;
+    document.documentElement.dataset.wall = state.wall;
+    e.currentTarget.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  });
+  document.getElementById('habitScenarioTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.scenario = b.dataset.scenario;
+    e.currentTarget.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    renderAll();
+  });
+  document.getElementById('sleepStateTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.sleepMode = b.dataset.sleep;
+    e.currentTarget.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    renderAll();
+  });
+  document.getElementById('financeViewTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.financeView = b.dataset.fview;
+    e.currentTarget.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    renderAll();
+  });
+  document.getElementById('periodTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    state.period = b.dataset.period;
+    e.currentTarget.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+    renderAll();
+  });
+  document.getElementById('privacyBtn').addEventListener('click', (e) => {
+    state.hideAmount = !state.hideAmount;
+    e.currentTarget.classList.toggle('active', state.hideAmount);
+    e.currentTarget.textContent = state.hideAmount ? '显示金额' : '隐私隐藏';
+    renderAll();
+  });
+  document.getElementById('themeToggle').addEventListener('click', (e) => {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = state.theme;
+    e.currentTarget.textContent = state.theme === 'light' ? '切换深色（暖暗曜）' : '切换浅色（精装纸匣）';
+  });
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    const curTheme = state.theme, curWall = state.wall;
+    state = initialState();
+    state.theme = curTheme; state.wall = curWall;
+    document.querySelectorAll('#habitScenarioTabs button').forEach(x => x.classList.toggle('active', x.dataset.scenario === 'smoke'));
+    document.querySelectorAll('#sleepStateTabs button').forEach(x => x.classList.toggle('active', x.dataset.sleep === 'watch'));
+    document.querySelectorAll('#financeViewTabs button').forEach(x => x.classList.toggle('active', x.dataset.fview === 'today'));
+    document.querySelectorAll('#periodTabs button').forEach(x => x.classList.toggle('active', x.dataset.period === 'day'));
+    document.getElementById('privacyBtn').classList.remove('active');
+    document.getElementById('privacyBtn').textContent = '隐私隐藏';
+    showToast('已重置为默认演示状态');
+    renderAll();
+  });
+  document.getElementById('ccSmokeBtn').addEventListener('click', () => incHabit(true));
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

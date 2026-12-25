@@ -71,6 +71,7 @@ final class FinanceTransactionCommandService {
             date: draft.date,
             note: draft.note,
             remark: draft.remark,
+            tags: draft.tags.isEmpty ? nil : draft.tags,
             financeProjectId: draft.financeProjectID,
             aiCandidate: draft.aiCandidate,
             aiSourceMessageId: draft.sourceKey,
@@ -78,6 +79,18 @@ final class FinanceTransactionCommandService {
         )
 
         // 已入账交易之后的副作用：失败不回滚（方案 §24.5 步骤 4-6 语义）
+        // 一期 M2：若携带购物小账明细，无侵入挂载（内部吞错记日志，绝不阻断主账单）
+        if let receiptDetail = draft.receiptDetail {
+            ReceiptLineItemAttachmentService.persistVisionDetail(
+                receiptDetail,
+                forTransactionID: transaction.id,
+                parentCategoryID: draft.categoryID,
+                purchasedAt: draft.date,
+                repository: nil,
+                financeRepository: repo,
+                postNotification: false
+            )
+        }
         if created && postNotification {
             NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
         }

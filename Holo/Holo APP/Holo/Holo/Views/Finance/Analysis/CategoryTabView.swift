@@ -62,12 +62,12 @@ struct CategoryTabView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                // 合并后的清爽单行筛选：告别橙色大通栏（2026-11-26 原型 1:1）
+                // 清爽单行类型切换（项目筛选已收口至统计页右上角全局筛选；一期 M3 仅在有小账时露出拆类切换）
                 HStack(alignment: .center, spacing: HoloSpacing.sm) {
                     typeSwitcher
                     Spacer(minLength: HoloSpacing.sm)
-                    if !state.availableFinanceProjects.isEmpty {
-                        projectFilterBar
+                    if !showIncomeView && state.hasLineItemTransactionsInPeriod {
+                        lineItemSplitSwitch
                     }
                 }
                 .padding(.top, 14)
@@ -80,34 +80,38 @@ struct CategoryTabView: View {
                 }
 
                 // 无卡构成区：饼图 ⇄ 比例条（2026-12-01 方案 A 原型 1:1）
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .center) {
-                        Text(compositionSectionTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(.holoToolText)
-                        Spacer()
-                        compositionSwitch
+                if currentAggregations.isEmpty && state.globalFilter.isActive {
+                    filteredEmptyState
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .center) {
+                            Text(compositionSectionTitle)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.holoToolText)
+                            Spacer()
+                            compositionSwitch
+                        }
+                        if compositionMode == .donut {
+                            compositionDonutPane
+                        } else {
+                            compositionBarPane
+                        }
                     }
-                    if compositionMode == .donut {
-                        compositionDonutPane
-                    } else {
-                        compositionBarPane
+                    .padding(.top, 14)
+                    .padding(.bottom, 16)
+
+                    HoloHairlineDivider()
+
+                    // 无卡分类列表（带 3pt 极细占比进度条）
+                    CategoryLegendList(
+                        aggregations: currentAggregations,
+                        selectedCategory: selectedCategory,
+                        colors: chartColors
+                    ) { category in
+                        handleCategoryTap(category)
                     }
+                    .padding(.top, 4)
                 }
-                .padding(.top, 14)
-                .padding(.bottom, 16)
-
-                HoloHairlineDivider()
-
-                // 无卡分类列表（带 3pt 极细占比进度条）
-                CategoryLegendList(
-                    aggregations: currentAggregations,
-                    selectedCategory: selectedCategory,
-                    colors: chartColors
-                ) { category in
-                    handleCategoryTap(category)
-                }
-                .padding(.top, 4)
             }
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, HoloSpacing.xxl)
@@ -128,7 +132,8 @@ struct CategoryTabView: View {
         .sheet(item: $transactionSheetData) { data in
             CategoryDetailSheet(
                 category: data.category,
-                transactions: data.transactions
+                transactions: data.transactions,
+                lineItemContributions: data.lineItemContributions
             )
         }
     }
@@ -136,13 +141,9 @@ struct CategoryTabView: View {
     // MARK: - 当前聚合数据
 
     private var currentAggregations: [CategoryAggregation] {
-        // 项目筛选态读本页签独立聚合（不污染共享聚合，总览页签不受影响）；
-        // 下钻态仍走 drillDownAggregations（已在取数时带上项目范围）
-        if state.categoryProjectFilter != nil {
-            if state.isDrillingDown {
-                return state.drillDownAggregations
-            }
-            return showIncomeView ? state.categoryTabIncomeAggregations : state.categoryTabExpenseAggregations
+        // 全局筛选已直接驱动 state 的共享聚合与下钻聚合
+        if state.isDrillingDown {
+            return state.drillDownAggregations
         }
         if showIncomeView {
             return state.incomeCategoryAggregations
@@ -150,57 +151,39 @@ struct CategoryTabView: View {
         return state.currentCategoryAggregations
     }
 
-    // MARK: - 项目筛选器
+    // MARK: - 筛选空态（克制纸本留白）
 
-    /// 类别页签的项目筛选（2026-10-04 东林需求：选「东京旅游」后整个分类分布只算该项目的账）
-    private var projectFilterBar: some View {
-        let isFiltered = state.categoryProjectFilter != nil
-        return Menu {
+    private var filteredEmptyState: some View {
+        VStack(spacing: 10) {
+            Text(String(localized: "当前筛选条件下暂无记录"))
+                .font(.custom("HoloNoteSerif-Regular", size: 17))
+                .foregroundColor(.holoToolText)
+
+            Text(String(localized: "该时段内没有符合所选条件的账单，可调整筛选范围或切换其他月份查看。"))
+                .font(.system(size: 12.5))
+                .foregroundColor(.holoToolTextSecondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+
             Button {
-                state.setCategoryProjectFilter(nil)
+                state.clearGlobalFilter()
             } label: {
-                if isFiltered {
-                    Label(String(localized: "全部项目"), systemImage: "checkmark")
-                } else {
-                    Text(String(localized: "全部项目"))
-                }
-            }
-
-            ForEach(state.availableFinanceProjects, id: \.id) { project in
-                Button {
-                    state.setCategoryProjectFilter(project)
-                } label: {
-                    if state.categoryProjectFilter?.id == project.id {
-                        Label(project.name, systemImage: "checkmark")
-                    } else {
-                        Text(project.name)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "flag")
-                    .font(.system(size: 10))
-                Text(state.categoryProjectFilter.map { String(localized: "项目：\($0.name)") }
-                     ?? String(localized: "项目：全部"))
-                    .font(.system(size: 11.5, weight: isFiltered ? .semibold : .medium))
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-            }
-            .foregroundColor(isFiltered ? .holoPrimary : .holoToolTextSecondary)
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(
-                Capsule()
-                    .fill(isFiltered ? Color.holoPrimary.opacity(0.08) : Color.holoToolSurface)
-                    .overlay(
-                        Capsule().strokeBorder(
-                            isFiltered ? Color.holoPrimary.opacity(0.4) : Color.holoDivider.opacity(0.6)
-                        )
+                Text(String(localized: "恢复全部数据"))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundColor(.holoToolText)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(
+                        Capsule()
+                            .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
                     )
-            )
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 6)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 56)
+        .padding(.horizontal, 20)
     }
 
     // MARK: - 构成区视图切换（灰轨白块 + 0.5pt 描边，无裸阴影）
@@ -209,15 +192,28 @@ struct CategoryTabView: View {
         HStack(spacing: 1) {
             compositionSegment(String(localized: "饼图"), active: compositionMode == .donut) {
                 if compositionMode == .donut { return }
-                withAnimation(HoloAnimation.quick) {
-                    compositionModeRaw = CategoryCompositionMode.donut.rawValue
-                }
+                compositionModeRaw = CategoryCompositionMode.donut.rawValue
             }
             compositionSegment(String(localized: "比例条"), active: compositionMode == .bar) {
                 if compositionMode == .bar { return }
-                withAnimation(HoloAnimation.quick) {
-                    compositionModeRaw = CategoryCompositionMode.bar.rawValue
-                }
+                compositionModeRaw = CategoryCompositionMode.bar.rawValue
+            }
+        }
+        .padding(2.5)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.holoToolInset))
+    }
+
+    private var lineItemSplitSwitch: some View {
+        HStack(spacing: 1) {
+            compositionSegment(String(localized: "按明细"), active: state.useLineItemCategorySplit) {
+                guard !state.useLineItemCategorySplit else { return }
+                state.useLineItemCategorySplit = true
+                Task { await state.loadData() }
+            }
+            compositionSegment(String(localized: "按整单"), active: !state.useLineItemCategorySplit) {
+                guard state.useLineItemCategorySplit else { return }
+                state.useLineItemCategorySplit = false
+                Task { await state.loadData() }
             }
         }
         .padding(2.5)
@@ -263,9 +259,7 @@ struct CategoryTabView: View {
                     colors: chartColors,
                     centerIdleTitle: donutCenterIdleTitle,
                     onSelectCategory: { category in
-                        withAnimation(HoloAnimation.quick) {
-                            selectedCategory = category
-                        }
+                        selectedCategory = category
                     }
                 )
 
@@ -279,9 +273,7 @@ struct CategoryTabView: View {
                             .minimumScaleFactor(0.8)
                         Spacer(minLength: 4)
                         Button {
-                            withAnimation(HoloAnimation.quick) {
-                                selectedCategory = nil
-                            }
+                            selectedCategory = nil
                         } label: {
                             Text("查看全部")
                                 .font(.system(size: 11.5, weight: .medium))
@@ -441,17 +433,13 @@ struct CategoryTabView: View {
 
     private func handleCategoryTap(_ category: Category?) {
         guard let category = category else {
-            withAnimation(HoloAnimation.smooth) {
-                selectedCategory = nil
-            }
+            selectedCategory = nil
             return
         }
 
         // 如果已在下钻模式，展示该二级分类的交易明细
         if state.isDrillingDown {
-            withAnimation(HoloAnimation.smooth) {
-                selectedCategory = category
-            }
+            selectedCategory = category
             showTransactionDetail(for: category)
             return
         }
@@ -461,33 +449,52 @@ struct CategoryTabView: View {
             selectedCategory = nil
             state.drillDown(category: category)
         } else {
-            withAnimation(HoloAnimation.smooth) {
-                selectedCategory = category
-            }
+            selectedCategory = category
         }
     }
 
     // MARK: - 交易明细弹窗
 
     private func showTransactionDetail(for category: Category) {
-        // 项目筛选态：明细弹窗同范围（只算选中项目的交易）
-        let projectId = state.categoryProjectFilter?.id
         let txns: [Transaction]
         if category.isTopLevel {
             txns = state.transactions.filter {
-                (projectId == nil || $0.financeProjectId == projectId)
-                    && ($0.category?.id == category.id || $0.category?.parentId == category.id)
+                $0.category?.id == category.id || $0.category?.parentId == category.id
             }
         } else {
             txns = state.transactions.filter {
-                (projectId == nil || $0.financeProjectId == projectId)
-                    && $0.category?.id == category.id
+                $0.category?.id == category.id
             }
         }
-        transactionSheetData = TransactionSheetData(
-            category: category,
-            transactions: txns
-        )
+        let range = state.currentDateRange
+        let isTop = category.isTopLevel
+        let catId = category.id
+        if state.useLineItemCategorySplit && !showIncomeView && state.hasLineItemTransactionsInPeriod {
+            Task {
+                let contributions = await FinanceRepository.shared.fetchLineItemContributions(
+                    forCategoryId: catId,
+                    isTopLevel: isTop,
+                    from: range.start,
+                    to: range.end,
+                    scope: state.categoryScope
+                )
+                let splitTxIDs = Set(contributions.map(\.transactionId))
+                let regularTxns = txns.filter { !splitTxIDs.contains($0.id) }
+                await MainActor.run {
+                    transactionSheetData = TransactionSheetData(
+                        category: category,
+                        transactions: regularTxns,
+                        lineItemContributions: contributions
+                    )
+                }
+            }
+        } else {
+            transactionSheetData = TransactionSheetData(
+                category: category,
+                transactions: txns,
+                lineItemContributions: []
+            )
+        }
     }
 }
 
@@ -504,4 +511,5 @@ struct TransactionSheetData: Identifiable {
     let id = UUID()
     let category: Category
     let transactions: [Transaction]
+    var lineItemContributions: [LineItemCategoryContribution] = []
 }

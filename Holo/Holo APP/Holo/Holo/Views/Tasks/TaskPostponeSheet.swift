@@ -195,7 +195,7 @@ struct TaskPostponeSheet: View {
             )
             .datePickerStyle(.compact)
             .labelsHidden()
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
             .tint(.holoPrimary)
 
             if !isAllDay {

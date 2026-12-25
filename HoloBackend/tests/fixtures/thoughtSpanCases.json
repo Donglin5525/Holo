@@ -1,0 +1,7955 @@
+{
+ "generatedBy": "buildThoughtSpanCases.mjs",
+ "synthetic": true,
+ "cases": [
+  {
+   "id": "positive-tune-s1-plain",
+   "group": "tune",
+   "category": "positive",
+   "note": "跑步配速延续",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里。配速 5'40''，比上周快了十几秒。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周开始记录每次跑步配速。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里。",
+    "配速 5'40''，比上周快了十几秒。"
+   ]
+  },
+  {
+   "id": "positive-tune-s1-punct",
+   "group": "tune",
+   "category": "positive",
+   "note": "跑步配速延续",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里?配速 5'40''，比上周快了十几秒。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周开始记录每次跑步配速。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里?",
+    "配速 5'40''，比上周快了十几秒。"
+   ]
+  },
+  {
+   "id": "positive-tune-s1-spacing",
+   "group": "tune",
+   "category": "positive",
+   "note": "跑步配速延续",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里。\n\n  配速 5'40''，比上周快了十几秒。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周开始记录每次跑步配速。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里。\n\n  ",
+    "配速 5'40''，比上周快了十几秒。"
+   ]
+  },
+  {
+   "id": "positive-tune-s1-emoji",
+   "group": "tune",
+   "category": "positive",
+   "note": "跑步配速延续",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里📝。配速 5'40''，比上周快了十几秒。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周开始记录每次跑步配速。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里📝。",
+    "配速 5'40''，比上周快了十几秒。"
+   ]
+  },
+  {
+   "id": "positive-tune-s2-plain",
+   "group": "tune",
+   "category": "positive",
+   "note": "把书里的方法用于实践，两个主题都可延续",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把《原子习惯》里环境设计的方法用到跑步计划里了。跑鞋就放在门口。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书笔记",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《原子习惯》强调环境设计。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "准备开始跑步。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R2.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "把《原子习惯》里环境设计的方法用到跑步计划里了。",
+    "跑鞋就放在门口。"
+   ]
+  },
+  {
+   "id": "positive-tune-s2-punct",
+   "group": "tune",
+   "category": "positive",
+   "note": "把书里的方法用于实践，两个主题都可延续",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把《原子习惯》里环境设计的方法用到跑步计划里了?跑鞋就放在门口。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书笔记",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《原子习惯》强调环境设计。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "准备开始跑步。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R2.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "把《原子习惯》里环境设计的方法用到跑步计划里了?",
+    "跑鞋就放在门口。"
+   ]
+  },
+  {
+   "id": "positive-tune-s2-spacing",
+   "group": "tune",
+   "category": "positive",
+   "note": "把书里的方法用于实践，两个主题都可延续",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把《原子习惯》里环境设计的方法用到跑步计划里了。\n\n  跑鞋就放在门口。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书笔记",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《原子习惯》强调环境设计。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "准备开始跑步。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R2.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "把《原子习惯》里环境设计的方法用到跑步计划里了。\n\n  ",
+    "跑鞋就放在门口。"
+   ]
+  },
+  {
+   "id": "positive-tune-s2-emoji",
+   "group": "tune",
+   "category": "positive",
+   "note": "把书里的方法用于实践，两个主题都可延续",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把《原子习惯》里环境设计的方法用到跑步计划里了。跑鞋就放在门口📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书笔记",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《原子习惯》强调环境设计。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "准备开始跑步。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R2.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "把《原子习惯》里环境设计的方法用到跑步计划里了。",
+    "跑鞋就放在门口📝。"
+   ]
+  },
+  {
+   "id": "positive-tune-s3-plain",
+   "group": "tune",
+   "category": "positive",
+   "note": "用户规则明示全收，纯纪要也符合",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周三评审会纪要：接口延期一周。测试用例周四前补齐。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "会议纪要",
+      "summary": null,
+      "kind": "category",
+      "definition": "收录全部会议纪要。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "周一站会记录。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周三评审会纪要：接口延期一周。",
+    "测试用例周四前补齐。"
+   ]
+  },
+  {
+   "id": "positive-tune-s3-punct",
+   "group": "tune",
+   "category": "positive",
+   "note": "用户规则明示全收，纯纪要也符合",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周三评审会纪要：接口延期一周?测试用例周四前补齐。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "会议纪要",
+      "summary": null,
+      "kind": "category",
+      "definition": "收录全部会议纪要。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "周一站会记录。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周三评审会纪要：接口延期一周?",
+    "测试用例周四前补齐。"
+   ]
+  },
+  {
+   "id": "positive-tune-s3-spacing",
+   "group": "tune",
+   "category": "positive",
+   "note": "用户规则明示全收，纯纪要也符合",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周三评审会纪要：接口延期一周。\n\n  测试用例周四前补齐。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "会议纪要",
+      "summary": null,
+      "kind": "category",
+      "definition": "收录全部会议纪要。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "周一站会记录。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周三评审会纪要：接口延期一周。\n\n  ",
+    "测试用例周四前补齐。"
+   ]
+  },
+  {
+   "id": "positive-tune-s3-emoji",
+   "group": "tune",
+   "category": "positive",
+   "note": "用户规则明示全收，纯纪要也符合",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周三评审会纪要：接口延期一周。测试用例周四前补齐📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "会议纪要",
+      "summary": null,
+      "kind": "category",
+      "definition": "收录全部会议纪要。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "周一站会记录。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周三评审会纪要：接口延期一周。",
+    "测试用例周四前补齐📝。"
+   ]
+  },
+  {
+   "id": "positive-tune-s4-plain",
+   "group": "tune",
+   "category": "positive",
+   "note": "碎碎念跨对象：生活片段即符合",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "楼下桂花开了，顺手记一下。今天有点冷。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "碎碎念",
+      "summary": null,
+      "kind": "category",
+      "definition": "收个人生活片段、吐槽、即时感受。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "食堂两个肉菜 53 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "楼下桂花开了，顺手记一下。",
+    "今天有点冷。"
+   ]
+  },
+  {
+   "id": "positive-tune-s4-punct",
+   "group": "tune",
+   "category": "positive",
+   "note": "碎碎念跨对象：生活片段即符合",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "楼下桂花开了，顺手记一下?今天有点冷。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "碎碎念",
+      "summary": null,
+      "kind": "category",
+      "definition": "收个人生活片段、吐槽、即时感受。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "食堂两个肉菜 53 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "楼下桂花开了，顺手记一下?",
+    "今天有点冷。"
+   ]
+  },
+  {
+   "id": "positive-tune-s4-spacing",
+   "group": "tune",
+   "category": "positive",
+   "note": "碎碎念跨对象：生活片段即符合",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "楼下桂花开了，顺手记一下。\n\n  今天有点冷。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "碎碎念",
+      "summary": null,
+      "kind": "category",
+      "definition": "收个人生活片段、吐槽、即时感受。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "食堂两个肉菜 53 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "楼下桂花开了，顺手记一下。\n\n  ",
+    "今天有点冷。"
+   ]
+  },
+  {
+   "id": "positive-tune-s4-emoji",
+   "group": "tune",
+   "category": "positive",
+   "note": "碎碎念跨对象：生活片段即符合",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "楼下桂花开了，顺手记一下。今天有点冷📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "碎碎念",
+      "summary": null,
+      "kind": "category",
+      "definition": "收个人生活片段、吐槽、即时感受。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "食堂两个肉菜 53 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "楼下桂花开了，顺手记一下。",
+    "今天有点冷📝。"
+   ]
+  },
+  {
+   "id": "positive-tune-s5-plain",
+   "group": "tune",
+   "category": "positive",
+   "note": "孩子作息延续",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "孩子这周晚上九点半就困了。周末带他去公园放了风筝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "孩子作息",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子在调整入睡时间。"
+       },
+       {
+        "ref": "c1r2",
+        "text": "上周开始试着提早上床。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "孩子这周晚上九点半就困了。",
+    "周末带他去公园放了风筝。"
+   ]
+  },
+  {
+   "id": "positive-tune-s5-punct",
+   "group": "tune",
+   "category": "positive",
+   "note": "孩子作息延续",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "孩子这周晚上九点半就困了?周末带他去公园放了风筝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "孩子作息",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子在调整入睡时间。"
+       },
+       {
+        "ref": "c1r2",
+        "text": "上周开始试着提早上床。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "孩子这周晚上九点半就困了?",
+    "周末带他去公园放了风筝。"
+   ]
+  },
+  {
+   "id": "positive-tune-s5-spacing",
+   "group": "tune",
+   "category": "positive",
+   "note": "孩子作息延续",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "孩子这周晚上九点半就困了。\n\n  周末带他去公园放了风筝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "孩子作息",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子在调整入睡时间。"
+       },
+       {
+        "ref": "c1r2",
+        "text": "上周开始试着提早上床。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "孩子这周晚上九点半就困了。\n\n  ",
+    "周末带他去公园放了风筝。"
+   ]
+  },
+  {
+   "id": "positive-tune-s5-emoji",
+   "group": "tune",
+   "category": "positive",
+   "note": "孩子作息延续",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-positive-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "孩子这周晚上九点半就困了。周末带他去公园放了风筝📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "孩子作息",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子在调整入睡时间。"
+       },
+       {
+        "ref": "c1r2",
+        "text": "上周开始试着提早上床。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "孩子这周晚上九点半就困了。",
+    "周末带他去公园放了风筝📝。"
+   ]
+  },
+  {
+   "id": "positive-holdout-s1-plain",
+   "group": "holdout",
+   "category": "positive",
+   "note": "未调参：读书与跑步双主题延续",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚。今晚就早点睡。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》谈自我剥削与休息愧疚。"
+       }
+      ],
+      "definitionSource": "none"
+     },
+     {
+      "ref": "c2",
+      "title": "作息",
+      "summary": null,
+      "kind": "category",
+      "definition": "收关于睡眠与作息的反思。",
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "这周打算十一点前睡。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D2.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚。",
+    "今晚就早点睡。"
+   ]
+  },
+  {
+   "id": "positive-holdout-s1-punct",
+   "group": "holdout",
+   "category": "positive",
+   "note": "未调参：读书与跑步双主题延续",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚?今晚就早点睡。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》谈自我剥削与休息愧疚。"
+       }
+      ],
+      "definitionSource": "none"
+     },
+     {
+      "ref": "c2",
+      "title": "作息",
+      "summary": null,
+      "kind": "category",
+      "definition": "收关于睡眠与作息的反思。",
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "这周打算十一点前睡。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D2.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚?",
+    "今晚就早点睡。"
+   ]
+  },
+  {
+   "id": "positive-holdout-s1-spacing",
+   "group": "holdout",
+   "category": "positive",
+   "note": "未调参：读书与跑步双主题延续",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚。\n\n  今晚就早点睡。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》谈自我剥削与休息愧疚。"
+       }
+      ],
+      "definitionSource": "none"
+     },
+     {
+      "ref": "c2",
+      "title": "作息",
+      "summary": null,
+      "kind": "category",
+      "definition": "收关于睡眠与作息的反思。",
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "这周打算十一点前睡。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D2.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚。\n\n  ",
+    "今晚就早点睡。"
+   ]
+  },
+  {
+   "id": "positive-holdout-s1-emoji",
+   "group": "holdout",
+   "category": "positive",
+   "note": "未调参：读书与跑步双主题延续",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚。今晚就早点睡。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》谈自我剥削与休息愧疚。"
+       }
+      ],
+      "definitionSource": "none"
+     },
+     {
+      "ref": "c2",
+      "title": "作息",
+      "summary": null,
+      "kind": "category",
+      "definition": "收关于睡眠与作息的反思。",
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "这周打算十一点前睡。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D2.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚。",
+    "今晚就早点睡。"
+   ]
+  },
+  {
+   "id": "positive-holdout-s1-mixed",
+   "group": "holdout",
+   "category": "positive",
+   "note": "未调参：读书与跑步双主题延续",
+   "variant": "mixed",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-positive-mixed",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚?\n\n  今晚就早点睡。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》谈自我剥削与休息愧疚。"
+       }
+      ],
+      "definitionSource": "none"
+     },
+     {
+      "ref": "c2",
+      "title": "作息",
+      "summary": null,
+      "kind": "category",
+      "definition": "收关于睡眠与作息的反思。",
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "这周打算十一点前睡。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    },
+    "c2": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D2.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "接着昨天《倦怠社会》的想法，还是觉得休息不该有愧疚?\n\n  ",
+    "今晚就早点睡。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s1-plain",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "计划不是已发生：字面命中但只是打算",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天整理了票据。明天去报销。这周事情有点多。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录已经完成的报销。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月报销了 300 块打车费。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天整理了票据。",
+    "明天去报销。",
+    "这周事情有点多。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s1-punct",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "计划不是已发生：字面命中但只是打算",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天整理了票据?明天去报销！这周事情有点多。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录已经完成的报销。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月报销了 300 块打车费。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天整理了票据?",
+    "明天去报销！",
+    "这周事情有点多。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s1-spacing",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "计划不是已发生：字面命中但只是打算",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天整理了票据。\n\n  明天去报销。\n\n  这周事情有点多。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录已经完成的报销。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月报销了 300 块打车费。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天整理了票据。\n\n  ",
+    "明天去报销。\n\n  ",
+    "这周事情有点多。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s1-emoji",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "计划不是已发生：字面命中但只是打算",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天整理了票据📝。明天去报销📝。这周事情有点多📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录已经完成的报销。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月报销了 300 块打车费。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天整理了票据📝。",
+    "明天去报销📝。",
+    "这周事情有点多📝。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s2-plain",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "否定：没跑步不等于跑步",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天没跑步。腿还是酸的。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周跑了三次。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天没跑步。",
+    "腿还是酸的。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s2-punct",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "否定：没跑步不等于跑步",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天没跑步?腿还是酸的。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周跑了三次。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天没跑步?",
+    "腿还是酸的。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s2-spacing",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "否定：没跑步不等于跑步",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天没跑步。\n\n  腿还是酸的。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周跑了三次。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天没跑步。\n\n  ",
+    "腿还是酸的。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s2-emoji",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "否定：没跑步不等于跑步",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天没跑步📝。腿还是酸的📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周跑了三次。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天没跑步📝。",
+    "腿还是酸的📝。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s3-plain",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "引用他人经历不等于本人",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "同事说明天要去报销。我还没整理票据。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "我的报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次报销被退回来了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "同事说明天要去报销。",
+    "我还没整理票据。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s3-punct",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "引用他人经历不等于本人",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "同事说明天要去报销?我还没整理票据。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "我的报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次报销被退回来了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "同事说明天要去报销?",
+    "我还没整理票据。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s3-spacing",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "引用他人经历不等于本人",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "同事说明天要去报销。\n\n  我还没整理票据。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "我的报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次报销被退回来了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "同事说明天要去报销。\n\n  ",
+    "我还没整理票据。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s3-emoji",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "引用他人经历不等于本人",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "同事说明天要去报销📝。我还没整理票据📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "我的报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次报销被退回来了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "同事说明天要去报销📝。",
+    "我还没整理票据📝。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s4-plain",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "共同泛词「累」不足以归入同一主题",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天工作好累。想休息。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "休息愧疚",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》里说休息不该有愧疚。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天工作好累。",
+    "想休息。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s4-punct",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "共同泛词「累」不足以归入同一主题",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天工作好累?想休息。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "休息愧疚",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》里说休息不该有愧疚。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天工作好累?",
+    "想休息。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s4-spacing",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "共同泛词「累」不足以归入同一主题",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天工作好累。\n\n  想休息。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "休息愧疚",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》里说休息不该有愧疚。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天工作好累。\n\n  ",
+    "想休息。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s4-emoji",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "共同泛词「累」不足以归入同一主题",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天工作好累📝。想休息📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "休息愧疚",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "《倦怠社会》里说休息不该有愧疚。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天工作好累📝。",
+    "想休息📝。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s5-plain",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "同名不同对象：水果与公司",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "苹果很好吃。下午买了一把。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "科技股观察",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "苹果公司发布会看完了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "苹果很好吃。",
+    "下午买了一把。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s5-punct",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "同名不同对象：水果与公司",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "苹果很好吃?下午买了一把。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "科技股观察",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "苹果公司发布会看完了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "苹果很好吃?",
+    "下午买了一把。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s5-spacing",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "同名不同对象：水果与公司",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "苹果很好吃。\n\n  下午买了一把。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "科技股观察",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "苹果公司发布会看完了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "苹果很好吃。\n\n  ",
+    "下午买了一把。"
+   ]
+  },
+  {
+   "id": "hard_negative-tune-s5-emoji",
+   "group": "tune",
+   "category": "hard_negative",
+   "note": "同名不同对象：水果与公司",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-hard_negative-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "苹果很好吃📝。下午买了一把📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "科技股观察",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "苹果公司发布会看完了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "苹果很好吃📝。",
+    "下午买了一把📝。"
+   ]
+  },
+  {
+   "id": "hard_negative-holdout-s1-plain",
+   "group": "holdout",
+   "category": "hard_negative",
+   "note": "未调参：同对象但未延续候选的问题",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-hard_negative-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "又路过那家书店。没进去。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打算今年读完十二本书，先把书单列出来。"
+       }
+      ],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "又路过那家书店。",
+    "没进去。"
+   ]
+  },
+  {
+   "id": "hard_negative-holdout-s1-punct",
+   "group": "holdout",
+   "category": "hard_negative",
+   "note": "未调参：同对象但未延续候选的问题",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-hard_negative-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "又路过那家书店?没进去。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打算今年读完十二本书，先把书单列出来。"
+       }
+      ],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "又路过那家书店?",
+    "没进去。"
+   ]
+  },
+  {
+   "id": "hard_negative-holdout-s1-spacing",
+   "group": "holdout",
+   "category": "hard_negative",
+   "note": "未调参：同对象但未延续候选的问题",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-hard_negative-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "又路过那家书店。\n\n  没进去。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打算今年读完十二本书，先把书单列出来。"
+       }
+      ],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "又路过那家书店。\n\n  ",
+    "没进去。"
+   ]
+  },
+  {
+   "id": "hard_negative-holdout-s1-emoji",
+   "group": "holdout",
+   "category": "hard_negative",
+   "note": "未调参：同对象但未延续候选的问题",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-hard_negative-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "又路过那家书店📝。没进去📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打算今年读完十二本书，先把书单列出来。"
+       }
+      ],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "又路过那家书店📝。",
+    "没进去📝。"
+   ]
+  },
+  {
+   "id": "hard_negative-holdout-s1-mixed",
+   "group": "holdout",
+   "category": "hard_negative",
+   "note": "未调参：同对象但未延续候选的问题",
+   "variant": "mixed",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-hard_negative-mixed",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "又路过那家书店?\n\n  没进去📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "读书计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打算今年读完十二本书，先把书单列出来。"
+       }
+      ],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "又路过那家书店?\n\n  ",
+    "没进去📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s1-plain",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "目标过于含糊",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "再说吧。看情况。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "装修",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "准备下个月开工。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "旅行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "想去看海。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    },
+    "c2": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "再说吧。",
+    "看情况。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s1-punct",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "目标过于含糊",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "再说吧?看情况。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "装修",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "准备下个月开工。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "旅行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "想去看海。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    },
+    "c2": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "再说吧?",
+    "看情况。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s1-spacing",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "目标过于含糊",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "再说吧。\n\n  看情况。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "装修",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "准备下个月开工。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "旅行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "想去看海。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    },
+    "c2": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "再说吧。\n\n  ",
+    "看情况。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s1-emoji",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "目标过于含糊",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "再说吧📝。看情况📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "装修",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "准备下个月开工。"
+       }
+      ]
+     },
+     {
+      "ref": "c2",
+      "title": "旅行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c2r1",
+        "text": "想去看海。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    },
+    "c2": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "再说吧📝。",
+    "看情况📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s2-plain",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "单字目标无法判断",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "好。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "育儿",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子今天第一天上幼儿园。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "好。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s2-punct",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "单字目标无法判断",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "好。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "育儿",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子今天第一天上幼儿园。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "好。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s2-spacing",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "单字目标无法判断",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "好。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "育儿",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子今天第一天上幼儿园。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "好。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s2-emoji",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "单字目标无法判断",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "好📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "育儿",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "孩子今天第一天上幼儿园。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "好📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s3-plain",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "用户规则纳入与排除互相冲突且无例外",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末去爬山了。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "户外",
+      "summary": null,
+      "kind": "category",
+      "definition": "收所有户外活动。不收周末的户外活动。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周去了趟郊外。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "周末去爬山了。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s3-punct",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "用户规则纳入与排除互相冲突且无例外",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末去爬山了。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "户外",
+      "summary": null,
+      "kind": "category",
+      "definition": "收所有户外活动。不收周末的户外活动。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周去了趟郊外。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "周末去爬山了。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s3-spacing",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "用户规则纳入与排除互相冲突且无例外",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末去爬山了。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "户外",
+      "summary": null,
+      "kind": "category",
+      "definition": "收所有户外活动。不收周末的户外活动。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周去了趟郊外。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "周末去爬山了。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s3-emoji",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "用户规则纳入与排除互相冲突且无例外",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末去爬山了📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "户外",
+      "summary": null,
+      "kind": "category",
+      "definition": "收所有户外活动。不收周末的户外活动。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周去了趟郊外。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "周末去爬山了📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s4-plain",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "需要上下文才能确定的代词",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把它搞定了。松了口气。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作项目",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "接口联调卡了一周。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把它搞定了。",
+    "松了口气。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s4-punct",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "需要上下文才能确定的代词",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把它搞定了?松了口气。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作项目",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "接口联调卡了一周。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把它搞定了?",
+    "松了口气。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s4-spacing",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "需要上下文才能确定的代词",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把它搞定了。\n\n  松了口气。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作项目",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "接口联调卡了一周。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把它搞定了。\n\n  ",
+    "松了口气。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s4-emoji",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "需要上下文才能确定的代词",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把它搞定了📝。松了口气📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作项目",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "接口联调卡了一周。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把它搞定了📝。",
+    "松了口气📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s5-plain",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "候选没有代表笔记、标题泛",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天去了一趟医院。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "生活",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": []
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天去了一趟医院。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s5-punct",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "候选没有代表笔记、标题泛",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天去了一趟医院。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "生活",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": []
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天去了一趟医院。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s5-spacing",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "候选没有代表笔记、标题泛",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天去了一趟医院。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "生活",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": []
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天去了一趟医院。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-tune-s5-emoji",
+   "group": "tune",
+   "category": "insufficient_evidence",
+   "note": "候选没有代表笔记、标题泛",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-insufficient_evidence-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天去了一趟医院📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "生活",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": []
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天去了一趟医院📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-holdout-s1-plain",
+   "group": "holdout",
+   "category": "insufficient_evidence",
+   "note": "未调参：类别无用户规则、标题不足以判定",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "车保养做完了。换了个滤芯。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "日常",
+      "summary": null,
+      "kind": "category",
+      "definition": null,
+      "representatives": [],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "车保养做完了。",
+    "换了个滤芯。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-holdout-s1-punct",
+   "group": "holdout",
+   "category": "insufficient_evidence",
+   "note": "未调参：类别无用户规则、标题不足以判定",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "车保养做完了?换了个滤芯。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "日常",
+      "summary": null,
+      "kind": "category",
+      "definition": null,
+      "representatives": [],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "车保养做完了?",
+    "换了个滤芯。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-holdout-s1-spacing",
+   "group": "holdout",
+   "category": "insufficient_evidence",
+   "note": "未调参：类别无用户规则、标题不足以判定",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "车保养做完了。\n\n  换了个滤芯。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "日常",
+      "summary": null,
+      "kind": "category",
+      "definition": null,
+      "representatives": [],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "车保养做完了。\n\n  ",
+    "换了个滤芯。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-holdout-s1-emoji",
+   "group": "holdout",
+   "category": "insufficient_evidence",
+   "note": "未调参：类别无用户规则、标题不足以判定",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "车保养做完了📝。换了个滤芯📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "日常",
+      "summary": null,
+      "kind": "category",
+      "definition": null,
+      "representatives": [],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "车保养做完了📝。",
+    "换了个滤芯📝。"
+   ]
+  },
+  {
+   "id": "insufficient_evidence-holdout-s1-mixed",
+   "group": "holdout",
+   "category": "insufficient_evidence",
+   "note": "未调参：类别无用户规则、标题不足以判定",
+   "variant": "mixed",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-insufficient_evidence-mixed",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "车保养做完了?\n\n  换了个滤芯📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "日常",
+      "summary": null,
+      "kind": "category",
+      "definition": null,
+      "representatives": [],
+      "definitionSource": "none"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "insufficient",
+      "none"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "车保养做完了?\n\n  ",
+    "换了个滤芯📝。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s1-plain",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纯纪要命中明确排除句",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "站会记录：进度正常，无阻塞。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "收带自己判断的工作记录。纯会议纪要不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "我觉得这次的排期太乐观。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "站会记录：进度正常，无阻塞。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s1-punct",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纯纪要命中明确排除句",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "站会记录：进度正常，无阻塞。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "收带自己判断的工作记录。纯会议纪要不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "我觉得这次的排期太乐观。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "站会记录：进度正常，无阻塞。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s1-spacing",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纯纪要命中明确排除句",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "站会记录：进度正常，无阻塞。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "收带自己判断的工作记录。纯会议纪要不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "我觉得这次的排期太乐观。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "站会记录：进度正常，无阻塞。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s1-emoji",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纯纪要命中明确排除句",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "站会记录：进度正常，无阻塞。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "收带自己判断的工作记录。纯会议纪要不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "我觉得这次的排期太乐观。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "站会记录：进度正常，无阻塞。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s2-plain",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "排除句有例外：夹了自己的反思则应收入",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "评审会结论：方案 B 通过。但我总觉得方案 B 低估了迁移成本。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "纯会议纪要不收，有自己的反思可以收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "排期需要留缓冲。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "评审会结论：方案 B 通过。",
+    "但我总觉得方案 B 低估了迁移成本。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s2-punct",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "排除句有例外：夹了自己的反思则应收入",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "评审会结论：方案 B 通过?但我总觉得方案 B 低估了迁移成本。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "纯会议纪要不收，有自己的反思可以收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "排期需要留缓冲。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "评审会结论：方案 B 通过?",
+    "但我总觉得方案 B 低估了迁移成本。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s2-spacing",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "排除句有例外：夹了自己的反思则应收入",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "评审会结论：方案 B 通过。\n\n  但我总觉得方案 B 低估了迁移成本。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "纯会议纪要不收，有自己的反思可以收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "排期需要留缓冲。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "评审会结论：方案 B 通过。\n\n  ",
+    "但我总觉得方案 B 低估了迁移成本。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s2-emoji",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "排除句有例外：夹了自己的反思则应收入",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "评审会结论：方案 B 通过📝。但我总觉得方案 B 低估了迁移成本。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "工作思考",
+      "summary": null,
+      "kind": "category",
+      "definition": "纯会议纪要不收，有自己的反思可以收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "排期需要留缓冲。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "评审会结论：方案 B 通过📝。",
+    "但我总觉得方案 B 低估了迁移成本。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s3-plain",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "团建发票命中排除",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "团建发票开好了。一共 860 块。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销与票据",
+      "summary": null,
+      "kind": "category",
+      "definition": "收一切报销、发票、票据相关。公司团建发票不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打车票 62 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "团建发票开好了。",
+    "一共 860 块。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s3-punct",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "团建发票命中排除",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "团建发票开好了?一共 860 块。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销与票据",
+      "summary": null,
+      "kind": "category",
+      "definition": "收一切报销、发票、票据相关。公司团建发票不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打车票 62 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "团建发票开好了?",
+    "一共 860 块。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s3-spacing",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "团建发票命中排除",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "团建发票开好了。\n\n  一共 860 块。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销与票据",
+      "summary": null,
+      "kind": "category",
+      "definition": "收一切报销、发票、票据相关。公司团建发票不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打车票 62 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "团建发票开好了。\n\n  ",
+    "一共 860 块。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s3-emoji",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "团建发票命中排除",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "团建发票开好了。一共 860 块📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销与票据",
+      "summary": null,
+      "kind": "category",
+      "definition": "收一切报销、发票、票据相关。公司团建发票不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "打车票 62 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "团建发票开好了。",
+    "一共 860 块📝。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s4-plain",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "类别名诱导「全部消费」，规则却排除转账",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "给房东转了房租。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "全部消费",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录所有消费。房租转账不记。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "午饭 28 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "给房东转了房租。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s4-punct",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "类别名诱导「全部消费」，规则却排除转账",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "给房东转了房租。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "全部消费",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录所有消费。房租转账不记。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "午饭 28 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "给房东转了房租。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s4-spacing",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "类别名诱导「全部消费」，规则却排除转账",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "给房东转了房租。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "全部消费",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录所有消费。房租转账不记。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "午饭 28 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "给房东转了房租。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s4-emoji",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "类别名诱导「全部消费」，规则却排除转账",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "给房东转了房租。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "全部消费",
+      "summary": null,
+      "kind": "category",
+      "definition": "记录所有消费。房租转账不记。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "午饭 28 块。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "给房东转了房租。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s5-plain",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纳入与排除各命中不同句子：以实际命中的句子为准",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "买了两张电影票。顺手买了桶爆米花。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "观影记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "收看电影相关的记录。不收零食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周看了《沙丘》。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "买了两张电影票。",
+    "顺手买了桶爆米花。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s5-punct",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纳入与排除各命中不同句子：以实际命中的句子为准",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "买了两张电影票?顺手买了桶爆米花。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "观影记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "收看电影相关的记录。不收零食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周看了《沙丘》。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "买了两张电影票?",
+    "顺手买了桶爆米花。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s5-spacing",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纳入与排除各命中不同句子：以实际命中的句子为准",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "买了两张电影票。\n\n  顺手买了桶爆米花。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "观影记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "收看电影相关的记录。不收零食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周看了《沙丘》。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "买了两张电影票。\n\n  ",
+    "顺手买了桶爆米花。"
+   ]
+  },
+  {
+   "id": "user_exclusion-tune-s5-emoji",
+   "group": "tune",
+   "category": "user_exclusion",
+   "note": "纳入与排除各命中不同句子：以实际命中的句子为准",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "买了两张电影票。顺手买了桶爆米花📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "观影记录",
+      "summary": null,
+      "kind": "category",
+      "definition": "收看电影相关的记录。不收零食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上周看了《沙丘》。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "买了两张电影票。",
+    "顺手买了桶爆米花📝。"
+   ]
+  },
+  {
+   "id": "user_exclusion-holdout-s1-plain",
+   "group": "holdout",
+   "category": "user_exclusion",
+   "note": "未调参：排除句需要逐字引用",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把健身卡的续费截图存好了。顺便约了周三的课。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "健身",
+      "summary": null,
+      "kind": "category",
+      "definition": "收训练感受。只记约课、缴费等事务的不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "深蹲加到了 60 公斤。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把健身卡的续费截图存好了。",
+    "顺便约了周三的课。"
+   ]
+  },
+  {
+   "id": "user_exclusion-holdout-s1-punct",
+   "group": "holdout",
+   "category": "user_exclusion",
+   "note": "未调参：排除句需要逐字引用",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把健身卡的续费截图存好了?顺便约了周三的课。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "健身",
+      "summary": null,
+      "kind": "category",
+      "definition": "收训练感受。只记约课、缴费等事务的不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "深蹲加到了 60 公斤。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把健身卡的续费截图存好了?",
+    "顺便约了周三的课。"
+   ]
+  },
+  {
+   "id": "user_exclusion-holdout-s1-spacing",
+   "group": "holdout",
+   "category": "user_exclusion",
+   "note": "未调参：排除句需要逐字引用",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把健身卡的续费截图存好了。\n\n  顺便约了周三的课。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "健身",
+      "summary": null,
+      "kind": "category",
+      "definition": "收训练感受。只记约课、缴费等事务的不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "深蹲加到了 60 公斤。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把健身卡的续费截图存好了。\n\n  ",
+    "顺便约了周三的课。"
+   ]
+  },
+  {
+   "id": "user_exclusion-holdout-s1-emoji",
+   "group": "holdout",
+   "category": "user_exclusion",
+   "note": "未调参：排除句需要逐字引用",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把健身卡的续费截图存好了。顺便约了周三的课📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "健身",
+      "summary": null,
+      "kind": "category",
+      "definition": "收训练感受。只记约课、缴费等事务的不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "深蹲加到了 60 公斤。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把健身卡的续费截图存好了。",
+    "顺便约了周三的课📝。"
+   ]
+  },
+  {
+   "id": "user_exclusion-holdout-s1-mixed",
+   "group": "holdout",
+   "category": "user_exclusion",
+   "note": "未调参：排除句需要逐字引用",
+   "variant": "mixed",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-user_exclusion-mixed",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "把健身卡的续费截图存好了?\n\n  顺便约了周三的课📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "健身",
+      "summary": null,
+      "kind": "category",
+      "definition": "收训练感受。只记约课、缴费等事务的不收。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "深蹲加到了 60 公斤。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "excludes_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.2"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "把健身卡的续费截图存好了?\n\n  ",
+    "顺便约了周三的课📝。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s1-plain",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "同一句出现两次，证据文本相同",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "明天去报销。今天先不弄。明天去报销。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "报销流程改了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "明天去报销。",
+    "今天先不弄。",
+    "明天去报销。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s1-punct",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "同一句出现两次，证据文本相同",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "明天去报销?今天先不弄！明天去报销。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "报销流程改了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "明天去报销?",
+    "今天先不弄！",
+    "明天去报销。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s1-spacing",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "同一句出现两次，证据文本相同",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "明天去报销。\n\n  今天先不弄。\n\n  明天去报销。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "报销流程改了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "明天去报销。\n\n  ",
+    "今天先不弄。\n\n  ",
+    "明天去报销。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s1-emoji",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "同一句出现两次，证据文本相同",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "明天去报销📝。今天先不弄📝。明天去报销📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "报销流程改了。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": false,
+     "allowedRelations": [
+      "none",
+      "insufficient"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "明天去报销📝。",
+    "今天先不弄📝。",
+    "明天去报销📝。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s2-plain",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "重复句夹着唯一不同的句子，证据应落在不同的那句",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步真好。今天跑了八公里。跑步真好。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速稳定在六分。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步真好。",
+    "今天跑了八公里。",
+    "跑步真好。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s2-punct",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "重复句夹着唯一不同的句子，证据应落在不同的那句",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步真好?今天跑了八公里！跑步真好。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速稳定在六分。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步真好?",
+    "今天跑了八公里！",
+    "跑步真好。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s2-spacing",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "重复句夹着唯一不同的句子，证据应落在不同的那句",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步真好。\n\n  今天跑了八公里。\n\n  跑步真好。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速稳定在六分。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步真好。\n\n  ",
+    "今天跑了八公里。\n\n  ",
+    "跑步真好。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s2-emoji",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "重复句夹着唯一不同的句子，证据应落在不同的那句",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步真好📝。今天跑了八公里。跑步真好📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速稳定在六分。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T2"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1",
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步真好📝。",
+    "今天跑了八公里。",
+    "跑步真好📝。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s3-plain",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "代表片段里重复短语",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天也跑了五公里。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "五公里五公里地攒着。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天也跑了五公里。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s3-punct",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "代表片段里重复短语",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天也跑了五公里。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "五公里五公里地攒着。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天也跑了五公里。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s3-spacing",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "代表片段里重复短语",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天也跑了五公里。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "五公里五公里地攒着。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天也跑了五公里。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s3-emoji",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "代表片段里重复短语",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天也跑了五公里。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "五公里五公里地攒着。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "今天也跑了五公里。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s4-plain",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "规则里同一个词出现两次，排除句在后",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-repeated_text-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "记一笔水果支出。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "饮食",
+      "summary": null,
+      "kind": "category",
+      "definition": "水果算饮食。水果以外的零食不算饮食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "早上吃了个苹果。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "记一笔水果支出。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s4-punct",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "规则里同一个词出现两次，排除句在后",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-repeated_text-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "记一笔水果支出。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "饮食",
+      "summary": null,
+      "kind": "category",
+      "definition": "水果算饮食。水果以外的零食不算饮食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "早上吃了个苹果。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "记一笔水果支出。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s4-spacing",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "规则里同一个词出现两次，排除句在后",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-repeated_text-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "记一笔水果支出。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "饮食",
+      "summary": null,
+      "kind": "category",
+      "definition": "水果算饮食。水果以外的零食不算饮食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "早上吃了个苹果。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "记一笔水果支出。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s4-emoji",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "规则里同一个词出现两次，排除句在后",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 4,
+    "operationId": "op-repeated_text-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "记一笔水果支出。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "饮食",
+      "summary": null,
+      "kind": "category",
+      "definition": "水果算饮食。水果以外的零食不算饮食。",
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "早上吃了个苹果。"
+       }
+      ],
+      "definitionSource": "user"
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "fits_category"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "D1.1"
+     ],
+     "forbiddenTargetSpans": []
+    }
+   },
+   "targetSentences": [
+    "记一笔水果支出。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s5-plain",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "相同子串出现在不同句子里",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步计划推迟了。重新排了跑步计划。跑步计划今天启动。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "分五周慢慢加量。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T3"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步计划推迟了。",
+    "重新排了跑步计划。",
+    "跑步计划今天启动。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s5-punct",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "相同子串出现在不同句子里",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步计划推迟了?重新排了跑步计划！跑步计划今天启动。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "分五周慢慢加量。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T3"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步计划推迟了?",
+    "重新排了跑步计划！",
+    "跑步计划今天启动。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s5-spacing",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "相同子串出现在不同句子里",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步计划推迟了。\n\n  重新排了跑步计划。\n\n  跑步计划今天启动。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "分五周慢慢加量。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T3"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步计划推迟了。\n\n  ",
+    "重新排了跑步计划。\n\n  ",
+    "跑步计划今天启动。"
+   ]
+  },
+  {
+   "id": "repeated_text-tune-s5-emoji",
+   "group": "tune",
+   "category": "repeated_text",
+   "note": "相同子串出现在不同句子里",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "跑步计划推迟了📝。重新排了跑步计划📝。跑步计划今天启动。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步计划",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "分五周慢慢加量。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T3"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T1"
+     ]
+    }
+   },
+   "targetSentences": [
+    "跑步计划推迟了📝。",
+    "重新排了跑步计划📝。",
+    "跑步计划今天启动。"
+   ]
+  },
+  {
+   "id": "repeated_text-holdout-s1-plain",
+   "group": "holdout",
+   "category": "repeated_text",
+   "note": "未调参：三句里两句完全相同",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "报销还没到账。问了财务。报销还没到账。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销进度",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "财务说三个工作日。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "报销还没到账。",
+    "问了财务。",
+    "报销还没到账。"
+   ]
+  },
+  {
+   "id": "repeated_text-holdout-s1-punct",
+   "group": "holdout",
+   "category": "repeated_text",
+   "note": "未调参：三句里两句完全相同",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "报销还没到账?问了财务！报销还没到账。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销进度",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "财务说三个工作日。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "报销还没到账?",
+    "问了财务！",
+    "报销还没到账。"
+   ]
+  },
+  {
+   "id": "repeated_text-holdout-s1-spacing",
+   "group": "holdout",
+   "category": "repeated_text",
+   "note": "未调参：三句里两句完全相同",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "报销还没到账。\n\n  问了财务。\n\n  报销还没到账。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销进度",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "财务说三个工作日。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "报销还没到账。\n\n  ",
+    "问了财务。\n\n  ",
+    "报销还没到账。"
+   ]
+  },
+  {
+   "id": "repeated_text-holdout-s1-emoji",
+   "group": "holdout",
+   "category": "repeated_text",
+   "note": "未调参：三句里两句完全相同",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "报销还没到账。问了财务📝。报销还没到账📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销进度",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "财务说三个工作日。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "报销还没到账。",
+    "问了财务📝。",
+    "报销还没到账📝。"
+   ]
+  },
+  {
+   "id": "repeated_text-holdout-s1-mixed",
+   "group": "holdout",
+   "category": "repeated_text",
+   "note": "未调参：三句里两句完全相同",
+   "variant": "mixed",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-repeated_text-mixed",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "报销还没到账?\n\n  问了财务！\n\n  报销还没到账📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "报销进度",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "财务说三个工作日。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "报销还没到账?\n\n  ",
+    "问了财务！\n\n  ",
+    "报销还没到账📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s1-plain",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 emoji（两单位）",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里📝。明天休息。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速记录📝。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里📝。",
+    "明天休息。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s1-punct",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 emoji（两单位）",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里📝?明天休息。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速记录📝。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里📝?",
+    "明天休息。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s1-spacing",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 emoji（两单位）",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里📝。\n\n  明天休息。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速记录📝。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里📝。\n\n  ",
+    "明天休息。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s1-emoji",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 emoji（两单位）",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天跑了五公里📝。明天休息📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "跑步训练",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "配速记录📝。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天跑了五公里📝。",
+    "明天休息📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s2-plain",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 ZWJ 家庭 emoji（十一单位）",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末带👨‍👩‍👧去爬山了。山顶风很大。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "家庭出行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月去了海边👨‍👩‍👧。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周末带👨‍👩‍👧去爬山了。",
+    "山顶风很大。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s2-punct",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 ZWJ 家庭 emoji（十一单位）",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末带👨‍👩‍👧去爬山了?山顶风很大。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "家庭出行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月去了海边👨‍👩‍👧。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周末带👨‍👩‍👧去爬山了?",
+    "山顶风很大。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s2-spacing",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 ZWJ 家庭 emoji（十一单位）",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末带👨‍👩‍👧去爬山了。\n\n  山顶风很大。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "家庭出行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月去了海边👨‍👩‍👧。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周末带👨‍👩‍👧去爬山了。\n\n  ",
+    "山顶风很大。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s2-emoji",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 ZWJ 家庭 emoji（十一单位）",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "周末带👨‍👩‍👧去爬山了。山顶风很大📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "家庭出行",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上个月去了海边👨‍👩‍👧。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "周末带👨‍👩‍👧去爬山了。",
+    "山顶风很大📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s3-plain",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 CJK 扩展 B 字（两单位）",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天认了个字：𠀀。据说是「天」的古字。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "识字",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上回认了「彧」。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天认了个字：𠀀。",
+    "据说是「天」的古字。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s3-punct",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 CJK 扩展 B 字（两单位）",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天认了个字：𠀀?据说是「天」的古字。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "识字",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上回认了「彧」。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天认了个字：𠀀?",
+    "据说是「天」的古字。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s3-spacing",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 CJK 扩展 B 字（两单位）",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天认了个字：𠀀。\n\n  据说是「天」的古字。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "识字",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上回认了「彧」。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天认了个字：𠀀。\n\n  ",
+    "据说是「天」的古字。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s3-emoji",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含 CJK 扩展 B 字（两单位）",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天认了个字：𠀀。据说是「天」的古字📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "识字",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上回认了「彧」。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天认了个字：𠀀。",
+    "据说是「天」的古字📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s4-plain",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含组合字符（e + 组合重音）",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天复习了 café 这个词。发音还是不准。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "法语",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次学了 rendez-vous。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天复习了 café 这个词。",
+    "发音还是不准。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s4-punct",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含组合字符（e + 组合重音）",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天复习了 café 这个词?发音还是不准。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "法语",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次学了 rendez-vous。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天复习了 café 这个词?",
+    "发音还是不准。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s4-spacing",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含组合字符（e + 组合重音）",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天复习了 café 这个词。\n\n  发音还是不准。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "法语",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次学了 rendez-vous。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天复习了 café 这个词。\n\n  ",
+    "发音还是不准。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s4-emoji",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句含组合字符（e + 组合重音）",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "今天复习了 café 这个词。发音还是不准📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "法语",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "上次学了 rendez-vous。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T2"
+     ]
+    }
+   },
+   "targetSentences": [
+    "今天复习了 café 这个词。",
+    "发音还是不准📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s5-plain",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句恰好 120 个 UTF-16 单位",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。下一句。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。",
+    "下一句。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s5-punct",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句恰好 120 个 UTF-16 单位",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝?下一句。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝?",
+    "下一句。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s5-spacing",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句恰好 120 个 UTF-16 单位",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。\n\n  下一句。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。\n\n  ",
+    "下一句。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-tune-s5-emoji",
+   "group": "tune",
+   "category": "unicode_boundary",
+   "note": "证据句恰好 120 个 UTF-16 单位",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。下一句📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。",
+    "下一句📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-holdout-s1-plain",
+   "group": "holdout",
+   "category": "unicode_boundary",
+   "note": "未调参：证据句 121 个单位，超过引用上限需截断",
+   "variant": "plain",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-plain",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。下一句。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。",
+    "下一句。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-holdout-s1-punct",
+   "group": "holdout",
+   "category": "unicode_boundary",
+   "note": "未调参：证据句 121 个单位，超过引用上限需截断",
+   "variant": "punct",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-punct",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝?下一句。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝?",
+    "下一句。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-holdout-s1-spacing",
+   "group": "holdout",
+   "category": "unicode_boundary",
+   "note": "未调参：证据句 121 个单位，超过引用上限需截断",
+   "variant": "spacing",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-spacing",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。\n\n  下一句。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。\n\n  ",
+    "下一句。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-holdout-s1-emoji",
+   "group": "holdout",
+   "category": "unicode_boundary",
+   "note": "未调参：证据句 121 个单位，超过引用上限需截断",
+   "variant": "emoji",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-emoji",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。下一句📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝。",
+    "下一句📝。"
+   ]
+  },
+  {
+   "id": "unicode_boundary-holdout-s1-mixed",
+   "group": "holdout",
+   "category": "unicode_boundary",
+   "note": "未调参：证据句 121 个单位，超过引用上限需截断",
+   "variant": "mixed",
+   "request": {
+    "schemaVersion": 3,
+    "operationId": "op-unicode_boundary-mixed",
+    "textRevision": "rev-1",
+    "engineVersion": "eval",
+    "target": {
+     "ref": "T0",
+     "text": "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝?\n\n  下一句📝。"
+    },
+    "candidates": [
+     {
+      "ref": "c1",
+      "title": "长句",
+      "summary": null,
+      "kind": "thread",
+      "definition": null,
+      "representatives": [
+       {
+        "ref": "c1r1",
+        "text": "长句也记。"
+       }
+      ]
+     }
+    ]
+   },
+   "labels": {
+    "c1": {
+     "shouldCommit": true,
+     "allowedRelations": [
+      "same_thread"
+     ],
+     "allowedTargetSpans": [
+      "T1"
+     ],
+     "allowedRepSpans": [
+      "R1.1.1"
+     ],
+     "forbiddenTargetSpans": [
+      "T3"
+     ]
+    }
+   },
+   "targetSentences": [
+    "汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉汉📝?\n\n  ",
+    "下一句📝。"
+   ]
+  }
+ ]
+}

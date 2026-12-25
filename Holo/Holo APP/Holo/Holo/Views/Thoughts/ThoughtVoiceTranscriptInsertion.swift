@@ -11,6 +11,16 @@ enum ThoughtVoiceInsertionStatus: Equatable {
     case polished, restored
 }
 
+/// 编辑器底部轻提示条的完整展示态（严格对应确认原型，仅当前编辑会话内存保留，不入库）。
+enum ThoughtVoiceNoticeMode: Equatable {
+    /// 当前正文里是整理稿；`canSwap == false` 表示正文已被手动编辑，原文仅供对照与复制，避免误覆盖。
+    case polished(originalText: String, canSwap: Bool)
+    /// 当前正文里是原文（或手改后重试整理得到的新稿）；`canSwap == false` 时仅支持展开查看与复制整理稿。
+    case restored(polishedText: String, canSwap: Bool)
+    /// 识别成功但整理失败/超时：正文已填入原文，支持原地重试整理。
+    case summaryFailed(originalText: String, isRetrying: Bool)
+}
+
 /// 只在当前编辑器会话保存，用实际插入后的 UTF-16 范围定位这一段。
 struct ThoughtVoiceReplacement {
     let expectedDocument: String
@@ -28,6 +38,15 @@ struct ThoughtVoiceReplacement {
             alternate: previous,
             status: status == .polished ? .restored : .polished
         )
+    }
+
+    var noticeMode: ThoughtVoiceNoticeMode {
+        switch status {
+        case .polished:
+            return .polished(originalText: alternate, canSwap: true)
+        case .restored:
+            return .restored(polishedText: alternate, canSwap: true)
+        }
     }
 }
 

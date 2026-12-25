@@ -141,6 +141,9 @@ struct HabitRowSnapshot: Identifiable, Equatable {
     var folderID: UUID? = nil
     var prefersQuantityInput = false
     var unit = ""
+    /// 外层轻标注纯值字段（2026-12-20：独立提醒模式与时刻，不引用 Services/）
+    var isSoloReminder: Bool = false
+    var soloReminderTimeText: String? = nil
 }
 
 // MARK: - 单日快照

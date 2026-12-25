@@ -112,10 +112,38 @@ final class TaskPresentationStateTests: XCTestCase {
     func testCalendarModePreferenceRoundTrip() {
         UserDefaults.standard.set("day", forKey: TaskCalendarMode.preferenceKey)
         XCTAssertEqual(TaskCalendarMode.loadPreferred(), .day)
+        UserDefaults.standard.set("week", forKey: TaskCalendarMode.preferenceKey)
+        XCTAssertEqual(TaskCalendarMode.loadPreferred(), .week)
         UserDefaults.standard.set("month", forKey: TaskCalendarMode.preferenceKey)
         XCTAssertEqual(TaskCalendarMode.loadPreferred(), .month)
         UserDefaults.standard.removeObject(forKey: TaskCalendarMode.preferenceKey)
         XCTAssertEqual(TaskCalendarMode.loadPreferred(), .month) // 首次默认月览
+    }
+
+    func testDayShiftAndBackToTodayByMode() {
+        let session = makeSession(2026, 12, 19) // 周六
+        session.calendarMode = .day
+        XCTAssertFalse(session.needsBackToToday)
+        session.shiftDay(direction: 1)
+        XCTAssertEqual(calendar.component(.day, from: session.selectedDay), 20) // 周日（仍在本周）
+        XCTAssertTrue(session.needsBackToToday)
+
+        session.calendarMode = .week
+        XCTAssertTrue(session.isCurrentWeekSelected)
+        XCTAssertFalse(session.needsBackToToday)
+        session.shiftWeek(direction: 1)
+        XCTAssertFalse(session.isCurrentWeekSelected)
+        XCTAssertTrue(session.needsBackToToday)
+
+        session.calendarMode = .month
+        XCTAssertTrue(session.isCurrentMonthSelected)
+        XCTAssertFalse(session.needsBackToToday)
+        session.shiftMonth(direction: 1)
+        XCTAssertFalse(session.isCurrentMonthSelected)
+        XCTAssertTrue(session.needsBackToToday)
+
+        session.goToday()
+        XCTAssertFalse(session.needsBackToToday)
     }
 
     func testViewModePreferenceRoundTrip() {

@@ -138,6 +138,7 @@ struct MacModuleRootView: View {
                             selectDestination(.today)
                         }
                 }
+                .ignoresSafeArea(.container, edges: .top)
 
                 // ⌘K 全局快速命令面板
                 if isCommandPalettePresented {
@@ -185,13 +186,6 @@ struct MacModuleRootView: View {
             .environment(\.holoWindowWidth, windowWidth)
         }
         .navigationTitle(activeDestination.title)
-        // 想法 / AI 对话 / 个人 / 设置自身没有工具栏项，窗口会退化成矮标题栏，
-        // 侧栏整体上移十几个点——切模块时导航位置跳动。放一个零尺寸锚点，让所有模块共用同一高度的标题栏
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-            }
-        }
         .frame(minWidth: 900, minHeight: 520)
         .preferredColorScheme(darkModeManager.colorScheme)
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in

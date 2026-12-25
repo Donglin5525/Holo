@@ -59,7 +59,9 @@ struct HoloWidgetDataStore {
     /// 跨天保鲜：若磁盘快照为空或属于昨天，直接从共享库重算当日习惯快照，
     /// 解决「凌晨跨天未打开主 App 时桌面一直停在昨天」的问题。
     func freshHabitSnapshot(now: Date = Date(), store: HoloWidgetSnapshotStore = HoloWidgetSnapshotStore()) -> HoloWidgetHabitSnapshot {
-        if let cached = store.readHabit(), Calendar.current.isDate(cached.updatedAt, inSameDayAs: now) {
+        if let cached = store.readHabit(),
+           cached.allHabits != nil,
+           Calendar.current.isDate(cached.updatedAt, inSameDayAs: now) {
             return cached
         }
         guard isStoreLoaded else { return store.readHabit() ?? .empty(date: now) }
@@ -80,7 +82,7 @@ struct HoloWidgetDataStore {
     }
 }
 
-// MARK: - 习惯打卡
+// MARK: - 习惯打卡 / 快捷 +1 / 撤回 -1
 
 struct HoloHabitToggleIntent: AppIntent {
     static let title: LocalizedStringResource = "打卡习惯"
@@ -109,6 +111,115 @@ struct HoloHabitToggleIntent: AppIntent {
         }
         return .result()
     }
+}
+
+struct HoloHabitIncrementIntent: AppIntent {
+    static let title: LocalizedStringResource = "习惯记一次"
+    static let description = IntentDescription("给计数型习惯今日数值 +1。")
+
+    @Parameter(title: "习惯")
+    var habitID: String
+
+    init() {}
+
+    init(habitID: String) {
+        self.habitID = habitID
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let id = UUID(uuidString: habitID) else { return .result() }
+        try await MainActor.run {
+            let repository = HabitRepository(
+                context: HoloWidgetDataStore.shared.viewContext,
+                observesRemoteChanges: false
+            )
+            repository.setup()
+            guard let habit = repository.getActiveHabits().first(where: { $0.id == id }),
+                  habit.isCountType,
+                  habit.prefersQuantityInput?.boolValue != true else { return }
+            _ = try repository.incrementCount(for: habit, by: 1, analyticsSource: "widget")
+            HoloWidgetHabitTodoSnapshotWriter.refreshHabitSnapshot(repository: repository)
+        }
+        return .result()
+    }
+}
+
+struct HoloHabitDecrementIntent: AppIntent {
+    static let title: LocalizedStringResource = "撤销一次记录"
+    static let description = IntentDescription("撤回计数型习惯今日最近的一笔记录。")
+
+    @Parameter(title: "习惯")
+    var habitID: String
+
+    init() {}
+
+    init(habitID: String) {
+        self.habitID = habitID
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let id = UUID(uuidString: habitID) else { return .result() }
+        try await MainActor.run {
+            let repository = HabitRepository(
+                context: HoloWidgetDataStore.shared.viewContext,
+                observesRemoteChanges: false
+            )
+            repository.setup()
+            guard let habit = repository.getActiveHabits().first(where: { $0.id == id }),
+                  habit.isNumericType else { return }
+            _ = try repository.removeLatestTodayRecord(for: habit)
+            HoloWidgetHabitTodoSnapshotWriter.refreshHabitSnapshot(repository: repository)
+        }
+        return .result()
+    }
+}
+
+struct HoloHabitEntity: AppEntity {
+    let id: String
+    let title: String
+    let subtitle: String
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "习惯")
+    static let defaultQuery = HoloHabitEntityQuery()
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(title)", subtitle: "\(subtitle)")
+    }
+}
+
+struct HoloHabitEntityQuery: EntityQuery {
+    func entities(for identifiers: [String]) async throws -> [HoloHabitEntity] {
+        let all = await availableEntities()
+        return all.filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [HoloHabitEntity] {
+        await availableEntities()
+    }
+
+    private func availableEntities() async -> [HoloHabitEntity] {
+        let snapshot = await MainActor.run {
+            HoloWidgetDataStore.shared.freshHabitSnapshot()
+        }
+        let pool = snapshot.availableHabits.isEmpty ? HoloWidgetHabitSnapshot.sample().availableHabits : snapshot.availableHabits
+        return pool.map { HoloHabitEntity(id: $0.id.uuidString, title: $0.name, subtitle: $0.modeBadgeText) }
+    }
+}
+
+struct HoloSingleHabitConfigIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "单习惯快捷卡配置"
+    static let description = IntentDescription("长按编辑可任选桌面要展示的习惯（免费开放 1 个名额）。")
+
+    @Parameter(title: "指定习惯")
+    var selectedHabit: HoloHabitEntity?
+}
+
+struct HoloHabitListConfigIntent: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "今日习惯配置"
+    static let description = IntentDescription("可自选固定展示的习惯；留空则按默认顺序自动展示。")
+
+    @Parameter(title: "指定展示习惯")
+    var selectedHabits: [HoloHabitEntity]?
 }
 
 // MARK: - 待办勾选
@@ -241,12 +352,57 @@ struct HoloMemoryConfigIntent: WidgetConfigurationIntent {
     var hideSensitiveContent: Bool
 }
 
+enum HoloFinanceDisplayModeAppEnum: String, AppEnum {
+    case today
+    case month
+
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "展示视角")
+    static let caseDisplayRepresentations: [HoloFinanceDisplayModeAppEnum: DisplayRepresentation] = [
+        .today: DisplayRepresentation(title: "今日可用"),
+        .month: DisplayRepresentation(title: "本月大盘")
+    ]
+}
+
 struct HoloFinanceConfigIntent: WidgetConfigurationIntent {
-    static let title: LocalizedStringResource = "本月收支配置"
-    static let description = IntentDescription("自定义本月收支小组件的隐私脱敏选项。")
+    static let title: LocalizedStringResource = "收支节奏配置"
+    static let description = IntentDescription("自定义收支小组件的默认视角与隐私脱敏选项。")
+
+    @Parameter(title: "默认视角", default: .today)
+    var defaultMode: HoloFinanceDisplayModeAppEnum
 
     @Parameter(title: "隐藏具体金额", default: false)
     var hideSensitiveAmount: Bool
+}
+
+struct HoloFinanceToggleViewIntent: AppIntent {
+    static let title: LocalizedStringResource = "切换收支视角"
+    static let description = IntentDescription("在「今日可用」与「本月大盘」之间切换。")
+
+    @Parameter(title: "目标视角")
+    var targetMode: String
+
+    @Parameter(title: "尺寸标识", default: "medium")
+    var familyKey: String
+
+    @Parameter(title: "默认视角", default: "today")
+    var defaultModeRaw: String
+
+    init() {}
+
+    init(targetMode: String, familyKey: String, defaultModeRaw: String) {
+        self.targetMode = targetMode
+        self.familyKey = familyKey
+        self.defaultModeRaw = defaultModeRaw
+    }
+
+    func perform() async throws -> some IntentResult {
+        let store = HoloWidgetSnapshotStore()
+        let next = HoloWidgetFinanceViewMode(rawValue: targetMode) ?? .today
+        let baseDefault = HoloWidgetFinanceViewMode(rawValue: defaultModeRaw) ?? .today
+        try? store.setFinanceViewModeOverride(next, family: familyKey, defaultMode: baseDefault)
+        WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.finance.rawValue)
+        return .result()
+    }
 }
 
 struct HoloGoalEntity: AppEntity {
@@ -353,5 +509,65 @@ struct HoloOpenThoughtControlIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & OpensIntent {
         .result(opensIntent: OpenURLIntent(URL(string: "holo://thoughts/new")!))
+    }
+}
+
+@available(iOS 18.0, *)
+struct HoloControlHabitConfigIntent: ControlConfigurationIntent {
+    static let title: LocalizedStringResource = "快捷习惯计数"
+    static let description = IntentDescription("选择要在控制中心一步 +1 或打卡的习惯。")
+
+    @Parameter(title: "指定习惯")
+    var selectedHabit: HoloHabitEntity?
+}
+
+@available(iOS 18.0, *)
+struct HoloControlHabitIncrementIntent: AppIntent {
+    static let title: LocalizedStringResource = "控制中心习惯 +1"
+    static let description = IntentDescription("静默记录一次指定习惯，不拉起 App。")
+
+    @Parameter(title: "习惯")
+    var habitID: String
+
+    init() {}
+
+    init(habitID: String) {
+        self.habitID = habitID
+    }
+
+    func perform() async throws -> some IntentResult {
+        let trimmed = habitID.trimmingCharacters(in: .whitespacesAndNewlines)
+        try await MainActor.run {
+            let repository = HabitRepository(
+                context: HoloWidgetDataStore.shared.viewContext,
+                observesRemoteChanges: false
+            )
+            repository.setup()
+            let actives = repository.getActiveHabits()
+            guard let habit = UUID(uuidString: trimmed).flatMap({ target in actives.first(where: { $0.id == target }) })
+                    ?? actives.first(where: { $0.isCountType && $0.prefersQuantityInput?.boolValue != true })
+                    ?? actives.first(where: { $0.isCheckInType })
+                    ?? actives.first else {
+                return
+            }
+            if habit.isCountType && habit.prefersQuantityInput?.boolValue != true {
+                _ = try repository.incrementCount(for: habit, by: 1, analyticsSource: "widget_control")
+            } else if habit.isCheckInType {
+                _ = try repository.toggleCheckIn(for: habit, analyticsSource: "widget_control")
+            }
+            HoloWidgetHabitTodoSnapshotWriter.refreshHabitSnapshot(repository: repository)
+        }
+        return .result()
+    }
+}
+
+@available(iOS 18.0, *)
+struct HoloOpenFocusControlIntent: AppIntent {
+    static let title: LocalizedStringResource = "专注 25 分钟"
+    static let description = IntentDescription("打开 Holo 并直接开始一段 25 分钟专注。")
+    static let openAppWhenRun: Bool = true
+
+    func perform() async throws -> some IntentResult & OpensIntent {
+        .result(opensIntent: OpenURLIntent(URL(string: "holo://focus?minutes=25")!))
     }
 }

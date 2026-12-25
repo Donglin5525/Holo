@@ -36,7 +36,7 @@ function createTestApp(adminLogStore) {
     async complete() {
       return {
         choices: [{
-          message: { content: '{"title":"测试洞察","summary":"测试","cards":[]}' },
+          message: { content: '{"title":"测试洞察","summary":"测试","cards":[{"id":"c1","type":"overview","title":"概览","body":"本周平稳"}]}' },
           finish_reason: "stop",
         }],
       };

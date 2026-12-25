@@ -250,6 +250,26 @@ extension RepeatRule {
         return baseDescription
     }
 
+    /// 外层轻标注短词（严格收敛为 2–4 字，防止外层行拥挤或换行）
+    var shortSignalLabel: String {
+        let iv = repeatInterval
+        switch repeatType {
+        case .daily:
+            return iv == 1 ? String(localized: "每天") : String(localized: "每\(iv)天")
+        case .weekly:
+            if isWeekdays { return String(localized: "工作日") }
+            if iv == 2 { return String(localized: "每两周") }
+            return iv == 1 ? String(localized: "每周") : String(localized: "每\(iv)周")
+        case .monthly:
+            return iv == 1 ? String(localized: "每月") : String(localized: "每\(iv)月")
+        case .yearly:
+            return iv == 1 ? String(localized: "每年") : String(localized: "每\(iv)年")
+        case .custom:
+            if isWeekdays { return String(localized: "工作日") }
+            return String(localized: "重复")
+        }
+    }
+
     /// 判断是否是工作日重复
     private var isWeekdays: Bool {
         let weekdays = weekdaysArray

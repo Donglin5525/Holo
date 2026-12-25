@@ -14,6 +14,7 @@ import GameController
 
 /// 添加/编辑交易 Sheet
 struct AddTransactionSheet: View {
+    @Environment(\.onboardingTrace) var onboardingTrace
     
     // MARK: - Properties
 
@@ -132,6 +133,12 @@ struct AddTransactionSheet: View {
     /// 记住上次挂靠的项目（完结的项目自动失效回落「不挂」）
     @AppStorage("lastSelectedFinanceProjectId") var lastSelectedFinanceProjectId: String?
 
+    /// 选中的财务标签（含对象）
+    @State var selectedTags: [String] = []
+
+    /// 标签选择器是否展开
+    @State var showTagPicker: Bool = false
+
     /// 补充备注焦点（用于关闭数字键盘）
     @FocusState var isRemarkFocused: Bool
 
@@ -168,6 +175,15 @@ struct AddTransactionSheet: View {
 
     /// 分期设置弹窗
     @State var showInstallmentSheet: Bool = false
+    /// 打开分期弹窗时取的现存分期组快照（免费版小字「已用 x/3」用，弹层里不逐帧查库）
+    @State var existingInstallmentGroups: [InstallmentGroupSnapshot] = []
+    /// 「一次只能进行一个分期」说明卡（nil = 不展示；文案随它一起给）
+    @State var installmentOneAtATimeNotice: HoloQuotaNoticeContent?
+    /// 分期门禁已为冷启动空窗期等过一次权益刷新（到点也算），之后按现有会员状态直接判
+    @State var installmentGateHasWaitedForEntitlement = false
+
+    /// 会员状态：分期免费名额的小字只给免费版看
+    @ObservedObject var entitlementState = HoloEntitlementState.shared
 
     /// 智能快捷标签数据
     @State var quickTags: [QuickTagItem] = []
@@ -211,7 +227,8 @@ struct AddTransactionSheet: View {
                 || note != (InstallmentNoteSanitizer.clean(transaction.note) ?? "")
                 || remark != (transaction.remark ?? "")
                 || !Calendar.current.isDate(selectedDate, inSameDayAs: transaction.date)
-                || selectedProject?.id != transaction.financeProjectId
+                || selectedProject.renderable?.id != transaction.financeProjectId
+                || selectedTags != (transaction.tags ?? [])
         } else {
             return hasEnteredNewAmount
                 || selectedCategory != nil
@@ -219,6 +236,7 @@ struct AddTransactionSheet: View {
                 || !remark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !pendingReceipts.isEmpty
                 || refundLink != nil
+                || !selectedTags.isEmpty
         }
     }
 
@@ -317,8 +335,16 @@ struct AddTransactionSheet: View {
                             infoInputArea
                                 .padding(.horizontal, 22)
 
-                            // 编辑模式下显示删除按钮
-                            if isEditMode {
+                            // 编辑模式下显示购物小账明细挂点（新建模式零渲染，默认键盘零影响）与删除按钮
+                            if isEditMode, let tx = editingTransaction.renderable {
+                                TransactionLineItemsEntrySection(
+                                    transactionID: tx.id,
+                                    isEligibleExpense: tx.transactionType == .expense
+                                        && !tx.isTransfer
+                                        && !tx.isRefund
+                                        && !tx.isReconciliationAdjustment
+                                )
+                                .padding(.horizontal, 22)
                                 deleteButton
                                     .padding(.horizontal, 22)
                             }
@@ -376,6 +402,15 @@ struct AddTransactionSheet: View {
             ) {
                 deleteTransaction()
             }
+            .sheet(isPresented: $showTagPicker) {
+                FinanceTagPickerSheet(
+                    selectedTags: $selectedTags,
+                    category: selectedCategory,
+                    noteHint: note.isEmpty ? nil : note
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
             .swipeBackToDismiss {
                 if hasUnsavedChanges {
                     showDismissAlert = true
@@ -384,6 +419,10 @@ struct AddTransactionSheet: View {
                 }
             }
         }
+        .onChange(of: amountString) { _, value in
+            if value != "0" && !value.isEmpty { onboardingTrace?.record(.input) }
+        }
+        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
             if let transaction = editingTransaction {
                 populateFromTransaction(transaction)
@@ -516,7 +555,7 @@ struct AddTransactionSheet: View {
                     displayedComponents: [.date]
                 )
                 .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
                 .padding(.horizontal, HoloSpacing.lg)
                 .navigationTitle("复制到")
                 #if canImport(UIKit)
@@ -1064,7 +1103,7 @@ struct RefundEntrySheet: View {
                     displayedComponents: .date
                 )
                 .labelsHidden()
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
             }
             .padding(HoloSpacing.md)
 
@@ -1204,7 +1243,7 @@ struct RefundEntrySheet: View {
         let refunds = (try? await repository.getRefunds(for: original)) ?? []
         if let editingRefund {
             otherRefunded = refunds
-                .filter { $0.id != editingRefund.id }
+                .filter { !editingRefund.isRenderable || $0.id != editingRefund.id }
                 .reduce(Decimal(0)) { $0 + $1.amountAsDecimal }
             amountText = editingRefund.amount.stringValue
             refundDate = editingRefund.date

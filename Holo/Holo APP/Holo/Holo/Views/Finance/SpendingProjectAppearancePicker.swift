@@ -81,6 +81,16 @@ struct SpendingProjectAppearancePicker: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右次要动作「恢复默认」）
+            .holoMacSheetHeader(String(localized: "选择外观")) {
+                HoloMacHeaderGhostButton(title: String(localized: "恢复默认")) {
+                    HapticManager.light()
+                    onSelect(.clearToDefault)
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
@@ -100,6 +110,7 @@ struct SpendingProjectAppearancePicker: View {
                     .foregroundStyle(Color.holoToolTextSecondary)
                 }
             }
+            #endif
         }
         .presentationBackground(Color.holoToolBackground)
     }

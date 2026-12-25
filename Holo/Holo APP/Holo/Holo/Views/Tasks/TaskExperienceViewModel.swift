@@ -496,6 +496,32 @@ final class TaskExperienceViewModel: ObservableObject {
         return members
     }
 
+    /// 日历独立清单筛选口径：不受列表/四象限的「今天」「逾期」范围限制，
+    /// 避免从「列表·今天」切进日历时整月/整周变空白。
+    func calendarMembers(
+        showsCompleted: Bool,
+        listFilter: TaskCalendarListFilter
+    ) -> [TaskRecordSnapshot] {
+        let base = snapshots.filter { snapshot in
+            guard !snapshot.deleted && !snapshot.archived else { return false }
+            switch listFilter {
+            case .all: return true
+            case .inbox: return snapshot.listID == nil
+            case .list(let listID): return snapshot.listID == listID
+            }
+        }
+        var members = base.filter { !$0.completed }
+        if showsCompleted {
+            members.append(contentsOf: base.filter { $0.completed })
+        }
+        if let pendingID = pendingCompletionTaskID,
+           !members.contains(where: { $0.id == pendingID }),
+           let pending = base.first(where: { $0.id == pendingID }) {
+            members.append(pending)
+        }
+        return members
+    }
+
     // MARK: - 范围数量提示（范围菜单用）
 
     var scopeCounts: [TaskExperienceScope: Int] {

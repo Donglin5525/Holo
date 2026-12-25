@@ -1053,28 +1053,89 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertEqual(hit?.sub, "午餐")
     }
 
-    /// 锚点优先级：AI 候选词优先于商户名；候选词缺失时商户名作为锚点
+    /// 锚点优先级：商户名优先于 AI 泛品类词（如「兴悦超市」优先于「超市」）；商户名缺失时回退 AI 候选词
     func testReviewCategoryLearningAnchorPriority() {
         CategoryLearnedMapping.removeAll()
-        defer { CategoryLearnedMapping.removeAll() }
+        CategoryLearnedMapping.removeAllInductionRules()
+        defer {
+            CategoryLearnedMapping.removeAll()
+            CategoryLearnedMapping.removeAllInductionRules()
+        }
 
-        let merchant = "锚点优先测试商户-\(UUID().uuidString.prefix(6))"
+        let merchant = "兴悦超市测试-\(UUID().uuidString.prefix(6))"
 
-        // 候选词在 → 学到候选词键上
+        // 商户名与泛品类词同时存在 → 学到具体商户名上，不污染泛品类词
         XCTAssertTrue(ReceiptBookingCoordinator.recordCategoryLearningIfNeeded(
             userSelectedCategoryID: UUID(),
-            categoryCandidate: "奶茶", merchant: merchant,
-            typeIsIncome: false, targetPrimary: "餐饮", targetSub: "饮品"
+            categoryCandidate: "超市", merchant: merchant,
+            typeIsIncome: false, targetPrimary: "生活", targetSub: "烟酒"
         ))
-        // 候选词缺失 → 商户名兜底为锚点
+        let merchantHit = CategoryLearnedMapping.lookup(candidate: merchant, type: .expense)
+        XCTAssertEqual(merchantHit?.primary, "生活")
+        XCTAssertEqual(merchantHit?.sub, "烟酒")
+        XCTAssertNil(CategoryLearnedMapping.lookup(candidate: "超市", type: .expense))
+
+        // 商户名缺失 → 回退 AI 候选词作为锚点
+        let fallbackCandidate = "专用测试词-\(UUID().uuidString.prefix(6))"
         XCTAssertTrue(ReceiptBookingCoordinator.recordCategoryLearningIfNeeded(
             userSelectedCategoryID: UUID(),
-            categoryCandidate: nil, merchant: merchant,
+            categoryCandidate: fallbackCandidate, merchant: nil,
             typeIsIncome: false, targetPrimary: "餐饮", targetSub: "饮品"
         ))
-        let hit = CategoryLearnedMapping.lookup(candidate: merchant, type: .expense)
-        XCTAssertEqual(hit?.primary, "餐饮")
-        XCTAssertEqual(hit?.sub, "饮品")
+        let fallbackHit = CategoryLearnedMapping.lookup(candidate: fallbackCandidate, type: .expense)
+        XCTAssertEqual(fallbackHit?.primary, "餐饮")
+        XCTAssertEqual(fallbackHit?.sub, "饮品")
+    }
+
+    /// 包含（like）匹配、最长关键词优先与泛词防误伤
+    func testCategoryLearningLikeMatchLongestWinsAndStopwordGuard() {
+        CategoryLearnedMapping.removeAll()
+        CategoryLearnedMapping.removeAllInductionRules()
+        defer {
+            CategoryLearnedMapping.removeAll()
+            CategoryLearnedMapping.removeAllInductionRules()
+        }
+
+        // 1. 手动包含规则：最长关键词优先
+        CategoryLearnedMapping.addPatternRule(
+            pattern: "超市",
+            matchType: .contains,
+            type: .expense,
+            targetPrimary: "购物",
+            targetSub: "日用品"
+        )
+        CategoryLearnedMapping.addPatternRule(
+            pattern: "兴悦超市",
+            matchType: .contains,
+            type: .expense,
+            targetPrimary: "生活",
+            targetSub: "烟酒"
+        )
+
+        let branchHit = CategoryLearnedMapping.lookup(candidate: "兴悦超市(高新店)", type: .expense)
+        XCTAssertEqual(branchHit?.primary, "生活")
+        XCTAssertEqual(branchHit?.sub, "烟酒")
+
+        let otherHit = CategoryLearnedMapping.lookup(candidate: "山姆超市", type: .expense)
+        XCTAssertEqual(otherHit?.primary, "购物")
+        XCTAssertEqual(otherHit?.sub, "日用品")
+
+        // 2. 精确映射的安全包含兜底：≥3 字具体商户自动包含匹配，泛词「超市」不触发兜底误伤
+        CategoryLearnedMapping.removeAllInductionRules()
+        CategoryLearnedMapping.record(candidate: "兴悦超市", type: .expense, targetPrimary: "生活", targetSub: "烟酒")
+        CategoryLearnedMapping.record(candidate: "超市", type: .expense, targetPrimary: "购物", targetSub: "日用品")
+
+        let safeContainsHit = CategoryLearnedMapping.lookup(candidate: "美团-兴悦超市便利店", type: .expense)
+        XCTAssertEqual(safeContainsHit?.primary, "生活")
+        XCTAssertEqual(safeContainsHit?.sub, "烟酒")
+
+        XCTAssertNil(CategoryLearnedMapping.lookup(candidate: "山姆会员超市", type: .expense))
+
+        // 3. 手动记账锚点资格校验
+        XCTAssertTrue(CategoryLearnedMapping.isEligibleManualAnchor("兴悦超市", categoryName: "生活", subName: "烟酒"))
+        XCTAssertFalse(CategoryLearnedMapping.isEligibleManualAnchor("烟", categoryName: "生活", subName: "烟酒"))
+        XCTAssertFalse(CategoryLearnedMapping.isEligibleManualAnchor("123.45", categoryName: "生活", subName: "烟酒"))
+        XCTAssertFalse(CategoryLearnedMapping.isEligibleManualAnchor("烟酒", categoryName: "生活", subName: "烟酒"))
     }
 
     /// 失败分类（10-15 qwen 密钥失效事故）：后端故障必须归 failureServer 报
@@ -1103,6 +1164,34 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: APIError.rateLimited(nil)), .failureRateLimited)
         XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: APIError.cancelled), .failureCancelled)
         XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: CancellationError()), .failureCancelled)
+
+        // 额度用尽（后端 QUOTA_EXCEEDED → HoloQuotaError）→ 独立 failureQuotaExceeded，不得落到兜底也不得与限流混用
+        let quotaJSON = #"{"error":{"code":"QUOTA_EXCEEDED","message":"本月免费 AI 积分额度已用完","quotaType":"credits","tier":"free","limit":60,"used":60,"remaining":0,"period":"month","upgradeAvailable":true}}"#
+        let quotaError = HoloQuotaError.decode(from: Data(quotaJSON.utf8))
+        XCTAssertNotNil(quotaError)
+        XCTAssertEqual(ReceiptBookingFailureClassifier.reason(for: quotaError!), .failureQuotaExceeded)
+
+        let freeQuotaText = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureQuotaExceeded, retryable: false, userMessage: quotaError!.userMessage, upgradeAvailable: true
+        )))
+        XCTAssertTrue(freeQuotaText.contains("高于免费版10倍用量"), "免费用户积分用尽应提示升级：\(freeQuotaText)")
+        XCTAssertFalse(freeQuotaText.contains("稍后再试"), "积分用尽不得诱导用户稍后重试：\(freeQuotaText)")
+
+        let plusQuotaJSON = #"{"error":{"code":"QUOTA_EXCEEDED","message":"本月的 AI 积分额度已用完","quotaType":"credits","tier":"plus","limit":1000,"used":1000,"remaining":0,"period":"month","upgradeAvailable":false}}"#
+        let plusQuotaError = HoloQuotaError.decode(from: Data(plusQuotaJSON.utf8))
+        XCTAssertNotNil(plusQuotaError)
+        let plusQuotaText = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureQuotaExceeded, retryable: false, userMessage: plusQuotaError!.userMessage, upgradeAvailable: false
+        )))
+        XCTAssertFalse(plusQuotaText.contains("升级"), "Plus 用户积分用尽不得出现升级字样：\(plusQuotaText)")
+        XCTAssertFalse(plusQuotaText.contains("免费"), "Plus 用户积分用尽不得出现免费字样：\(plusQuotaText)")
+        XCTAssertFalse(plusQuotaText.contains("稍后再试"), "Plus 用户积分用尽不得诱导稍后重试：\(plusQuotaText)")
+
+        let rateLimitText = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureRateLimited, retryable: true, userMessage: ""
+        )))
+        XCTAssertTrue(rateLimitText.contains("稍后再试"), "请求过频应提示稍后再试：\(rateLimitText)")
+        XCTAssertFalse(rateLimitText.contains("积分"), "请求过频不得与积分混在一起：\(rateLimitText)")
 
         // 展示层口径：服务类失败不得出现「网络不可用」文案
         let serverFailure = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
@@ -1140,5 +1229,52 @@ final class ReceiptBookingKernelTests: XCTestCase {
         XCTAssertTrue(text.contains("没有收到有效图片"), "应明确告知未收到有效图片：\(text)")
         XCTAssertTrue(text.contains("快捷指令"), "应引导排查快捷指令连接：\(text)")
         XCTAssertFalse(text.contains("没认出可靠的金额"), "不得与 AI 拒识金额文案混淆：\(text)")
+    }
+
+    // MARK: - 快捷指令冷启动就绪检查与提示区分
+
+    func testReadinessEvaluationDistinguishesConsentStoreAndAccounts() {
+        // 1. 未开启 AI 数据处理授权 → 明确提示开启 AI 图片识别，不可重试
+        let noConsent = ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: false, storeReady: true, hasActiveAccount: true
+        )
+        XCTAssertEqual(noConsent?.reason, .failureNotConfigured)
+        XCTAssertEqual(noConsent?.retryable, false)
+        XCTAssertTrue(noConsent?.userMessage.contains("AI 图片识别") == true, "应明确提示 AI 授权：\(String(describing: noConsent?.userMessage))")
+
+        // 2. 数据库尚未就绪 → 提示完成数据加载，可重试
+        let storeNotReady = ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: true, storeReady: false, hasActiveAccount: false
+        )
+        XCTAssertEqual(storeNotReady?.reason, .failureNotConfigured)
+        XCTAssertEqual(storeNotReady?.retryable, true)
+        XCTAssertTrue(storeNotReady?.userMessage.contains("数据加载") == true, "应明确提示数据加载：\(String(describing: storeNotReady?.userMessage))")
+
+        // 3. 数据库已就绪但没有可用账户 → 提示完成设置，不可重试
+        let noAccount = ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: true, storeReady: true, hasActiveAccount: false
+        )
+        XCTAssertEqual(noAccount?.reason, .failureNotConfigured)
+        XCTAssertEqual(noAccount?.retryable, false)
+        XCTAssertTrue(noAccount?.userMessage.contains("完成设置") == true, "应提示完成设置：\(String(describing: noAccount?.userMessage))")
+
+        // 4. 三项均就绪 → 放行
+        XCTAssertNil(ReceiptBookingFeaturePolicy.evaluateReadiness(
+            consentGranted: true, storeReady: true, hasActiveAccount: true
+        ))
+
+        // 5. Intent 文案展示：非空 userMessage 原样保留；空字符串回落到默认文案
+        XCTAssertEqual(
+            RecognizeAndBookReceiptIntent.text(for: .failed(noConsent!)),
+            noConsent!.userMessage
+        )
+        XCTAssertEqual(
+            RecognizeAndBookReceiptIntent.text(for: .failed(storeNotReady!)),
+            storeNotReady!.userMessage
+        )
+        let emptyFallback = RecognizeAndBookReceiptIntent.text(for: .failed(ReceiptBookingFailure(
+            reason: .failureNotConfigured, retryable: false, userMessage: ""
+        )))
+        XCTAssertEqual(emptyFallback, "请先打开 Holo 完成设置。")
     }
 }

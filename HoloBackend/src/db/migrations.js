@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { APPLE_DEVICE_LINK_GENERATION_TABLE_DDL } from '../auth/appleDeviceLinkStore.js';
+import { BUSINESS_EVENTS_DDL } from '../observability/businessEvents.js';
 
 /**
  * 版本化 migration 系统
@@ -580,6 +582,139 @@ const MIGRATIONS = [
         ON crash_reports (device_id, timestamp_ms);
     `,
   },
+  {
+    id: 32,
+    description: '云端任务步骤轨迹列（2026-12-12 Agent 步骤外显）：stage_trace_json 仅存步骤 ID/状态/时间戳/非敏感计数摘要，严禁存用户正文或个人数据',
+    up: `
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN stage_trace_json TEXT;
+    `,
+  },
+  {
+    id: 33,
+    description: '官网活动来源短码，旧记录保持未知',
+    up: `
+      ALTER TABLE web_hits ADD COLUMN campaign TEXT;
+      ALTER TABLE web_hits ADD COLUMN traffic_source TEXT;
+    `,
+  },
+  {
+    id: 34,
+    description: 'Apple 设备绑定写入代次水位表（2026-12-19 后端优化 B1）：拒绝网络上迟到的旧绑定/解绑，防切号串权益；只新增一张表，不改既有表，旧代码不读它',
+    up: APPLE_DEVICE_LINK_GENERATION_TABLE_DDL,
+  },
+  {
+    id: 35,
+    description: '业务事件与日汇总表（2026-12-19 后端优化 C1）：只存受控枚举、计数、耗时与带密钥的追踪摘要，不含任务号、设备号或任何用户内容；原事件 7 天后聚合为日汇总并删除',
+    up: BUSINESS_EVENTS_DDL,
+  },
+  {
+    id: 36,
+    description: '云端任务调度列（2026-12-19 后端优化 D1）：额度模式、领取代次、租约到期、累计尝试、下次可领取时间——只增列与索引；历史行额度模式未知（NULL）按台账证据复原，无租约的在途行首次启动照常重排',
+    up: `
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN quota_mode TEXT;
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN claim_generation INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN lease_until_ms INTEGER;
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN next_run_at_ms INTEGER;
+      CREATE INDEX IF NOT EXISTS idx_cloud_analysis_runnable
+        ON agent_cloud_analysis_tasks(status, next_run_at_ms, created_at_ms);
+    `,
+  },
+  {
+    id: 37,
+    description: '业务事件增加输入摘要列（2026-12-19 后端优化 C1）：用于「想法重复拒绝率」——同一主体同一输入的带密钥摘要，不含任何正文；原事件 7 天后随回卷删除',
+    up: `
+      ALTER TABLE business_events ADD COLUMN input_key TEXT;
+      CREATE INDEX IF NOT EXISTS idx_business_events_repeat
+        ON business_events (kind, subject_key, input_key);
+    `,
+  },
+  {
+    id: 38,
+    description: '云任务保留加密的原始额度身份，重启和跨期补结算沿用原预留，终态销毁',
+    up: `
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN quota_identity_ciphertext TEXT;
+      ALTER TABLE agent_cloud_analysis_tasks ADD COLUMN sharing_generation INTEGER;
+    `,
+  },
+  {
+    id: 39,
+    description: 'ai_call_logs 增加候选数与协议版本列（2026-12-21 后端深度排查 A：定位哪种候选规模的语义关联容易触顶失败；整数元数据，不含任何用户内容）',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN candidate_count INTEGER;
+      ALTER TABLE ai_call_logs ADD COLUMN schema_version INTEGER;
+    `,
+  },
+  {
+    id: 40,
+    description: '订阅按购买链保存权益状态并记录交易购买时间（2026-12-22 P1-01：旧交易延迟到达不得覆盖较新权益；存量行回填为无顺序信息的链记录）',
+    up: `
+      ALTER TABLE subscription_entitlements ADD COLUMN purchase_date TEXT;
+      CREATE TABLE IF NOT EXISTS subscription_chain_states (
+        device_id TEXT NOT NULL,
+        environment TEXT NOT NULL DEFAULT '',
+        original_transaction_id TEXT NOT NULL,
+        tier TEXT NOT NULL,
+        product_id TEXT,
+        latest_transaction_id TEXT,
+        purchase_date TEXT,
+        expires_at TEXT,
+        revoked_at TEXT,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (device_id, environment, original_transaction_id)
+      );
+      INSERT OR IGNORE INTO subscription_chain_states (
+        device_id, environment, original_transaction_id, tier, product_id,
+        latest_transaction_id, purchase_date, expires_at, revoked_at, updated_at
+      )
+      SELECT device_id, COALESCE(environment, ''), original_transaction_id, tier, product_id,
+             latest_transaction_id, NULL, expires_at, revoked_at, updated_at
+      FROM subscription_entitlements
+      WHERE original_transaction_id IS NOT NULL;
+    `,
+  },
+  {
+    id: 41,
+    description: '积分规则 v2（2026-12-22）：赠分记录与体验积分流水；账本行记下受理时锁定的赠分主体',
+    up: `
+      ALTER TABLE quota_action_ledger ADD COLUMN grant_key TEXT;
+      CREATE TABLE IF NOT EXISTS quota_grants (
+        grant_key TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        issued_at_ms INTEGER NOT NULL,
+        expires_at_ms INTEGER NOT NULL,
+        source_action_id TEXT,
+        PRIMARY KEY (grant_key, kind)
+      );
+      CREATE TABLE IF NOT EXISTS quota_trial_parts (
+        grant_key TEXT NOT NULL,
+        period_key TEXT NOT NULL,
+        action_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('reserved', 'committed')),
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (grant_key, period_key, action_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_quota_trial_parts_stale
+        ON quota_trial_parts(status, updated_at_ms);
+    `,
+  },
+  {
+    id: 42,
+    description: 'AI 调用日志增加阶段耗时与图片字节数列（2026-12-22 P2-09：截图识别各阶段耗时单独落结构化列，不借正文摘要列；只含非负整数）',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN stage_ms TEXT;
+      ALTER TABLE ai_call_logs ADD COLUMN image_bytes INTEGER;
+    `,
+  },
+  {
+    id: 43,
+    description: '额度账本增加预留归属标记（2026-12-22 P1-02：迟到的重复释放不得删掉其他执行者用同一动作号新落的预留；存量行为空，按旧写法不校验归属）',
+    up: `
+      ALTER TABLE quota_action_ledger ADD COLUMN owner_token TEXT;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {
@@ -654,4 +789,38 @@ export function runMigrations(db, { backupFn } = {}) {
   }
 
   console.log(`[DB] ${pending.length} 个 migration 全部完成`);
+}
+
+/**
+ * 只读迁移校验（2026-12-19 后端优化 D2）：逐条核对已应用迁移与代码里定义的是否一致。
+ * 不写任何数据，供就绪检查脚本使用。schema_version 表不存在视为未初始化。
+ */
+export function verifyMigrations(db) {
+  const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'").get();
+  if (!table) {
+    return {
+      ok: false, initialized: false, applied: 0, expected: MIGRATIONS.length, latestApplied: null,
+      missing: MIGRATIONS.map((migration) => migration.id), checksumMismatch: [], unknown: [],
+    };
+  }
+  const rows = db.prepare('SELECT migration_id, checksum FROM schema_version').all();
+  const applied = new Map(rows.map((row) => [Number(row.migration_id), row.checksum]));
+  const known = new Set(MIGRATIONS.map((migration) => migration.id));
+  const missing = [];
+  const checksumMismatch = [];
+  for (const migration of MIGRATIONS) {
+    if (!applied.has(migration.id)) missing.push(migration.id);
+    else if (applied.get(migration.id) !== computeChecksum(migration.up)) checksumMismatch.push(migration.id);
+  }
+  const unknown = [...applied.keys()].filter((id) => !known.has(id)).sort((a, b) => a - b);
+  return {
+    ok: missing.length === 0 && checksumMismatch.length === 0 && unknown.length === 0,
+    initialized: true,
+    applied: rows.length,
+    expected: MIGRATIONS.length,
+    latestApplied: Math.max(0, ...applied.keys()),
+    missing,
+    checksumMismatch,
+    unknown,
+  };
 }

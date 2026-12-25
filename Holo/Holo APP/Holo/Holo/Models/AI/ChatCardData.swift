@@ -72,7 +72,13 @@ nonisolated enum ChatCardData: Equatable {
                 refundCandidateDate: nil,
                 accountName: data["accountName"],
                 entityID: linkedEntityId(from: data),
-                itemID: itemID
+                itemID: itemID,
+                receiptItemCount: data["receiptItemCount"].flatMap(Int.init) ?? 0,
+                receiptCategorySummary: data["receiptCategorySummary"],
+                receiptLineItemsStatus: data["receiptLineItemsStatus"],
+                receiptNeedsReviewCount: data["receiptNeedsReviewCount"].flatMap(Int.init) ?? 0,
+                receiptWarningReason: data["receiptWarningReason"],
+                financeProjectName: data["financeProjectName"] ?? data["projectName"]
             ))
 
         case .recordIncome:
@@ -98,7 +104,13 @@ nonisolated enum ChatCardData: Equatable {
                 refundCandidateDate: data["refundCandidateDate"],
                 accountName: data["accountName"],
                 entityID: linkedEntityId(from: data),
-                itemID: itemID
+                itemID: itemID,
+                receiptItemCount: data["receiptItemCount"].flatMap(Int.init) ?? 0,
+                receiptCategorySummary: data["receiptCategorySummary"],
+                receiptLineItemsStatus: data["receiptLineItemsStatus"],
+                receiptNeedsReviewCount: data["receiptNeedsReviewCount"].flatMap(Int.init) ?? 0,
+                receiptWarningReason: data["receiptWarningReason"],
+                financeProjectName: data["financeProjectName"] ?? data["projectName"]
             ))
 
         case .setBudget:
@@ -115,14 +127,21 @@ nonisolated enum ChatCardData: Equatable {
 
         case .createAnniversary:
             guard let title = data["anniversaryTitle"], !title.isEmpty else { return nil }
+            let rawDateText = data["anniversaryDate"]
+            let isLunarFromText = rawDateText.map { ChineseLunarCalendar.lunarDate(fromText: $0, reference: Date()) != nil } ?? false
             return .anniversary(AnniversaryChatCardData(
                 title: title,
-                dateText: data["anniversaryDate"],
+                dateText: rawDateText,
                 typeCandidate: data["typeCandidate"],
                 confirmationStatus: data["confirmationStatus"],
                 confirmationError: data["errorText"] ?? data["confirmationError"],
                 anniversaryId: data["anniversaryId"],
-                itemID: itemID
+                itemID: itemID,
+                isLunar: data["isLunar"] == "true" || isLunarFromText,
+                repeatYearly: data["repeatYearly"].map { $0.lowercased() == "true" },
+                reminderEnabled: data["reminderEnabled"] == "true",
+                reminderDaysBefore: data["reminderDaysBefore"].flatMap(Int.init),
+                generateTask: data["generateTask"] == "true"
             ))
 
         case .createTask:
@@ -183,6 +202,10 @@ nonisolated enum ChatCardData: Equatable {
             card.timeWindowRaw = TaskPendingDefaults.effectiveTimeWindow(data: data).rawValue
             card.conflictDismissed = data[TaskPendingDefaults.conflictDismissedKey] == "1"
             card.pendingConflictMoveLabel = TaskPendingDefaults.pendingConflictMove(data: data)?.label
+            card.strongReminderEnabled = data["strongReminderEnabled"] == "true"
+            card.strongReminderPermissionNeeded = data["strongReminderPermissionNeeded"] == "true"
+            card.plannedTimeRangeText = data["plannedTimeRangeText"]
+            card.extraRemindersSummary = data["extraRemindersSummary"]
             return .task(card)
 
         case .modifyTaskItems:
@@ -259,7 +282,26 @@ nonisolated enum ChatCardData: Equatable {
             }
             return .taskQuery(payload)
 
-        case .completeTask, .updateTask, .createNote, .queryHabits, .query, .queryAnalysis, .flexibleDataQuery, .generateMemoryInsight, .unknown, .toggleGoalVisibility, .updateAnniversary:
+        case .updateTask, .completeTask:
+            let title = data["title"] ?? data["taskKeyword"] ?? ""
+            guard !title.isEmpty else { return nil }
+            let (effectiveDue, effectiveHasTime) = TaskPendingDefaults.effectiveDueDate(
+                data: data, originalInput: data["originalInput"]
+            )
+            var card = TaskCardData(
+                title: title,
+                dueDate: intent == .completeTask ? (data["dueDate"] ?? String(localized: "已完成")) : data["dueDate"],
+                priority: data["priority"],
+                description: data["description"],
+                requiresConfirmation: false,
+                hasTime: effectiveHasTime,
+                taskId: data["taskId"].flatMap(UUID.init(uuidString:)),
+                itemID: itemID
+            )
+            card.effectiveDueDate = effectiveHasTime ? effectiveDue : nil
+            return .task(card)
+
+        case .createNote, .queryHabits, .query, .queryAnalysis, .flexibleDataQuery, .generateMemoryInsight, .unknown, .toggleGoalVisibility, .updateAnniversary:
             return nil
         }
     }
@@ -449,6 +491,17 @@ nonisolated struct TransactionCardData: Equatable {
     var entityID: String? = nil
     /// 所属 execution item ID：确认/取消/改分类按它定位被操作的卡片
     var itemID: String? = nil
+    /// 一期 M3：关联购物小账件数与分类摘要（≥2 时在卡片底部渲染轻条，普通单笔零渲染）
+    var receiptItemCount: Int = 0
+    var receiptCategorySummary: String? = nil
+    /// 方案 A 二阶段状态："loading" | "ready" | "none" | nil
+    var receiptLineItemsStatus: String? = nil
+    /// 待核对规格/信息商品件数
+    var receiptNeedsReviewCount: Int = 0
+    /// 异常提示（如 "partial_receipt_residual" 表示漏拍/未完整识别）
+    var receiptWarningReason: String? = nil
+    /// 挂靠的财务项目名称（外层轻标注与轻详情展示，2026-12-20）
+    var financeProjectName: String? = nil
 
     /// 是否为支出
     var isExpense: Bool { type == "expense" }
@@ -544,6 +597,12 @@ nonisolated struct AnniversaryChatCardData: Equatable {
     /// 确认创建后回写的纪念日 ID（点击卡片跳详情）
     var anniversaryId: String? = nil
     var itemID: String? = nil
+    /// 功能生效状态外层轻标注与轻详情透传字段（2026-12-20）
+    var isLunar: Bool = false
+    var repeatYearly: Bool? = nil
+    var reminderEnabled: Bool = false
+    var reminderDaysBefore: Int? = nil
+    var generateTask: Bool = false
 
     var requiresConfirmation: Bool { confirmationStatus == "pending" || confirmationStatus == "confirming" }
     var isCancelled: Bool { confirmationStatus == "cancelled" }
@@ -559,11 +618,15 @@ nonisolated struct AnniversaryChatCardData: Equatable {
     /// 类型默认 emoji 图标
     var icon: String { type.defaultEmoji }
 
-    /// 友好日期文本：解析成功展示「M月d日（周几）」，解析失败原样展示。
+    /// 友好日期文本：解析成功展示「yyyy年M月d日」，解析失败原样展示。
+    /// 农历日期（「农历八月初五」「农历8月5日」）统一展示成「农历八月初五」——后者若走公历解析会错成 8 月 5 日。
     /// 输出格式化器静态缓存：本属性在卡片渲染期逐次求值（正文与无障碍标签各一次），
     /// 历史上每次现建 DateFormatter 是首屏多卡时的隐性主线程开销。
     var displayDate: String? {
         guard let raw = dateText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if let lunar = ChineseLunarCalendar.lunarDate(fromText: raw, reference: Date()) {
+            return "农历" + ChineseLunarCalendar.lunarDateText(lunar, style: .chinese)
+        }
         guard let date = NLDateParser.parse(raw) else { return raw }
         return Self.friendlyDateFormatter.string(from: date)
     }
@@ -719,6 +782,11 @@ nonisolated struct TaskCardData: Equatable {
     var timeWindowRaw: Int16 = 0
     var conflictDismissed: Bool = false
     var pendingConflictMoveLabel: String? = nil
+    /// 强提醒与计划时间段扩展展示（2026-12-17）
+    var strongReminderEnabled: Bool = false
+    var strongReminderPermissionNeeded: Bool = false
+    var plannedTimeRangeText: String? = nil
+    var extraRemindersSummary: String? = nil
 
     init(
         title: String,

@@ -179,7 +179,6 @@ struct SettingsView: View {
                 paperHostContent
             } else {
                 NavigationStack { paperHostContent }
-                    .swipeBackToDismiss { close() }
             }
         }
     }
@@ -221,8 +220,10 @@ struct SettingsView: View {
             if isPushed {
                 settingsRoot
             } else {
-                NavigationStack { settingsRoot }
-                    .swipeBackToDismiss { close() }
+                NavigationStack {
+                    settingsRoot
+                        .swipeBackToDismiss { close() }
+                }
             }
         }
         .task {
@@ -500,7 +501,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if !authService.isSignedIn {
+            if !authService.isSignedIn || authService.crossDeviceLinkState.needsUserAction {
                 SignInWithAppleButton(.signIn) { request in
                     authService.configureSignInRequest(request)
                 } onCompletion: { result in
@@ -524,6 +525,9 @@ struct SettingsView: View {
     }
 
     private var accountStatusSubtitle: String {
+        if authService.isSignedIn && authService.crossDeviceLinkState.needsUserAction {
+            return String(localized: "跨设备会员尚未同步，请重新验证 Apple 账号")
+        }
         if authService.isSignedIn {
             return String(localized: "已通过 Apple 登录 Holo")
         }

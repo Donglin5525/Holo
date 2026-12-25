@@ -235,6 +235,17 @@ final class MemoryInsightService {
         let payload: MemoryInsightPayload
         switch MemoryInsightResponseParser.parseResult(generationResult.rawResponse) {
         case .success(let parsed):
+            // 直连 / 流式路径不经云任务校验器：上下文没有可用健康数据却写出健康内容 = 编造，不保存
+            if MemoryInsightResponseParser.healthContentWithoutData(parsed, health: context.health) {
+                let failure = MemoryInsightParseFailure.invalidSchema
+                try? repository.saveFailed(
+                    insight: insight,
+                    errorMessage: failure.userMessage,
+                    category: String(describing: failure),
+                    requestId: generationResult.requestId
+                )
+                throw failure
+            }
             payload = parsed
         case .failure(let failure):
             try? repository.saveFailed(

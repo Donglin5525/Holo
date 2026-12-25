@@ -2,25 +2,17 @@
 //  TaskVoiceActionEngine.swift
 //  Holo
 //
-//  任务原地语音操控核心引擎（对象锁定 + 组合字段改写 + 推送边界兜底 + 无损撤销 + 开放式求助分流）
-//  纯函数规划层与执行层解耦，便于完整单元测试覆盖。
+//  通用对象语音操控框架（HoloObjectVoiceFramework）的「任务领域」插件：
+//  - 纯函数规划层：支持改标题、相对顺延(推迟N天/周)、周末/月底、改期、标重要/降级、
+//    开关提醒(含全天默认 09:00 兜底)、补备注、加步骤、删除确认、开放式求助分流
+//  - 执行层：实现 HoloObjectVoiceActionHandler，无缝接入通用浮层与通用撤销条
 //
 
 import Foundation
-import Combine
+import CoreData
 import UserNotifications
 
-// MARK: - 开放式求助上下文（任务 → 自然对话 → 一键写回）
-
-struct TaskConsultContext: Equatable, Sendable {
-    let taskID: UUID
-    let taskTitle: String
-    let taskDescription: String?
-    let dueDateText: String?
-    let userQuestion: String
-}
-
-// MARK: - 无损撤销快照
+// MARK: - 任务无损撤销快照
 
 struct TaskUndoSnapshot: Equatable, Sendable {
     let taskID: UUID
@@ -30,10 +22,15 @@ struct TaskUndoSnapshot: Equatable, Sendable {
     let isAllDay: Bool
     let priority: TaskPriority
     let importance: TaskImportance
+    let urgencyMode: TaskUrgencyMode
     let reminders: Set<TaskReminder>
+    let completed: Bool
+    let listID: UUID?
+    let plannedStart: Date?
+    let plannedEnd: Date?
 }
 
-// MARK: - 语音解析输入快照（解耦 CoreData）
+// MARK: - 任务语音解析输入快照（解耦 CoreData）
 
 nonisolated struct TaskVoiceTargetSnapshot: Sendable {
     let id: UUID
@@ -48,30 +45,50 @@ nonisolated struct TaskVoiceTargetSnapshot: Sendable {
 // MARK: - 组合字段修改模型
 
 nonisolated struct TaskVoiceMutation: Equatable, Sendable {
+    var newTitle: String? = nil
     var newDueDate: Date? = nil
     /// 仅当 newDueDate 非 nil 时生效
     var newIsAllDay: Bool? = nil
     var setImportant: Bool = false
+    var clearImportant: Bool = false
     var setHighPriority: Bool = false
+    /// 四象限 / 轻重缓急两轴精确设置（支持把待确认任务直接归入四象限或移回待确认）
+    var targetImportance: TaskImportance? = nil
+    var targetUrgencyMode: TaskUrgencyMode? = nil
+    var targetQuadrantName: String? = nil
     var enableReminder: Bool = false
     /// 提前 N 分钟提醒（nil 表示默认：带时间按提前 15 分钟，全天/无日期按当天 09:00）
     var reminderOffsetMinutes: Int? = nil
     var disableReminder: Bool = false
     var appendNote: String? = nil
     var addSubtasks: [String] = []
+    /// 最后一公里高频字段：完成状态 / 今日安排 / 移清单 / 执行时段
+    var markCompleted: Bool? = nil
+    var todayPlanAction: Bool? = nil
+    var targetListKeyword: String? = nil
+    var plannedStart: Date? = nil
+    var plannedEnd: Date? = nil
 
     var isEmpty: Bool {
-        newDueDate == nil
+        (newTitle?.isEmpty ?? true)
+            && newDueDate == nil
             && !setImportant
+            && !clearImportant
             && !setHighPriority
+            && targetImportance == nil
+            && targetUrgencyMode == nil
             && !enableReminder
             && !disableReminder
             && (appendNote?.isEmpty ?? true)
             && addSubtasks.isEmpty
+            && markCompleted == nil
+            && todayPlanAction == nil
+            && (targetListKeyword?.isEmpty ?? true)
+            && plannedStart == nil
     }
 }
 
-// MARK: - 原地语音操控计划
+// MARK: - 任务原地语音操控计划
 
 nonisolated enum TaskVoiceActionPlan: Equatable, Sendable {
     /// 明确字段改写（可直接落库并展示底部撤销条）
@@ -82,16 +99,6 @@ nonisolated enum TaskVoiceActionPlan: Equatable, Sendable {
     case openEndedConsult(question: String)
     /// 无法明确识别时提示用户换种说法或直接进对话
     case unclear(transcript: String)
-}
-
-// MARK: - 回执数据
-
-struct TaskVoiceReceipt: Identifiable, Equatable {
-    let id = UUID()
-    let title: String
-    let subtitle: String?
-    let undoSnapshot: TaskUndoSnapshot?
-    let suggestsNotificationSettings: Bool
 }
 
 // MARK: - 纯函数规划引擎
@@ -124,12 +131,18 @@ nonisolated enum TaskVoiceActionEngine {
             return .openEndedConsult(question: trimmed)
         }
 
-        // 3. 明确字段改写（支持一句话同时改日期 + 重要度 + 推送提醒 + 备注/子任务）
+        // 3. 明确字段改写（支持一句话同时改标题 + 日期 + 重要度 + 推送提醒 + 备注/子任务）
         var mutation = TaskVoiceMutation()
 
-        // 3a. 时间/日期解析（复用 TaskPendingDefaults.resolveDueDate）
+        // 3a. 改标题（「把标题改成……」「改名叫……」「标题改为……」「改成去4S店洗车」）
+        if let renamed = extractNewTitle(from: trimmed) {
+            mutation.newTitle = renamed
+        }
+
+        // 3b. 时间/日期解析（含相对顺延「推迟3天/延后一周」、周末/月底、具体星期、时间点）
         let (resolvedDate, hasExplicitTime) = resolveDueDateFromTranscript(
             trimmed,
+            currentDueDate: target.dueDate,
             now: now,
             calendar: calendar
         )
@@ -138,20 +151,37 @@ nonisolated enum TaskVoiceActionEngine {
             mutation.newIsAllDay = !hasExplicitTime
         }
 
-        // 3b. 重要度 / 优先级识别
-        let importantMarkers = ["非常重要", "很重要", "特别重要", "加急", "高优", "标为重要", "标重要", "重点", "紧急"]
-        if importantMarkers.contains(where: { trimmed.contains($0) }) {
-            mutation.setImportant = true
-            mutation.setHighPriority = true
-            // 东林场景 2：说「非常重要」但没说关提醒时，若原任务没提醒也顺带开启提醒（说「不要提醒」除外）
-            let explicitlyDisable = trimmed.contains("不要提醒") || trimmed.contains("关掉提醒") || trimmed.contains("关闭提醒") || trimmed.contains("关推送")
-            if !explicitlyDisable && !target.hasReminders {
-                mutation.enableReminder = true
+        // 3c. 四象限与轻重缓急两轴识别（优先匹配完整四象限表达，再匹配单轴重要/紧急）
+        if let q = extractQuadrantClassification(from: trimmed) {
+            mutation.targetImportance = q.importance
+            mutation.targetUrgencyMode = q.urgencyMode
+            mutation.targetQuadrantName = q.displayName
+            if q.importance == .p1 && q.urgencyMode == .p1 {
+                mutation.setHighPriority = true
+            }
+        } else {
+            let downgradeMarkers = ["不重要", "取消重要", "取消高优", "降级", "普通就行", "不算重要"]
+            let importantMarkers = ["非常重要", "很重要", "特别重要", "加急", "高优", "标为重要", "标重要", "重点", "紧急"]
+            if downgradeMarkers.contains(where: { trimmed.contains($0) }) {
+                mutation.clearImportant = true
+            } else if importantMarkers.contains(where: { trimmed.contains($0) }) {
+                mutation.setImportant = true
+                mutation.setHighPriority = true
+                let explicitlyDisable = trimmed.contains("不要提醒") || trimmed.contains("关掉提醒") || trimmed.contains("关闭提醒") || trimmed.contains("关推送")
+                if !explicitlyDisable && !target.hasReminders {
+                    mutation.enableReminder = true
+                }
+            }
+            // 单轴紧急性识别
+            if trimmed.contains("不急") || trimmed.contains("不紧急") || trimmed.contains("慢慢来") {
+                mutation.targetUrgencyMode = .p3
+            } else if trimmed.contains("很急") || trimmed.contains("挺急") || trimmed.contains("很紧急") || trimmed.contains("特别急") {
+                mutation.targetUrgencyMode = .p1
             }
         }
 
-        // 3c. 提醒 / 推送开关识别
-        if trimmed.contains("关闭提醒") || trimmed.contains("关掉提醒") || trimmed.contains("取消提醒") || trimmed.contains("关闭推送") || trimmed.contains("关推送") {
+        // 3d. 提醒 / 推送开关识别
+        if trimmed.contains("关闭提醒") || trimmed.contains("关掉提醒") || trimmed.contains("取消提醒") || trimmed.contains("关闭推送") || trimmed.contains("关推送") || trimmed.contains("不要提醒") {
             mutation.disableReminder = true
             mutation.enableReminder = false
         } else if trimmed.contains("提醒") || trimmed.contains("推送") || trimmed.contains("通知我") || trimmed.contains("叫我") {
@@ -159,24 +189,46 @@ nonisolated enum TaskVoiceActionEngine {
             mutation.reminderOffsetMinutes = parseReminderOffsetMinutes(from: trimmed)
         }
 
-        // 3d. 追加备注
+        // 3e. 追加备注
         if let note = extractAppendNote(from: trimmed) {
             mutation.appendNote = note
         }
 
-        // 3e. 新增子任务（例如「加一步带行驶证」「加个子任务买机油」）
+        // 3f. 新增子任务（例如「加一步带行驶证」「加个子任务买机油」）
         if let step = extractAddedSubtask(from: trimmed) {
             mutation.addSubtasks = [step]
+        }
+
+        // 3g. 标记完成 / 取消完成
+        if trimmed.contains("取消完成") || trimmed.contains("标为未完成") || trimmed.contains("重新打开") {
+            mutation.markCompleted = false
+        } else if trimmed.contains("标记完成") || trimmed.contains("标为完成") || trimmed.contains("做完了") || trimmed.contains("已完成") || trimmed.contains("搞定了") {
+            mutation.markCompleted = true
+        }
+
+        // 3h. 加入 / 移出今日安排
+        if trimmed.contains("移出今日") || trimmed.contains("放下今日") || trimmed.contains("今天先不做") || trimmed.contains("今天不做") {
+            mutation.todayPlanAction = false
+        } else if trimmed.contains("加入今日") || trimmed.contains("放到今天做") || trimmed.contains("放进今日") || trimmed.contains("今天要做") {
+            mutation.todayPlanAction = true
+        }
+
+        // 3i. 移到指定清单（「移到工作清单」「放到生活清单」）
+        if let listKW = extractTargetListKeyword(from: trimmed) {
+            mutation.targetListKeyword = listKW
+        }
+
+        // 3j. 安排执行时段（「明天下午2点到4点」「今天14点到16点做」）
+        if let (pStart, pEnd) = extractPlannedRange(from: trimmed, baseDate: mutation.newDueDate ?? target.dueDate ?? now, now: now, calendar: calendar) {
+            mutation.plannedStart = pStart
+            mutation.plannedEnd = pEnd
         }
 
         if !mutation.isEmpty {
             return .mutate(mutation)
         }
 
-        // 兜底：若是一句较长的自然叙述（>= 10 字），大概率是在聊背景或求助，顺滑转自然对话；太短则提示 unclear
-        if trimmed.count >= 10 {
-            return .openEndedConsult(question: trimmed)
-        }
+        // 绝不把未命中的改写指令擅自踢去 HoloAI 对话页；留在原地浮层由用户微调或主动点「去对话聊」
         return .unclear(transcript: trimmed)
     }
 
@@ -240,7 +292,9 @@ nonisolated enum TaskVoiceActionEngine {
         in repository: TodoRepository = .shared,
         now: Date = Date(),
         calendar: Calendar = .current
-    ) async throws -> TaskVoiceReceipt {
+    ) async throws -> HoloVoiceReceipt {
+        let previousDueDate = task.dueDate
+        let previousIsAllDay = task.isAllDay
         let snapshot = TaskUndoSnapshot(
             taskID: task.id,
             title: task.title,
@@ -249,7 +303,12 @@ nonisolated enum TaskVoiceActionEngine {
             isAllDay: task.isAllDay,
             priority: task.taskPriority,
             importance: task.importance,
-            reminders: Set(task.remindersArray)
+            urgencyMode: task.urgencyMode,
+            reminders: Set(task.remindersArray),
+            completed: task.completed,
+            listID: task.list?.id,
+            plannedStart: task.plannedStart,
+            plannedEnd: task.plannedEnd
         )
 
         let effectiveDueDate = mutation.newDueDate ?? task.dueDate
@@ -270,15 +329,65 @@ nonisolated enum TaskVoiceActionEngine {
             return existing.isEmpty ? append : "\(existing)\n\(append)"
         }()
 
+        let updatedPriority: TaskPriority? = {
+            if mutation.clearImportant { return .medium }
+            if mutation.setHighPriority { return .high }
+            return nil
+        }()
+        let updatedImportance: TaskImportance? = {
+            if let explicit = mutation.targetImportance { return explicit }
+            if mutation.clearImportant { return .p2 }
+            if mutation.setImportant { return .p1 }
+            return nil
+        }()
+
+        var matchedListName: String? = nil
+        var listUpdate: TodoRepository.TaskListUpdate? = nil
+        if let listKW = mutation.targetListKeyword, !listKW.isEmpty {
+            if let found = findList(named: listKW, in: repository) {
+                listUpdate = .set(found)
+                matchedListName = found.name
+            }
+        }
+
+        let plannedUpdate: TodoRepository.TaskPlannedTimeUpdate? = {
+            if let s = mutation.plannedStart, let e = mutation.plannedEnd, e > s {
+                return .set(start: s, end: e)
+            }
+            return nil
+        }()
+
         try repository.updateTask(
             task,
+            title: mutation.newTitle,
             description: mergedDesc,
-            priority: mutation.setHighPriority ? .high : nil,
-            importance: mutation.setImportant ? .p1 : nil,
+            priority: updatedPriority,
+            importance: updatedImportance,
+            urgencyMode: mutation.targetUrgencyMode,
             dueDate: mutation.newDueDate.map { .set($0) },
             isAllDay: mutation.newIsAllDay,
-            reminders: reminderCalc.reminders
+            list: listUpdate,
+            reminders: reminderCalc.reminders,
+            plannedTime: plannedUpdate
         )
+
+        if let markCompleted = mutation.markCompleted, task.completed != markCompleted {
+            _ = try? repository.toggleTaskCompletion(task)
+        }
+
+        if let todayAction = mutation.todayPlanAction {
+            let scope = HoloTodayDayScope.current()
+            let heads = KanbanTaskSection.currentTodayPlanHeadIDs(scope: scope)
+            if todayAction {
+                _ = try? await HoloTodayPlanService.shared.addTask(
+                    taskID: task.id,
+                    goal: .taskResult,
+                    scope: scope,
+                    expectedHeads: heads,
+                    operationID: UUID().uuidString
+                )
+            }
+        }
 
         var nextOrder = Int16(task.checkItems?.count ?? 0)
         for step in mutation.addSubtasks {
@@ -294,7 +403,10 @@ nonisolated enum TaskVoiceActionEngine {
         }
 
         let summary = buildReceiptText(
-            taskTitle: task.title,
+            taskTitle: mutation.newTitle ?? task.title,
+            previousDueDate: previousDueDate,
+            previousIsAllDay: previousIsAllDay,
+            matchedListName: matchedListName,
             mutation: mutation,
             reminderSummary: reminderCalc.summary,
             usedDefaultNineAM: reminderCalc.usedDefaultNineAM,
@@ -302,38 +414,159 @@ nonisolated enum TaskVoiceActionEngine {
             calendar: calendar
         )
 
-        return TaskVoiceReceipt(
+        return HoloVoiceReceipt(
             title: summary.title,
             subtitle: summary.subtitle,
-            undoSnapshot: snapshot,
-            suggestsNotificationSettings: notificationDenied
+            suggestsNotificationSettings: notificationDenied,
+            undoAction: {
+                try Self.undo(snapshot, in: repository)
+            }
         )
     }
 
     @MainActor
     static func undo(_ snapshot: TaskUndoSnapshot, in repository: TodoRepository = .shared) throws {
-        guard let task = repository.findTask(by: snapshot.taskID) else { return }
+        guard let task = repository.findTask(by: snapshot.taskID), !task.deletedFlag else { return }
         let dueUpdate: TodoRepository.TaskDueDateUpdate = snapshot.dueDate.map { .set($0) } ?? .clear
+        let listUpdate: TodoRepository.TaskListUpdate = {
+            if let listID = snapshot.listID,
+               let list = findListByID(listID, in: repository) {
+                return .set(list)
+            }
+            return .clear
+        }()
+        let plannedUpdate: TodoRepository.TaskPlannedTimeUpdate = {
+            if let s = snapshot.plannedStart, let e = snapshot.plannedEnd, e > s {
+                return .set(start: s, end: e)
+            }
+            return .clear
+        }()
         try repository.updateTask(
             task,
             title: snapshot.title,
             description: snapshot.desc ?? "",
             priority: snapshot.priority,
             importance: snapshot.importance,
+            urgencyMode: snapshot.urgencyMode,
             dueDate: dueUpdate,
             isAllDay: snapshot.isAllDay,
-            reminders: snapshot.reminders
+            list: listUpdate,
+            reminders: snapshot.reminders,
+            plannedTime: plannedUpdate
         )
+        if task.completed != snapshot.completed {
+            _ = try? repository.toggleTaskCompletion(task)
+        }
+    }
+
+    @MainActor
+    static func findList(named keyword: String, in repository: TodoRepository) -> TodoList? {
+        let request = TodoList.fetchRequest()
+        guard let all = try? repository.context.fetch(request) else { return nil }
+        return all.first(where: { $0.name == keyword })
+            ?? all.first(where: { $0.name.localizedCaseInsensitiveContains(keyword) })
+    }
+
+    @MainActor
+    private static func findListByID(_ id: UUID, in repository: TodoRepository) -> TodoList? {
+        let request = TodoList.fetchRequest()
+        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        request.fetchLimit = 1
+        return try? repository.context.fetch(request).first
     }
 
     // MARK: - 内部解析辅助
 
+    private static func extractQuadrantClassification(
+        from text: String
+    ) -> (importance: TaskImportance, urgencyMode: TaskUrgencyMode, displayName: String)? {
+        // 移回待确认
+        if text.contains("移回待确认") || text.contains("放回待确认") || text.contains("取消分类") || text.contains("回到待确认") {
+            return (.unknown, .unknown, TaskQuadrant.unclassified.displayTitle)
+        }
+        // 注意匹配顺序：含否定词「不重要…」必须先于「重要…」匹配，防止「不重要不紧急」被子串「重要不紧急」抢占
+        // 第四象限：稍后再看（不重要不紧急）
+        let laterMarkers = ["稍后再看", "不重要不紧急", "既不重要也不紧急", "不重要也不紧急", "不重要不急", "第四象限", "有空再说"]
+        if laterMarkers.contains(where: { text.contains($0) }) {
+            return (.p3, .p3, TaskQuadrant.reviewLater.displayTitle)
+        }
+        // 第三象限：集中处理（紧急不重要）
+        let batchMarkers = ["集中处理", "紧急不重要", "不重要但紧急", "不重要紧急", "急但不重要", "第三象限"]
+        if batchMarkers.contains(where: { text.contains($0) }) {
+            return (.p3, .p1, TaskQuadrant.batchHandle.displayTitle)
+        }
+        // 第二象限：留出时间（重要不紧急）
+        let scheduleMarkers = ["留出时间", "重要不紧急", "重要但不紧急", "重要不急", "重要但不急", "第二象限", "计划推进"]
+        if scheduleMarkers.contains(where: { text.contains($0) }) {
+            return (.p1, .p3, TaskQuadrant.scheduleTime.displayTitle)
+        }
+        // 第一象限：优先处理（重要且紧急）
+        let doFirstMarkers = ["优先处理", "重要且紧急", "又重要又紧急", "重要又紧急", "重要紧急", "紧急重要", "紧急且重要", "第一象限", "马上处理"]
+        if doFirstMarkers.contains(where: { text.contains($0) }) {
+            return (.p1, .p1, TaskQuadrant.doFirst.displayTitle)
+        }
+        return nil
+    }
+
+    private static func extractNewTitle(from text: String) -> String? {
+        let patterns = [
+            "(?:把)?(?:标题|名字|名称|内容)(?:改|换)?(?:成|为|叫)[：:]?\\s*「?([^」，,。；;]{2,40})」?",
+            "(?:改名|重命名)(?:成|为|叫)?[：:]?\\s*「?([^」，,。；;]{2,40})」?"
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            if let match = regex.firstMatch(in: text, range: range),
+               match.numberOfRanges > 1,
+               let r = Range(match.range(at: 1), in: text) {
+                let title = String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !title.isEmpty { return title }
+            }
+        }
+        return nil
+    }
+
     private static func resolveDueDateFromTranscript(
         _ text: String,
+        currentDueDate: Date?,
         now: Date,
         calendar: Calendar
     ) -> (Date?, Bool) {
-        // 复用项目成熟的 NLDateParser / TaskPendingDefaults 逻辑
+        // 1. 相对顺延（「推迟3天」「往后挪两天」「延后一周」）
+        if let shifted = resolveRelativeShift(from: text, baseDate: currentDueDate ?? now, calendar: calendar) {
+            if let (hour, minute) = extractExplicitTime(from: text) {
+                var comps = calendar.dateComponents([.year, .month, .day], from: shifted)
+                comps.hour = hour
+                comps.minute = minute
+                return (calendar.date(from: comps) ?? shifted, true)
+            }
+            return (calendar.startOfDay(for: shifted), false)
+        }
+
+        // 2. 周末 / 月底
+        if text.contains("周末") {
+            let todayStart = calendar.startOfDay(for: now)
+            let weekday = calendar.component(.weekday, from: todayStart) // 7 = 周六
+            var delta = 7 - weekday
+            if delta <= 0 { delta += 7 }
+            if let sat = calendar.date(byAdding: .day, value: delta, to: todayStart) {
+                if let (hour, minute) = extractExplicitTime(from: text) {
+                    var comps = calendar.dateComponents([.year, .month, .day], from: sat)
+                    comps.hour = hour
+                    comps.minute = minute
+                    return (calendar.date(from: comps) ?? sat, true)
+                }
+                return (sat, false)
+            }
+        }
+        if text.contains("月底") {
+            if let monthInterval = calendar.dateInterval(of: .month, for: now),
+               let lastDay = calendar.date(byAdding: .day, value: -1, to: monthInterval.end) {
+                return (calendar.startOfDay(for: lastDay), false)
+            }
+        }
+
+        // 3. 复用项目成熟的 NLDateParser / TaskPendingDefaults 逻辑
         let (parsed, hasTime) = TaskPendingDefaults.resolveDueDate(
             dueDateText: nil,
             originalInput: text
@@ -342,7 +575,7 @@ nonisolated enum TaskVoiceActionEngine {
             return (parsed, hasTime)
         }
 
-        // 补充常见星期表达（「改到周日」「移到下周五」等）兜底
+        // 4. 星期表达（「改到周日」「移到下周五」等）
         let weekdayMap: [(String, Int)] = [
             ("周日", 1), ("星期日", 1), ("星期天", 1), ("礼拜天", 1), ("礼拜日", 1),
             ("周一", 2), ("星期一", 2), ("礼拜一", 2),
@@ -374,6 +607,24 @@ nonisolated enum TaskVoiceActionEngine {
             }
         }
         return (nil, false)
+    }
+
+    private static func resolveRelativeShift(from text: String, baseDate: Date, calendar: Calendar) -> Date? {
+        let dayPattern = "(?:推迟|延后|往后挪|顺延|延迟)\\s*([0-9一二两三四五六七八九十]+)\\s*天"
+        if let regex = try? NSRegularExpression(pattern: dayPattern),
+           let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
+           let r = Range(match.range(at: 1), in: text),
+           let days = parseSimpleChineseOrArabicNumber(String(text[r])) {
+            return calendar.date(byAdding: .day, value: days, to: baseDate)
+        }
+        let weekPattern = "(?:推迟|延后|往后挪|顺延|延迟)\\s*([0-9一二两三四]+)\\s*(?:个)?(?:周|星期)"
+        if let regex = try? NSRegularExpression(pattern: weekPattern),
+           let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text)),
+           let r = Range(match.range(at: 1), in: text),
+           let weeks = parseSimpleChineseOrArabicNumber(String(text[r])) {
+            return calendar.date(byAdding: .day, value: weeks * 7, to: baseDate)
+        }
+        return nil
     }
 
     private static func extractExplicitTime(from text: String) -> (Int, Int)? {
@@ -459,8 +710,77 @@ nonisolated enum TaskVoiceActionEngine {
         return nil
     }
 
+    private static func extractTargetListKeyword(from text: String) -> String? {
+        let patterns = [
+            "(?:移到|挪到|放到|放进|归到|改到)「?([^」，,。；;清单]{1,12})」?清单",
+            "清单(?:改|换)(?:成|为)[：:]?\\s*「?([^」，,。；;]{1,12})」?"
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            if let match = regex.firstMatch(in: text, range: range),
+               match.numberOfRanges > 1,
+               let r = Range(match.range(at: 1), in: text) {
+                let name = String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { return name }
+            }
+        }
+        return nil
+    }
+
+    private static func extractPlannedRange(
+        from text: String,
+        baseDate: Date,
+        now: Date,
+        calendar: Calendar
+    ) -> (Date, Date)? {
+        let pattern = "(上午|早上|下午|晚上)?([0-9一二两三四五六七八九十]{1,3})[点时:：]?([0-9半]{0,2})\\s*(?:到|至|-|~)\\s*(上午|早上|下午|晚上)?([0-9一二两三四五六七八九十]{1,3})[点时:：]?([0-9半]{0,2})"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, range: range),
+              let h1Range = Range(match.range(at: 2), in: text),
+              let h2Range = Range(match.range(at: 5), in: text),
+              var h1 = parseSimpleChineseOrArabicNumber(String(text[h1Range])),
+              var h2 = parseSimpleChineseOrArabicNumber(String(text[h2Range])) else {
+            return nil
+        }
+        let p1 = match.range(at: 1).location != NSNotFound ? String(text[Range(match.range(at: 1), in: text)!]) : ""
+        let p2 = match.range(at: 4).location != NSNotFound ? String(text[Range(match.range(at: 4), in: text)!]) : p1
+        if (p1 == "下午" || p1 == "晚上") && h1 < 12 { h1 += 12 }
+        if (p2 == "下午" || p2 == "晚上") && h2 < 12 { h2 += 12 }
+        let m1: Int = {
+            guard match.range(at: 3).location != NSNotFound, let r = Range(match.range(at: 3), in: text) else { return 0 }
+            let s = String(text[r]); return s == "半" ? 30 : (Int(s) ?? 0)
+        }()
+        let m2: Int = {
+            guard match.range(at: 6).location != NSNotFound, let r = Range(match.range(at: 6), in: text) else { return 0 }
+            let s = String(text[r]); return s == "半" ? 30 : (Int(s) ?? 0)
+        }()
+        var c1 = calendar.dateComponents([.year, .month, .day], from: baseDate)
+        c1.hour = h1; c1.minute = m1; c1.second = 0
+        var c2 = calendar.dateComponents([.year, .month, .day], from: baseDate)
+        c2.hour = h2; c2.minute = m2; c2.second = 0
+        guard let start = calendar.date(from: c1), let end = calendar.date(from: c2), end > start else {
+            return nil
+        }
+        return (start, end)
+    }
+
+    private static func formatShortDate(_ date: Date?, isAllDay: Bool, calendar: Calendar) -> String {
+        guard let date else { return String(localized: "无日期") }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = isAllDay ? "M月d日" : "M月d日 HH:mm"
+        if isAllDay && calendar.isDateInToday(date) { return String(localized: "今天") }
+        if isAllDay && calendar.isDateInTomorrow(date) { return String(localized: "明天") }
+        return f.string(from: date)
+    }
+
     private static func buildReceiptText(
         taskTitle: String,
+        previousDueDate: Date?,
+        previousIsAllDay: Bool,
+        matchedListName: String?,
         mutation: TaskVoiceMutation,
         reminderSummary: String?,
         usedDefaultNineAM: Bool,
@@ -468,22 +788,38 @@ nonisolated enum TaskVoiceActionEngine {
         calendar: Calendar
     ) -> (title: String, subtitle: String?) {
         var parts: [String] = []
-        if let newDate = mutation.newDueDate {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "zh_CN")
-            f.dateFormat = (mutation.newIsAllDay == false) ? "M月d日 HH:mm" : "M月d日"
-            let dateStr: String
-            if calendar.isDateInToday(newDate) && mutation.newIsAllDay != false {
-                dateStr = String(localized: "今天")
-            } else if calendar.isDateInTomorrow(newDate) && mutation.newIsAllDay != false {
-                dateStr = String(localized: "明天")
-            } else {
-                dateStr = f.string(from: newDate)
-            }
-            parts.append(String(localized: "改到 \(dateStr)"))
+        if mutation.newTitle != nil {
+            parts.append(String(localized: "已改名"))
         }
-        if mutation.setImportant {
+        if let newDate = mutation.newDueDate {
+            let oldStr = formatShortDate(previousDueDate, isAllDay: previousIsAllDay, calendar: calendar)
+            let newStr = formatShortDate(newDate, isAllDay: mutation.newIsAllDay ?? true, calendar: calendar)
+            parts.append(String(localized: "\(oldStr) → \(newStr)"))
+        }
+        if let qName = mutation.targetQuadrantName {
+            parts.append(String(localized: "归入「\(qName)」"))
+        } else if mutation.clearImportant {
+            parts.append(String(localized: "取消重要标记"))
+        } else if mutation.setImportant {
             parts.append(String(localized: "标为重要"))
+        }
+        if mutation.targetQuadrantName == nil, let u = mutation.targetUrgencyMode {
+            if u == .p1 { parts.append(String(localized: "标为紧急")) }
+            else if u == .p3 { parts.append(String(localized: "标为不紧急")) }
+        }
+        if let completed = mutation.markCompleted {
+            parts.append(completed ? String(localized: "已标记完成") : String(localized: "已重新打开"))
+        }
+        if let today = mutation.todayPlanAction {
+            parts.append(today ? String(localized: "已加入今日安排") : String(localized: "已移出今日安排"))
+        }
+        if let listName = matchedListName {
+            parts.append(String(localized: "移至「\(listName)」"))
+        }
+        if let pStart = mutation.plannedStart, let pEnd = mutation.plannedEnd {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            parts.append(String(localized: "时段 \(f.string(from: pStart))–\(f.string(from: pEnd))"))
         }
         if mutation.disableReminder {
             parts.append(String(localized: "关闭提醒"))
@@ -499,7 +835,7 @@ nonisolated enum TaskVoiceActionEngine {
 
         let title = parts.isEmpty
             ? String(localized: "已更新「\(taskTitle)」")
-            : String(localized: "已将「\(taskTitle)」\(parts.joined(separator: " · "))")
+            : String(localized: "「\(taskTitle)」\(parts.joined(separator: " · "))")
 
         let subtitle: String?
         if notificationDenied {
@@ -514,44 +850,423 @@ nonisolated enum TaskVoiceActionEngine {
     }
 }
 
-// MARK: - 全局回执状态中心（底部轻量撤销条，避免破坏 ToastPassthroughWindow 全穿透契约）
+// MARK: - 任务领域插件实现（接入 HoloObjectVoiceFramework）
 
 @MainActor
-final class TaskVoiceActionCenter: ObservableObject {
-    static let shared = TaskVoiceActionCenter()
+final class TaskObjectVoiceActionHandler: HoloObjectVoiceActionHandler {
+    private let taskID: UUID
+    private let repository: TodoRepository
 
-    @Published var activeReceipt: TaskVoiceReceipt? = nil
-    private var dismissTask: Task<Void, Never>? = nil
+    init(taskID: UUID, repository: TodoRepository = .shared) {
+        self.taskID = taskID
+        self.repository = repository
+    }
 
-    private init() {}
+    func currentDescriptor() -> HoloVoiceTargetDescriptor? {
+        guard let task = repository.findTask(by: taskID) else { return nil }
+        return HoloVoiceTargetDescriptor(
+            kind: .task,
+            entityID: task.id,
+            title: task.title,
+            subtitle: formatDueSubtitle(for: task)
+        )
+    }
 
-    func show(_ receipt: TaskVoiceReceipt, duration: TimeInterval = 4.5) {
-        dismissTask?.cancel()
-        activeReceipt = receipt
-        HapticManager.success()
+    func handle(transcript: String) async throws -> HoloVoiceActionOutcome {
+        guard let task = repository.findTask(by: taskID) else {
+            return .unclear(message: String(localized: "该任务已不存在"), fallbackQuestion: transcript)
+        }
+        let target = TaskVoiceTargetSnapshot(
+            id: task.id,
+            title: task.title,
+            desc: task.desc,
+            dueDate: task.dueDate,
+            isAllDay: task.isAllDay,
+            isImportant: task.importance == .p1 || task.taskPriority == .high,
+            hasReminders: !task.remindersArray.isEmpty
+        )
+        let plan = TaskVoiceActionEngine.plan(transcript: transcript, target: target)
 
-        let receiptID = receipt.id
-        dismissTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
-            guard !Task.isCancelled, activeReceipt?.id == receiptID else { return }
-            activeReceipt = nil
+        switch plan {
+        case .confirmDelete(_, let title):
+            let repo = repository
+            let id = task.id
+            return .needsConfirmation(
+                title: String(localized: "确定要删除「\(title)」吗？"),
+                message: String(localized: "删除属于高损操作，确认后将移入回收站。"),
+                confirmTitle: String(localized: "确认删除"),
+                isDestructive: true,
+                onConfirm: {
+                    if let current = repo.findTask(by: id) {
+                        try repo.deleteTask(current)
+                    }
+                    return String(localized: "已删除「\(title)」")
+                }
+            )
+
+        case .openEndedConsult(let question):
+            if let ctx = makeConsultContext(question: question) {
+                return .openConsult(ctx)
+            }
+            return .unclear(message: String(localized: "该任务已不存在"), fallbackQuestion: question)
+
+        case .mutate(let mutation):
+            // 黄灯拦截：提到的清单在本地找不到时，绝不静默忽略，停在浮层提示
+            if let listKW = mutation.targetListKeyword,
+               TaskVoiceActionEngine.findList(named: listKW, in: repository) == nil {
+                return .unclear(
+                    message: String(localized: "未找到名为「\(listKW)」的清单，请确认清单名或微调后再试"),
+                    fallbackQuestion: transcript
+                )
+            }
+            let receipt = try await TaskVoiceActionEngine.executeMutation(mutation, on: task, in: repository)
+            return .applied(receipt)
+
+        case .unclear:
+            // 本地快速规则未命中时，原地调用 Holo AI 理解任意复杂口语，原地直接修改、绝不跳去 HoloAI
+            if let aiPlan = await resolveWithInPlaceAI(transcript: transcript, target: target) {
+                switch aiPlan {
+                case .mutate(let mutation):
+                    let receipt = try await TaskVoiceActionEngine.executeMutation(mutation, on: task, in: repository)
+                    return .applied(receipt)
+                case .confirmDelete(_, let title):
+                    let repo = repository
+                    let id = task.id
+                    return .needsConfirmation(
+                        title: String(localized: "确定要删除「\(title)」吗？"),
+                        message: String(localized: "删除属于高损操作，确认后将移入回收站。"),
+                        confirmTitle: String(localized: "确认删除"),
+                        isDestructive: true,
+                        onConfirm: {
+                            if let current = repo.findTask(by: id) {
+                                try repo.deleteTask(current)
+                            }
+                            return String(localized: "已删除「\(title)」")
+                        }
+                    )
+                case .openEndedConsult(let question):
+                    if let ctx = makeConsultContext(question: question) {
+                        return .openConsult(ctx)
+                    }
+                case .unclear:
+                    break
+                }
+            }
+            return .unclear(
+                message: String(localized: "没听清具体修改，可微调文字重试或点右侧去对话聊"),
+                fallbackQuestion: transcript
+            )
         }
     }
 
-    func undoCurrent() {
-        guard let receipt = activeReceipt, let snapshot = receipt.undoSnapshot else { return }
-        dismissTask?.cancel()
-        activeReceipt = nil
-        do {
-            try TaskVoiceActionEngine.undo(snapshot)
-            HoloToastCenter.shared.show(String(localized: "已撤销刚才的修改"), type: .info)
-        } catch {
-            HoloToastCenter.shared.show(String(localized: "撤销失败，请手动调整"), type: .error)
+    /// 原地 AI 兜底解析：仅输出严格 JSON，用于理解本地规则覆盖不到的复杂口语
+    private func resolveWithInPlaceAI(
+        transcript: String,
+        target: TaskVoiceTargetSnapshot
+    ) async -> TaskVoiceActionPlan? {
+        let nowStr: String = {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "zh_CN")
+            f.dateFormat = "yyyy-MM-dd HH:mm EEEE"
+            return f.string(from: Date())
+        }()
+        let systemPrompt = """
+        你是 Holo 任务原地语音修改解析器。当前时间：\(nowStr)。
+        只输出一个 JSON 对象，不要任何多余文字。格式：
+        {"action":"mutate|delete|consult|unclear","title":null,"dueDate":"YYYY-MM-DD 或 YYYY-MM-DD HH:mm 或 null","quadrant":"doFirst|scheduleTime|batchHandle|reviewLater|unclassified|null","important":null,"enableReminder":null,"reminderOffsetMinutes":null,"appendNote":null,"addSubtasks":[]}
+        四象限映射：doFirst=优先处理(重要且紧急), scheduleTime=留出时间(重要不紧急), batchHandle=集中处理(紧急不重要), reviewLater=稍后再看(不重要不紧急), unclassified=待确认。
+        规则：用户只要在表达修改任务（改名、改日期、推迟、改四象限/轻重缓急、标重要/取消重要、开关提醒、补备注、加步骤）一律用 action="mutate"；删除用 "delete"；仅在用户明确询问思路/怎么办/如何推进时用 "consult"。
+        """
+        let userPrompt = "当前锁定任务：「\(target.title)」。用户语音：「\(transcript)」"
+        guard let json = await HoloInPlaceVoiceAIResolver.requestStructuredJSON(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt
+        ) else {
+            return nil
+        }
+
+        let action = (json["action"] as? String ?? "").lowercased()
+        if action == "delete" {
+            return .confirmDelete(taskID: target.id, title: target.title)
+        }
+        if action == "consult" {
+            return .openEndedConsult(question: transcript)
+        }
+        guard action == "mutate" else { return nil }
+
+        var mutation = TaskVoiceMutation()
+        if let title = json["title"] as? String, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            mutation.newTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let dueText = json["dueDate"] as? String, !dueText.isEmpty {
+            let (d, hasTime) = TaskPendingDefaults.resolveDueDate(dueDateText: dueText, originalInput: transcript)
+            if let d {
+                mutation.newDueDate = d
+                mutation.newIsAllDay = !hasTime
+            }
+        }
+        if let q = json["quadrant"] as? String {
+            switch q {
+            case "doFirst":
+                mutation.targetImportance = .p1
+                mutation.targetUrgencyMode = .p1
+                mutation.targetQuadrantName = TaskQuadrant.doFirst.displayTitle
+                mutation.setHighPriority = true
+            case "scheduleTime":
+                mutation.targetImportance = .p1
+                mutation.targetUrgencyMode = .p3
+                mutation.targetQuadrantName = TaskQuadrant.scheduleTime.displayTitle
+            case "batchHandle":
+                mutation.targetImportance = .p3
+                mutation.targetUrgencyMode = .p1
+                mutation.targetQuadrantName = TaskQuadrant.batchHandle.displayTitle
+            case "reviewLater":
+                mutation.targetImportance = .p3
+                mutation.targetUrgencyMode = .p3
+                mutation.targetQuadrantName = TaskQuadrant.reviewLater.displayTitle
+            case "unclassified":
+                mutation.targetImportance = .unknown
+                mutation.targetUrgencyMode = .unknown
+                mutation.targetQuadrantName = TaskQuadrant.unclassified.displayTitle
+            default:
+                break
+            }
+        }
+        if let imp = json["important"] as? Bool, mutation.targetImportance == nil {
+            if imp {
+                mutation.setImportant = true
+                mutation.setHighPriority = true
+            } else {
+                mutation.clearImportant = true
+            }
+        }
+        if let rem = json["enableReminder"] as? Bool {
+            if rem {
+                mutation.enableReminder = true
+                mutation.reminderOffsetMinutes = json["reminderOffsetMinutes"] as? Int
+            } else {
+                mutation.disableReminder = true
+            }
+        }
+        if let note = json["appendNote"] as? String, !note.isEmpty {
+            mutation.appendNote = note
+        }
+        if let steps = json["addSubtasks"] as? [String], !steps.isEmpty {
+            mutation.addSubtasks = steps.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+        return mutation.isEmpty ? nil : .mutate(mutation)
+    }
+
+    func makeConsultContext(question: String) -> HoloConsultContext? {
+        guard let task = repository.findTask(by: taskID) else { return nil }
+        return HoloConsultContext(
+            kind: .task,
+            entityID: task.id,
+            entityTitle: task.title,
+            entityDetail: task.desc,
+            entityMetaText: formatDueSubtitle(for: task),
+            userQuestion: question
+        )
+    }
+
+    private func formatDueSubtitle(for task: TodoTask) -> String {
+        guard let due = task.dueDate else { return String(localized: "无截止日期") }
+        let cal = Calendar.current
+        if cal.isDateInToday(due) {
+            return task.isAllDay ? String(localized: "今天 · 全天") : String(localized: "今天 \(Self.formatHHmm(due))")
+        }
+        if cal.isDateInTomorrow(due) {
+            return task.isAllDay ? String(localized: "明天 · 全天") : String(localized: "明天 \(Self.formatHHmm(due))")
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = task.isAllDay ? "M月d日" : "M月d日 HH:mm"
+        return f.string(from: due)
+    }
+
+    private static func formatHHmm(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f.string(from: date)
+    }
+}
+
+// MARK: - 任务批量原地语音操控插件（支持对话页卡片底栏锁定一组任务，上限 20 条，强制黄灯勾选预览 + 一键整批安全撤销）
+
+@MainActor
+final class TaskBatchVoiceActionHandler: HoloObjectVoiceActionHandler {
+    private let taskIDs: [UUID]
+    private let groupLabel: String
+    private let repository: TodoRepository
+
+    init(taskIDs: [UUID], groupLabel: String, repository: TodoRepository = .shared) {
+        self.taskIDs = Array(taskIDs.prefix(20))
+        self.groupLabel = groupLabel
+        self.repository = repository
+    }
+
+    private func liveTasks() -> [TodoTask] {
+        taskIDs.compactMap { repository.findTask(by: $0) }.filter { !$0.deletedFlag }
+    }
+
+    func currentDescriptor() -> HoloVoiceTargetDescriptor? {
+        let count = liveTasks().count
+        guard count > 0 else { return nil }
+        return HoloVoiceTargetDescriptor(
+            kind: .task,
+            entityID: taskIDs.first ?? UUID(),
+            title: groupLabel,
+            subtitle: String(localized: "共 \(count) 项")
+        )
+    }
+
+    func handle(transcript: String) async throws -> HoloVoiceActionOutcome {
+        let current = liveTasks()
+        guard !current.isEmpty else {
+            return .unclear(message: String(localized: "这组任务已不存在"), fallbackQuestion: transcript)
+        }
+
+        // 1. 若用户在组内明确点名了某 1 条任务（而非说「全部/都/这几条」），精准切回单条执行
+        let isExplicitBatch = transcript.contains("全部") || transcript.contains("全都") || transcript.contains("都") || transcript.contains("这几") || transcript.contains("所有")
+        if !isExplicitBatch,
+           let matchedSingle = current.first(where: { !$0.title.isEmpty && transcript.contains($0.title) }) {
+            let singleHandler = TaskObjectVoiceActionHandler(taskID: matchedSingle.id, repository: repository)
+            return try await singleHandler.handle(transcript: transcript)
+        }
+
+        // 2. 用组内首条作为模板解析批量动作意图
+        let sample = current[0]
+        let sampleTarget = TaskVoiceTargetSnapshot(
+            id: sample.id,
+            title: sample.title,
+            desc: sample.desc,
+            dueDate: sample.dueDate,
+            isAllDay: sample.isAllDay,
+            isImportant: sample.importance == .p1 || sample.taskPriority == .high,
+            hasReminders: !sample.remindersArray.isEmpty
+        )
+        let plan = TaskVoiceActionEngine.plan(transcript: transcript, target: sampleTarget)
+
+        switch plan {
+        case .confirmDelete:
+            let ids = current.map(\.id)
+            let repo = repository
+            return .needsConfirmation(
+                title: String(localized: "确定要批量删除这 \(ids.count) 项任务吗？"),
+                message: String(localized: "删除属于高损操作，确认后将全部移入回收站。"),
+                confirmTitle: String(localized: "确认删除 \(ids.count) 项"),
+                isDestructive: true,
+                onConfirm: {
+                    var deleted = 0
+                    for id in ids {
+                        if let t = repo.findTask(by: id), !t.deletedFlag {
+                            try repo.deleteTask(t)
+                            deleted += 1
+                        }
+                    }
+                    return String(localized: "已批量删除 \(deleted) 项任务")
+                }
+            )
+
+        case .mutate(let mutation):
+            if let listKW = mutation.targetListKeyword,
+               TaskVoiceActionEngine.findList(named: listKW, in: repository) == nil {
+                return .unclear(
+                    message: String(localized: "未找到名为「\(listKW)」的清单，请确认后重试"),
+                    fallbackQuestion: transcript
+                )
+            }
+            // 批量改动强制走黄灯勾选预览（支持剔除不想改的那几项）
+            let previewItems = current.map { task in
+                HoloVoicePreviewItem(
+                    id: task.id,
+                    title: task.title,
+                    detail: Self.previewSubtitle(for: task),
+                    isSelected: true
+                )
+            }
+            let repo = repository
+            return .needsPreview(
+                summary: String(localized: "将对以下选中的任务执行「\(transcript)」："),
+                items: previewItems,
+                confirmTitle: String(localized: "确认批量修改"),
+                onConfirm: { selectedIDs in
+                    var snapshots: [TaskUndoSnapshot] = []
+                    for id in selectedIDs {
+                        guard let t = repo.findTask(by: id), !t.deletedFlag else { continue }
+                        let snap = TaskUndoSnapshot(
+                            taskID: t.id,
+                            title: t.title,
+                            desc: t.desc,
+                            dueDate: t.dueDate,
+                            isAllDay: t.isAllDay,
+                            priority: t.taskPriority,
+                            importance: t.importance,
+                            urgencyMode: t.urgencyMode,
+                            reminders: Set(t.remindersArray),
+                            completed: t.completed,
+                            listID: t.list?.id,
+                            plannedStart: t.plannedStart,
+                            plannedEnd: t.plannedEnd
+                        )
+                        snapshots.append(snap)
+                        _ = try await TaskVoiceActionEngine.executeMutation(mutation, on: t, in: repo)
+                    }
+                    return HoloVoiceReceipt(
+                        title: String(localized: "已批量更新 \(snapshots.count) 项任务"),
+                        subtitle: String(localized: "支持一键整批撤销"),
+                        suggestsNotificationSettings: false,
+                        undoAction: {
+                            var restored = 0
+                            for snap in snapshots {
+                                if repo.findTask(by: snap.taskID)?.deletedFlag == false {
+                                    try TaskVoiceActionEngine.undo(snap, in: repo)
+                                    restored += 1
+                                }
+                            }
+                            if restored < snapshots.count {
+                                HoloToastCenter.shared.show(
+                                    String(localized: "已撤销 \(restored) 项（\(snapshots.count - restored) 项已被删除）"),
+                                    type: .info
+                                )
+                            }
+                        }
+                    )
+                }
+            )
+
+        case .openEndedConsult(let question):
+            if let ctx = makeConsultContext(question: question) {
+                return .openConsult(ctx)
+            }
+            return .unclear(message: String(localized: "没听清批量调整指令，请换种说法"), fallbackQuestion: transcript)
+
+        case .unclear:
+            return .unclear(
+                message: String(localized: "可以说「全部推到下周一」「全标为优先处理」或直接点名其中某一项"),
+                fallbackQuestion: transcript
+            )
         }
     }
 
-    func dismiss() {
-        dismissTask?.cancel()
-        activeReceipt = nil
+    func makeConsultContext(question: String) -> HoloConsultContext? {
+        let titles = liveTasks().prefix(5).map(\.title).joined(separator: "、")
+        guard !titles.isEmpty else { return nil }
+        return HoloConsultContext(
+            kind: .task,
+            entityID: taskIDs.first ?? UUID(),
+            entityTitle: groupLabel,
+            entityDetail: titles,
+            entityMetaText: nil,
+            userQuestion: question
+        )
+    }
+
+    private static func previewSubtitle(for task: TodoTask) -> String {
+        guard let due = task.dueDate else { return String(localized: "无截止日期") }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = task.isAllDay ? "M月d日" : "M月d日 HH:mm"
+        return f.string(from: due)
     }
 }

@@ -7,6 +7,35 @@
 //
 
 import SwiftUI
+import Combine
+
+/// 独立隔离的流式文本状态容器：仅由当前正在生成的气泡叶子视图与轻量滚动哨兵订阅，
+/// 避免每 33ms 吐字触发整个聊天页与历史消息列表全量重绘。
+@MainActor
+final class ChatStreamingTextStore: ObservableObject {
+    @Published var text: String = ""
+}
+
+/// 仅订阅流式文本容器的叶子视图，确保流式刷新范围严格收敛在正在生成的气泡内部。
+struct LiveStreamingAssistantTextView: View {
+    @ObservedObject var store: ChatStreamingTextStore
+    let isError: Bool
+    let hasThinkingTrace: Bool
+    let includeThinkingCapsule: Bool
+    let onRetry: (() -> Void)?
+
+    var body: some View {
+        let hasVisibleText = !store.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasVisibleText || !includeThinkingCapsule || !hasThinkingTrace {
+            AIReadableResponseView(
+                text: store.text,
+                isStreaming: true,
+                isError: isError,
+                onRetry: onRetry
+            )
+        }
+    }
+}
 
 struct StreamingTextView: View {
 

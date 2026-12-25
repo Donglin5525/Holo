@@ -124,7 +124,7 @@ struct BodyLoadSamplingTipOverlay: View {
                     .font(.holoEditorialSerif(size: 18, bold: true))
                     .foregroundStyle(Color.holoToolText)
 
-                Text("默认情况下，Apple Watch 在夜间睡眠期间采样最连续，白天每隔约 2～4 小时在手腕安静时自动测一次，因此时间轨上的空白代表未采样而非异常。")
+                Text("默认情况下，Apple Watch 在夜间睡眠期间采样最连续，白天每隔约 2～4 小时在手腕安静时自动测一次，因此时间轨上的空白代表未采样而非异常。算法会自动排除睡眠（含回笼觉/午睡）、运动恢复期及日常快走活动干扰，并结合同期心率交叉验证。")
                     .holoText(.supporting)
                     .foregroundStyle(Color.holoToolTextSecondary)
                     .lineSpacing(3)

@@ -30,7 +30,19 @@ enum ThoughtTypography {
         return .custom(fontName(role, bold: bold), size: size, relativeTo: textStyle)
     }
 
+    private static let uiFontCache = NSCache<NSString, UIFont>()
+
+    /// 编辑器每次按键都会经 applyTypingAttributes 取一次字体；按名字创建自定义字体
+    /// （衬线 / 手写）要走字体查找，结果不可变，按 角色+字号+特征 缓存即可。
     static func uiFont(_ role: ThoughtFontRole, size: CGFloat, traits: UIFontDescriptor.SymbolicTraits = []) -> UIFont {
+        let key = "\(role)|\(size)|\(traits.rawValue)" as NSString
+        if let cached = uiFontCache.object(forKey: key) { return cached }
+        let font = makeUIFont(role, size: size, traits: traits)
+        uiFontCache.setObject(font, forKey: key)
+        return font
+    }
+
+    private static func makeUIFont(_ role: ThoughtFontRole, size: CGFloat, traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
         #if canImport(UIKit)
         let isBold = traits.contains(.traitBold)
         #else

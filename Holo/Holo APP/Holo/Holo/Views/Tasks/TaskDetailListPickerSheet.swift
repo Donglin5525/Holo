@@ -161,6 +161,10 @@ struct TaskDetailListPickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是收起，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "选择清单"), onClose: { showListPicker = false })
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                     Button("完成") {
@@ -169,6 +173,7 @@ struct TaskDetailListPickerSheet: View {
                     .foregroundColor(.holoPrimary)
                 }
             }
+            #endif
             .sheet(isPresented: $showAddListSheet) {
                 AddListSheet(repository: repository, folder: nil)
             }
@@ -178,7 +183,6 @@ struct TaskDetailListPickerSheet: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
         .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
             title: String(localized: "确认删除"),
@@ -198,6 +202,7 @@ struct TaskDetailListPickerSheet: View {
             }
             itemToDelete = nil
         }
+        .presentationDragIndicator(.visible)
     }
 
     /// 所有清单（包括没有文件夹的）

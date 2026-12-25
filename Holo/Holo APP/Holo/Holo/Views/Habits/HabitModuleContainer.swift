@@ -159,36 +159,6 @@ struct HabitModuleContainer: View {
 
     var body: some View {
         contentWithChrome
-        #if os(macOS)
-        .toolbar {
-            if isSingleReviewShown {
-                // 单习惯回顾：返回「回顾整体」
-                ToolbarItem(placement: .navigation) {
-                    Button {
-                        model.reviewRoute = .overview
-                    } label: {
-                        Image(systemName: "chevron.left")
-                    }
-                    .accessibilityLabel(String(localized: "返回回顾整体"))
-                }
-            } else {
-                ToolbarItem(placement: .principal) {
-                    Picker(String(localized: "视图"), selection: $model.selectedTab) {
-                        ForEach(HabitModuleViewModel.Tab.allCases, id: \.self) { tab in
-                            Text(tab.displayName).tag(tab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .accessibilityIdentifier("habit.viewPicker")
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                macHeaderTrailing
-            }
-        }
-        #endif
         // 每个节点只挂一个 sheet（同一节点双 sheet 会互相吞掉）
         #if os(macOS)
         .onReceive(HoloShortcutBus.shared.$lastEvent.dropFirst()) { event in
@@ -457,9 +427,28 @@ struct HabitModuleContainer: View {
 
     private var header: some View {
         #if os(macOS)
-        // macOS：页签名在窗口工具栏的分段控件里，操作钮也在工具栏（见 body 的 .toolbar），
-        // 页内不再放大标题与日期刊头
-        EmptyView()
+        HoloMacWorkspaceHeader {
+            if isSingleReviewShown {
+                HStack(spacing: 6) {
+                    HoloMacHeaderIconButton(
+                        systemName: "chevron.left",
+                        title: String(localized: "返回回顾整体"),
+                        accessibilityId: "habit.single.back"
+                    ) {
+                        model.reviewRoute = .overview
+                    }
+                    HoloMacHeaderTitle(title: headerTitle)
+                }
+            } else {
+                HoloMacHeaderUnderlineTabs(
+                    items: HabitModuleViewModel.Tab.allCases.map { ($0, $0.displayName) },
+                    selection: $model.selectedTab,
+                    accessibilityIdPrefix: "habit.viewPicker"
+                )
+            }
+        } trailing: {
+            macHeaderTrailing
+        }
         #else
         let backAction: (() -> Void)? = (isExpandedWidth && !isSingleReviewShown) ? nil : { headerBackAction() }
         return HoloPageHeader(
@@ -477,28 +466,28 @@ struct HabitModuleContainer: View {
     }
 
     #if os(macOS)
-    /// macOS 窗口工具栏右侧的操作：更多选项 / 单习惯回顾页的习惯设置
-    /// （新增习惯走侧边栏底部按钮与 ⌘N，不在工具栏重复）
+    /// macOS 顶栏右侧的操作：更多选项 / 单习惯回顾页的习惯设置
+    /// （新增习惯走侧边栏底部按钮与 ⌘N，不在顶栏重复）
     @ViewBuilder
     private var macHeaderTrailing: some View {
         if isSingleReviewShown {
-            Button {
+            HoloMacHeaderIconButton(
+                systemName: "ellipsis",
+                title: String(localized: "习惯设置")
+            ) {
                 if case .single(let id) = model.reviewRoute {
                     openSettingsAfterSheetDismiss(id)
                 }
-            } label: {
-                Image(systemName: "ellipsis")
             }
-            .accessibilityLabel(String(localized: "习惯设置"))
         } else {
-            Button {
+            HoloMacHeaderIconButton(
+                systemName: "ellipsis",
+                title: String(localized: "更多选项"),
+                accessibilityId: "habit.more"
+            ) {
                 optionsInitialPage = nil
                 showOptionsSheet = true
-            } label: {
-                Image(systemName: "ellipsis")
             }
-            .accessibilityLabel(String(localized: "更多选项"))
-            .accessibilityIdentifier("habit.more")
         }
     }
     #endif
@@ -673,13 +662,28 @@ struct HabitModuleContainer: View {
         }
     }
 
-    // MARK: 深链（§9：habitDetail 统一进单习惯回顾，根页选回顾）
+    // MARK: 深链（habitDetail → 单习惯回顾；habitRecord → 直达数值输入面板）
 
     private func handleDeepLink(_ target: DeepLinkTarget?) {
-        guard case .habitDetail(let habitId) = target else { return }
-        let exists = HabitRepository.shared.findHabit(by: habitId) != nil
-        model.selectedTab = .review
-        model.reviewRoute = exists ? .single(habitId) : .overview
-        deepLinkState.pendingTarget = nil
+        switch target {
+        case .habitDetail(let habitId):
+            let exists = HabitRepository.shared.findHabit(by: habitId) != nil
+            model.selectedTab = .review
+            model.reviewRoute = exists ? .single(habitId) : .overview
+            deepLinkState.pendingTarget = nil
+        case .habitRecord(let habitId):
+            model.selectedTab = .today
+            if model.todayRows.first(where: { $0.id == habitId }) == nil {
+                model.refresh()
+            }
+            if let row = model.todayRows.first(where: { $0.id == habitId }) {
+                measureSheetTarget = row
+            } else {
+                focusHabitId = habitId
+            }
+            deepLinkState.pendingTarget = nil
+        default:
+            break
+        }
     }
 }

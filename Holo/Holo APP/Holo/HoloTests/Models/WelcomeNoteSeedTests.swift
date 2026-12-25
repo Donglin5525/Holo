@@ -81,15 +81,13 @@ final class WelcomeNoteSeedTests: XCTestCase {
         XCTAssertNil(fetchThought(id: WelcomeNoteSeed.noteId), "存量想法（含软删）在场时不得种欢迎笔记")
     }
 
-    func test种子_三语文案齐全且互异() {
+    func test种子_双语文案齐全且互异() {
         let content = WelcomeNoteSeed.localizedNoteContent
         let title = WelcomeNoteSeed.localizedNoteTitle
         for term in [content, title] {
             XCTAssertFalse(term.hans.isEmpty)
-            XCTAssertFalse(term.hant.isEmpty)
             XCTAssertFalse(term.english.isEmpty)
         }
-        XCTAssertNotEqual(content.hans, content.hant)
         XCTAssertNotEqual(content.hans, content.english)
     }
 

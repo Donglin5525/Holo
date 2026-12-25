@@ -23,6 +23,7 @@ struct HoloApp: App {
     @ObservedObject private var receiptBookingPresenter = ReceiptBookingPagePresenter.shared
     /// 通知权限说明页（建完第一个习惯后）：协调器是唯一状态源，这里只负责置顶呈现
     @ObservedObject private var notificationPermission = NotificationPermissionCoordinator.shared
+    @ObservedObject private var strongReminderScheduler = StrongReminderScheduler.shared
     /// 统一即时 AI 数据处理授权弹层：首次发起 AI 功能时置顶询问，同意后自动续跑
     @ObservedObject private var aiConsentCoordinator = HoloAIConsentCoordinator.shared
 
@@ -63,6 +64,7 @@ struct HoloApp: App {
         #endif
 
         // 建模、指纹检查与升级备份在后台完成；业务页面由根部存储门等待成功后挂载。
+        HoloProductAnalytics.shared.trackLaunchAttempt(background: UIApplication.shared.applicationState == .background)
         CoreDataStack.shared.prepareIfNeeded()
 
         // 同步设置通知代理，确保冷启动时 didReceive 不被错过
@@ -259,6 +261,15 @@ struct HoloApp: App {
                     }
                 )
             }
+            // iOS 26 强提醒点开后的直达闭环浮层
+            .holoTopSheet(
+                item: $strongReminderScheduler.pendingArrival,
+                onDismiss: { strongReminderScheduler.dismissArrival() }
+            ) { payload in
+                StrongReminderArrivalSheet(payload: payload) {
+                    strongReminderScheduler.dismissArrival()
+                }
+            }
             // 统一即时 AI 授权弹层：任意模块发起 AI 功能未授权时置顶弹出，不与语音/工坊表单抢通道
             .holoTopSheet(
                 item: $aiConsentCoordinator.activeRequest,
@@ -439,15 +450,11 @@ struct HoloApp: App {
                     }
                     await HoloMemorySettings.shared.reconcileWithRepository()
                     if !simulatorMemoryValidationActive {
-                        await HoloMemoryObservationScheduler.shared.lightweightCheck(trigger: .appLaunch)
-                        // 通用个人情境萃取：启动补建历史想法（内部闸，冷启动不防抖）。
+                        // 2026-12-14 统一理解底座收口：彻底退役旧版 7 域分拆萃取、个人情境旧调度器与影子实验调度器，
+                        // 冷启动只保留记忆中心快照预热 + 唯一真源 HoloPortraitSynthesisRuntime 全局画像合成。
                         if !appStoreScreenshotModeActive {
-                            Task { await HoloPersonalContextExtractionScheduler.runPassIfDue(bypassDebounce: true) }
-                            // 2026-11-20 记忆洞察重构（Phase 1-4）：停用旧版财务算术模板直写记忆；
-                            // 冷启动预热记忆中心快照缓存（实现秒开），并按智能节流运行全局画像与跨模块洞察合成。
                             Task.detached(priority: .utility) {
                                 await HoloMemoryCenterViewModel.prewarmIfNeeded()
-                                await UnderstandingShadowScheduler.runIfDue()
                                 _ = await HoloPortraitSynthesisRuntime.runIfDue()
                             }
                         }
@@ -566,13 +573,10 @@ struct HoloApp: App {
             // 产品埋点：会话终点（与 .active 的 trackSessionStart 对称）+
             // 停前台定时上报 + 退后台兜底冲刷一次
             HoloProductAnalytics.shared.trackSessionEndIfNeeded()
+            OnboardingDoorFlowCoordinator.shared.editorTrace?.record(.background)
             HoloProductAnalytics.shared.endForegroundFlushLoop()
             Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
-            Task {
-                await HoloMemoryObservationScheduler.shared.lightweightCheck(
-                    trigger: .enteredBackground
-                )
-            }
+            // 2026-12-14 退役旧版后台 7 域观察调度，统一由全局画像合成在前台智能节流完成。
             if HoloAIFeatureFlags.agentRuntimeEnabled {
                 HoloBackgroundContinuationManager.shared.appDidEnterBackground()
             }
@@ -582,6 +586,7 @@ struct HoloApp: App {
             // 产品埋点：冷启动首激活记 cold 会话；inactive 抖动（拉下通知中心等）不重复记
             if isColdStart || lastScenePhase == .background {
                 HoloProductAnalytics.shared.trackSessionStart(cold: isColdStart)
+                HoloProductAnalytics.shared.trackRootVisible()
                 hasLoggedSession = true
             }
             HoloProductAnalytics.shared.beginForegroundFlushLoop()
@@ -598,7 +603,14 @@ struct HoloApp: App {
             // 拒识/失败等结果改由悬浮 toast 交代「这笔没入账」，不再只依赖通知权限。
             if !ReceiptBookingForegroundPresenter.presentIfNeeded()
                 && !ScreenshotCaptureForegroundPresenter.presentIfNeeded() {
-                if !ReceiptBookingResultSurfacer.surfaceIfNeeded() {
+                if ScreenshotQuotaPaywallSurfacer.presentPaywallIfNeeded() {
+                    if let latest = ReceiptBookingResultStore.shared.loadResults().first {
+                        ReceiptBookingResultSurfacer.acknowledge(resultID: latest.id)
+                    }
+                    if let latest = ScreenshotCaptureResultStore.shared.loadResultsSync().first {
+                        ScreenshotCaptureResultSurfacer.acknowledge(resultID: latest.id)
+                    }
+                } else if !ReceiptBookingResultSurfacer.surfaceIfNeeded() {
                     ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
                 }
             }
@@ -609,6 +621,9 @@ struct HoloApp: App {
                 ThoughtOrganizationQueue.shared.appWillEnterForeground()
                 // 权益状态回前台刷新：长期后台驻留后续订/降级/他设备购买，本会话档位需跟上
                 Task { await HoloSubscriptionService.shared.refreshStatus() }
+                // 跨设备会员绑定回前台续办（B1）：退避到期的重试与 Apple 侧撤销的发现都靠这条入口；
+                // 已绑定 / 已被拒 / 未到时间的由绑定状态机就地判定，不发请求。与 Mac 每次窗口激活同口径
+                Task { await AppleSignInAuthService.shared.refreshCredentialState() }
                 Task.detached(priority: .utility) {
                     try? await Task.sleep(for: .seconds(1.5))
                     await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts()
@@ -634,14 +649,8 @@ struct HoloApp: App {
                     await HoloReplayDigestService.shared.backfillIfNeeded(
                         historyRepo: MemoryInsightRepository()
                     )
-                    await HoloMemoryObservationScheduler.shared.lightweightCheck(
-                        trigger: .becameActive
-                    )
-                    // 通用个人情境萃取：回前台补偿（内部闸+30 分钟防抖）。
-                    Task { await HoloPersonalContextExtractionScheduler.runPassIfDue() }
-                    // 影子理解引擎与全局画像洞察：回前台跨天补偿（单飞+智能节流）。
+                    // 2026-12-14 统一理解底座收口：回前台仅运行唯一真源全局画像合成（单飞 + 智能节流）。
                     Task.detached(priority: .utility) {
-                        await UnderstandingShadowScheduler.runIfDue()
                         _ = await HoloPortraitSynthesisRuntime.runIfDue()
                     }
                 }

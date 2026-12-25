@@ -300,8 +300,17 @@ struct ThoughtSemanticStoreStandaloneTests {
         await repaired.close()
         let retryRecovery = await ThoughtSemanticStore(root: root)
         try await retryRecovery.open()
-        let due = try await retryRecovery.claimNextDueJob(now: Date().addingTimeInterval(61), consentGeneration: 0, kind: "relate")
-        check(due?.lastErrorCode == "MODEL_OUTPUT_INVALID", "旧模型格式错误不得继续等待一小时")
+        let early = try await retryRecovery.claimNextDueJob(now: Date().addingTimeInterval(61), consentGeneration: 0, kind: "relate")
+        check(early == nil, "重启不得将模型无效输出的冷却压回 60 秒")
+        let due = try await retryRecovery.claimNextDueJob(now: Date().addingTimeInterval(3601), consentGeneration: 0, kind: "relate")
+        check(due?.lastErrorCode == "MODEL_OUTPUT_INVALID", "原定冷却结束应恢复")
+        if let due {
+            let until = Date().addingTimeInterval(4500)
+            try await retryRecovery.deferUnstartedJob(id: due.id, until: until)
+            check(try await retryRecovery.claimNextDueJob(now: until.addingTimeInterval(-2), consentGeneration: 0, kind: "relate") == nil)
+            let next = try await retryRecovery.claimNextDueJob(now: until.addingTimeInterval(1), consentGeneration: 0, kind: "relate")
+            check(next?.attemptCount == 3, "用途暂停不能消耗任务的重试次数")
+        }
         await retryRecovery.close()
     }
 
@@ -911,7 +920,10 @@ struct ThoughtSemanticStoreStandaloneTests {
     /// fixtures 目录由源码路径推导（standalone 与主工程同源编译均可定位）。
     static var fixturesDirectory: URL {
         var url = URL(fileURLWithPath: #filePath)
-        while url.lastPathComponent != "HOLO" && url.pathComponents.count > 1 { url.deleteLastPathComponent() }
+        // 工作树目录名不固定，按仓库中的实际夹具定位。
+        while url.pathComponents.count > 1 && !FileManager.default.fileExists(atPath: url.appendingPathComponent("docs/thoughts/plans").path) {
+            url.deleteLastPathComponent()
+        }
         return url.appendingPathComponent("docs/thoughts/plans/2026-11-16-想法主题与脉络/fixtures")
     }
 

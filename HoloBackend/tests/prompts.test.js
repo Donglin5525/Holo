@@ -129,7 +129,10 @@ test("intent_recognition 默认 Prompt 已瘦身并固定个人状态路由（v2
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 37);
+  // v38：纪念日农历日期原样透传（由客户端换算，不经模型）
+  assert.equal(prompt.version, 38);
+  assert.match(prompt.content, /anniversaryDate：公历日期填 YYYY-MM-DD；用户说的是农历日期/);
+  assert.match(prompt.content, /原样填入用户说的农历日期，不要换算成公历/);
 
   // 缓存前缀治理（v29）：时间语境必须落在提示词最末尾，不允许回到开头/中部
   const timeIdx = prompt.content.indexOf("当前时间：");
@@ -155,7 +158,9 @@ test("intent_recognition 默认 Prompt 已瘦身并固定个人状态路由（v2
   // 红线 9500（2026-11-02 v35 遵从强化：硬性列举规则句+「微信支付」结尾式示例后 ~9368，真机两测一中实报驱动）：
   // qwen 对新槽位遵从弱，规则句与示例句都是命中率关键，不裁。
   // v36 实测体重补混合记录示例和非写入边界，保留既有意图例句。
-  assert.ok(prompt.content.length < 9800, `prompt 长度 ${prompt.content.length} 超过 9800`);
+  // 红线 10100（2026-12-17 v38 纪念日农历日期原样透传：create/update 说明与一条农历例句后 ~10069，按先例重划）：
+  // 农历日期必须由模型原样转交、客户端换算（改前模型自算的公历日期三次给出两个结果），例句是小模型遵从的关键，不裁。
+  assert.ok(prompt.content.length < 10100, `prompt 长度 ${prompt.content.length} 超过 10100`);
   assert.match(prompt.content, /\[HOLO_INTENT_WEIGHT_RECORD_V36\]/);
   assert.match(prompt.content, /multi_action，items 为 record_weight.*check_in.*check_in/);
 
@@ -246,7 +251,8 @@ test("system_prompt 默认 Prompt 使用结论先行与渐进披露约束", asyn
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 5);
+  assert.equal(prompt.version, 6);
+  // v6: 明确近 14 天数据边界、严禁编造历史月份数字与猜测话术、禁多余 emoji；
   // v5: 放开竖线表格（对比场景、≤4 列、单元格短语），其余 Markdown 符号仍禁止；
   // 表达边界与档案规则由 Persona Preamble 接管，C 端阅读格式由 _consumer_readable_answer_v1_contract 契约片段 append。
   assert.match(prompt.content, /HOLO_CONSUMER_READABLE_ANSWER_V1/);
@@ -317,18 +323,24 @@ test("Persona Preamble 片段含表达边界，并由 injectServerPrompt 注入�
   }
 });
 
-test("thought_voice_summary 默认 Prompt 做最小编辑并保留观点和确定程度", async () => {
+test("thought_voice_summary 默认 Prompt 升级 v7：彻底清除中文顽固口癖且保留原意与确定程度", async () => {
   const app = createTestApp();
 
   const response = await app.request("/v1/prompts/thought_voice_summary");
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 5);
-  assert.match(prompt.content, /最小必要的编辑/);
+  assert.equal(prompt.version, 7);
+  assert.match(prompt.content, /彻底清除口语废词/);
+  assert.match(prompt.content, /无语义过渡词/);
+  assert.match(prompt.content, /冗余句尾虚词/);
+  assert.match(prompt.content, /口误自纠正/);
+  assert.match(prompt.content, /语音听写错词/);
+  assert.match(prompt.content, /枚举排版/);
   assert.match(prompt.content, /保留第一人称.*保留原来的说话人/);
   assert.match(prompt.content, /不设压缩比例/);
   assert.match(prompt.content, /确定程度/);
+  assert.match(prompt.content, /Typeless/);
   assert.match(prompt.content, /整理稿：我本来想先上线，但现在有点犹豫/);
 });
 
@@ -823,7 +835,8 @@ test("memory insight prompt 强制输出稳定主题键和四字段候选", asyn
   assert.equal(response.status, 200);
   const prompt = await response.json();
 
-  assert.equal(prompt.version, 11);
+  // 2026-12-25 生产事故修复：健康证据强制自然中文、禁输出 JSON 英文字段名，版本 12 → 13
+  assert.equal(prompt.version, 13);
   assert.match(prompt.content, /HOLO_MEMORY_SEMANTIC_V2/);
   assert.match(prompt.content, /subjectKey/);
   assert.match(prompt.content, /跨日报、周报、月报稳定不变/);

@@ -1,46 +1,7 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "" : {
-
-    },
-    "-18% 波动" : {
-
-    },
-    "“" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“"
-          }
-        }
-      }
-    },
-    "/%@" : {
-
-    },
-    "），已保持原样，未做任何改动" : {
-
-    },
-    "），请勿退出本页并联系支持" : {
-
-    },
-    "/%lld" : {
-
-    },
+    "" : {},
     "#%@" : {
       "localizations" : {
         "en" : {
@@ -54,46 +15,10 @@
             "state" : "translated",
             "value" : "#%@"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "#%@"
-          }
         }
       }
     },
-    "%@" : {
-
-    },
-    "%@ · 支出" : {
-
-    },
-    "%@ · 本月支出" : {
-
-    },
-    "%@ · 本月收支" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · Monthly Income & Expenses"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · 本月收支"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ · 本月收支"
-          }
-        }
-      }
-    },
+    "%@" : {},
     "%@ %@" : {
       "localizations" : {
         "en" : {
@@ -103,12 +28,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ %@"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ %@"
@@ -130,11 +49,90 @@
             "state" : "translated",
             "value" : "%@ %lld 天"
           }
-        },
-        "zh-Hant" : {
+        }
+      }
+    },
+    "%@ %lld 次" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ %lld 天"
+            "value" : "%@ %lld times"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$lld 次"
+          }
+        }
+      }
+    },
+    "%@ · 支出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Expense"
+          }
+        }
+      }
+    },
+    "%@ · 本月支出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · This Month's Expenses"
+          }
+        }
+      }
+    },
+    "%@ · 本月收支" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · Monthly Income & Expenses"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · 本月收支"
+          }
+        }
+      }
+    },
+    "%@%%" : {},
+    "%@%@个%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@%@ %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$@个%3$@"
+          }
+        }
+      }
+    },
+    "%@%d日" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@%d day"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$d日"
           }
         }
       }
@@ -149,21 +147,34 @@
         }
       }
     },
-    "%@%%" : {
-
-    },
-    "%@ %lld 次" : {
+    "%@万" : {
       "localizations" : {
-        "zh-Hans" : {
+        "en" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$lld 次"
+            "state" : "translated",
+            "value" : "%@0,000"
+          }
+        }
+      }
+    },
+    "%@千" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@,000"
           }
         }
       }
     },
     "%@，直到%@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, until %@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
@@ -174,6 +185,12 @@
     },
     "%@，重复%d次" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, repeat %d times"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
@@ -181,32 +198,6 @@
           }
         }
       }
-    },
-    "%@%@个%@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@%2$@个%3$@"
-          }
-        }
-      }
-    },
-    "%@%d日" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@%2$d日"
-          }
-        }
-      }
-    },
-    "%@万" : {
-
-    },
-    "%@千" : {
-
     },
     "%lld" : {
       "localizations" : {
@@ -221,17 +212,17 @@
             "state" : "translated",
             "value" : "%lld"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld"
-          }
         }
       }
     },
     "%lld 个任务 · %lld 个习惯" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Tasks · %lld Habits"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
@@ -241,7 +232,14 @@
       }
     },
     "%lld 个目标" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Goals"
+          }
+        }
+      }
     },
     "%lld 个近期日子" : {
       "localizations" : {
@@ -256,36 +254,15 @@
             "state" : "translated",
             "value" : "%lld 个近期日子"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 個近期日子"
-          }
         }
       }
     },
     "%lld 分钟" : {
-
-    },
-    "%lld/%lld" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld/%lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld/%lld"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld/%lld"
+            "value" : "%lld minutes"
           }
         }
       }
@@ -303,20 +280,44 @@
             "state" : "translated",
             "value" : "%lld%%"
           }
-        },
-        "zh-Hant" : {
+        }
+      }
+    },
+    "%lld/%lld" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld%%"
+            "value" : "%lld/%lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld/%lld"
           }
         }
       }
     },
     "+ 新建" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ New"
+          }
+        }
+      }
     },
     "+ 新建待办" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+ New To-do"
+          }
+        }
+      }
     },
     "+%@" : {
       "localizations" : {
@@ -331,147 +332,210 @@
             "state" : "translated",
             "value" : "+%@"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "+%@"
-          }
         }
       }
     },
-    "✦" : {
-      "extractionState" : "stale",
+    "-18% 波动" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "✦"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✦"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "✦"
+            "value" : "-18% change"
           }
         }
       }
     },
-    "🎉" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🎉"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🎉"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🎉"
-          }
-        }
-      }
-    },
-    "🎉 就是今天" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🎉 It's Today"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🎉 就是今天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🎉 就是今天"
-          }
-        }
-      }
-    },
-    "🔥 %@" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🔥 %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🔥 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🔥 %@"
-          }
-        }
-      }
-    },
-    "🔥 最长连续 %@" : {
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🔥 Longest Streak %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🔥 最长连续 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "🔥 最長連續 %@"
-          }
-        }
-      }
-    },
-    "¥%.1f万" : {
-
-    },
-    "¥%.2f亿" : {
-
-    },
+    "/%@" : {},
+    "/%lld" : {},
+    "00:00" : {},
     "1 天前" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 day ago"
+          }
+        }
+      }
     },
     "1 小时前" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 hour ago"
+          }
+        }
+      }
     },
     "1 年前的今天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today, 1 year ago"
+          }
+        }
+      }
+    },
+    "10.24 · 周六" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10.24 · Sat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10.24 · 周六"
+          }
+        }
+      }
+    },
+    "10.3 · 周六" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10.3 · Sat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10.3 · 周六"
+          }
+        }
+      }
+    },
+    "10月" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oct"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10月"
+          }
+        }
+      }
+    },
+    "12.12 · 周六" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12.12 · Sat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12.12 · 周六"
+          }
+        }
+      }
+    },
+    "12天" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12 Days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12天"
+          }
+        }
+      }
+    },
+    "12月" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dec"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "12月"
+          }
+        }
+      }
+    },
+    "15 分钟前" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "15 minutes ago"
+          }
+        }
+      }
+    },
+    "21天" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "21 Days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "21天"
+          }
+        }
+      }
+    },
+    "30 分钟前" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 minutes ago"
+          }
+        }
+      }
+    },
+    "34天" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "34 Days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "34天"
+          }
+        }
+      }
     },
     "5 分钟前" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 minutes ago"
+          }
+        }
+      }
     },
     "5天" : {
       "localizations" : {
@@ -482,12 +546,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "5天"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "5天"
@@ -508,12 +566,6 @@
             "state" : "translated",
             "value" : "7 点前起床"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "7 點前起床"
-          }
         }
       }
     },
@@ -530,12 +582,6 @@
             "state" : "translated",
             "value" : "8.20 周三"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "8.20 週三"
-          }
         }
       }
     },
@@ -548,12 +594,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "8天"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "8天"
@@ -575,12 +615,6 @@
             "state" : "translated",
             "value" : "9.1 · 周二"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "9.1 · 週二"
-          }
         }
       }
     },
@@ -596,12 +630,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "9.10 · 周四"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "9.10 · 週四"
           }
         }
       }
@@ -620,12 +648,6 @@
             "state" : "translated",
             "value" : "9.15 · 周二"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "9.15 · 週二"
-          }
         }
       }
     },
@@ -642,204 +664,21 @@
             "state" : "translated",
             "value" : "9月"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "9月"
-          }
         }
       }
     },
-    "10.3 · 周六" : {
-      "extractionState" : "stale",
+    "HOLO PLUS" : {},
+    "HOLO · 强提醒" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "10.3 · Sat"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10.3 · 周六"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10.3 · 週六"
+            "value" : "HOLO · Strong Reminder"
           }
         }
       }
     },
-    "10.24 · 周六" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10.24 · Sat"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10.24 · 周六"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10.24 · 週六"
-          }
-        }
-      }
-    },
-    "10月" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oct"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10月"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "10月"
-          }
-        }
-      }
-    },
-    "12.12 · 周六" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12.12 · Sat"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12.12 · 周六"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12.12 · 週六"
-          }
-        }
-      }
-    },
-    "12天" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12 Days"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12天"
-          }
-        }
-      }
-    },
-    "12月" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dec"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12月"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12月"
-          }
-        }
-      }
-    },
-    "15 分钟前" : {
-
-    },
-    "21天" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "21 Days"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "21天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "21天"
-          }
-        }
-      }
-    },
-    "30 分钟前" : {
-
-    },
-    "34天" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "34 Days"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "34天"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "34天"
-          }
-        }
-      }
-    },
-    "Holo Plus" : {
-
-    },
-    "HOLO PLUS" : {
-
-    },
+    "Holo Plus" : {},
     "Holo Plus 小组件" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -854,12 +693,6 @@
             "state" : "translated",
             "value" : "Holo Plus 小组件"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Holo Plus 小元件"
-          }
         }
       }
     },
@@ -872,12 +705,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Holo 快捷"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Holo 快捷"
@@ -898,12 +725,6 @@
             "state" : "translated",
             "value" : "Holo 快捷控制台"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Holo 快捷控制檯"
-          }
         }
       }
     },
@@ -920,44 +741,8 @@
             "state" : "translated",
             "value" : "HoloAI 语音启动"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HoloAI 語音啟動"
-          }
         }
       }
-    },
-    "iCloud 可用，等待系统自动同步" : {
-
-    },
-    "iCloud 同步准备失败" : {
-
-    },
-    "iCloud 同步失败" : {
-
-    },
-    "iCloud 同步已准备" : {
-
-    },
-    "iCloud 同步未启用" : {
-
-    },
-    "iCloud 同步状态已更新" : {
-
-    },
-    "iCloud 暂时不可用" : {
-
-    },
-    "iCloud 状态未知" : {
-
-    },
-    "iCloud 空间已满，本机数据未上传" : {
-
-    },
-    "iCloud 账号受限，无法同步" : {
-
     },
     "MacBook 基金" : {
       "localizations" : {
@@ -972,11 +757,158 @@
             "state" : "translated",
             "value" : "MacBook 基金"
           }
-        },
-        "zh-Hant" : {
+        }
+      }
+    },
+    "iCloud 可用，等待系统自动同步" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MacBook 基金"
+            "value" : "iCloud available; waiting for system auto-sync"
+          }
+        }
+      }
+    },
+    "iCloud 同步准备失败" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync preparation failed"
+          }
+        }
+      }
+    },
+    "iCloud 同步失败" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync failed"
+          }
+        }
+      }
+    },
+    "iCloud 同步已准备" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync prepared"
+          }
+        }
+      }
+    },
+    "iCloud 同步未启用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync not enabled"
+          }
+        }
+      }
+    },
+    "iCloud 同步状态已更新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud sync status updated"
+          }
+        }
+      }
+    },
+    "iCloud 暂时不可用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud temporarily unavailable"
+          }
+        }
+      }
+    },
+    "iCloud 状态未知" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud status unknown"
+          }
+        }
+      }
+    },
+    "iCloud 空间已满，本机数据未上传" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud storage full; local data not uploaded"
+          }
+        }
+      }
+    },
+    "iCloud 账号受限，无法同步" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud account restricted; sync unavailable"
+          }
+        }
+      }
+    },
+    "¥%.1f万" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¥%.1f0k"
+          }
+        }
+      }
+    },
+    "¥%.2f亿" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¥%.2f00M"
+          }
+        }
+      }
+    },
+    "“" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“"
+          }
+        }
+      }
+    },
+    "✦" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "✦"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "✦"
           }
         }
       }
@@ -994,56 +926,148 @@
             "state" : "translated",
             "value" : "一"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一"
-          }
         }
       }
     },
     "一个发现配置" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Discovery Settings"
+          }
+        }
+      }
     },
     "一圈年轮慢慢长满" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A growth ring slowly fills in"
+          }
+        }
+      }
     },
     "一次涨潮" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One tide rising"
+          }
+        }
+      }
     },
     "一滴墨" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A drop of ink"
+          }
+        }
+      }
     },
     "一滴墨在宣纸上慢慢晕开" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A drop of ink slowly diffuses on rice paper"
+          }
+        }
+      }
     },
     "一炷香" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One stick of incense"
+          }
+        }
+      }
     },
     "一炷香慢慢烧短，灰落下来" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One stick of incense gradually shortens as ash falls"
+          }
+        }
+      }
     },
     "一炷香燃尽" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One stick of incense burns out"
+          }
+        }
+      }
     },
     "一般" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fair"
+          }
+        }
+      }
     },
     "一轮月盈" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One lunar cycle"
+          }
+        }
+      }
     },
     "一键打开 Holo 新想法编辑器。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-tap open Holo's new Thought editor."
+          }
+        }
+      }
     },
     "一键打开 Holo 记账面板。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-tap open Holo's expense tracking panel."
+          }
+        }
+      }
     },
     "一键打开 HoloAI 并直接拉起语音输入。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One-tap open HoloAI with voice input ready."
+          }
+        }
+      }
     },
     "一键直达" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Launch"
+          }
+        }
+      }
     },
     "三" : {
       "localizations" : {
@@ -1058,29 +1082,58 @@
             "state" : "translated",
             "value" : "三"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "三"
-          }
         }
       }
     },
     "三十" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30th"
+          }
+        }
+      }
     },
     "上传" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload"
+          }
+        }
+      }
     },
     "上传失败：" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload failed:"
+          }
+        }
+      }
     },
     "上午" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AM"
+          }
+        }
+      }
     },
     "上午是你推进高优待办的黄金窗" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mornings are your golden window for high-priority to-dos"
+          }
+        }
+      }
     },
     "下一个" : {
       "extractionState" : "stale",
@@ -1096,35 +1149,78 @@
             "state" : "translated",
             "value" : "下一个"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下一個"
-          }
         }
       }
     },
     "下一个重要日子" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next important date"
+          }
+        }
+      }
     },
     "下一项：%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next: %@"
+          }
+        }
+      }
     },
     "下午" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PM"
+          }
+        }
+      }
     },
     "下午好" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Good afternoon"
+          }
+        }
+      }
     },
     "下载" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        }
+      }
     },
     "不提醒" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No reminder"
+          }
+        }
+      }
     },
     "不重要" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not important"
+          }
+        }
+      }
     },
     "专注" : {
       "localizations" : {
@@ -1132,12 +1228,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Focus"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "專注"
           }
         }
       }
@@ -1148,12 +1238,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Focusing"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "專注中"
           }
         }
       }
@@ -1172,29 +1256,67 @@
             "state" : "translated",
             "value" : "东京之行出发"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "東京之行出發"
-          }
         }
       }
     },
     "中" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        }
+      }
     },
     "中午" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noon"
+          }
+        }
+      }
     },
     "主目标" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primary Goal"
+          }
+        }
+      }
     },
     "习惯" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habit"
+          }
+        }
+      }
+    },
+    "习惯 5/5" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habits 5/5"
+          }
+        }
+      }
     },
     "习惯 · %lld/%lld" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habits · %lld/%lld"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
@@ -1203,14 +1325,25 @@
         }
       }
     },
-    "习惯 5/5" : {
-
-    },
     "习惯不存在" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habit not found"
+          }
+        }
+      }
     },
     "习惯已暂停，恢复后即可继续记录" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Habit paused; resume to continue logging"
+          }
+        }
+      }
     },
     "买咖啡豆" : {
       "localizations" : {
@@ -1224,12 +1357,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "买咖啡豆"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "買咖啡豆"
           }
         }
       }
@@ -1247,17 +1374,18 @@
             "state" : "translated",
             "value" : "二"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "二"
-          }
         }
       }
     },
     "二十" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "20th"
+          }
+        }
+      }
     },
     "五" : {
       "localizations" : {
@@ -1268,12 +1396,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "五"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "五"
@@ -1294,12 +1416,6 @@
             "state" : "translated",
             "value" : "交通"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "交通"
-          }
         }
       }
     },
@@ -1315,12 +1431,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "产品灵感"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "產品靈感"
           }
         }
       }
@@ -1338,12 +1448,6 @@
             "state" : "translated",
             "value" : "今"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今"
-          }
         }
       }
     },
@@ -1356,12 +1460,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "今天"
@@ -1383,12 +1481,6 @@
             "state" : "translated",
             "value" : "今天想起一条想法"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天想起一條想法"
-          }
         }
       }
     },
@@ -1406,12 +1498,6 @@
             "state" : "translated",
             "value" : "今天没有待办"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天沒有待辦"
-          }
         }
       }
     },
@@ -1428,20 +1514,28 @@
             "state" : "translated",
             "value" : "今天的习惯完成度，一眼看完一周的坚持形状。"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天的習慣完成度，一眼看完一週的堅持形狀。"
-          }
         }
       }
     },
     "今天的待办已全部清空。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today's to-dos are all cleared."
+          }
+        }
+      }
     },
     "今天还剩什么，桌面和锁屏看一眼。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what's left for today at a glance—on your Home Screen and Lock Screen."
+          }
+        }
+      }
     },
     "今天还剩什么，桌面看一眼。" : {
       "extractionState" : "stale",
@@ -1457,17 +1551,18 @@
             "state" : "translated",
             "value" : "今天还剩什么，桌面看一眼。"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今天還剩什麼，桌面看一眼。"
-          }
         }
       }
     },
     "今日 " : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today "
+          }
+        }
+      }
     },
     "今日 · 剩 %lld 项" : {
       "extractionState" : "stale",
@@ -1482,12 +1577,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今日 · 剩 %lld 项"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日 · 剩 %lld 項"
           }
         }
       }
@@ -1505,12 +1594,6 @@
             "state" : "translated",
             "value" : "今日习惯"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日習慣"
-          }
         }
       }
     },
@@ -1520,7 +1603,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Today's Habits ·"
+            "value" : "Today's Habits · "
           }
         },
         "zh-Hans" : {
@@ -1528,23 +1611,38 @@
             "state" : "translated",
             "value" : "今日习惯 · "
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日習慣 · "
-          }
         }
       }
     },
     "今日习惯已全部完成" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All habits completed today"
+          }
+        }
+      }
     },
     "今日全览" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today Overview"
+          }
+        }
+      }
     },
     "今日全览配置" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today Overview Settings"
+          }
+        }
+      }
     },
     "今日完成" : {
       "extractionState" : "stale",
@@ -1560,17 +1658,18 @@
             "state" : "translated",
             "value" : "今日完成"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日完成"
-          }
         }
       }
     },
     "今日已完成" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed Today"
+          }
+        }
+      }
     },
     "今日已齐 ✓" : {
       "extractionState" : "stale",
@@ -1585,12 +1684,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "今日已齐 ✓"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日已齊 ✓"
           }
         }
       }
@@ -1608,32 +1701,68 @@
             "state" : "translated",
             "value" : "今日待办"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今日待辦"
-          }
         }
       }
     },
     "今日待办 · 剩 %lld 项" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To-dos Today · %lld remaining"
+          }
+        }
+      }
     },
     "今日待办 · 已清零" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To-dos Today · All cleared"
+          }
+        }
+      }
     },
     "今日推进 " : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress Today "
+          }
+        }
+      }
     },
     "今日清朗，暂无待办" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear today—no to-dos pending."
+          }
+        }
+      }
     },
     "今日清朗，暂无待办与待打卡。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear today—no to-dos or check-ins pending."
+          }
+        }
+      }
     },
     "从 0 累计到一个总量，如跑 300km" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accumulate from zero to a total, e.g., run 300 km"
+          }
+        }
+      }
     },
     "从过往想法里带回一条关联回忆。" : {
       "localizations" : {
@@ -1648,12 +1777,6 @@
             "state" : "translated",
             "value" : "从过往想法里带回一条关联回忆。"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "從過往想法裡帶回一條關聯回憶。"
-          }
         }
       }
     },
@@ -1663,12 +1786,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Break"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "休息"
           }
         }
       }
@@ -1680,62 +1797,168 @@
             "state" : "translated",
             "value" : "Start another after your break"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "休息後可再來一個"
-          }
         }
       }
     },
     "优先处理" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prioritize"
+          }
+        }
+      }
     },
     "低" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        }
+      }
     },
     "体脂率" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Body Fat %"
+          }
+        }
+      }
     },
     "体重" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weight"
+          }
+        }
+      }
     },
     "保存失败" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save failed"
+          }
+        }
+      }
     },
     "保持型" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenance"
+          }
+        }
+      }
     },
     "保持规律运动" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintain regular exercise"
+          }
+        }
+      }
     },
     "信用卡" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Credit Card"
+          }
+        }
+      }
     },
     "倒数日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Countdown Day"
+          }
+        }
+      }
     },
     "借记卡" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Debit Card"
+          }
+        }
+      }
     },
     "健康" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health"
+          }
+        }
+      }
     },
     "储蓄卡" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Savings Card"
+          }
+        }
+      }
     },
     "先推进这些事" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Focus on these first"
+          }
+        }
+      }
     },
     "全年阅读 24 本" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read 24 books this year"
+          }
+        }
+      }
     },
     "全账本净结余增加" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Net balance increase across all ledgers"
+          }
+        }
+      }
     },
     "全部" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
     },
     "六" : {
       "localizations" : {
@@ -1750,52 +1973,18 @@
             "state" : "translated",
             "value" : "六"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "六"
-          }
         }
       }
     },
     "其他" : {
-
-    },
-    "最近 7 晚平均睡眠" : {
-
-    },
-    "最近纪念日" : {
-
-    },
-    "最重要的那个目标，或一次总览全部推进中的目标。" : {
-
-    },
-    "最重要的那个目标，推进到哪了。" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "How far have you pushed your most important goal?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最重要的那个目标，推进到哪了。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最重要的那個目標，推進到哪了。"
+            "value" : "Other"
           }
         }
       }
-    },
-    "最长连续 %@" : {
-
     },
     "写想法" : {
       "localizations" : {
@@ -1810,17 +1999,28 @@
             "state" : "translated",
             "value" : "写想法"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "寫想法"
-          }
         }
       }
     },
     "写第一条想法 →" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write your first Thought →"
+          }
+        }
+      }
+    },
+    "农历%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunar %@"
+          }
+        }
+      }
     },
     "冥想 10 分钟" : {
       "localizations" : {
@@ -1835,35 +2035,78 @@
             "state" : "translated",
             "value" : "冥想 10 分钟"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "冥想 10 分鐘"
-          }
         }
       }
     },
     "分钟" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minutes"
+          }
+        }
+      }
     },
     "切换另一条 AI 观察显示在桌面上。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to another HoloAI observation displayed on your Home Screen."
+          }
+        }
+      }
     },
     "切换这个习惯的今日打卡状态。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toggle today’s check-in status for this habit."
+          }
+        }
+      }
     },
     "切换这条待办的完成状态。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toggle completion status for this to-do."
+          }
+        }
+      }
     },
     "初%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1st %@"
+          }
+        }
+      }
     },
     "剩 %lld 项" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld remaining"
+          }
+        }
+      }
     },
     "剩余 %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remaining %@"
+          }
+        }
+      }
     },
     "加待办" : {
       "localizations" : {
@@ -1878,38 +2121,88 @@
             "state" : "translated",
             "value" : "加待办"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "加待辦"
-          }
         }
       }
     },
     "勾选待办" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check to-do"
+          }
+        }
+      }
     },
     "十%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "10th %@"
+          }
+        }
+      }
     },
     "十分紧急" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Critical"
+          }
+        }
+      }
     },
     "升级 Holo Plus →" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrade to Holo Plus →"
+          }
+        }
+      }
     },
     "升级 Holo Plus，解锁全套桌面与负一屏数据小组件" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upgrade to Holo Plus to unlock all Home Screen and Today View data widgets."
+          }
+        }
+      }
     },
     "单账户余额" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Single-account balance"
+          }
+        }
+      }
     },
     "印泥红" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cinnabar Red"
+          }
+        }
+      }
     },
     "历史上的今天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On This Day in History"
+          }
+        }
+      }
     },
     "原文已收好 · 隐私不出 App" : {
       "localizations" : {
@@ -1923,12 +2216,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "原文已收好 · 隐私不出 App"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原文已收好 · 隱私不出 App"
           }
         }
       }
@@ -1947,12 +2234,6 @@
             "state" : "translated",
             "value" : "去 Holo 种下第一个习惯"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去 Holo 種下第一個習慣"
-          }
         }
       }
     },
@@ -1970,20 +2251,28 @@
             "state" : "translated",
             "value" : "去 Holo 立一个想抵达的 flag"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去 Holo 立一個想抵達的 flag"
-          }
         }
       }
     },
     "去建立 →" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Started →"
+          }
+        }
+      }
     },
     "去添加 →" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add →"
+          }
+        }
+      }
     },
     "去点亮一个重要的日子" : {
       "extractionState" : "stale",
@@ -1998,12 +2287,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "去点亮一个重要的日子"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去點亮一個重要的日子"
           }
         }
       }
@@ -2022,17 +2305,18 @@
             "state" : "translated",
             "value" : "去记一个重要的日子"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "去記一個重要的日子"
-          }
         }
       }
     },
     "去设定 →" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set Up →"
+          }
+        }
+      }
     },
     "发工资" : {
       "localizations" : {
@@ -2047,65 +2331,178 @@
             "state" : "translated",
             "value" : "发工资"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "發工資"
-          }
         }
       }
     },
     "合并处理零碎事项" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Batch small tasks"
+          }
+        }
+      }
     },
     "同步失败：" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync failed:"
+          }
+        }
+      }
     },
     "同步失败：iCloud 空间已满，请清理 iCloud 存储空间后重试" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync failed: iCloud storage is full. Please free up iCloud space and try again."
+          }
+        }
+      }
     },
     "同步完成：本机数据已上传 iCloud" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync complete: Local data uploaded to iCloud."
+          }
+        }
+      }
     },
     "同步完成：本机数据已上传 iCloud，云端新数据将自动到达" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync complete: Local data uploaded to iCloud; new cloud data will arrive automatically."
+          }
+        }
+      }
     },
     "同步完成：本机数据已上传，并收到云端新数据" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync complete: Local data uploaded and new cloud data received."
+          }
+        }
+      }
     },
     "同步暂未响应，系统稍后会自动重试" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync not responding yet—system will retry shortly."
+          }
+        }
+      }
     },
     "同步被系统中断，稍后自动重试" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync interrupted by system—will auto-retry shortly."
+          }
+        }
+      }
     },
     "同步请求失败" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync request failed"
+          }
+        }
+      }
     },
     "周" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Week"
+          }
+        }
+      }
     },
     "周一" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monday"
+          }
+        }
+      }
     },
     "周三" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wednesday"
+          }
+        }
+      }
     },
     "周二" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuesday"
+          }
+        }
+      }
     },
     "周五" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Friday"
+          }
+        }
+      }
     },
     "周六" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saturday"
+          }
+        }
+      }
     },
     "周四" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thursday"
+          }
+        }
+      }
     },
     "周日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunday"
+          }
+        }
+      }
     },
     "和小林的纪念日" : {
       "localizations" : {
@@ -2119,12 +2516,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "和小林的纪念日"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "和小林的紀念日"
           }
         }
       }
@@ -2142,12 +2533,6 @@
             "state" : "translated",
             "value" : "喝够 8 杯水"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "喝夠 8 杯水"
-          }
         }
       }
     },
@@ -2160,12 +2545,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "四"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "四"
@@ -2186,12 +2565,6 @@
             "state" : "translated",
             "value" : "回到那一天 →"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回到那一天 →"
-          }
         }
       }
     },
@@ -2208,38 +2581,128 @@
             "state" : "translated",
             "value" : "回复小组件设计稿意见"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "回覆小元件設計稿意見"
-          }
         }
       }
     },
     "固定日期" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixed Date"
+          }
+        }
+      }
     },
     "在 Holo 写下一个想抵达的方向" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Define a direction you’d like to reach—in Holo."
+          }
+        }
+      }
     },
     "在 Holo 建立你的第一个日常节律" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Establish your first daily rhythm—in Holo."
+          }
+        }
+      }
     },
     "在 Holo 建立第一个习惯" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create your first habit—in Holo."
+          }
+        }
+      }
     },
     "在 Holo 记下一个值得倒数的日子" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log a countdown-worthy day in Holo"
+          }
+        }
+      }
     },
     "基于近 14 天跨模块规律" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Based on cross-module patterns from the past 14 days"
+          }
+        }
+      }
+    },
+    "墨晕" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ink Bloom"
+          }
+        }
+      }
+    },
+    "墨晕开了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ink Bloom Unfolds"
+          }
+        }
+      }
+    },
+    "墨未干" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wet Ink"
+          }
+        }
+      }
+    },
+    "墨蓝" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ink Blue"
+          }
+        }
+      }
     },
     "备份本机数据未完成（" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local backup incomplete ("
+          }
+        }
+      }
     },
     "夜深了" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It's late at night"
+          }
+        }
+      }
     },
     "天" : {
       "localizations" : {
@@ -2250,12 +2713,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "天"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "天"
@@ -2276,12 +2733,6 @@
             "state" : "translated",
             "value" : "天·累计"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "天·累計"
-          }
         }
       }
     },
@@ -2298,20 +2749,28 @@
             "state" : "translated",
             "value" : "天后"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "天后"
-          }
         }
       }
     },
     "天后到来" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "days to go"
+          }
+        }
+      }
     },
     "天已过" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "days elapsed"
+          }
+        }
+      }
     },
     "妈妈生日" : {
       "extractionState" : "stale",
@@ -2327,32 +2786,68 @@
             "state" : "translated",
             "value" : "妈妈生日"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "媽媽生日"
-          }
         }
       }
     },
     "学习" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Learning"
+          }
+        }
+      }
     },
     "安排具体执行时段" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schedule a specific execution time slot"
+          }
+        }
+      }
     },
     "完整" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Complete"
+          }
+        }
+      }
     },
     "小时" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hours"
+          }
+        }
+      }
     },
     "尚未上传" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not yet uploaded"
+          }
+        }
+      }
     },
     "尚未收到云端数据" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud data not yet received"
+          }
+        }
+      }
     },
     "就是今天" : {
       "localizations" : {
@@ -2367,17 +2862,18 @@
             "state" : "translated",
             "value" : "就是今天"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "就是今天"
-          }
         }
       }
     },
     "就是今天 · %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today · %@"
+          }
+        }
+      }
     },
     "就是今天 🎉" : {
       "extractionState" : "stale",
@@ -2389,12 +2885,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "就是今天 🎉"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "就是今天 🎉"
@@ -2416,41 +2906,97 @@
             "state" : "translated",
             "value" : "就是今天 🎉 去送上祝福"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "就是今天 🎉 去送上祝福"
-          }
         }
       }
     },
     "展开说说这条发现：%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand to explore this insight: %@"
+          }
+        }
+      }
     },
     "展示样式" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display Style"
+          }
+        }
+      }
     },
     "工作日" : {
-
-    },
-    "已上传 · " : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekday"
+          }
+        }
+      }
     },
     "已上传 iCloud，但接收云端数据失败：" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploaded to iCloud, but failed to receive cloud data:"
+          }
+        }
+      }
+    },
+    "已上传 · " : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploaded · "
+          }
+        }
+      }
     },
     "已上传本机数据" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local data uploaded"
+          }
+        }
+      }
     },
     "已全部完成" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All completed"
+          }
+        }
+      }
     },
     "已完成" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed"
+          }
+        }
+      }
     },
     "已完成 %lld/%lld 项" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed %lld/%lld items"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
@@ -2459,23 +3005,65 @@
         }
       }
     },
-    "已接收 · " : {
-
-    },
     "已接收 iCloud 数据" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud data received"
+          }
+        }
+      }
+    },
+    "已接收 · " : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Received · "
+          }
+        }
+      }
     },
     "已暂停" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused"
+          }
+        }
+      }
     },
     "已清零" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset to zero"
+          }
+        }
+      }
     },
     "已登录" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed in"
+          }
+        }
+      }
     },
     "已经 %lld 天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already %lld days"
+          }
+        }
+      }
     },
     "已超预算" : {
       "localizations" : {
@@ -2490,17 +3078,18 @@
             "state" : "translated",
             "value" : "已超预算"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已超預算"
-          }
         }
       }
     },
     "已超预算 %lld%%" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over budget by %lld%%"
+          }
+        }
+      }
     },
     "已过" : {
       "extractionState" : "stale",
@@ -2516,53 +3105,148 @@
             "state" : "translated",
             "value" : "已过"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已過"
-          }
         }
       }
     },
     "已递交同步请求，结果稍后显示在这里" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sync request submitted — results will appear here shortly"
+          }
+        }
+      }
     },
     "年轮" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Growth Rings"
+          }
+        }
+      }
     },
     "年轮合上了" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Growth Rings Closed"
+          }
+        }
+      }
     },
     "廿%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twentieth %@"
+          }
+        }
+      }
     },
     "开发库（开发版）" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dev Library (Beta)"
+          }
+        }
+      }
+    },
+    "强提醒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High-priority Reminder"
+          }
+        }
+      }
     },
     "当天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Same day"
+          }
+        }
+      }
     },
     "当日 ¥86" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today ¥86"
+          }
+        }
+      }
     },
     "待办" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To-do"
+          }
+        }
+      }
     },
     "待办 · 剩 %lld 项" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To-do · %lld remaining"
+          }
+        }
+      }
     },
     "待打卡" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending Check-in"
+          }
+        }
+      }
     },
     "待确认" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending Confirmation"
+          }
+        }
+      }
     },
     "快捷记一笔" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Add Expense"
+          }
+        }
+      }
     },
     "恢复备份失败（" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Backup restoration failed ("
+          }
+        }
+      }
     },
     "想法随机漫步" : {
       "localizations" : {
@@ -2577,29 +3261,58 @@
             "state" : "translated",
             "value" : "想法随机漫步"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "想法隨機漫步"
-          }
         }
       }
     },
     "截止时间" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deadline"
+          }
+        }
+      }
     },
     "手动记录" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manual Entry"
+          }
+        }
+      }
     },
     "打卡习惯" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in Habit"
+          }
+        }
+      }
     },
     "打卡型" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check-in Type"
+          }
+        }
+      }
     },
     "打开 Holo 升级使用" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Holo to upgrade and use"
+          }
+        }
+      }
     },
     "打开 Holo 升级后使用" : {
       "extractionState" : "stale",
@@ -2615,17 +3328,18 @@
             "state" : "translated",
             "value" : "打开 Holo 升级后使用"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟 Holo 升級後使用"
-          }
         }
       }
     },
     "打开 HoloAI 并直接拉起语音输入。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open HoloAI and launch voice input directly."
+          }
+        }
+      }
     },
     "打开 HoloAI，并直接弹出语音输入面板。" : {
       "localizations" : {
@@ -2640,35 +3354,78 @@
             "state" : "translated",
             "value" : "打开 HoloAI，并直接弹出语音输入面板。"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟 HoloAI，並直接彈出語音輸入面板。"
-          }
         }
       }
     },
     "把脑子里转的念头先记下来，晚一点再回看，往往能发现当时没注意到的线索。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jot down passing thoughts first — revisit later to uncover clues you missed in the moment."
+          }
+        }
+      }
     },
     "把脑子里转的念头记下来，过些日子再在这里重逢。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture fleeting thoughts now, and meet them again here in the future."
+          }
+        }
+      }
     },
     "拆成任务和习惯，靠行动推进" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Break into Tasks and Habits, then advance through action"
+          }
+        }
+      }
     },
     "持续保持在目标水平，如保持在 65kg 以下" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintain consistently at target level (e.g., stay under 65 kg)"
+          }
+        }
+      }
     },
     "指定日期" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Specified Date"
+          }
+        }
+      }
     },
     "指定目标" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Specified Goal"
+          }
+        }
+      }
     },
     "指定纪念日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Specified Anniversary"
+          }
+        }
+      }
     },
     "按当前节奏 · 预计 10.24 达成" : {
       "localizations" : {
@@ -2683,26 +3440,48 @@
             "state" : "translated",
             "value" : "按当前节奏 · 预计 10.24 达成"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按當前節奏 · 預計 10.24 達成"
-          }
         }
       }
     },
     "按日期" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Date"
+          }
+        }
+      }
     },
     "按需要保留或归档" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep or archive as needed"
+          }
+        }
+      }
     },
     "换一条发现" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to another insight"
+          }
+        }
+      }
     },
     "换一条想法" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to another thought"
+          }
+        }
+      }
     },
     "接下来" : {
       "extractionState" : "stale",
@@ -2717,12 +3496,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "接下来"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接下來"
           }
         }
       }
@@ -2741,29 +3514,58 @@
             "state" : "translated",
             "value" : "接下来的日子"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接下來的日子"
-          }
         }
       }
     },
     "接收 iCloud 数据失败" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to receive iCloud data"
+          }
+        }
+      }
     },
     "接收失败：" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receive failed:"
+          }
+        }
+      }
     },
     "提前1天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 day early"
+          }
+        }
+      }
     },
     "提前3天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 days early"
+          }
+        }
+      }
     },
     "提前7天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 days early"
+          }
+        }
+      }
     },
     "支出" : {
       "localizations" : {
@@ -2774,12 +3576,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支出"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "支出"
@@ -2800,12 +3596,6 @@
             "state" : "translated",
             "value" : "收入"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "收入"
-          }
         }
       }
     },
@@ -2815,12 +3605,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Set aside"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "放下"
           }
         }
       }
@@ -2832,29 +3616,58 @@
             "state" : "translated",
             "value" : "Set this focus session aside"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "放下這一次專注"
-          }
         }
       }
     },
     "效率节律" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Efficiency Rhythm"
+          }
+        }
+      }
     },
     "数值习惯" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numeric Habit"
+          }
+        }
+      }
     },
     "数值型" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numeric"
+          }
+        }
+      }
     },
     "数字钱包" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digital Wallet"
+          }
+        }
+      }
     },
     "数据无效" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid Data"
+          }
+        }
+      }
     },
     "无预算" : {
       "localizations" : {
@@ -2869,17 +3682,18 @@
             "state" : "translated",
             "value" : "无预算"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無預算"
-          }
         }
       }
     },
     "日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Day"
+          }
+        }
+      }
     },
     "日子不多的月份，就翻翻过去的自己 ✦" : {
       "extractionState" : "stale",
@@ -2895,29 +3709,58 @@
             "state" : "translated",
             "value" : "日子不多的月份，就翻翻过去的自己 ✦"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "日子不多的月份，就翻翻過去的自己 ✦"
-          }
         }
       }
     },
     "日用" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily Use"
+          }
+        }
+      }
     },
     "早上好" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Good Morning"
+          }
+        }
+      }
     },
     "早睡日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Early-to-Bed Day"
+          }
+        }
+      }
     },
     "早睡日的外卖消费明显更克制" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food delivery spending is notably more restrained on Early-to-Bed Days."
+          }
+        }
+      }
     },
     "早起满 30 天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wake Up Early for 30 Days"
+          }
+        }
+      }
     },
     "时间过了" : {
       "extractionState" : "stale",
@@ -2933,41 +3776,98 @@
             "state" : "translated",
             "value" : "时间过了"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "時間過了"
-          }
         }
       }
     },
     "时间进度" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time Progress"
+          }
+        }
+      }
     },
     "明天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tomorrow"
+          }
+        }
+      }
     },
     "昨天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        }
+      }
     },
     "昨晚睡眠" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last Night's Sleep"
+          }
+        }
+      }
     },
     "昨晚睡眠充足，精力恢复很好，适合安排高专注任务。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last night’s sleep was sufficient—energy is well restored, ideal for high-focus tasks."
+          }
+        }
+      }
     },
     "显示当日最新值（如体重）" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show today’s latest value (e.g., weight)"
+          }
+        }
+      }
     },
     "晚上" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evening"
+          }
+        }
+      }
     },
     "晚上好" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Good Evening"
+          }
+        }
+      }
     },
     "晚睡日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Late-to-Bed Day"
+          }
+        }
+      }
     },
     "暂停" : {
       "localizations" : {
@@ -2975,12 +3875,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pause"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫停"
           }
         }
       }
@@ -2992,80 +3886,285 @@
             "state" : "translated",
             "value" : "Pause or resume focus"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫停或繼續專注"
-          }
         }
       }
     },
     "暂无进行中习惯" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No active habits"
+          }
+        }
+      }
     },
     "暂时无法确认 iCloud 状态" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud status temporarily unavailable"
+          }
+        }
+      }
     },
     "暂未判断" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not yet determined"
+          }
+        }
+      }
     },
     "暂未添加" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not yet added"
+          }
+        }
+      }
     },
     "暖石" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warm Stone"
+          }
+        }
+      }
     },
     "暗玫" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dark Rose"
+          }
+        }
+      }
+    },
+    "最近 7 晚平均睡眠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Average Sleep Over Last 7 Nights"
+          }
+        }
+      }
+    },
+    "最近纪念日" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Anniversary"
+          }
+        }
+      }
+    },
+    "最重要的那个目标，或一次总览全部推进中的目标。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your top-priority Goal—or a snapshot of all Goals currently in progress."
+          }
+        }
+      }
+    },
+    "最重要的那个目标，推进到哪了。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How far have you pushed your most important goal?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最重要的那个目标，推进到哪了。"
+          }
+        }
+      }
+    },
+    "最长连续 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Longest streak: %@"
+          }
+        }
+      }
     },
     "月" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Month"
+          }
+        }
+      }
     },
     "月亮从新月走到满月" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moon phase from new moon to full moon"
+          }
+        }
+      }
     },
     "月圆了" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Moon"
+          }
+        }
+      }
     },
     "月未满" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waxing Moon"
+          }
+        }
+      }
     },
     "月相" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lunar Phase"
+          }
+        }
+      }
     },
     "有新安排时，随时在 Holo 记上一笔" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log new plans anytime in Holo."
+          }
+        }
+      }
     },
     "有新念头或花销时，直接从下方随手记一笔。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jot down new thoughts or expenses instantly from below."
+          }
+        }
+      }
     },
     "服务端会员状态" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server-side Membership Status"
+          }
+        }
+      }
     },
     "服务端真机验收状态" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server-side Real-device Verification Status"
+          }
+        }
+      }
     },
     "未分类" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncategorized"
+          }
+        }
+      }
     },
     "未判断" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undetermined"
+          }
+        }
+      }
     },
     "未授权" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unauthorized"
+          }
+        }
+      }
     },
     "未检测到" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Detected"
+          }
+        }
+      }
     },
     "未登录 iCloud" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud Not Signed In"
+          }
+        }
+      }
     },
     "未登录 iCloud，无法同步" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud not signed in—sync unavailable"
+          }
+        }
+      }
     },
     "未知" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        }
+      }
     },
     "未设预算" : {
       "localizations" : {
@@ -3080,17 +4179,18 @@
             "state" : "translated",
             "value" : "未设预算"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未設預算"
-          }
         }
       }
     },
     "未设预算 · 随时记一笔" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No budget set · Log an expense anytime"
+          }
+        }
+      }
     },
     "本周支出节奏" : {
       "extractionState" : "stale",
@@ -3106,26 +4206,48 @@
             "state" : "translated",
             "value" : "本周支出节奏"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本週支出節奏"
-          }
         }
       }
     },
     "本周观察" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Week’s Observations"
+          }
+        }
+      }
     },
     "本地数据库与当前版本的数据结构不同，且不属于已验证的安全升级。为保护记录，Holo 已停止打开数据库并原样保留文件。请复制此信息交给开发者排查，暂勿卸载或切换旧版本。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The local database schema differs from the current version’s and is not part of a verified safe upgrade. To protect your data, Holo has halted database access and preserved the file unchanged. Please copy this message to the developer for troubleshooting—do not uninstall or revert to an older version."
+          }
+        }
+      }
     },
     "本地数据库无法验证与当前版本的兼容性（%@）。为保护记录，Holo 已停止打开数据库并原样保留文件。请复制此信息交给开发者排查，暂勿卸载或切换旧版本。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local database compatibility with the current version cannot be verified (%@). To protect your data, Holo has halted database access and preserved the file unchanged. Please copy this message to the developer for troubleshooting—do not uninstall or revert to an older version."
+          }
+        }
+      }
     },
     "本月尚未记账" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No expenses logged this month"
+          }
+        }
+      }
     },
     "本月支出" : {
       "localizations" : {
@@ -3136,12 +4258,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本月支出"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "本月支出"
@@ -3162,23 +4278,38 @@
             "state" : "translated",
             "value" : "本月收支"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本月收支"
-          }
         }
       }
     },
     "本月收支配置" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Month’s Income & Expense Settings"
+          }
+        }
+      }
     },
     "本机数据上传失败" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to upload local data"
+          }
+        }
+      }
     },
     "本机数据库尚未就绪，请稍后重试" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local database not ready—please try again later"
+          }
+        }
+      }
     },
     "来自一次夜间记录" : {
       "localizations" : {
@@ -3193,17 +4324,8 @@
             "state" : "translated",
             "value" : "来自一次夜间记录"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "來自一次夜間記錄"
-          }
         }
       }
-    },
-    "查看本月收入、支出和预算节奏；长按编辑可隐藏具体金额。" : {
-
     },
     "查看本月收入、支出和预算节奏。" : {
       "extractionState" : "stale",
@@ -3219,11 +4341,15 @@
             "state" : "translated",
             "value" : "查看本月收入、支出和预算节奏。"
           }
-        },
-        "zh-Hant" : {
+        }
+      }
+    },
+    "查看本月收入、支出和预算节奏；长按编辑可隐藏具体金额。" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "檢視本月收入、支出和預算節奏。"
+            "value" : "View this month’s income, expenses, and budget pacing; long-press to edit and hide specific amounts."
           }
         }
       }
@@ -3242,116 +4368,348 @@
             "state" : "translated",
             "value" : "桌面上不默认展示原文，回到 App 里再看。"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "桌面上不預設展示原文，回到 App 裡再看。"
-          }
         }
       }
     },
     "桌面与负一屏\n数据小组件" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Home Screen & Today View\nData Widgets"
+          }
+        }
+      }
     },
     "橄榄" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olive"
+          }
+        }
+      }
     },
     "次" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Times"
+          }
+        }
+      }
     },
     "次日日均餐饮对比" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next-day average dining comparison"
+          }
+        }
+      }
     },
     "正向信号" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Positive Signal"
+          }
+        }
+      }
     },
     "正在上传本机数据" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading local data"
+          }
+        }
+      }
     },
     "正在上传本机数据…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uploading local data…"
+          }
+        }
+      }
     },
     "正在准备 iCloud 同步" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preparing iCloud sync"
+          }
+        }
+      }
     },
     "正在接收 iCloud 数据" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receiving iCloud data"
+          }
+        }
+      }
     },
     "正在接收 iCloud 数据…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receiving iCloud data…"
+          }
+        }
+      }
     },
     "步" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps"
+          }
+        }
+      }
     },
     "步数" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Step Count"
+          }
+        }
+      }
     },
     "步数 · 睡眠" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps · Sleep"
+          }
+        }
+      }
     },
     "步行/跑步距离" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Walking/Running Distance"
+          }
+        }
+      }
     },
     "每周" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly"
+          }
+        }
+      }
     },
     "每周%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weekly %@"
+          }
+        }
+      }
     },
     "每天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daily"
+          }
+        }
+      }
     },
     "每年" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yearly"
+          }
+        }
+      }
     },
     "每日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every Day"
+          }
+        }
+      }
     },
     "每月" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Monthly"
+          }
+        }
+      }
     },
     "每隔 %lld 个月" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld Months"
+          }
+        }
+      }
     },
     "每隔 %lld 天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld Days"
+          }
+        }
+      }
     },
     "每隔 %lld 年" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld Years"
+          }
+        }
+      }
     },
     "水位缓缓涨起，休息时退潮" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Water level rises gently; recedes during rest"
+          }
+        }
+      }
     },
     "永不" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never"
+          }
+        }
+      }
     },
     "活动能量" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active Energy"
+          }
+        }
+      }
     },
     "测量类" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Measurement"
+          }
+        }
+      }
     },
     "消费 × 习惯" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expense × Habit"
+          }
+        }
+      }
     },
     "湖青" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lake Blue"
+          }
+        }
+      }
     },
     "潮汐" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tide"
+          }
+        }
+      }
     },
     "潮涨满了" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tide Is Full"
+          }
+        }
+      }
     },
     "潮退了" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tide Has Receded"
+          }
+        }
+      }
     },
     "状态佳" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Good Condition"
+          }
+        }
+      }
     },
     "状态已更新：" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status Updated:"
+          }
+        }
+      }
     },
     "现有" : {
       "localizations" : {
@@ -3366,35 +4724,78 @@
             "state" : "translated",
             "value" : "现有"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "現有"
-          }
         }
       }
     },
     "现金" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cash"
+          }
+        }
+      }
     },
     "生产库（正式版）" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Production Database (Release Version)"
+          }
+        }
+      }
     },
     "生日" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birthday"
+          }
+        }
+      }
     },
     "生活" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Life"
+          }
+        }
+      }
     },
     "生活热力图" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Life Heatmap"
+          }
+        }
+      }
     },
     "留出时间" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reserve Time"
+          }
+        }
+      }
     },
     "留白的一天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Blank Day"
+          }
+        }
+      }
     },
     "留白的桌面，留白的一天" : {
       "extractionState" : "stale",
@@ -3406,12 +4807,6 @@
           }
         },
         "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留白的桌面，留白的一天"
-          }
-        },
-        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "留白的桌面，留白的一天"
@@ -3432,11 +4827,37 @@
             "state" : "translated",
             "value" : "目标"
           }
-        },
-        "zh-Hant" : {
+        }
+      }
+    },
+    "目标 %@ %@" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目標"
+            "value" : "Goal %@ %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "目标 %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "目标 %@%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goal %@%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "目标 %1$@%2$@"
           }
         }
       }
@@ -3455,32 +4876,6 @@
             "state" : "translated",
             "value" : "目标 · %@"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目標 · %@"
-          }
-        }
-      }
-    },
-    "目标 %@ %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "目标 %1$@ %2$@"
-          }
-        }
-      }
-    },
-    "目标 %@%@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "目标 %1$@%2$@"
-          }
         }
       }
     },
@@ -3497,23 +4892,38 @@
             "state" : "translated",
             "value" : "目标进度"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目標進度"
-          }
         }
       }
     },
     "目标进度配置" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goal Progress Settings"
+          }
+        }
+      }
     },
     "直接打开 Holo 新想法编辑器。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Holo’s New Thought Editor directly."
+          }
+        }
+      }
     },
     "直接打开 Holo 记账面板。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Holo’s Ledger panel directly."
+          }
+        }
+      }
     },
     "睡前阅读 20 分钟" : {
       "localizations" : {
@@ -3528,23 +4938,38 @@
             "state" : "translated",
             "value" : "睡前阅读 20 分钟"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "睡前閱讀 20 分鐘"
-          }
         }
       }
     },
     "砖粉" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brick Pink"
+          }
+        }
+      }
     },
     "确认重要与紧急后归入四象限" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Categorize into the Four Quadrants after confirming importance and urgency."
+          }
+        }
+      }
     },
     "稍后再看" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Later"
+          }
+        }
+      }
     },
     "第 3 个周年" : {
       "localizations" : {
@@ -3558,12 +4983,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 3 个周年"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第 3 個週年"
           }
         }
       }
@@ -3581,44 +5000,128 @@
             "state" : "translated",
             "value" : "第 5 个周年"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "第 5 個週年"
-          }
         }
       }
     },
     "第%d" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No. %d"
+          }
+        }
+      }
     },
     "第N个周X" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Nth Weekday"
+          }
+        }
+      }
     },
     "第一" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First"
+          }
+        }
+      }
     },
     "第一次把每天的开销、习惯和念头串在一起回看，突然觉得平淡的日子也有了形状。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first time connecting daily expenses, habits, and thoughts in Daily Replay—suddenly, ordinary days take on shape."
+          }
+        }
+      }
     },
     "第三" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Third"
+          }
+        }
+      }
     },
     "第二" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Second"
+          }
+        }
+      }
     },
     "第五" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fifth"
+          }
+        }
+      }
     },
     "第四" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fourth"
+          }
+        }
+      }
     },
     "等待中" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending"
+          }
+        }
+      }
     },
     "精简" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simplify"
+          }
+        }
+      }
+    },
+    "累积型" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accumulative"
+          }
+        }
+      }
+    },
+    "累计当日总数（如抽烟次数）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cumulate Today’s Total (e.g., number of cigarettes smoked)"
+          }
+        }
+      }
     },
     "纪念日" : {
       "localizations" : {
@@ -3632,12 +5135,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "纪念日"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "紀念日"
           }
         }
       }
@@ -3655,26 +5152,28 @@
             "state" : "translated",
             "value" : "纪念日倒数"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "紀念日倒數"
-          }
         }
       }
     },
     "纪念日配置" : {
-
-    },
-    "累积型" : {
-
-    },
-    "累计当日总数（如抽烟次数）" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anniversary Settings"
+          }
+        }
+      }
     },
     "线香" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incense Stick"
+          }
+        }
+      }
     },
     "结婚纪念日" : {
       "extractionState" : "stale",
@@ -3689,12 +5188,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "结婚纪念日"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "結婚紀念日"
           }
         }
       }
@@ -3712,12 +5205,6 @@
             "state" : "translated",
             "value" : "给妈妈打电话"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "給媽媽打電話"
-          }
         }
       }
     },
@@ -3728,29 +5215,58 @@
             "state" : "translated",
             "value" : "Resume"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "繼續"
-          }
         }
       }
     },
     "职业" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Occupation"
+          }
+        }
+      }
     },
     "自定义" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        }
+      }
     },
     "自定义今日全览的隐私脱敏选项。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize privacy anonymization options for Today Dashboard."
+          }
+        }
+      }
     },
     "自定义本月收支小组件的隐私脱敏选项。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize privacy anonymization options for this month’s Income & Expense widget."
+          }
+        }
+      }
     },
     "自定义每日洞察的隐私保护选项。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Customize privacy protection options for Daily Insight."
+          }
+        }
+      }
     },
     "自我观察" : {
       "localizations" : {
@@ -3764,12 +5280,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自我观察"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自我觀察"
           }
         }
       }
@@ -3788,17 +5298,18 @@
             "state" : "translated",
             "value" : "节奏正常 · 已用 %lld%%"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "節奏正常 · 已用 %lld%%"
-          }
         }
       }
     },
     "节奏正常 · 预算已用 %lld%%" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pace Normal · %lld%% of Budget Used"
+          }
+        }
+      }
     },
     "花得略快 · 已用 %lld%%" : {
       "extractionState" : "stale",
@@ -3814,23 +5325,38 @@
             "state" : "translated",
             "value" : "花得略快 · 已用 %lld%%"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "花得略快 · 已用 %lld%%"
-          }
         }
       }
     },
     "花得略快 · 预算已用 %lld%%" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spending Slightly Fast · %lld%% of Budget Used"
+          }
+        }
+      }
     },
     "苔绿" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moss Green"
+          }
+        }
+      }
     },
     "苹果健康" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Health"
+          }
+        }
+      }
     },
     "行动中" : {
       "localizations" : {
@@ -3845,23 +5371,38 @@
             "state" : "translated",
             "value" : "行动中"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "行動中"
-          }
         }
       }
     },
     "规划中" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planning"
+          }
+        }
+      }
     },
     "计数类" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counting"
+          }
+        }
+      }
     },
     "让当前水平到达一个值，如减到 70kg" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reach a Target Value (e.g., reduce to 70 kg)"
+          }
+        }
+      }
     },
     "记一笔" : {
       "localizations" : {
@@ -3876,35 +5417,78 @@
             "state" : "translated",
             "value" : "记一笔"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記一筆"
-          }
         }
       }
     },
     "记下值得等待的日期，让时间更有刻度。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note dates worth waiting for—giving time meaningful markers."
+          }
+        }
+      }
     },
     "记下第一笔花销后，这里会呈现你的近 7 日节奏与主要去向。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After recording your first expense, your last 7-day spending rhythm and main categories will appear here."
+          }
+        }
+      }
     },
     "记录具体数值，支持趋势分析" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log specific values; supports trend analysis"
+          }
+        }
+      }
     },
     "记录每日完成状态，追踪连续天数" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Track daily completion status and streak length"
+          }
+        }
+      }
     },
     "记忆长廊 · 每日自动更新" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory Gallery · Auto-updated Daily"
+          }
+        }
+      }
     },
     "记忆长廊配置" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory Gallery Settings"
+          }
+        }
+      }
     },
     "设单独提醒时间" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set Separate Reminder Time"
+          }
+        }
+      }
     },
     "设置预算后看节奏" : {
       "extractionState" : "stale",
@@ -3920,17 +5504,18 @@
             "state" : "translated",
             "value" : "设置预算后看节奏"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "設定預算後看節奏"
-          }
         }
       }
     },
     "该账本净结余增加" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This ledger’s net balance increased"
+          }
+        }
+      }
     },
     "语音输入" : {
       "localizations" : {
@@ -3945,17 +5530,18 @@
             "state" : "translated",
             "value" : "语音输入"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "語音輸入"
-          }
         }
       }
     },
     "语音问 Holo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask Holo by Voice"
+          }
+        }
+      }
     },
     "说话，是和 Holo 相处最省力的方式" : {
       "localizations" : {
@@ -3970,26 +5556,48 @@
             "state" : "translated",
             "value" : "说话，是和 Holo 相处最省力的方式"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "說話，是和 Holo 相處最省力的方式"
-          }
         }
       }
     },
     "负一屏与桌面大卡：一屏看清今日收支、习惯与待办，支持直接勾选打卡与快捷录入。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Negative-Screen & Home Screen Large Widget: See today’s income & expenses, habits, and to-dos at a glance—with one-tap check-in and quick entry support."
+          }
+        }
+      }
     },
     "财务" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finance"
+          }
+        }
+      }
     },
     "账号受限" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account Restricted"
+          }
+        }
+      }
     },
     "账本" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ledger"
+          }
+        }
+      }
     },
     "购物" : {
       "extractionState" : "stale",
@@ -4005,20 +5613,28 @@
             "state" : "translated",
             "value" : "购物"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "購物"
-          }
         }
       }
     },
     "贴纸" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sticker"
+          }
+        }
+      }
     },
     "赭橙" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rust Orange"
+          }
+        }
+      }
     },
     "跑步 5 公里" : {
       "localizations" : {
@@ -4033,17 +5649,18 @@
             "state" : "translated",
             "value" : "跑步 5 公里"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跑步 5 公里"
-          }
         }
       }
     },
     "跟随每日汇总" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow Daily Summary"
+          }
+        }
+      }
     },
     "跳过休息" : {
       "localizations" : {
@@ -4052,44 +5669,108 @@
             "state" : "translated",
             "value" : "Skip break"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳過休息"
-          }
         }
       }
     },
     "达标型" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Target-Based"
+          }
+        }
+      }
     },
     "过去两周，你在 23:30 前入睡的日子里，次日餐饮与外卖支出比平时低了 18%，专注度更稳。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over the past two weeks, on days you slept before 11:30 PM, your next-day food and delivery spending was 18% lower than usual, and your focus remained more stable."
+          }
+        }
+      }
     },
     "过往想法" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past Thoughts"
+          }
+        }
+      }
     },
     "过程型" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Process-Based"
+          }
+        }
+      }
     },
     "运动时长" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exercise Duration"
+          }
+        }
+      }
     },
     "近 7 日支出节奏" : {
-
-    },
-    "近7天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spending Rhythm (Last 7 Days)"
+          }
+        }
+      }
     },
     "近30天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 30 Days"
+          }
+        }
+      }
+    },
+    "近7天" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 7 Days"
+          }
+        }
+      }
     },
     "近90天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 90 Days"
+          }
+        }
+      }
     },
     "近三周高优先级待办有 74% 在中午前完成，且当天往往伴随 1 条以上想法记录。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the past three weeks, 74% of your high-priority to-dos were completed before noon—and those days often included one or more thought entries."
+          }
+        }
+      }
     },
     "还差" : {
       "localizations" : {
@@ -4104,17 +5785,18 @@
             "state" : "translated",
             "value" : "还差"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還差"
-          }
         }
       }
     },
     "还差 %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still need %@"
+          }
+        }
+      }
     },
     "还差 %lld 个" : {
       "extractionState" : "stale",
@@ -4130,17 +5812,18 @@
             "state" : "translated",
             "value" : "还差 %lld 个"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還差 %lld 個"
-          }
         }
       }
     },
     "还差 %lld 项" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still need %lld items"
+          }
+        }
+      }
     },
     "还有" : {
       "extractionState" : "stale",
@@ -4156,17 +5839,18 @@
             "state" : "translated",
             "value" : "还有"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還有"
-          }
         }
       }
     },
     "还有 %lld 天" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still %lld days left"
+          }
+        }
+      }
     },
     "还有 %lld 天 · %@" : {
       "localizations" : {
@@ -4180,12 +5864,6 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "还有 %1$lld 天 · %2$@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還有 %lld 天 · %@"
           }
         }
       }
@@ -4203,12 +5881,6 @@
             "state" : "translated",
             "value" : "还没有纪念日"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒有紀念日"
-          }
         }
       }
     },
@@ -4224,12 +5896,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "还没有进行中的习惯"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒有進行中的習慣"
           }
         }
       }
@@ -4247,35 +5913,78 @@
             "state" : "translated",
             "value" : "还没有进行中的目标"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒有進行中的目標"
-          }
         }
       }
     },
     "这圈没合上" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This ring is incomplete"
+          }
+        }
+      }
     },
     "这项习惯已有数值记录。请沿用原单位，或用新单位另建习惯。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This habit already has numeric records. Please continue using the original unit, or create a new habit with a different unit."
+          }
+        }
+      }
     },
     "进行中" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Progress"
+          }
+        }
+      }
     },
     "进行中的目标" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active Goals"
+          }
+        }
+      }
     },
     "选择固定展示某一个目标，留空则自动展示主目标。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a specific goal to display permanently; leave blank to auto-display your primary goal."
+          }
+        }
+      }
     },
     "选择固定展示某一个纪念日，留空则自动展示最近的一个。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a specific anniversary to display permanently; leave blank to auto-display the nearest upcoming one."
+          }
+        }
+      }
     },
     "选择展示生活热力图或历史上的今天。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose to show either your Life Heatmap or Today in History."
+          }
+        }
+      }
     },
     "逾期" : {
       "localizations" : {
@@ -4290,73 +5999,118 @@
             "state" : "translated",
             "value" : "逾期"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "逾期"
-          }
         }
       }
     },
     "里程碑" : {
-
-    },
-    "重复次数" : {
-
-    },
-    "重建本机数据库失败：" : {
-
-    },
-    "重要" : {
-
-    },
-    "重要不紧急程度：不重要、不紧急" : {
-
-    },
-    "重要不紧急程度：不重要但紧急" : {
-
-    },
-    "重要不紧急程度：重要、不紧急" : {
-
-    },
-    "重要不紧急程度：重要且紧急" : {
-
-    },
-    "重要性与紧急性尚未判断" : {
-
-    },
-    "重要日子" : {
-
-    },
-    "重要日子倒数" : {
-
-    },
-    "重要的日子，提前看见它走来；到了当天，替你先说一声恭喜。" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "See important days approaching in advance; on the day itself, let it congratulate you first."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重要的日子，提前看见它走来；到了当天，替你先说一声恭喜。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重要的日子，提前看見它走來；到了當天，替你先說一聲恭喜。"
+            "value" : "Milestone"
           }
         }
       }
     },
-    "重要的日子，提前看见它走来；长按编辑可固定显示某一个纪念日。" : {
-
+    "重复次数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repetition Count"
+          }
+        }
+      }
+    },
+    "重建本机数据库失败：" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed to rebuild local database:"
+          }
+        }
+      }
+    },
+    "重要" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Important"
+          }
+        }
+      }
+    },
+    "重要不紧急程度：不重要、不紧急" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importance & Urgency: Not Important, Not Urgent"
+          }
+        }
+      }
+    },
+    "重要不紧急程度：不重要但紧急" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importance & Urgency: Not Important but Urgent"
+          }
+        }
+      }
+    },
+    "重要不紧急程度：重要、不紧急" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importance & Urgency: Important, Not Urgent"
+          }
+        }
+      }
+    },
+    "重要不紧急程度：重要且紧急" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importance & Urgency: Important and Urgent"
+          }
+        }
+      }
+    },
+    "重要性与紧急性尚未判断" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importance and urgency not yet assessed"
+          }
+        }
+      }
+    },
+    "重要日子" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Important Dates"
+          }
+        }
+      }
+    },
+    "重要日子倒数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Countdown to Important Dates"
+          }
+        }
+      }
     },
     "重要的日子，提前看见它走来。" : {
       "extractionState" : "stale",
@@ -4372,20 +6126,55 @@
             "state" : "translated",
             "value" : "重要的日子，提前看见它走来。"
           }
-        },
-        "zh-Hant" : {
+        }
+      }
+    },
+    "重要的日子，提前看见它走来；到了当天，替你先说一声恭喜。" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重要的日子，提前看見它走來。"
+            "value" : "See important days approaching in advance; on the day itself, let it congratulate you first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重要的日子，提前看见它走来；到了当天，替你先说一声恭喜。"
+          }
+        }
+      }
+    },
+    "重要的日子，提前看见它走来；长按编辑可固定显示某一个纪念日。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Significant dates—see them coming early. Long-press to edit and pin a specific anniversary."
           }
         }
       }
     },
     "长一圈" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One Full Loop"
+          }
+        }
+      }
     },
     "闪念速记" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Flash Note"
+          }
+        }
+      }
     },
     "问 Holo" : {
       "localizations" : {
@@ -4399,12 +6188,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "问 Holo"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "問 Holo"
           }
         }
       }
@@ -4422,47 +6205,118 @@
             "state" : "translated",
             "value" : "问 Holo、记一笔、写想法、加待办。"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "問 Holo、記一筆、寫想法、加待辦。"
-          }
         }
       }
     },
     "闰%@" : {
-
-    },
-    "隐私模式 · 预算已用 %lld%%" : {
-
-    },
-    "隐私脱敏模式" : {
-
-    },
-    "隐藏具体金额" : {
-
-    },
-    "隐藏回忆正文" : {
-
-    },
-    "隐藏支出金额" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leap %@"
+          }
+        }
+      }
     },
     "随机换一条过往想法显示在桌面上。" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Randomly rotate a past thought to display on your home screen."
+          }
+        }
+      }
+    },
+    "隐私模式 · 预算已用 %lld%%" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Mode · Budget Used %lld%%"
+          }
+        }
+      }
+    },
+    "隐私脱敏模式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Anonymization Mode"
+          }
+        }
+      }
+    },
+    "隐藏具体金额" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Exact Amounts"
+          }
+        }
+      }
+    },
+    "隐藏回忆正文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Memory Content"
+          }
+        }
+      }
+    },
+    "隐藏支出金额" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Spending Amounts"
+          }
+        }
+      }
     },
     "集中处理" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Batch Processing"
+          }
+        }
+      }
     },
     "青瓷" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Celadon"
+          }
+        }
+      }
     },
     "靛灰" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indigo Gray"
+          }
+        }
+      }
     },
     "项目" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project"
+          }
+        }
+      }
     },
     "预算 %@ · 还剩 %@" : {
       "extractionState" : "stale",
@@ -4477,12 +6331,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预算 %@ · 还剩 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預算 %@ · 還剩 %@"
           }
         }
       }
@@ -4500,12 +6348,6 @@
             "state" : "translated",
             "value" : "预算剩余"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預算剩餘"
-          }
         }
       }
     },
@@ -4522,17 +6364,18 @@
             "state" : "translated",
             "value" : "预算已用"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預算已用"
-          }
         }
       }
     },
     "预算已用 %lld%%" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Budget Used %lld%%"
+          }
+        }
+      }
     },
     "预约牙医复诊" : {
       "localizations" : {
@@ -4546,12 +6389,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预约牙医复诊"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "預約牙醫複診"
           }
         }
       }
@@ -4569,12 +6406,6 @@
             "state" : "translated",
             "value" : "领证纪念日"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "領證紀念日"
-          }
         }
       }
     },
@@ -4591,35 +6422,126 @@
             "state" : "translated",
             "value" : "餐饮"
           }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "餐飲"
-          }
         }
       }
     },
     "香熄了" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incense Has Burned Out"
+          }
+        }
+      }
     },
     "高" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        }
+      }
     },
     "麦金" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacKin"
+          }
+        }
+      }
     },
-    "墨晕" : {
-
+    "），已保持原样，未做任何改动" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "), unchanged"
+          }
+        }
+      }
     },
-    "墨晕开了" : {
-
+    "），请勿退出本页并联系支持" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "), please do not exit this page—contact support"
+          }
+        }
+      }
     },
-    "墨未干" : {
-
+    "🎉" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🎉"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🎉"
+          }
+        }
+      }
     },
-    "墨蓝" : {
-
+    "🎉 就是今天" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🎉 It's Today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🎉 就是今天"
+          }
+        }
+      }
+    },
+    "🔥 %@" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🔥 %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🔥 %@"
+          }
+        }
+      }
+    },
+    "🔥 最长连续 %@" : {
+      "extractionState" : "stale",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🔥 Longest Streak %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "🔥 最长连续 %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

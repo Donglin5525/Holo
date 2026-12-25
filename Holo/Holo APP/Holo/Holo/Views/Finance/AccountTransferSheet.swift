@@ -479,10 +479,10 @@ struct AccountTransferSheet: View {
     private func adjustedBaseBalance(for account: Account) -> Decimal {
         var base = balancesByAccountId[account.id] ?? 0
         if let editing = request.editingRecord {
-            if editing.fromAccount?.id == account.id {
+            if editing.fromAccount.renderable?.id == account.id {
                 base += (editing.amount + editing.fee)
             }
-            if editing.toAccount?.id == account.id {
+            if editing.toAccount.renderable?.id == account.id {
                 base -= editing.amount
             }
         }
@@ -601,7 +601,7 @@ struct AccountTransferSheet: View {
                     displayedComponents: [.date]
                 )
                 .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
                 .padding(.bottom, 8)
             }
 
@@ -839,6 +839,13 @@ struct AccountTransferSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只需关闭，选中即收起）
+            .holoMacSheetHeader(
+                side == .from ? String(localized: "选择转出账户") : String(localized: "选择转入账户"),
+                onClose: { pickerSide = nil }
+            )
+            #endif
         }
     }
 
@@ -938,8 +945,8 @@ struct AccountTransferSheet: View {
         balancesByAccountId = map
 
         if let editing = request.editingRecord {
-            fromAccountId = editing.fromAccount?.id ?? fetched.first?.id
-            toAccountId = editing.toAccount?.id ?? fetched.dropFirst().first?.id
+            fromAccountId = editing.fromAccount.renderable?.id ?? fetched.first?.id
+            toAccountId = editing.toAccount.renderable?.id ?? fetched.dropFirst().first?.id
             amountText = formatPlainDecimal(editing.amount)
             feeText = editing.fee > 0 ? formatPlainDecimal(editing.fee) : ""
             date = editing.date
@@ -1105,6 +1112,10 @@ struct AccountTransferDetailSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "转账明细"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(String(localized: "关闭")) {
@@ -1112,6 +1123,7 @@ struct AccountTransferDetailSheet: View {
                     }
                 }
             }
+            #endif
             .onAppear {
                 reload()
             }

@@ -17,6 +17,7 @@ struct HealthDetailView: View {
     @ObservedObject private var repository = HealthRepository.shared
     @State private var weeklyData: [DailyHealthData] = []
     @State private var isLoading = true
+    @State private var didTrackDetail = false
     /// 日/周加载共享代数（R10，2026-10-04 体检）：快速切天时过期请求不发布、不提前关加载态
     @State private var detailLoadGeneration = 0
     @State private var currentValue: Double = 0
@@ -26,6 +27,8 @@ struct HealthDetailView: View {
     /// 按晚还原结果（方案第三步：详情与首页、「今日」同一晚同源）
     @State private var nightRecord: HealthNightSleepRecord?
     @State private var nightVitals: HealthNightVitals?
+    /// 主睡眠评分行是否展开（切日期后收起）
+    @State private var isSleepScoreExpanded = false
     @State private var hourlySteps: HourlyStepsData?
     @State private var workoutSessions: [WorkoutSessionData] = []
     @State private var selectedSession: WorkoutSessionData?
@@ -123,6 +126,7 @@ struct HealthDetailView: View {
             await loadWeeklyData(for: selectedDate)
         }
         .onChange(of: selectedDate) {
+            isSleepScoreExpanded = false
             Task {
                 await loadDateData(for: selectedDate)
                 await loadWeeklyData(for: selectedDate)
@@ -273,12 +277,19 @@ struct HealthDetailView: View {
                 Text("总睡眠")
                     .holoText(.body)
                     .foregroundStyle(Color.holoToolText)
-                Text(sleepDetail.map { SleepStagesCard.formatHours($0.totalHours) } ?? String(localized: "未记录"))
+                Text(nightRecord?.totalAsleepHours.map { SleepStagesCard.formatHours($0) } ?? String(localized: "未记录"))
                     .holoText(.amount)
                     .foregroundStyle(Color.holoToolText)
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
-                Text((sleepDetail?.napCount ?? 0) > 0 ? "按记录结束日归属 · 含小睡" : "按记录结束日归属")
+                if let breakdown = nightRecord.flatMap(Self.sleepBreakdownText(for:)) {
+                    Text(breakdown)
+                        .holoText(.supporting)
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(Self.sleepAttributionText(for: nightRecord))
                     .holoText(.metadata)
                     .foregroundStyle(Color.holoToolTextSecondary)
             }
@@ -301,9 +312,21 @@ struct HealthDetailView: View {
             .foregroundStyle(Color.holoToolTextSecondary)
             HoloProgress(value: metric.availability == .available ? metric.progress : nil, color: type.color, lineWidth: 8)
                 .accessibilityHidden(true)
+            // 主睡眠评分：与卡片其余内容出自同一条按晚记录，切日时随记录一起替换，不残留旧日的分
+            if HealthSleepScore.isEnabled, let nightRecord {
+                HealthSleepScoreRow(outcome: sleepScoreOutcome(for: nightRecord), isExpanded: $isSleepScoreExpanded)
+            }
         }
         .padding(HoloSpacing.md)
         .holoSurface()
+    }
+
+    private func sleepScoreOutcome(for record: HealthNightSleepRecord) -> HealthSleepScore.Outcome {
+        HealthSleepScore.evaluate(
+            record: record,
+            goalSeconds: type.dailyGoal * 3600,
+            now: Date()
+        )
     }
 
     /// 来源与状态卡：记录来自哪里、分期可信度、边界完整性、待确认候选
@@ -392,6 +415,43 @@ struct HealthDetailView: View {
         }
     }
 
+    /// 当日总睡眠拆解文案（无小睡/无额外睡眠时返回 nil，避免多余文字）
+    static func sleepBreakdownText(for record: HealthNightSleepRecord) -> String? {
+        let extras = record.confirmedExtraSessions
+        if let main = record.mainSession, main.stageStatus != .conflicting {
+            guard !extras.isEmpty else { return nil }
+            let napSeconds = record.napSessions.reduce(0.0) { $0 + $1.asleepSeconds }
+            let otherSeconds = extras.filter { $0.kind != .nap }.reduce(0.0) { $0 + $1.asleepSeconds }
+            let mainText = SleepStagesCard.formatHours(main.asleepHours)
+            if napSeconds > 0 && otherSeconds > 0 {
+                return String(localized: "夜间主睡眠 \(mainText) · 小睡 \(SleepStagesCard.formatHours(napSeconds / 3600)) · 其他 \(SleepStagesCard.formatHours(otherSeconds / 3600))")
+            } else if napSeconds > 0 {
+                return String(localized: "夜间主睡眠 \(mainText) · 小睡 \(SleepStagesCard.formatHours(napSeconds / 3600))")
+            } else {
+                return String(localized: "主睡眠 \(mainText) · 额外睡眠 \(SleepStagesCard.formatHours(otherSeconds / 3600))")
+            }
+        }
+        guard !extras.isEmpty else { return nil }
+        if record.mainAmbiguous {
+            return String(localized: "共 \(extras.count) 段睡眠合计 · 暂未区分主睡眠")
+        }
+        if extras.allSatisfy({ $0.kind == .nap }) {
+            return String(localized: "仅记录小睡 · 暂无夜间主睡眠")
+        }
+        return String(localized: "仅记录短时睡眠 · 暂无夜间主睡眠")
+    }
+
+    /// 顶部总睡眠归属说明文案
+    static func sleepAttributionText(for record: HealthNightSleepRecord?) -> String {
+        guard let record, record.hasExtraAsleep else {
+            return String(localized: "按记录结束日归属")
+        }
+        if !record.napSessions.isEmpty {
+            return String(localized: "按记录结束日归属 · 含小睡")
+        }
+        return String(localized: "按记录结束日归属 · 含全部睡眠段")
+    }
+
     /// 按晚结果 → 既有明细卡数据（时间轴/阶段卡继续用 HealthSleepDetail 渲染，口径来自主睡眠）
     private static func sleepDetail(fromRecord record: HealthNightSleepRecord) -> HealthSleepDetail? {
         guard let main = record.mainSession else { return nil }
@@ -424,9 +484,9 @@ struct HealthDetailView: View {
 
     private var statsSection: some View {
         HStack(spacing: HoloSpacing.sm) {
-            statCard(title: type == .sleep ? String(localized: "有记录晚均") : String(localized: "7 天平均"), value: weeklyData.isEmpty ? "—" : type.formatValue(weeklyAverage), unit: type.unit)
+            statCard(title: type == .sleep ? String(localized: "有记录日均") : String(localized: "7 天平均"), value: weeklyData.isEmpty ? "—" : type.formatValue(weeklyAverage), unit: type.unit)
             statCard(title: type == .sleep ? String(localized: "最长睡眠") : String(localized: "最高值"), value: weeklyData.isEmpty ? "—" : type.formatValue(weeklyMax), unit: type.unit)
-            statCard(title: type == .sleep ? String(localized: "时长达标") : String(localized: "达标天数"), value: weeklyData.isEmpty ? "—" : "\(goalDays)", unit: type == .sleep ? String(localized: "晚") : String(localized: "天"))
+            statCard(title: type == .sleep ? String(localized: "时长达标") : String(localized: "达标天数"), value: weeklyData.isEmpty ? "—" : "\(goalDays)", unit: String(localized: "天"))
         }
     }
 
@@ -557,8 +617,11 @@ struct HealthDetailView: View {
             let timeline: HealthSleepTimeline? = record?.mainSession.map {
                 HealthSleepTimeline(wakeDay: date, segments: $0.timeline, hasStageData: $0.stageHours != nil)
             }
-            currentValue = detail?.totalHours ?? 0
-            currentAvailability = detail == nil ? .noData : .available
+            // 顶部总睡眠与目标进度走当日总睡眠（主睡眠 + 可采信小睡/额外睡眠），
+            // 时间轴与阶段卡仍严格只使用夜间主睡眠
+            let totalHours = record?.totalAsleepHours
+            currentValue = totalHours ?? 0
+            currentAvailability = totalHours == nil ? .noData : .available
             sleepDetail = detail
             sleepTimeline = timeline
         case .standHours:
@@ -582,7 +645,7 @@ struct HealthDetailView: View {
     }
 
     private var detailSubtitleText: String {
-        if type == .sleep { return String(localized: "整晚记录与近 7 天趋势") }
+        if type == .sleep { return String(localized: "睡眠记录与近 7 天趋势") }
         let calendar = Calendar.current
         if calendar.isDateInToday(selectedDate) {
             return String(localized: "近 7 天趋势与关联线索")
@@ -662,7 +725,7 @@ struct HealthDetailView: View {
         case .steps:
             return String(localized: "活动建议")
         case .sleep:
-            return String(localized: "近 7 晚记录")
+            return String(localized: "近 7 天记录")
         case .standHours, .activeMinutes:
             return String(localized: "久坐提醒")
         case .workout:
@@ -675,8 +738,8 @@ struct HealthDetailView: View {
         case .steps:
             return String(localized: "本周低步数日通常也是久坐日，可以把站立提醒和散步目标合并触发。")
         case .sleep:
-            if weeklyData.isEmpty { return String(localized: "近 7 晚尚无睡眠记录，暂无可比较的趋势。") }
-            return String(localized: "7 晚中有 \(weeklyData.count) 晚记录，其中 \(goalDays) 晚达到时长目标。其余 \(max(7 - weeklyData.count, 0)) 晚未记录，不参与平均值计算。")
+            if weeklyData.isEmpty { return String(localized: "近 7 天尚无睡眠记录，暂无可比较的趋势。") }
+            return String(localized: "7 天中有 \(weeklyData.count) 天有睡眠记录，其中 \(goalDays) 天达到时长目标。其余 \(max(7 - weeklyData.count, 0)) 天未记录，不参与平均值计算。")
         case .standHours:
             return String(localized: "站立不足时，压力类想法更容易集中出现，下午适合设置轻提醒。")
         case .activeMinutes:
@@ -713,25 +776,16 @@ struct HealthDetailView: View {
         detailLoadGeneration += 1
         let generation = detailLoadGeneration
         isLoading = true
-        let data: [DailyHealthData]
-        if type == .sleep {
-            // 周趋势与单晚同一按晚口径（方案第三步：点同一晚数字一致）
-            let end = Calendar.current.startOfDay(for: date)
-            let start = Calendar.current.date(byAdding: .day, value: -6, to: end) ?? end
-            if case .value(let records) = await repository.fetchNightSleepRangeStrict(from: start, to: end) {
-                data = records.compactMap { record in
-                    record.mainSession.map { DailyHealthData(date: record.endDate, value: $0.asleepHours) }
-                }
-            } else {
-                data = []
-            }
-        } else {
-            data = await repository.fetchChartWeeklyData(for: type, endingOn: date)
-        }
+        let data = await repository.fetchChartWeeklyData(for: type, endingOn: date)
         // R10：过期请求不发布，也不替新请求提前关掉加载态
         guard generation == detailLoadGeneration else { return }
         weeklyData = data
         isLoading = false
+        // 仅记详情成功展示一次，不带健康类型、日期或数值。
+        if !Task.isCancelled, !didTrackDetail, currentAvailability == .available {
+            didTrackDetail = true
+            HoloProductAnalytics.shared.track(.healthDetailViewed)
+        }
     }
 
     /// 左右滑动切天：与看板页、日期胶囊共用同一条边界规则（不越过今天）

@@ -196,4 +196,19 @@ final class TaskCalendarProjectionTests: XCTestCase {
         XCTAssertEqual(counts[makeDate(2026, 10, 18)], 2)
         XCTAssertEqual(counts.values.reduce(0, +), 12) // 15日1 + 16日5 + 17日1 + 18日2 + 20日1 + 25日1 + 31日1
     }
+
+    func testDayProjectionsBatchMatchesSingleDayAndDeduplicates() {
+        let days = [makeDate(2026, 10, 15), makeDate(2026, 10, 16), makeDate(2026, 10, 18)]
+        let fixtures = activeFixtures()
+        let batch = TaskCalendarProjection.dayProjections(days: days, members: fixtures, now: asOf, calendar: calendar)
+        for day in days {
+            let single = TaskCalendarProjection.dayProjection(day: day, members: fixtures, now: asOf, calendar: calendar)
+            let got = batch[calendar.startOfDay(for: day)]
+            XCTAssertNotNil(got)
+            XCTAssertEqual(got?.members.map(\.id), single.members.map(\.id))
+            XCTAssertEqual(got?.plannedMembers.map(\.id), single.plannedMembers.map(\.id))
+            XCTAssertEqual(got?.dueOnlyMembers.map(\.id), single.dueOnlyMembers.map(\.id))
+            XCTAssertEqual(got?.occupiedMinutes, single.occupiedMinutes)
+        }
+    }
 }

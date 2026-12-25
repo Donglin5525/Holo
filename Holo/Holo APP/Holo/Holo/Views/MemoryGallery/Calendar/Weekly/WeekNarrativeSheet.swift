@@ -47,11 +47,16 @@ struct WeekNarrativeSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "本周高光"))
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
             }
+            #endif
         }
     }
 

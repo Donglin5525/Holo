@@ -136,11 +136,15 @@ final class HoloHangDiagnosticCollector: NSObject, MXMetricManagerSubscriber {
             extra: extra
         )
         summary["appBuild"] = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        // 诊断可能延迟交回，不能将接收它的进程误当作崩溃进程。
+        summary["reportingLaunchId"] = HoloProductAnalytics.launchID
+        let occurred = HoloDiagnosticSummary.occurredDate(json: json, fallback: windowBegin)
+        summary["timeBasis"] = occurred == windowBegin ? "window" : "payload"
         let fingerprint = SHA256.hash(data: json).map { String(format: "%02x", $0) }.joined().prefix(24)
         let report = HoloDiagnosticReport(
             id: "\(kind.rawValue)-\(fingerprint)",
             kind: kind,
-            timestampMs: Int64(HoloDiagnosticSummary.occurredDate(json: json, fallback: windowBegin).timeIntervalSince1970 * 1000),
+            timestampMs: Int64(occurred.timeIntervalSince1970 * 1000),
             appVersion: HoloProductAnalytics.appVersion,
             buildChannel: HoloProductAnalytics.buildChannel,
             deviceModel: HoloProductAnalytics.diagnosticDeviceModel,

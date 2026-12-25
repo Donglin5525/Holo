@@ -170,7 +170,7 @@ struct PeriodReplayPickerSheet: View {
                 displayedComponents: .date
             )
             .labelsHidden()
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
         }
         .onChange(of: selection.wrappedValue) { _, _ in
             // 保证开始 <= 结束

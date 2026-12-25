@@ -107,7 +107,7 @@ enum HealthThresholds {
     /// 运动目标（分钟）＝「运动充足日」判定口径，复用同一常量
     static let workoutGoalMinutes: Double = 30
 
-    // 睡眠分档（看板质量胶囊、详情页标题共用）
+    // 睡眠时长分档（详情页周均时长陈述；看板仅在主睡眠评分关闭时沿用时长胶囊）
     static let sleepQualityGoodHours: Double = 7
     static let sleepQualityFairHours: Double = 6
     /// AI 工具低睡眠日

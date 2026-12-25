@@ -26,6 +26,14 @@ struct FinanceLedgerView: View {
     
     /// 正在编辑的交易
     @State private var editingTransaction: Transaction? = nil
+    /// 查看中的转账详情目标
+    @State private var viewingTransferTarget: AccountTransferDetailTarget? = nil
+    /// 原地语音改写锁定的交易 ID
+    @State private var voiceActionTransactionID: UUID? = nil
+
+    private struct IdentifiableTransactionID: Identifiable {
+        let id: UUID
+    }
     
     /// 待删除的交易（滑动删除确认用）
     @State private var transactionToDelete: Transaction? = nil
@@ -66,6 +74,8 @@ struct FinanceLedgerView: View {
     @State private var showReceiptBookingEntry: Bool = false
     /// 待复核数量：顶栏按钮角标，不进设置页也能看见「有账等你确认」
     @State private var receiptDraftCount: Int = 0
+    /// 一期 M3：当日各交易预取的购物小账件数（普通单笔不在字典内，零显示）
+    @State private var dayLineItemCounts: [UUID: Int] = [:]
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -206,7 +216,14 @@ struct FinanceLedgerView: View {
             )
         }
         .background(Color.holoToolBackground)
-        .environment(\.holoMotionSurfaceIsActive, parentMotionSurfaceActive && !showAddTransaction && editingTransaction == nil && quickAddDate == nil && refundTarget == nil && refundEditing == nil && !showSearch)
+        .sheet(item: Binding(
+            get: { voiceActionTransactionID.map(IdentifiableTransactionID.init) },
+            set: { voiceActionTransactionID = $0?.id }
+        )) { wrapper in
+            TransactionVoiceActionSheet(transactionID: wrapper.id)
+        }
+        .taskVoiceUndoBanner()
+        .environment(\.holoMotionSurfaceIsActive, parentMotionSurfaceActive && !showAddTransaction && editingTransaction == nil && quickAddDate == nil && refundTarget == nil && refundEditing == nil && !showSearch && voiceActionTransactionID == nil)
         .overlay(alignment: .top) {
             if let operationMessage {
                 FinanceOperationToast(text: operationMessage.text, isError: operationMessage.isError)
@@ -494,18 +511,16 @@ struct FinanceLedgerView: View {
     /// 原顶栏的日历入口移到读数行「11 月 ▾」，「今」移到读数行右侧文字链接
     private var headerView: some View {
         #if os(macOS)
-        // macOS：「账本」这个页签名在窗口工具栏的分段控件里；页内不再占一行标题，
-        // 桌面端无截图记账能力，工具栏仅保留搜索。
+        // macOS：搜索钮注入父级 HoloMacWorkspaceHeader 右侧
         Color.clear
             .frame(width: 0, height: 0)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        showSearch = true
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                    }
-                    .accessibilityLabel(String(localized: "搜索"))
+            .holoMacHeaderTrailing(token: "finance.ledger") {
+                HoloMacHeaderIconButton(
+                    systemName: "magnifyingglass",
+                    title: String(localized: "搜索账单 (⌘F)"),
+                    accessibilityId: "finance.ledger.search"
+                ) {
+                    showSearch = true
                 }
             }
         #else
@@ -611,14 +626,16 @@ struct FinanceLedgerView: View {
         return calendarState.liveDayTransactions.first { $0.id == id }
     }
 
-    /// 搜索页回调：轻点结果行保持原行为（打开编辑）；「跳当日」与长按「记退款」由此页承接。
+    /// 搜索页回调：轻点结果行直接跳当日并高亮；长按「编辑」与「记退款」由此页承接。
     /// 搜索页关掉后按 ID 重取对象（跨页只传纯值，不传托管对象）
     private func handleSearchAction(_ action: FinanceSearchResultAction) {
         let repository = FinanceRepository.shared
         switch action {
         case .edit(let transactionID):
             guard let transaction = repository.findTransaction(by: transactionID) else { return }
-            if transaction.isRefund {
+            if let gid = transaction.transferGroupId {
+                viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+            } else if transaction.isRefund {
                 refundEditing = transaction
             } else {
                 editingTransaction = transaction
@@ -798,6 +815,16 @@ struct FinanceLedgerView: View {
                 .padding(.top, HoloSpacing.sm)
                 .padding(.bottom, HoloSpacing.xs)
             
+            .task(id: calendarState.liveDayTransactions.map(\.id)) {
+                let ids = calendarState.liveDayTransactions.filter { $0.transactionType == .expense && !$0.isTransfer && !$0.isRefund }.map(\.id)
+                let summaries = TransactionLineItemRepository.shared.fetchSummaries(for: ids)
+                dayLineItemCounts = summaries.mapValues(\.itemCount)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
+                let ids = calendarState.liveDayTransactions.filter { $0.transactionType == .expense && !$0.isTransfer && !$0.isRefund }.map(\.id)
+                let summaries = TransactionLineItemRepository.shared.fetchSummaries(for: ids)
+                dayLineItemCounts = summaries.mapValues(\.itemCount)
+            }
             // LazyVStack：账单一天可能几十上百行，懒加载只布局可见行
             // ScrollViewReader + 行 .id(tx.id)：搜索「跳当日」/长按退款「查看原消费」要滚动定位到行
             ScrollViewReader { listProxy in
@@ -809,6 +836,7 @@ struct FinanceLedgerView: View {
                             transaction: tx,
                             isSelected: selectedTransactionId == tx.id,
                             ledgerStyle: true,
+                            preloadedLineItemCount: dayLineItemCounts[tx.id],
                             isLocateHighlighted: locatedTransactionID == tx.id
                         ) {
                             // 容器 allowsHitTesting 在快速轻扫时会滞后一帧，执行时再查实时手势状态兜底
@@ -861,6 +889,10 @@ struct FinanceLedgerView: View {
                                 } else {
                                     showDeleteTransactionConfirm = true
                                 }
+                            },
+                            onVoiceAction: {
+                                HapticManager.light()
+                                voiceActionTransactionID = tx.id
                             }
                         )
                     // 行离场（删除/删分期）向右滑出淡出，与想法列表同一离场语言

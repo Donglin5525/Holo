@@ -129,12 +129,17 @@ struct ActualDurationSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「关闭」只是关掉，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(String(localized: "实际用时"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
                         .foregroundColor(.holoTextSecondary)
                 }
             }
+            #endif
         }
         .presentationDetents([.height(420), .large])
     }

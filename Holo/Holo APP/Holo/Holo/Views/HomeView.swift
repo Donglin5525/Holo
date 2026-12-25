@@ -125,6 +125,8 @@ struct HomeView: View {
 
     /// 从小组件跳转到想法详情
     @State private var pendingThoughtDetailId: UUID?
+    /// 今日看板睡眠行直达：健康模块打开后切到该结束日的睡眠详情（HealthView 消费后清空）
+    @State private var pendingHealthSleepEndDay: Date?
 
     /// 首页与 Deep Link 触发的快捷创建状态
     @State private var showAddTransactionSheet: Bool = false
@@ -439,6 +441,11 @@ struct HomeView: View {
                         showDailyKanban = false
                         navigateToScreen(.finance)
                     },
+                    onOpenSleepNight: { endDay in
+                        pendingHealthSleepEndDay = endDay
+                        showDailyKanban = false
+                        navigateToScreen(.health)
+                    },
                     onAddTask: {
                         showDailyKanban = false
                         showAddTaskSheet = true
@@ -479,6 +486,11 @@ struct HomeView: View {
                     onOpenFinance: {
                         showDailyKanban = false
                         navigateToScreen(.finance)
+                    },
+                    onOpenSleepNight: { endDay in
+                        pendingHealthSleepEndDay = endDay
+                        showDailyKanban = false
+                        navigateToScreen(.health)
                     },
                     onAddTask: {
                         showDailyKanban = false
@@ -575,7 +587,7 @@ struct HomeView: View {
         // sheet 根视图需外部包栈：MatterDetailView 本体已去内嵌 NavigationStack
         .sheet(item: $matterDetailTarget) { target in
             NavigationStack {
-                MatterDetailView(matterID: target.id) { discussID in
+                MatterDetailView(matterID: target.id, isSheetRoot: true) { discussID in
                     // 先保存 scoped 上下文再关 sheet（路由转换期间不清空 Matter context），随后进 resident Chat。
                     MatterChatContextStore.shared.enter(matterID: discussID, source: .homeFocusCard)
                     matterDetailTarget = nil
@@ -813,7 +825,8 @@ struct HomeView: View {
                 goalPlanningRequest: $pendingGoalPlanningRequest,
                 prefillText: chatPrefillText,
                 opensVoiceInputOnAppear: openChatVoiceInput,
-                inputFocusTrigger: $chatFocusTrigger
+                inputFocusTrigger: $chatFocusTrigger,
+                isScreenActive: activeScreen == .ai
             )
             .preferredColorScheme(DarkModeManager.shared.colorScheme)
 
@@ -839,7 +852,10 @@ struct HomeView: View {
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
 
         case .health:
-            HealthView()
+            HealthView(
+                initialSleepEndDay: pendingHealthSleepEndDay,
+                onInitialSleepConsumed: { pendingHealthSleepEndDay = nil }
+            )
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
 
         case .thoughts:
@@ -1648,11 +1664,20 @@ struct HomeView: View {
         case .goalDetail(let goalId):
             directGoalDetailTarget = DirectGoalDetailRoute(id: goalId)
             deepLinkState.pendingTarget = nil
-        case .habitDetail:
+        case .habitDetail, .habitRecord:
             if activeScreen != .habits {
                 navigateToScreen(.habits)
             }
         case .habits:
+            if activeScreen != .habits {
+                navigateToScreen(.habits)
+            }
+            deepLinkState.pendingTarget = nil
+        case .focusLaunch(let minutes):
+            if let minutes, minutes > 0, !FocusEngine.shared.isActive {
+                FocusEngine.shared.plannedMinutes = minutes
+                FocusEngine.shared.start(binding: .none)
+            }
             if activeScreen != .habits {
                 navigateToScreen(.habits)
             }
@@ -1855,7 +1880,8 @@ struct DirectGoalDetailSheet: View {
                             try? repository.deleteGoal(id: deletedId, deletingOwnedEntities: cascading)
                             GoalNotificationService.broadcastGoalDataChange()
                             onClose()
-                        }
+                        },
+                        isSheetRoot: true
                     )
                 } else {
                     VStack(spacing: HoloSpacing.md) {
@@ -1882,9 +1908,9 @@ struct DirectGoalDetailSheet: View {
                     .accessibilityLabel("关闭目标详情")
                 }
             }
-        }
-        .swipeBackToDismiss {
-            onClose()
+            .swipeBackToDismiss {
+                onClose()
+            }
         }
     }
 }

@@ -41,19 +41,6 @@ function costMicroForUsage(inputTokens, outputTokens, pricing) {
   return Math.round(input * pricing.inputPerMillionCNY + output * pricing.outputPerMillionCNY);
 }
 
-function combineSignals(signals) {
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (!signal) continue;
-    if (signal.aborted) {
-      controller.abort();
-      break;
-    }
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  return controller.signal;
-}
-
 function normalizeUpstreamUsage(usage) {
   const input = Number(usage?.prompt_tokens);
   const output = Number(usage?.completion_tokens);
@@ -90,7 +77,7 @@ export function createThoughtOrganizeService({
    * 执行一次模型 stage：注入服务端 prompt → 调 provider → 记录 metadata 日志与 usage。
    * 解析失败/空响应按 502 终止（不允许「再让模型修 JSON」的二次调用）。
    */
-  async function runStage(stage, userContent, { deviceId, stageSignal, logMeta }) {
+  async function runStage(stage, userContent, { deviceId, stageSignal, logMeta, remainingDeadlineMs }) {
     const { purpose, route, provider } = routeFor(stage);
     const serverPrompt = injectServerPrompt(purpose, [{ role: "user", content: userContent }]);
     const logId = captureLogs
@@ -120,6 +107,7 @@ export function createThoughtOrganizeService({
       responseFormat: { type: "json_object" },
       reasoningEffort: route.reasoningEffort,
       clientSignal: stageSignal,
+      timeoutMs: remainingDeadlineMs(),
     };
 
     try {
@@ -174,24 +162,26 @@ export function createThoughtOrganizeService({
     const dailyBudgetMicro = Math.round(moduleConfig.budgets.perSubjectDailyCNY * 1_000_000);
 
     // 总期限：A/R/B 共享一个 60s 截止（不是每阶段各 60s）
-    const deadlineController = new AbortController();
-    const deadlineTimer = setTimeout(
-      () => deadlineController.abort(),
-      moduleConfig.deadlineMs,
-    );
-    const stageSignal = combineSignals([clientSignal, deadlineController.signal]);
+    // 客户端断开与服务端业务截止分开表达（2026-12-21 执行包 E · 5.2）：stageSignal 只放真正的客户端
+    // 断开；截止走适配器自己的 timeoutMs（到点归 UPSTREAM_TIMEOUT / 504，不再被记成 499 客户端取消）。
+    const stageSignal = clientSignal ?? undefined;
+    const startedAtMs = Date.now();
+    const remainingDeadlineMs = () => Math.max(moduleConfig.deadlineMs - (Date.now() - startedAtMs), 1);
 
     const reservedStages = [];
     let committedMicro = 0;
     const usageTotal = { inputTokens: 0, outputTokens: 0 };
     const startBudget = budgetStore.dailySnapshot(subjectId);
 
+    // 本次尝试的句柄：阶段 A 开始时取得，之后 R/B 追加预留与最终结算都带着它
+    let budgetHandle = null;
     const reserve = (stage, estimateMicro) => {
-      const allowed = budgetStore.reserveMore({
-        operationId: parsed.operationId,
+      const more = budgetStore.reserveMore({
+        handle: budgetHandle,
         estimateMicro,
         dailyBudgetMicro,
       });
+      const allowed = more?.ok === true;
       if (allowed) {
         reservedStages.push({ stage, estimateMicro });
       }
@@ -206,10 +196,9 @@ export function createThoughtOrganizeService({
     });
 
     const finalize = (status, extraMicro = 0) => {
-      const estTotal = reservedStages.reduce((sum, item) => sum + item.estimateMicro, 0);
+      // 结算按库内真实累计预留撤销（不信任进程内的估算之和），并带句柄做代次复核
       budgetStore.settleOperation({
-        operationId: parsed.operationId,
-        estimateMicro: estTotal,
+        handle: budgetHandle,
         actualMicro: committedMicro + extraMicro,
         status,
       });
@@ -249,6 +238,7 @@ export function createThoughtOrganizeService({
           dailyBudgetCNY: moduleConfig.budgets.perSubjectDailyCNY,
         });
       }
+      budgetHandle = beginResult.handle;
       reservedStages.push({ stage: "a", estimateMicro: estimateA });
 
       // —— 内容安全审核（方案 §6.2：保留既有审核路径；费用计入本任务预算）——
@@ -273,6 +263,7 @@ export function createThoughtOrganizeService({
         stageAResult = await runStage("a", parsed.text, {
           deviceId,
           stageSignal,
+          remainingDeadlineMs,
           logMeta: { stage: "a" },
         });
       } catch (error) {
@@ -348,7 +339,7 @@ export function createThoughtOrganizeService({
           stageRResult = await runStage(
             "r",
             JSON.stringify({ anchors: stageA.anchors, catalog: nameCatalog }),
-            { deviceId, stageSignal, logMeta: { stage: "r", catalogSize: nameCatalog.length } },
+            { deviceId, stageSignal, remainingDeadlineMs, logMeta: { stage: "r", catalogSize: nameCatalog.length } },
           );
         } catch (error) {
           committedMicro += estimateR;
@@ -404,7 +395,7 @@ export function createThoughtOrganizeService({
             blockedRefs: blockedRefsForB,
             blockedNames: parsed.blockedNames,
           }),
-          { deviceId, stageSignal, logMeta: { stage: "b", catalogSize: catalogForB.length } },
+          { deviceId, stageSignal, remainingDeadlineMs, logMeta: { stage: "b", catalogSize: catalogForB.length } },
         );
       } catch (error) {
         committedMicro += estimateB;
@@ -443,12 +434,10 @@ export function createThoughtOrganizeService({
         finalize("failed", moderationFeeMicro());
       }
       // deadline 到期而客户端未断开 → 按上游超时归类，不误报客户端取消
-      if (deadlineController.signal.aborted && !clientSignal?.aborted) {
+      if (Date.now() - startedAtMs >= moduleConfig.deadlineMs && !clientSignal?.aborted) {
         throw new GatewayError("UPSTREAM_TIMEOUT", "Organize deadline exceeded", 504);
       }
       throw error;
-    } finally {
-      clearTimeout(deadlineTimer);
     }
   }
 

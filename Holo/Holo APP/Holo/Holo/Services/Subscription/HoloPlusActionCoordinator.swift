@@ -48,6 +48,15 @@ final class HoloPlusActionCoordinator: ObservableObject {
         presentPaywall(context: context, resume: resume)
     }
 
+    /// 「先判定再分流」的门禁（如分期准入：名额满走付费墙、一次一个走说明卡）在判定前调用：
+    /// 冷启动空窗期同 requirePlus——等权益刷新落定；到点即返回，由调用方按现有快照判。
+    /// 已落定立即返回。注意：到点返回后这里不记「等过」，未落定时再调会再等一次，
+    /// 所以调用方的等待只能发生在用户那一次操作里，不能挂在会被自己触发的地方。
+    func waitForSettledEntitlement() async {
+        guard !HoloEntitlementState.shared.hasSettledStatus else { return }
+        await HoloEntitlementState.shared.waitForFirstStatus(timeout: Self.startupGraceSeconds)
+    }
+
     private func presentPaywall(context: HoloPlusGateContext, resume: (() async -> Void)?) {
         self.context = context
         pendingAction = resume

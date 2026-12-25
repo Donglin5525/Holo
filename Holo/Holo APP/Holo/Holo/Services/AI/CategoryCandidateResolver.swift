@@ -82,7 +82,7 @@ enum CategoryCandidateResolver {
         }
     }
 
-    private static func uniqueCategoryCandidates(_ values: [String?]) -> [String] {
+    static func uniqueCategoryCandidates(_ values: [String?]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
 

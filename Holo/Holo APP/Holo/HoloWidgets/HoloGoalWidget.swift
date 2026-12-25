@@ -108,75 +108,141 @@ private struct HoloGoalWidgetView: View {
     // MARK: Small
 
     private func goalSmall(_ goal: HoloWidgetGoalItem) -> some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                HoloWidgetSignalDot(color: primaryTint)
+                Text(goal.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Text("目标")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(textTertiary)
+            }
+
             Spacer(minLength: 0)
 
-            Text(goal.title)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.bottom, 10)
-
             if let progress = goal.progress {
-                ZStack {
-                    gauge(goal, side: 68, lineWidth: 6.5)
-                    Text(goal.percentText ?? "\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 16, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(primaryTint)
-                        .minimumScaleFactor(0.7)
-                }
-                .frame(width: 68, height: 60, alignment: .top)
+                Text(goal.percentText ?? "\(Int((progress * 100).rounded()))%")
+                    .font(HoloWidgetTypography.serif(34, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(primaryTint)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
 
                 if let currentTarget = currentTargetText(goal) {
                     Text(currentTarget)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(textSecondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .padding(.top, 2)
+                        .minimumScaleFactor(0.75)
+                        .padding(.top, 4)
                 }
             } else {
                 Text("行动中")
-                    .font(HoloWidgetTypography.serif(16, weight: .bold))
+                    .font(HoloWidgetTypography.serif(20, weight: .bold))
                     .foregroundStyle(primaryTint)
                 if let kindText = goal.kindText {
                     Text(kindText)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(textSecondary)
                         .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 6)
+                        .padding(.top, 5)
                 }
             }
 
             Spacer(minLength: 0)
+
+            if let progress = goal.progress {
+                VStack(alignment: .leading, spacing: 4) {
+                    HoloWidgetPrecisionRuler(
+                        progress: progress,
+                        markerFraction: nil,
+                        fillColor: primaryTint,
+                        markerLabel: nil,
+                        colorScheme: colorScheme,
+                        trackHeight: 5.5
+                    )
+                    .frame(height: 15)
+
+                    if let footer = goal.remainingText.map({ String(localized: "还差 \($0)") }) ?? goal.forecastText {
+                        Text(footer)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+            } else if let forecast = goal.forecastText {
+                Text(forecast)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(successTint)
+                    .lineLimit(1)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(14)
     }
 
     // MARK: Medium
 
     private func goalMedium(_ goal: HoloWidgetGoalItem) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            ZStack {
-                gauge(goal, side: 96, lineWidth: 7.5)
-                    .frame(width: 104, height: 82)
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 5) {
+                    HoloWidgetSignalDot(color: primaryTint)
+                    Text("目标进度")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(textSecondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 0)
+
                 if let progress = goal.progress {
-                    Text(goal.percentText ?? "\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 18, weight: .bold))
-                        .monospacedDigit()
-                        .foregroundStyle(primaryTint)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(goal.percentText ?? "\(Int((progress * 100).rounded()))%")
+                            .font(HoloWidgetTypography.serif(36, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(primaryTint)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+
+                        HoloWidgetPrecisionRuler(
+                            progress: progress,
+                            markerFraction: nil,
+                            fillColor: primaryTint,
+                            markerLabel: nil,
+                            colorScheme: colorScheme,
+                            trackHeight: 6
+                        )
+                        .frame(height: 16)
+                    }
                 } else {
                     Text("行动中")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(HoloWidgetTypography.serif(20, weight: .bold))
                         .foregroundStyle(primaryTint)
                 }
+
+                Spacer(minLength: 0)
+
+                if let forecast = goal.forecastText {
+                    Text(forecast)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(successTint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                } else if let kindText = goal.kindText {
+                    Text(kindText)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(textTertiary)
+                        .lineLimit(1)
+                }
             }
-            .frame(width: 104)
+            .frame(width: 138, alignment: .leading)
 
             HoloWidgetHairline(colorScheme: colorScheme, vertical: true)
 
@@ -199,27 +265,24 @@ private struct HoloGoalWidgetView: View {
                             kvRow(String(localized: "还差"), remaining, tint: primaryTint)
                         }
                     }
-                    .padding(.top, 8)
+                    .padding(.top, 9)
                 } else if let kindText = goal.kindText {
                     Text(kindText)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(textSecondary)
-                        .padding(.top, 8)
+                        .padding(.top, 9)
                 }
 
                 Spacer(minLength: 0)
 
-                if let forecast = goal.forecastText {
-                    Text(forecast)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(successTint)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
+                Text("查看详情 →")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(primaryTint)
             }
-            .frame(maxHeight: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 
     // MARK: Large（尊重长按指定目标，无套卡细线分隔）
@@ -227,9 +290,10 @@ private struct HoloGoalWidgetView: View {
     private func goalLarge(_ goals: [HoloWidgetGoalItem]) -> some View {
         let displayGoals = Array(goals.prefix(4))
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(spacing: 5.5) {
+                HoloWidgetSignalDot(color: primaryTint)
                 Text(String(localized: "进行中的目标"))
-                    .font(HoloWidgetTypography.serif(16, weight: .bold))
+                    .font(HoloWidgetTypography.serif(15.5, weight: .bold))
                     .foregroundStyle(textPrimary)
                 Spacer()
                 Text(String(localized: "\(goals.count) 个目标"))
@@ -244,14 +308,13 @@ private struct HoloGoalWidgetView: View {
             VStack(spacing: 0) {
                 ForEach(Array(displayGoals.enumerated()), id: \.element.goalId) { idx, goal in
                     let isPinned = entry.value.pinnedGoalID == goal.goalId
+                    let dotColor: Color = isPinned
+                        ? primaryTint
+                        : (idx == 0 ? primaryTint.opacity(0.65) : textTertiary.opacity(0.4))
                     Link(destination: goal.detailDeepLink) {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                if isPinned {
-                                    Circle()
-                                        .fill(primaryTint)
-                                        .frame(width: 6, height: 6)
-                                }
+                                HoloWidgetSignalDot(color: dotColor)
                                 Text(goal.title)
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(textPrimary)
@@ -264,15 +327,15 @@ private struct HoloGoalWidgetView: View {
                             }
 
                             if let progress = goal.progress {
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(trackTint)
-                                        Capsule()
-                                            .fill(idx == 0 ? primaryTint : textSecondary)
-                                            .frame(width: geo.size.width * min(1, max(0.03, progress)))
-                                    }
-                                }
-                                .frame(height: 4.5)
+                                HoloWidgetPrecisionRuler(
+                                    progress: progress,
+                                    markerFraction: nil,
+                                    fillColor: idx == 0 ? primaryTint : textSecondary,
+                                    markerLabel: nil,
+                                    colorScheme: colorScheme,
+                                    trackHeight: 5
+                                )
+                                .frame(height: 14)
                             }
 
                             if let currentTarget = currentTargetText(goal) {
@@ -313,16 +376,6 @@ private struct HoloGoalWidgetView: View {
 
     // MARK: 零件
 
-    private func gauge(_ goal: HoloWidgetGoalItem, side: CGFloat, lineWidth: CGFloat) -> some View {
-        HoloWidgetSpeedometerGauge(
-            progress: goal.progress ?? 0.04,
-            lineWidth: lineWidth,
-            trackColor: trackTint,
-            progressColor: primaryTint
-        )
-        .frame(width: side, height: side)
-    }
-
     private func currentTargetText(_ goal: HoloWidgetGoalItem) -> String? {
         guard let current = goal.currentText, let target = goal.targetText else { return nil }
         return "\(current) / \(target)"
@@ -346,9 +399,12 @@ private struct HoloGoalWidgetView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("目标进度")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
+            HStack(spacing: 5) {
+                HoloWidgetSignalDot(color: primaryTint)
+                Text("目标进度")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(textSecondary)
+            }
             Spacer(minLength: 0)
             Text("还没有进行中的目标")
                 .font(HoloWidgetTypography.serif(family == .systemSmall ? 14 : 16, weight: .bold))
@@ -372,5 +428,4 @@ private struct HoloGoalWidgetView: View {
     private var textPrimary: Color { HoloWidgetBrand.textPrimary(for: colorScheme) }
     private var textSecondary: Color { HoloWidgetBrand.textSecondary(for: colorScheme) }
     private var textTertiary: Color { HoloWidgetBrand.textTertiary(for: colorScheme) }
-    private var trackTint: Color { HoloWidgetBrand.progressTrack(for: colorScheme) }
 }

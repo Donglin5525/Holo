@@ -295,7 +295,7 @@ class BudgetRepository {
         return DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
     }
 
-    /// 按预算口径统计指定周期内的支出（总预算 = 账户全部支出；分类预算 = 含子分类）
+    /// 按预算口径统计指定周期内的支出（总预算 = 账户全部支出；分类预算 = 含子分类，带购物小账时按明细拆类）
     /// 对账调整流水不属于真实消费，不计入预算已花。
     /// 退款笔（type=income + refundOfTransactionId）按负支出冲减已花，与收支统计口径一致。
     /// 已发生口径与统计入口同源（occurredPredicate）：未到期的未来分期/计划流水不计入已花。
@@ -304,10 +304,66 @@ class BudgetRepository {
         accountId: UUID,
         categoryId: UUID?
     ) -> Decimal {
-        let expenses = fetchBudgetExpenseTransactions(range: range, accountId: accountId, categoryId: categoryId)
-        let refunds = fetchBudgetRefundTransactions(range: range, accountId: accountId, categoryId: categoryId)
-        return expenses.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
-            - refunds.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        guard let categoryId else {
+            // 总预算口径恒以主账单为准，零改动
+            let expenses = fetchBudgetExpenseTransactions(range: range, accountId: accountId, categoryId: nil)
+            let refunds = fetchBudgetRefundTransactions(range: range, accountId: accountId, categoryId: nil)
+            return expenses.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+                - refunds.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        }
+
+        // 分类预算：若账户周期内有带购物小账的支出交易，按明细实际分类分配（与分类统计严格同口径）
+        let allExpenses = fetchBudgetExpenseTransactions(range: range, accountId: accountId, categoryId: nil)
+        let lineItemsMap = TransactionLineItemRepository.fetchItemsByTransaction(
+            for: allExpenses.map(\.id),
+            in: context
+        )
+        if lineItemsMap.isEmpty {
+            let expenses = fetchBudgetExpenseTransactions(range: range, accountId: accountId, categoryId: categoryId)
+            let refunds = fetchBudgetRefundTransactions(range: range, accountId: accountId, categoryId: categoryId)
+            return expenses.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+                - refunds.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        }
+
+        let catReq = Category.fetchRequest()
+        catReq.predicate = NSPredicate(format: "deletedAt == nil")
+        let allCats = (try? context.fetch(catReq)) ?? []
+        var catParentMap: [UUID: UUID?] = [:]
+        for cat in allCats { catParentMap[cat.id] = cat.parentId }
+        let validCatIDs = Set(catParentMap.keys)
+
+        let allRefunds = fetchBudgetRefundTransactions(range: range, accountId: accountId, categoryId: nil)
+        var refundedByOrigin: [UUID: Decimal] = [:]
+        for refund in allRefunds {
+            if let originId = refund.refundOfTransactionId {
+                refundedByOrigin[originId, default: 0] += refund.amount.decimalValue
+            }
+        }
+
+        let slices = allExpenses.map { tx in
+            FinanceLineItemLedgerAllocator.TransactionSlice(
+                transactionId: tx.id,
+                grossAmount: tx.amount.decimalValue,
+                refundedAmount: refundedByOrigin[tx.id] ?? 0,
+                primaryOrSubCategoryId: tx.category?.id
+            )
+        }
+        let itemSlices = lineItemsMap.mapValues { items in
+            items.map { FinanceLineItemLedgerAllocator.ItemSlice(categoryId: $0.categoryId, paidAmount: $0.paidAmount) }
+        }
+        let buckets = FinanceLineItemLedgerAllocator.allocate(
+            transactions: slices,
+            lineItemsByTransaction: itemSlices,
+            validCategoryIDs: validCatIDs
+        )
+        return buckets.reduce(Decimal(0)) { acc, bucket in
+            guard let cid = bucket.categoryId else { return acc }
+            let parentId = catParentMap[cid] ?? nil
+            if cid == categoryId || parentId == categoryId {
+                return acc + bucket.amount
+            }
+            return acc
+        }
     }
 
     /// 计算指定账户的当前总预算状态（便捷方法）

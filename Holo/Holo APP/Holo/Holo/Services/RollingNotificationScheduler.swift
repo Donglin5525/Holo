@@ -77,26 +77,41 @@ class RollingNotificationScheduler {
         let requests = (isEnabled && authorized) ? makeRequests(now: Date()) : []
 
         // 清掉旧排期，按当前数据快照重排
-        await removePendingRequests()
+        let previous = await removePendingRequests()
+        // 滚动重排只记计划差异，避免每次打开都重复统计未来数天的提醒。
+        let previousKeys = Set(previous.compactMap { ReminderAnalytics.fields($0)?["reminder"] })
+        let nextKeys = Set(requests.compactMap { ReminderAnalytics.fields($0)?["reminder"] })
+        for old in previous {
+            if let key = ReminderAnalytics.fields(old)?["reminder"], !nextKeys.contains(key) {
+                ReminderAnalytics.record(old, result: "cancelled")
+            }
+        }
 
         guard !requests.isEmpty else { return }
         for request in requests {
             do {
                 try await center.add(request)
+                if let key = ReminderAnalytics.fields(request)?["reminder"], !previousKeys.contains(key) {
+                    ReminderAnalytics.record(request, result: "scheduled")
+                }
             } catch {
+                ReminderAnalytics.record(request, result: "failed")
                 logger.error("排通知失败 \(request.identifier, privacy: .public)：\(error.localizedDescription)")
             }
         }
         await didReschedule(scheduledRequests: requests)
     }
 
-    func removePendingRequests() async {
+    @discardableResult
+    func removePendingRequests() async -> [UNNotificationRequest] {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests()
-        let ids = pending.map(\.identifier).filter { $0.hasPrefix(identifierPrefix) }
+        let old = pending.filter { $0.identifier.hasPrefix(identifierPrefix) }
+        let ids = old.map(\.identifier)
         if !ids.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: ids)
         }
+        return old
     }
 }
 

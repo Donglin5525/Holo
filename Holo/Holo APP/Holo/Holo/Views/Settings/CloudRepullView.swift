@@ -27,6 +27,14 @@ struct CloudRepullView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原关闭钮；拉取进行中不可关闭，✕ / Esc 不响应）
+            .holoMacSheetHeader(String(localized: "从 iCloud 重新拉取"), onClose: {
+                guard service.canDismiss else { return }
+                service.dismiss()
+                dismiss()
+            })
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     if service.canDismiss {
@@ -41,6 +49,7 @@ struct CloudRepullView: View {
                     }
                 }
             }
+            #endif
         }
         .interactiveDismissDisabled(!service.canDismiss)  // 进行中不许下滑关页
     }

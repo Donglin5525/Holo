@@ -94,6 +94,25 @@ enum HoloProductEventName: String, CaseIterable {
     /// 引导阶段与门选择；stage=shown/selected/completed/skipped/closed，
     /// door=thought/task/money/habit/none
     case onboardingDoor = "onboarding_door"
+    // v2.7：留存分析，旧事件及其计数语义保持不变
+    case appLaunch = "app_launch"
+    case onboardingEditor = "onboarding_editor"
+    case taskCompleted = "task_completed"
+    case taskReopened = "task_reopened"
+    case goalCreated = "goal_created"
+    case thoughtRevisited = "thought_revisited"
+    case thoughtEdited = "thought_edited"
+    case healthDetailViewed = "health_detail_viewed"
+    case aiActionResult = "ai_action_result"
+    case notificationSchedule = "notification_schedule"
+    case notificationFollowup = "notification_followup"
+    case screenshotCapture = "screenshot_capture"
+    // v2.8（2026-12-15）：月度积分撞线
+    /// 后端因额度用尽拒绝了一次 AI 请求；quotaType=额度类型（credits/vision/asr…），
+    /// tier=free/plus，period=额度周期，used/limit/remaining=后端下发的用量，
+    /// upgradeAvailable=是否可升级。识图入口同时会有一条 receipt_booking_outcome
+    /// reason=failure.quotaExceeded；之后看付费墙/购买走 paywall_viewed/paywall_purchase_completed
+    case quotaExceeded = "quota_exceeded"
 }
 
 /// 待上报事件（字段与后端 normalizeProductEvent 一一对应）
@@ -161,6 +180,7 @@ nonisolated actor HoloProductEventQueue {
 
     func append(_ event: HoloProductPendingEvent) {
         loadIfNeeded()
+        guard !events.contains(where: { $0.id == event.id }) else { return }
         events.append(event)
         if events.count > maxQueuedEvents {
             events.removeFirst(events.count - maxQueuedEvents)
@@ -411,6 +431,12 @@ nonisolated final class HoloProductAnalytics {
     private let maxBatchSize = 100
     /// 单次 flush 最多 10 批：极端积压（换机/长期关开关后恢复）不阻塞前台化链路
     private let maxBatchesPerFlush = 10
+    /// 上传节奏器（2026-12-21 后端深度排查 5.1）：服务端对埋点与崩溃诊断共用
+    /// 「每设备每分钟 10 次、每天 500 次」的额度；冷启动 / 前后台切换 / 每 5 分钟循环各自触发
+    /// 整轮冲刷（单轮最多 14 次请求），有积压时同一分钟内很容易超过 10 次被 429。
+    /// 这里在客户端做滚动一分钟的请求预算（默认 8 次，留 2 次余量），诊断排在事件之前；
+    /// 收到 429 后整轮停止并进入冷却，而不是每次前台化都再撞一次。队列照旧保留，不丢数据。
+    private let uploadPacer = OSAllocatedUnfairLock(initialState: HoloAnalyticsUploadPacer())
     private let firstLaunchDefaultsKey = "holo.analytics.firstLaunchDone"
 
     init(
@@ -423,6 +449,10 @@ nonisolated final class HoloProductAnalytics {
         self.apiClient = apiClient
         self.deviceIdProvider = deviceIdProvider
         self.queue = queue
+        NotificationCenter.default.addObserver(forName: .holoGoalCreated, object: nil, queue: nil) { [queue] note in
+            let manual = note.userInfo?["manual"] as? Bool == true
+            Self.enqueueEvent(.goalCreated, ["source": manual ? "manual" : "assisted"], into: queue)
+        }
         // 习惯打卡/新建事件总线：HabitRepository 被主 App 与小组件两 target 共享编译，
         // 仓库层只能发通知不能直接引用本类（见 HabitRepository 通知定义处注释）
         NotificationCenter.default.addObserver(
@@ -491,16 +521,59 @@ nonisolated final class HoloProductAnalytics {
         into queue: HoloProductEventQueue
     ) {
         guard Self.isCollecting else { return }
-        let event = HoloProductPendingEvent(
+        let event = makeEvent(name, params)
+        let followup = ReminderFollowup.consume(name).map {
+            makeEvent(.notificationFollowup, ["reminder": $0.key, "kind": $0.kind, "event": name.rawValue])
+        }
+        Task {
+            await queue.append(event)
+            if let followup { await queue.append(followup) }
+        }
+    }
+
+    static func makeEvent(_ name: HoloProductEventName, _ params: [String: String]) -> HoloProductPendingEvent {
+        var fields = params
+        fields["launchId"] = launchID
+        fields["seq"] = String(sequence.withLock { $0 += 1; return $0 })
+        return HoloProductPendingEvent(
             id: UUID().uuidString,
             name: name.rawValue,
             timestampMs: Int64(Date().timeIntervalSince1970 * 1000),
-            params: params.isEmpty ? nil : params,
+            params: fields,
             appVersion: Self.appVersion,
             buildChannel: Self.buildChannel,
             sessionId: HoloAnalyticsSession.currentId
         )
-        Task { await queue.append(event) }
+    }
+
+    static let launchID = UUID().uuidString
+    private static let sequence = OSAllocatedUnfairLock(initialState: 0)
+    @MainActor private var didStartLaunch = false
+    @MainActor private var didShowRoot = false
+
+    // 先留轻量启动凭据。若在队列写盘前异常退出，下次按原编号、原时间补报。
+    @MainActor func trackLaunchAttempt(background: Bool) {
+        guard Self.isCollecting, !didStartLaunch else { return }
+        didStartLaunch = true
+        let defaults = UserDefaults.standard
+        let key = "holo.analytics.launch.pending"
+        let prior = defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(HoloProductPendingEvent.self, from: $0) }
+        var fields = Self.launchFields(defaults: defaults, version: Self.appVersion, build: Self.buildNumber)
+        fields["state"] = background ? "background" : "foreground_candidate"
+        let attempt = Self.makeEvent(.appLaunch, fields)
+        defaults.set(try? JSONEncoder().encode(attempt), forKey: key)
+        Task {
+            if let prior { await queue.append(prior) }
+            await queue.append(attempt)
+            defaults.removeObject(forKey: key)
+            await uploadIfNeeded()
+        }
+    }
+
+    @MainActor func trackRootVisible() {
+        guard didStartLaunch, !didShowRoot else { return }
+        didShowRoot = true
+        track(.appLaunch, ["stage": "root_visible"])
     }
 
     /// 首次启动事件（进程内每次冷启动检查一次 UserDefaults once 标记）
@@ -514,7 +587,9 @@ nonisolated final class HoloProductAnalytics {
     /// 每次会话同时开启新的分析会话 ID（前后端链路关联键，见 HoloAnalyticsSession）。
     func trackSessionStart(cold: Bool) {
         _ = HoloAnalyticsSession.beginNew()
-        track(.appSessionStart, ["trigger": cold ? "cold" : "foreground"])
+        track(.appSessionStart, ["trigger": cold ? "cold" : "foreground",
+                                 "osVersion": Self.diagnosticOSVersion, "build": Self.buildNumber,
+                                 "model": Self.diagnosticDeviceModel])
     }
 
     /// 会话终点（v2.4）：scenePhase 进后台时补记本次前台会话时长，与 trackSessionStart 对称。
@@ -524,6 +599,7 @@ nonisolated final class HoloProductAnalytics {
         guard let startedAt = HoloAnalyticsSession.consumeStartedAt() else { return }
         let duration = max(0, Int(Date().timeIntervalSince(startedAt)))
         track(.appSessionEnd, ["duration": String(duration)])
+        ReminderFollowup.open(nil)
     }
 
     // MARK: - 通知设置行开关（v2.4）
@@ -572,9 +648,9 @@ nonisolated final class HoloProductAnalytics {
     }
 
     /// 记录新手引导四扇门漏斗事件；受 `isOnboardingDoorUploadEnabled` 总开关保护。
-    func trackOnboardingDoor(stage: OnboardingDoorStage, door: OnboardingDoorKind) {
+    func trackOnboardingDoor(stage: OnboardingDoorStage, door: OnboardingDoorKind, context: [String: String] = [:]) {
         guard Self.isOnboardingDoorUploadEnabled else { return }
-        track(.onboardingDoor, ["stage": stage.rawValue, "door": door.rawValue])
+        track(.onboardingDoor, ["stage": stage.rawValue, "door": door.rawValue].merging(context) { old, _ in old })
     }
 
     // MARK: - 推送权限状态快照（v2.2）
@@ -625,12 +701,35 @@ nonisolated final class HoloProductAnalytics {
         foregroundFlushTask = nil
     }
 
+    /// 取一次上传名额：滚动一分钟预算用尽或处于 429 冷却期 → false（本轮到此为止，数据保留）
+    private func acquireUploadSlot() -> Bool {
+        uploadPacer.withLock { $0.tryAcquire(now: Date()) }
+    }
+
+    /// 收到 429：进入冷却。日限额（DAILY_RATE_LIMITED）冷却更久，分钟限额一分钟后再续。
+    private func noteUploadRateLimited(_ error: APIError) {
+        let daily: Bool
+        if case .backendError(_, let code, _, _) = error, code == "DAILY_RATE_LIMITED" { daily = true } else { daily = false }
+        uploadPacer.withLock { $0.noteRateLimited(now: Date(), dailyLimit: daily) }
+    }
+
+    /// 是否为「被服务端限流」（rateLimited / HTTP 429）。静态纯函数，便于单测直接断言。
+    static func isUploadRateLimit(_ error: APIError) -> Bool {
+        switch error {
+        case .rateLimited, .thoughtRateLimited: return true
+        case .httpError(let statusCode, _), .backendError(let statusCode, _, _, _): return statusCode == 429
+        default: return false
+        }
+    }
+
     /// 增量上报（冷启动/前台化/进后台调用）；无新事件/失败均静默，下次再试。
     func uploadIfNeeded() async {
         guard Self.isCollecting else { return }
         // 诊断报告先于事件补报：上一次崩溃的报告是这批数据里最要紧的一份
         await uploadPendingDiagnosticsIfNeeded()
+        guard Self.isCollecting else { return }
         for _ in 0..<maxBatchesPerFlush {
+            guard acquireUploadSlot() else { return }
             let batch = await queue.prefix(maxBatchSize)
             guard !batch.isEmpty else { return }
 
@@ -654,12 +753,19 @@ nonisolated final class HoloProductAnalytics {
                 // 4xx（旧后端白名单拒收新事件名等）= 本批永久失败：丢弃防毒丸重试；
                 // 401/429/网络/5xx 保留，下次前台化续传
                 if Self.isPermanentClientError(error) {
-                    await queue.remove(ids: Set(batch.map(\.id)))
-                    logger.error("埋点上报被 4xx 拒绝，丢弃本批：\(error.errorDescription ?? "", privacy: .public)")
-                    await trackFlushFailureOnce(reason: "4xx", dropped: batch.count)
+                    let dropped = Self.rejectedIDs(batch)
+                    await queue.remove(ids: dropped)
+                    logger.error("埋点上报被 4xx 拒绝，丢弃 \(dropped.count) 条")
+                    await trackFlushFailureOnce(reason: "4xx", dropped: dropped.count)
+                    if dropped.count < batch.count { continue }
                 } else {
-                    logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
-                    await trackFlushFailureOnce(reason: "network", dropped: 0)
+                    if Self.isUploadRateLimit(error) {
+                        noteUploadRateLimited(error)
+                        logger.info("埋点上报被限流，进入冷却后重试")
+                    } else {
+                        logger.error("埋点上报失败（下次前台化重试）：\(String(describing: error), privacy: .public)")
+                    }
+                    await trackFlushFailureOnce(reason: Self.isUploadRateLimit(error) ? "rate_limited" : "network", dropped: 0)
                 }
                 return
             } catch {
@@ -693,6 +799,26 @@ nonisolated final class HoloProductAnalytics {
         ])
     }
 
+    // 灰度期间旧网关会整批拒绝未识别的名称。仅剔除新字典部分，保留旧漏斗重试。
+    static func rejectedIDs(_ batch: [HoloProductPendingEvent]) -> Set<String> {
+        let added: Set<String> = [
+            HoloProductEventName.appLaunch.rawValue,
+            HoloProductEventName.onboardingEditor.rawValue,
+            HoloProductEventName.taskCompleted.rawValue,
+            HoloProductEventName.taskReopened.rawValue,
+            HoloProductEventName.goalCreated.rawValue,
+            HoloProductEventName.thoughtRevisited.rawValue,
+            HoloProductEventName.thoughtEdited.rawValue,
+            HoloProductEventName.healthDetailViewed.rawValue,
+            HoloProductEventName.aiActionResult.rawValue,
+            HoloProductEventName.notificationSchedule.rawValue,
+            HoloProductEventName.notificationFollowup.rawValue,
+            HoloProductEventName.screenshotCapture.rawValue,
+        ]
+        let recent = batch.filter { added.contains($0.name) }
+        return Set((recent.isEmpty ? batch : recent).map(\.id))
+    }
+
     private static func isPermanentClientError(_ error: APIError) -> Bool {
         let statusCode: Int
         switch error {
@@ -711,7 +837,7 @@ nonisolated final class HoloProductAnalytics {
 
     // MARK: - 诊断报告上报（2026-12-10 闪退上报）
 
-    /// 机型标识（如 iPhone17,1）与系统版本：产品事件不带这两项，诊断报告必须带——
+    /// 启动与诊断使用相同机型标识（如 iPhone17,1）与系统版本。
     /// 「只有某机型 / 某系统版本崩」靠它们才能看出来。
     static var diagnosticDeviceModel: String {
         var systemInfo = utsname()
@@ -735,6 +861,7 @@ nonisolated final class HoloProductAnalytics {
     func uploadPendingDiagnosticsIfNeeded() async {
         guard Self.isCollecting else { return }
         for _ in 0..<4 {
+            guard acquireUploadSlot() else { return }
             let batch = Self.diagnosticStore.prefix(maxDiagnosticBatchSize)
             guard !batch.isEmpty else { return }
 
@@ -755,7 +882,12 @@ nonisolated final class HoloProductAnalytics {
                     Self.diagnosticStore.remove(ids: Set(batch.map(\.id)))
                     logger.error("诊断报告被 4xx 拒绝，丢弃本批：\(error.errorDescription ?? "", privacy: .public)")
                 } else {
-                    logger.error("诊断报告上报失败（下次冲刷重试）：\(String(describing: error), privacy: .public)")
+                    if Self.isUploadRateLimit(error) {
+                        noteUploadRateLimited(error)
+                        logger.info("诊断报告上报被限流，进入冷却后重试")
+                    } else {
+                        logger.error("诊断报告上报失败（下次冲刷重试）：\(String(describing: error), privacy: .public)")
+                    }
                 }
                 return
             } catch {
@@ -832,9 +964,51 @@ nonisolated final class HoloProductAnalytics {
         let disabled: Bool?
     }
 
-    private struct UploadResponse: Decodable {
+    struct UploadResponse: Decodable {
         let ok: Bool
         let accepted: Int?
         let disabled: Bool?
+    }
+}
+
+// MARK: - 上传节奏器（2026-12-21 后端深度排查 5.1）
+
+/// 埋点与崩溃诊断上传共用的客户端节奏器（纯逻辑，便于单测）。
+/// - 滚动 `window` 秒内最多 `maxRequestsPerWindow` 次请求（服务端分钟限额 10，默认留 2 次余量）；
+/// - 收到 429 后进入冷却：分钟限额冷却 `rateLimitCooldown`，日限额（dailyLimit）冷却 `dailyLimitCooldown`；
+/// - 冷却期内与预算用尽时 `tryAcquire` 返回 false，调用方本轮停止，数据留在队列里下次再传。
+struct HoloAnalyticsUploadPacer: Equatable {
+    var maxRequestsPerWindow: Int
+    var window: TimeInterval
+    var rateLimitCooldown: TimeInterval
+    var dailyLimitCooldown: TimeInterval
+    private(set) var requestTimes: [Date] = []
+    private(set) var blockedUntil: Date?
+
+    init(
+        maxRequestsPerWindow: Int = 8,
+        window: TimeInterval = 60,
+        rateLimitCooldown: TimeInterval = 60,
+        dailyLimitCooldown: TimeInterval = 15 * 60
+    ) {
+        self.maxRequestsPerWindow = maxRequestsPerWindow
+        self.window = window
+        self.rateLimitCooldown = rateLimitCooldown
+        self.dailyLimitCooldown = dailyLimitCooldown
+        requestTimes = []
+        blockedUntil = nil
+    }
+
+    mutating func tryAcquire(now: Date) -> Bool {
+        requestTimes.removeAll { now.timeIntervalSince($0) >= window }
+        if let blockedUntil, now < blockedUntil { return false }
+        guard requestTimes.count < maxRequestsPerWindow else { return false }
+        requestTimes.append(now)
+        return true
+    }
+
+    mutating func noteRateLimited(now: Date, dailyLimit: Bool) {
+        blockedUntil = now.addingTimeInterval(dailyLimit ? dailyLimitCooldown : rateLimitCooldown)
+        requestTimes.removeAll()
     }
 }

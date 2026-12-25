@@ -2,8 +2,9 @@
 //  TaskDetailChecklistSection.swift
 //  Holo
 //
-//  任务详情子任务区（列表 / 添加行 / 勾选联动 / 拆解入口 / 庆祝动效）——
-//  2026-10-24 随真机主线程栈溢出排险从 TaskDetailView 拆出（纯搬移，界面/行为零变化）。
+//  任务详情子任务区（纸感无卡重构）：
+//  - 空态仅占一行（左侧「子任务」，右侧「+ 添加」与靛灰「拆成几步」）；
+//  - 点击「+ 添加」后原地展开输入框并聚焦；有子任务时显示进度、步骤列表与底部添加行。
 //
 
 import SwiftUI
@@ -40,205 +41,196 @@ struct TaskDetailChecklistSection: View {
 
     @State private var editingCheckItemId: UUID?
     @State private var editingCheckItemTitle = ""
+    @State private var isInlineAddExpanded = false
     @FocusState private var isCheckItemEditing: Bool
     @FocusState private var isAddingCheckItemFocused: Bool
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "TaskDetailView")
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // 标题行：子任务 + 说明 + 计数
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("子任务")
-                    .font(.holoLabel)
-                    .foregroundColor(.holoTextSecondary)
-                Text("把大任务拆成小步骤")
-                    .font(.holoTinyLabel)
-                    .foregroundColor(.holoTextSecondary.opacity(0.7))
-
-                Spacer()
-
-                if totalCheckItemCount > 0 {
-                    if existingTask == nil {
-                        // 新建模式：只报步骤数；编辑模式的进度由下方
-                        // 「已完成 n/m 项」文字承载，标题行不再重复计数（动效融合定稿 §5）
-                        Text("\(pendingCheckItems.count)")
-                            .font(.holoTinyLabel)
-                            .foregroundColor(.holoTextSecondary)
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-
-            // 子任务计数文字（编辑模式，基于本地数组实时计算）：
-            // 用户视角报「还剩几步」——剩下多少比已完成多少更常被关心
-            if existingTask != nil, !checkItems.isEmpty {
-                let remainingCount = checkItems.filter { !$0.isChecked }.count
-                let isComplete = remainingCount == 0
-
-                HStack {
-                    Spacer()
-                    Text(isComplete ? String(localized: "全部完成") : String(localized: "还剩 \(remainingCount) 步"))
-                        .font(.holoCaption)
-                        .foregroundColor(isComplete ? .holoSuccess : .holoTextSecondary)
-                        .contentTransition(.numericText())
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-                .overlay {
-                    if showChecklistCompletionCelebration {
-                        TaskChecklistCelebrationView {
-                            showChecklistCompletionCelebration = false
-                        }
-                        .id(checklistCompletionCelebrationID)
-                        .frame(height: 90)
-                        .offset(y: -28)
-                        .allowsHitTesting(false)
-                    }
-                }
-            }
-
-            // 拆成几步（2026-10-11 拆开瘦身）：行式入口落在子任务卡头部，
-            // 整条链路只在点它时调一次 AI
-            if let task = existingTask, !task.completed {
-                TaskSplitEntryRow(existingStepCount: checkItems.count) {
-                    showTaskSplitSheet = true
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            }
-
-            // 子任务列表
-            if existingTask != nil {
-                ForEach(checkItems.renderable, id: \.id) { item in
-                    checkItemRow(item)
-                    if item.id != checkItems.last?.id {
-                        Divider().padding(.horizontal, 12)
-                    }
-                }
-            } else {
-                ForEach(pendingCheckItems) { item in
-                    HStack(alignment: .top, spacing: HoloSpacing.sm) {
-                        Image(systemName: "circle")
-                            .font(.system(size: 20, weight: .medium))
-                            .foregroundColor(.holoTextSecondary.opacity(0.5))
-
-                        Text(item.title)
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextPrimary)
-                            .lineSpacing(2)
-
-                        Spacer()
-
-                        Button {
-                            withAnimation(HoloAnimation.standard) {
-                                pendingCheckItems.removeAll { $0.id == item.id }
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.holoTextSecondary.opacity(0.55))
-                                .frame(width: 28, height: 28)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.top, -3)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-
-                    if item.id != pendingCheckItems.last?.id {
-                        Divider().padding(.horizontal, 12)
-                    }
-                }
-            }
-
-            addCheckItemRow
-        }
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-    }
-
-    /// 当前子任务总数（编辑=库内，新建=暂存）
     private var totalCheckItemCount: Int {
         existingTask != nil ? checkItems.count : pendingCheckItems.count
     }
 
-    /// 编辑模式的子任务行：序号 + 圈勾选 + 文字改名 + 等待徽章 + ⋯ 菜单
-    private func checkItemRow(_ item: CheckItem) -> some View {
-        let rowNumber = checkItems.firstIndex(where: { $0.id == item.id }).map { $0 + 1 } ?? 0
-        return HStack(alignment: .top, spacing: HoloSpacing.sm) {
-            Text(verbatim: "\(rowNumber)")
-                .font(.holoCaption)
-                .foregroundColor(.holoTextSecondary)
-                .frame(width: 16, alignment: .center)
-                .padding(.top, 3)
+    private var showsExpandedContent: Bool {
+        totalCheckItemCount > 0 || isInlineAddExpanded || !newCheckItemTitle.isEmpty
+    }
 
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 标题行：空态时极简一行，有内容时显示剩余步数
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(String(localized: "子任务"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    if existingTask != nil, !checkItems.isEmpty {
+                        let remainingCount = checkItems.filter { !$0.isChecked }.count
+                        let isComplete = remainingCount == 0
+                        Text(isComplete ? String(localized: "全部完成") : String(localized: "还剩 \(remainingCount) 步"))
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(isComplete ? Color.holoSuccessText : Color.holoToolTextSecondary)
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                    } else if existingTask == nil, !pendingCheckItems.isEmpty {
+                        Text("\(pendingCheckItems.count)")
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                if !showsExpandedContent {
+                    Button {
+                        isInlineAddExpanded = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                            isAddingCheckItemFocused = true
+                        }
+                    } label: {
+                        Text(String(localized: "+ 添加"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.holoToolText)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("task.detail.addStep.expand")
+                }
+
+                if let task = existingTask, !task.completed {
+                    Button {
+                        showTaskSplitSheet = true
+                    } label: {
+                        Text(String(localized: "拆成几步"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.holoToolAI)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(minHeight: 44)
+            .overlay {
+                if showChecklistCompletionCelebration {
+                    TaskChecklistCelebrationView {
+                        showChecklistCompletionCelebration = false
+                    }
+                    .id(checklistCompletionCelebrationID)
+                    .frame(height: 84)
+                    .offset(y: -24)
+                    .allowsHitTesting(false)
+                }
+            }
+
+            if showsExpandedContent {
+                if existingTask != nil {
+                    ForEach(checkItems.renderable, id: \.id) { item in
+                        checkItemRow(item)
+                        HoloHairlineDivider()
+                    }
+                } else {
+                    ForEach(pendingCheckItems) { item in
+                        HStack(alignment: .center, spacing: 10) {
+                            Circle()
+                                .strokeBorder(Color.holoToolBorder, lineWidth: 1.25)
+                                .frame(width: 18, height: 18)
+
+                            Text(item.title)
+                                .font(.system(size: 14.5))
+                                .foregroundStyle(Color.holoToolText)
+
+                            Spacer()
+
+                            Button {
+                                withAnimation(HoloAnimation.standard) {
+                                    pendingCheckItems.removeAll { $0.id == item.id }
+                                }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(Color.holoToolTextSecondary)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 8)
+                        HoloHairlineDivider()
+                    }
+                }
+
+                addCheckItemRow
+            }
+
+            HoloHairlineDivider()
+        }
+    }
+
+    /// 编辑模式的子任务行
+    private func checkItemRow(_ item: CheckItem) -> some View {
+        HStack(alignment: .top, spacing: 10) {
             Button {
                 toggleCheckItem(item)
             } label: {
                 Image(systemName: item.isChecked ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundColor(item.isChecked ? .holoSuccess : .holoTextSecondary.opacity(0.5))
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundStyle(item.isChecked ? Color.holoSuccess : Color.holoToolTextSecondary.opacity(0.65))
                     .symbolEffect(.bounce, value: item.isChecked)
+                    .padding(.top, 1)
             }
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 4) {
                 if editingCheckItemId == item.id {
-                    TextField("子任务内容", text: $editingCheckItemTitle, axis: .vertical)
-                        .font(.holoBody)
-                        .foregroundColor(.holoTextPrimary)
-                        .lineSpacing(2)
+                    TextField(String(localized: "子任务内容"), text: $editingCheckItemTitle, axis: .vertical)
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Color.holoToolText)
+                        .tint(Color.holoToolAction)
                         .focused($isCheckItemEditing)
                         .submitLabel(.done)
-                        .onSubmit {
-                            commitCheckItemEdit(item)
-                        }
+                        .onSubmit { commitCheckItemEdit(item) }
                         .onChange(of: isCheckItemEditing) { _, focused in
-                            if !focused {
-                                commitCheckItemEdit(item)
-                            }
+                            if !focused { commitCheckItemEdit(item) }
                         }
                 } else {
                     Text(item.title)
-                        .font(.holoBody)
-                        .foregroundColor(item.isChecked || item.isWaiting ? .holoTextSecondary : .holoTextPrimary)
-                        .strikethrough(item.isChecked, color: .holoTextSecondary)
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(item.isChecked || item.isWaiting ? Color.holoToolTextSecondary : Color.holoToolText)
+                        .strikethrough(item.isChecked, color: .holoToolTextSecondary)
                         .lineSpacing(2)
-                        .onTapGesture {
-                            startCheckItemEdit(item)
-                        }
+                        .onTapGesture { startCheckItemEdit(item) }
                 }
 
-                // 等待徽章 + 提醒标记（2026-10-11 拆开瘦身）；备注为用户输入不限长，锁单行截断防chip错位
                 if item.isWaiting && !item.isChecked {
                     HStack(spacing: 6) {
-                        HStack(spacing: 3) {
-                            Image(systemName: "clock")
-                                .font(.system(size: 10))
-                            Text(item.waitNote.map { String(localized: "等待中 · \($0)") } ?? String(localized: "等待中"))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        .font(.holoTinyLabel)
-                        .foregroundColor(.orange)
+                        Text(item.waitNote.map { String(localized: "等待中 · \($0)") } ?? String(localized: "等待中"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.holoToolAction)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .overlay(Capsule().strokeBorder(Color.holoToolAction.opacity(0.7), lineWidth: 0.5))
+
                         if let remindAt = item.reviewRemindAt {
-                            HStack(spacing: 3) {
-                                Image(systemName: "bell")
-                                    .font(.system(size: 10))
-                                Text(verbatim: "\(remindAt.formatted(.dateTime.month().day().hour().minute())) 提醒")
-                            }
-                            .font(.holoTinyLabel)
-                            .foregroundColor(.holoTextSecondary)
+                            Text(verbatim: "\(remindAt.formatted(.dateTime.month().day().hour().minute()))")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                     }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             Menu {
                 Button(item.isChecked ? String(localized: "还没做完") : String(localized: "做完了")) {
@@ -263,82 +255,69 @@ struct TaskDetailChecklistSection: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.holoTextSecondary.opacity(0.55))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.7))
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
             }
             .accessibilityIdentifier("checkItemMenuButton")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
     }
 
-    /// 底部常驻添加行：唯一提交动作 = 回车或行尾「＋」；提交后保持聚焦连续录入
     private var addCheckItemRow: some View {
         let hasText = !newCheckItemTitle.trimmingCharacters(in: .whitespaces).isEmpty
 
-        return HStack(alignment: .top, spacing: HoloSpacing.sm) {
-            Image(systemName: "plus.circle")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundColor(.holoPrimary)
-
-            TextField("添加子任务，输入后按回车", text: $newCheckItemTitle)
+        return HStack(spacing: 10) {
+            TextField(String(localized: "添加一步，按回车确认"), text: $newCheckItemTitle)
                 .accessibilityIdentifier("task.detail.addStep")
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
-                .lineSpacing(2)
+                .font(.system(size: 14))
+                .foregroundStyle(Color.holoToolText)
+                .tint(Color.holoToolAction)
                 .focused($isAddingCheckItemFocused)
                 .submitLabel(.done)
                 .onSubmit {
-                    // 有内容：入列并保持聚焦，连续录下一条；
-                    // 空内容：收起键盘，停止录入（原型的「想停就停」）
                     let hadText = !newCheckItemTitle.trimmingCharacters(in: .whitespaces).isEmpty
                     addCheckItem()
                     isAddingCheckItemFocused = hadText
+                    if !hadText && totalCheckItemCount == 0 {
+                        isInlineAddExpanded = false
+                    }
                 }
                 .onChange(of: isAddingCheckItemFocused) { _, focused in
-                    // 失焦时若框内仍有未提交内容，自动入列，避免切走丢字
                     if !focused && !showSaveErrorAlert {
                         addCheckItem()
+                        if totalCheckItemCount == 0 && newCheckItemTitle.trimmingCharacters(in: .whitespaces).isEmpty {
+                            isInlineAddExpanded = false
+                        }
                     }
                 }
 
-            Button {
+            Button(String(localized: "添加")) {
                 addCheckItem()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(hasText ? .white : .holoPrimary)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        Circle().fill(hasText ? Color.holoPrimary : Color.holoPrimary.opacity(0.12))
-                    )
             }
-            .buttonStyle(.plain)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(hasText ? Color.holoToolAction : Color.holoToolTextSecondary.opacity(0.45))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .disabled(!hasText)
             .accessibilityIdentifier("task.detail.addStep.confirm")
-            .animation(HoloAnimation.quick, value: hasText)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .frame(minHeight: 42)
     }
+
+    // MARK: - 操作
 
     private func toggleCheckItem(_ item: CheckItem) {
         let progressBeforeChange = checklistProgress()
         displayedChecklistProgress = progressBeforeChange
 
         do {
-            // 勾选前先取旧值：作为「触发父任务完成」的撤回恢复依据（与任务卡同一契约）
             let wasChecked = item.isChecked
             try repository.toggleCheckItem(item)
             if let task = existingTask {
                 let items = task.checkItems?.allObjects as? [CheckItem] ?? []
                 checkItems = items.sorted { $0.order < $1.order }
-
-                // 与任务卡同一条联动规则：子任务全勾 → 自动完成主任务；
-                // 已完成任务出现未勾子任务 → 自动回未完成，避免「父完成 + 子未完成」矛盾状态
-                // （2026-10-11 拆开瘦身：等待项 = 未勾，天然不触发完成，无需特判）
                 let allChecked = !items.isEmpty && items.allSatisfy(\.isChecked)
                 if allChecked != task.completed {
                     toggleCompletion(allChecked ? (checkItemID: item.id, wasChecked: wasChecked) : nil)
@@ -361,8 +340,6 @@ struct TaskDetailChecklistSection: View {
         displayedChecklistProgress = progressBeforeChange
 
         do {
-            // 先移出本地数组再删除：仓库 save 后被删对象即刻失效，
-            // 此后任何属性访问（包括 removeAll 闭包里的 .id）都会触发 fault 闪退
             checkItems.removeAll { $0.id == itemID }
             try repository.deleteCheckItem(item)
             applyChecklistProgressChange(progressBeforeChange, checklistProgress())
@@ -377,8 +354,6 @@ struct TaskDetailChecklistSection: View {
     }
 
     private func startCheckItemEdit(_ item: CheckItem) {
-        // 切换目标前先提交在途草稿：共享草稿串即将被覆盖，旧条目的失焦提交
-        // 又被 id 守卫拦下，两条路都会丢字——先落盘再切换（对齐添加行的失焦保护）
         if let editingID = editingCheckItemId, editingID != item.id,
            let editingItem = checkItems.first(where: { $0.id == editingID }) {
             commitCheckItemEdit(editingItem)
@@ -459,21 +434,21 @@ private struct TaskChecklistCelebrationView: View {
     private func generate() {
         guard ribbons.isEmpty else { return }
         let palette: [Color] = [
-            .holoPrimary,
+            .holoToolAction,
             .holoSuccess,
-            Color(red: 1.0, green: 0.68, blue: 0.38),
-            Color(red: 0.42, green: 0.68, blue: 1.0),
+            .holoChart2,
+            .holoInfo,
         ]
 
-        ribbons = (0..<24).map { index in
+        ribbons = (0..<20).map { index in
             let side = index.isMultiple(of: 2) ? -1.0 : 1.0
             return Ribbon(
-                x: CGFloat(side * Double.random(in: 24...118)),
-                y: CGFloat.random(in: -74...(-18)),
+                x: CGFloat(side * Double.random(in: 24...110)),
+                y: CGFloat.random(in: -68...(-18)),
                 rotation: Double.random(in: -170...170),
                 color: palette[index % palette.count],
-                width: CGFloat.random(in: 5...8),
-                height: CGFloat.random(in: 12...22),
+                width: CGFloat.random(in: 4...7),
+                height: CGFloat.random(in: 10...18),
                 delay: Double.random(in: 0...0.08)
             )
         }

@@ -84,6 +84,46 @@ final class UnifiedIconCatalogTests: XCTestCase {
         XCTAssertEqual(UnifiedIconCatalog.iconName(for: "减少"), "entity_minus_circle")
         XCTAssertEqual(UnifiedIconCatalog.iconName(for: "戒烟"), "habit_nosmoking")
     }
+
+    // MARK: - 选择器分组（2026-12-13 重设计：一次只看一组）
+
+    func testPickerGroupsAreClassicFirstThenEmoji() {
+        let groups = UnifiedIconGroup.resolve(currentIcon: "finance_coffee", recentEmojis: [])
+        XCTAssertEqual(groups.count, UnifiedIconCatalog.sections.count + EmojiCatalog.categories.count)
+        XCTAssertEqual(groups.prefix(UnifiedIconCatalog.sections.count).filter(\.isEmoji).count, 0)
+        XCTAssertTrue(groups.suffix(EmojiCatalog.categories.count).allSatisfy(\.isEmoji))
+        XCTAssertFalse(groups.contains { $0.id == "fallback" || $0.id == "recent" })
+    }
+
+    func testPickerGroupsPutUncuratedCurrentIconOnTop() {
+        // 存量 SF Symbol 经映射桥归入精选；映射桥也没有的才置顶「当前图标」组
+        XCTAssertFalse(UnifiedIconGroup.resolve(currentIcon: "figure.run", recentEmojis: []).contains { $0.id == "fallback" })
+        let legacy = UnifiedIconGroup.resolve(currentIcon: "some.legacy.symbol", recentEmojis: [])
+        XCTAssertEqual(legacy.first?.id, "fallback")
+        XCTAssertEqual(legacy.first?.icons.map(\.name), ["some.legacy.symbol"])
+    }
+
+    func testPickerGroupsPutRecentEmojiGroupBeforeClassic() {
+        let groups = UnifiedIconGroup.resolve(currentIcon: "🎯", recentEmojis: ["🎯", "📚"])
+        // 顺序：最近使用 → 经典 12 组 → Emoji 9 组
+        XCTAssertEqual(groups.prefix(2).map(\.id), ["recent", "sport"])
+        XCTAssertEqual(groups.first { $0.id == "recent" }?.icons.map(\.name), ["🎯", "📚"])
+        XCTAssertTrue(groups[1...UnifiedIconCatalog.sections.count].allSatisfy { !$0.isEmoji })
+        XCTAssertTrue(groups.suffix(EmojiCatalog.categories.count).allSatisfy(\.isEmoji))
+    }
+
+    func testPickerLabelResolvesThroughSymbolBridge() {
+        XCTAssertEqual(UnifiedIconGroup.label(for: "finance_coffee"), "咖啡")
+        XCTAssertNil(UnifiedIconGroup.label(for: "🎯"))
+    }
+
+    func testEntryRowDisplayNameDistinguishesEmojiFromUncuratedIcon() {
+        // 回归：精选集之外的线性资产曾被误显示成「Emoji」（2026-12-14 编辑分类回归实锤）
+        XCTAssertEqual(UnifiedIconEntryRow.displayName(for: "finance_coffee"), "咖啡")
+        XCTAssertEqual(UnifiedIconEntryRow.displayName(for: "figure.run"), "跑步")
+        XCTAssertEqual(UnifiedIconEntryRow.displayName(for: "🎯"), "Emoji")
+        XCTAssertEqual(UnifiedIconEntryRow.displayName(for: "some.legacy.asset"), "当前图标")
+    }
 }
 
 private extension UnifiedIconCatalog {

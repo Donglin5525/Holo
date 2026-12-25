@@ -20,7 +20,12 @@ final class ThoughtImageSourceSheetUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = true
         app = XCUIApplication()
+        // 入口测试从首页开始，避免把首次安装引导误判为侧栏或编辑器故障。
+        app.launchEnvironment["HOLO_BACKEND_URL"] = "http://127.0.0.1:9"
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-holoHomeTemplateStyle", "moonPhase",
+            "-holo_onboarding_lightweight_v1_completed", "YES", "-holo_first_step_card_dismissed_v1", "YES"]
         app.launch()
+        XCTAssertTrue(app.buttons["想法"].firstMatch.waitForExistence(timeout: 15))
         try? FileManager.default.createDirectory(atPath: Self.dir, withIntermediateDirectories: true)
     }
 
@@ -36,7 +41,7 @@ final class ThoughtImageSourceSheetUITests: XCTestCase {
     private func firstButton(containing keywords: [String]) -> XCUIElement? {
         for keyword in keywords {
             let pred = NSPredicate(format: "label CONTAINS %@", keyword)
-            let match = app.buttons.containing(pred).firstMatch
+            let match = app.buttons.matching(pred).firstMatch
             if match.exists { return match }
         }
         return nil
@@ -47,7 +52,7 @@ final class ThoughtImageSourceSheetUITests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for keyword in keywords {
             let pred = NSPredicate(format: "label CONTAINS %@", keyword)
-            let match = springboard.buttons.containing(pred).firstMatch
+            let match = springboard.buttons.matching(pred).firstMatch
             if match.exists { return match }
         }
         return nil
@@ -55,7 +60,8 @@ final class ThoughtImageSourceSheetUITests: XCTestCase {
 
     func testImageSourceSheetAppearsOnFirstTap() throws {
         // 首页 → 想法磁贴
-        guard let tile = firstButton(containing: ["想法"]), tile.exists else {
+        let tile = app.buttons["想法"].firstMatch
+        guard tile.isHittable else {
             XCTFail("首页想法磁贴未找到")
             return
         }
@@ -71,8 +77,12 @@ final class ThoughtImageSourceSheetUITests: XCTestCase {
         add.tap()
 
         // 编辑器聚焦：模拟原 bug 场景（键盘在弹、UITextView 是第一响应者）
-        let editor = app.textViews.firstMatch
-        XCTAssertTrue(editor.waitForExistence(timeout: 8), "想法编辑器未出现")
+        // 列表里的只读正文也叫「想法内容」，切到编辑器后只操作可交互的文本框。
+        XCTAssertTrue(app.descendants(matching: .any)["记录想法"].firstMatch.waitForExistence(timeout: 8))
+        guard let editor = app.textViews.allElementsBoundByIndex.last(where: { $0.isHittable }) else {
+            XCTFail("想法编辑器未出现可输入的正文")
+            return
+        }
         editor.tap()
         sleep(1)
         shoot("editor_focused")
@@ -86,12 +96,12 @@ final class ThoughtImageSourceSheetUITests: XCTestCase {
         photoTool.tap()
 
         // 关键断言：不需要第二次点击，来源 sheet 应当已出现
-        guard let albumRow = firstButton(containing: ["从相册选择", "從相簿選擇"]) else {
+        let albumRow = app.buttons["从相册选择"].firstMatch
+        guard albumRow.waitForExistence(timeout: 4) else {
             shoot("fail_sheet_not_on_first_tap")
             XCTFail("第一次点击图片按钮后来源 sheet 未出现（弹层竞态仍在）")
             return
         }
-        XCTAssertTrue(albumRow.waitForExistence(timeout: 4), "来源 sheet 未出现")
         shoot("sheet_on_first_tap")
 
         // 从相册选择 → 首次应触发相册读取权限系统弹窗

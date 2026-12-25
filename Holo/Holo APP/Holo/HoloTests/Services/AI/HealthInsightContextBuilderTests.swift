@@ -238,4 +238,49 @@ private struct MockHealthInsightDataSource: HealthInsightDataSource {
     func habitDailyCompletion(from start: Date, to end: Date) async -> [HealthInsightHabitRecord] { habit }
     func taskDailyCompletion(from start: Date, to end: Date) async -> [HealthInsightTaskRecord] { task }
     func thoughtDailyCount(from start: Date, to end: Date) async -> [HealthInsightThoughtRecord] { thought }
+
+    // MARK: - 健康可用性的跨端黄金样本（2026-12-22 独立复审 P1-1）
+    //
+    // 变更义务：改任一端必须同步另一端与本文件。后端 cloudAnalysisExecutor / insightOutputValidator
+    // 按 dataAvailability.kind 判断「是否有健康数据」；本测试用真实 JSONEncoder 证明线上实际发出的形状，
+    // 字面量与后端 tests/b-replay-reliability.test.js 的 HEALTH_*_CONTEXT 完全一致。
+
+    /// 未授权：发出的是对象 { kind: "notAvailable", reason: … }，不是裸字符串——后端必须据此判为「无健康数据」
+    func testUnauthorizedHealthEncodesAsNotAvailableObject() throws {
+        let context = HealthInsightContext(
+            sleepDurationHours: nil, stepCount: nil, standHours: nil, workoutMinutes: nil,
+            dataAvailability: .notAvailable(reason: "未授权"), signals: []
+        )
+        let encoded = try encodeObject(context)
+        assertAvailability(try XCTUnwrap(encoded["dataAvailability"] as? [String: Any]), equals: ["kind": "notAvailable", "reason": "未授权"] as [String: Any])
+        XCTAssertNil(encoded["sleepDurationHours"] as? Double, "未授权时各指标为 null，不得带数值")
+    }
+
+    /// 部分可用：kind = partiallyAvailable，带可用/缺失类型
+    func testPartiallyAvailableHealthEncodesKindWithTypes() throws {
+        let context = HealthInsightContext(
+            sleepDurationHours: 7.2, stepCount: 6000, standHours: nil, workoutMinutes: nil,
+            dataAvailability: .partiallyAvailable(availableTypes: ["sleep"], missingTypes: ["workout"]), signals: []
+        )
+        assertAvailability(try XCTUnwrap(try encodeObject(context)["dataAvailability"] as? [String: Any]), equals: ["kind": "partiallyAvailable", "availableTypes": ["sleep"], "missingTypes": ["workout"]] as [String: Any])
+    }
+
+    /// 完全可用：只有 kind
+    func testFullyAvailableHealthEncodesKindOnly() throws {
+        let context = HealthInsightContext(
+            sleepDurationHours: 7.2, stepCount: 6000, standHours: 10, workoutMinutes: 30,
+            dataAvailability: .fullyAvailable, signals: []
+        )
+        assertAvailability(try XCTUnwrap(try encodeObject(context)["dataAvailability"] as? [String: Any]), equals: ["kind": "fullyAvailable"] as [String: Any])
+    }
+
+    /// [String: Any] 不能直接 XCTAssertEqual（值类型含 Any），经 NSDictionary 比较
+    private func assertAvailability(_ actual: [String: Any], equals expected: [String: Any], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(NSDictionary(dictionary: actual).isEqual(to: expected), "\(actual) != \(expected)", file: file, line: line)
+    }
+
+    private func encodeObject(_ context: HealthInsightContext) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(context)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
 }

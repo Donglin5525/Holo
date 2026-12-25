@@ -119,6 +119,28 @@ struct ThoughtTaskExtractionSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走原「取消」回调；「AI 智能识别」与「创建 N 项」放右侧，显示/禁用条件同 iOS）
+            .holoMacSheetHeader(String(localized: "提取任务"), onClose: onDismiss) {
+                HStack(spacing: 6) {
+                    if !isFromSelection && !isAIExcluded {
+                        HoloMacHeaderGhostButton(
+                            title: isExtracting ? String(localized: "识别中…") : String(localized: "AI 智能识别"),
+                            systemName: "smallcircle.filled.circle"
+                        ) {
+                            Task { await runAIExtraction() }
+                        }
+                        .disabled(isExtracting || isCreating)
+                    }
+                    HoloMacSheetPrimaryButton(
+                        title: isCreating ? String(localized: "创建中…") : String(localized: "创建 \(selectedCount) 项"),
+                        isEnabled: !(selectedCount == 0 || isCreating)
+                    ) {
+                        createTasks()
+                    }
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button("取消", action: onDismiss)
@@ -163,6 +185,7 @@ struct ThoughtTaskExtractionSheet: View {
                     .disabled(selectedCount == 0 || isCreating)
                 }
             }
+            #endif
             .alert("已创建 \(createdCount) 个任务", isPresented: $showSuccess) {
                 Button("好的", role: .cancel) {
                     onCreated(createdTasks)

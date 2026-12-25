@@ -21,6 +21,8 @@ struct TaskDetailView: View {
     /// 新建入口传入的默认截止日期；仅用于区分自动填充和用户主动编辑。
     let defaultDueDate: Date?
     var onBack: (() -> Void)? = nil
+    /// 从「今天」积灰轻提示跳入时自动展开「帮我起个头」
+    var autoExpandStarter: Bool = false
 
     @Environment(\.dismiss) var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,6 +45,7 @@ struct TaskDetailView: View {
     @State private var plannedStart = Date()
     @State private var plannedEnd = Date()
     @State private var selectedReminders: Set<TaskReminder> = []
+    @State private var isStrongReminder: Bool = false
     @State private var selectedListId: UUID? = nil
 
     // ===== 弹层 =====
@@ -128,14 +131,17 @@ struct TaskDetailView: View {
     @State private var editedTimeWindow: TaskTimeWindow? = nil
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "TaskDetailView")
+    /// 仍存活可安全读取的现有任务（防删清单级联删/同步删后 body 读死对象非可选 UUID 触发 SIGTRAP）
+    private var liveTask: TodoTask? { existingTask.flatMap { $0.isRenderable ? $0 : nil } }
 
     // MARK: - Init
 
     /// 编辑/查看模式：列表卡片、搜索、看板、DeepLink 进入
-    init(task: TodoTask, repository: TodoRepository, onBack: (() -> Void)? = nil) {
+    init(task: TodoTask, repository: TodoRepository, autoExpandStarter: Bool = false, onBack: (() -> Void)? = nil) {
         self.repository = repository
         self.existingTask = task
         self.defaultDueDate = nil
+        self.autoExpandStarter = autoExpandStarter
         self.onBack = onBack
 
         _title = State(initialValue: task.title)
@@ -149,6 +155,7 @@ struct TaskDetailView: View {
             _plannedEnd = State(initialValue: task.plannedEnd ?? plannedStart.addingTimeInterval(3600))
         }
         _selectedReminders = State(initialValue: task.remindersSet)
+        _isStrongReminder = State(initialValue: StrongReminderStore.shared.isTaskEnabled(task.id))
         _selectedListId = State(initialValue: task.list?.id)
 
         if let rule = task.repeatRule {
@@ -222,10 +229,10 @@ struct TaskDetailView: View {
                 VStack(spacing: 0) {
                     headerSection
 
-                    ScrollView {
-                        VStack(spacing: HoloSpacing.lg) {
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 0) {
                             TaskDetailTitleSection(
-                                existingTask: existingTask,
+                                existingTask: liveTask,
                                 title: $title,
                                 description: $description,
                                 showTaskVoiceInput: $showTaskVoiceInput,
@@ -237,51 +244,30 @@ struct TaskDetailView: View {
                                 toggleCompletion: { toggleCompletion() }
                             )
 
-                            // 来源想法紧跟标题：想法转来的任务标题常被改写，
-                            // 原话是高频查看项，不能压在属性设置之后
-                            if let thought = existingTask?.sourceThought {
-                                sourceThoughtSection(thought)
+                            // 来源想法紧跟标题与备注（暖底轻引用条，标签单行不折行）
+                            if let thought = liveTask?.sourceThought, thought.isRenderable {
+                                TaskDetailSourceThoughtRow(
+                                    thought: thought,
+                                    sourceTextSnippet: liveTask?.sourceTextSnippet,
+                                    onTap: {
+                                        guard thought.isRenderable else { return }
+                                        let thoughtId = thought.id
+                                        HapticManager.selection()
+                                        dismiss()
+                                        DispatchQueue.main.async {
+                                            DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: thoughtId))
+                                        }
+                                    }
+                                )
+                                .padding(.top, 8)
                             }
 
-                            // 专注（2026-12-04）：累计次数与时长、开始按钮；只对已创建的任务显示
-                            if let task = existingTask {
-                                TaskFocusSection(taskID: task.id, taskTitle: task.title, isCompleted: task.completed)
-                            }
-
-                            TaskDetailChecklistSection(
-                                repository: repository,
-                                existingTask: existingTask,
-                                checkItems: $checkItems,
-                                pendingCheckItems: $pendingCheckItems,
-                                displayedChecklistProgress: $displayedChecklistProgress,
-                                showSaveErrorAlert: $showSaveErrorAlert,
-                                showTaskSplitSheet: $showTaskSplitSheet,
-                                waitingCheckItem: $waitingCheckItem,
-                                newCheckItemTitle: $newCheckItemTitle,
-                                showChecklistCompletionCelebration: $showChecklistCompletionCelebration,
-                                checklistCompletionCelebrationID: $checklistCompletionCelebrationID,
-                                addCheckItem: addCheckItem,
-                                resumeWaiting: resumeWaiting,
-                                toggleCompletion: toggleCompletion,
-                                checklistProgress: { checklistProgress },
-                                applyChecklistProgressChange: applyChecklistProgressChange
-                            )
-
-                            TaskDetailAttachmentSection(
-                                repository: repository,
-                                existingTask: existingTask,
-                                pendingImages: $pendingImages,
-                                showAttachmentGallery: $showAttachmentGallery,
-                                galleryStartIndex: $galleryStartIndex,
-                                showAttachmentCamera: $showAttachmentCamera,
-                                showAttachmentPhotoPicker: $showAttachmentPhotoPicker,
-                                attachmentsRevision: $attachmentsRevision
-                            )
-
+                            // 核心排期与归属上移至第一屏（合并时间/时间段、轻重缓急/象限）
                             TaskDetailPropertiesSection(
-                                existingTask: existingTask,
+                                existingTask: liveTask,
                                 isCompletionPending: isCompletionPending,
                                 selectedListName: selectedListName,
+                                isStrongReminder: isStrongReminder,
                                 taskStatus: $taskStatus,
                                 showTimeSheet: $showTimeSheet,
                                 showPostponeSheet: $showPostponeSheet,
@@ -301,18 +287,61 @@ struct TaskDetailView: View {
                                 plannedEnd: $plannedEnd,
                                 classificationImportance: $classificationImportance,
                                 classificationUrgencyMode: $classificationUrgencyMode,
-                                conflictCandidateId: existingTask?.id ?? conflictCandidateId,
-                                conflictTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                                conflictCandidateId: liveTask?.id ?? conflictCandidateId,
+                                conflictTitle: title.isEmpty ? (liveTask?.title ?? "") : title,
                                 conflictTimeWindow: editedTimeWindow ?? .unspecified,
-                                conflictCheckEnabled: existingTask == nil || currentTimingSignature != initialTimingSignature,
+                                conflictCheckEnabled: liveTask == nil || currentTimingSignature != initialTimingSignature,
                                 pendingConflictMove: $pendingConflictMove,
                                 onMoveSelfConflict: applySelfConflictSuggestion
                             )
+                            .padding(.top, 14)
+
+                            // 按需展开区：空态各占极简一行
+                            TaskDetailChecklistSection(
+                                repository: repository,
+                                existingTask: liveTask,
+                                checkItems: $checkItems,
+                                pendingCheckItems: $pendingCheckItems,
+                                displayedChecklistProgress: $displayedChecklistProgress,
+                                showSaveErrorAlert: $showSaveErrorAlert,
+                                showTaskSplitSheet: $showTaskSplitSheet,
+                                waitingCheckItem: $waitingCheckItem,
+                                newCheckItemTitle: $newCheckItemTitle,
+                                showChecklistCompletionCelebration: $showChecklistCompletionCelebration,
+                                checklistCompletionCelebrationID: $checklistCompletionCelebrationID,
+                                addCheckItem: addCheckItem,
+                                resumeWaiting: resumeWaiting,
+                                toggleCompletion: toggleCompletion,
+                                checklistProgress: { checklistProgress },
+                                applyChecklistProgressChange: applyChecklistProgressChange
+                            )
+                            .padding(.top, 12)
+
+                            TaskDetailAttachmentSection(
+                                repository: repository,
+                                existingTask: liveTask,
+                                pendingImages: $pendingImages,
+                                showAttachmentGallery: $showAttachmentGallery,
+                                galleryStartIndex: $galleryStartIndex,
+                                showAttachmentCamera: $showAttachmentCamera,
+                                showAttachmentPhotoPicker: $showAttachmentPhotoPicker,
+                                attachmentsRevision: $attachmentsRevision
+                            )
+
+                            // 专注（克制细线行，仅已建任务显示）
+                            if let task = liveTask {
+                                TaskFocusSection(taskID: task.id, taskTitle: task.title, isCompleted: task.completed)
+                            }
+
+                            // 帮我起个头下沉为辅助入口
+                            taskStarterRow
+                                .padding(.top, 6)
 
                             autosaveHint
+                                .padding(.top, 20)
                         }
-                        .padding(.horizontal, HoloSpacing.lg)
-                        .padding(.top, HoloSpacing.md)
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.top, 8)
                         .padding(.bottom, 60)
                     }
                     .overlay(alignment: .bottom) {
@@ -342,6 +371,7 @@ struct TaskDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if !os(macOS)
             .toolbar {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
                     Button {
@@ -356,7 +386,7 @@ struct TaskDetailView: View {
                     .disabled(isSaving)
                 }
 
-                // 破坏性操作收进「⋯」菜单，不常驻编辑视图；macOS 增加「完成 ⌘↩」入口
+                // 破坏性操作收进「⋯」菜单，不常驻编辑视图
                 ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                     HStack(spacing: 4) {
                         if existingTask != nil {
@@ -378,15 +408,22 @@ struct TaskDetailView: View {
                         TaskDetailTrailingToolbar(
                             hasExistingTask: existingTask != nil,
                             isSaving: isSaving,
+                            isCompleted: liveTask?.completed == true || isCompletionPending,
+                            taskStatus: $taskStatus,
                             onDone: { handleBack() },
+                            onLinkGoal: { showGoalPicker = true },
+                            onVoiceToNote: { showTaskVoiceInput = true },
                             onDelete: { showDeleteTaskAlert = true }
                         )
                     }
                 }
             }
-            .sheet(isPresented: $showVoiceActionSheet) {
-                if let existingTask {
-                    TaskVoiceActionSheet(taskID: existingTask.id)
+            #endif
+            .sheet(isPresented: $showVoiceActionSheet, onDismiss: {
+                syncDraftFromExistingTaskAfterVoiceEdit()
+            }) {
+                if let task = liveTask {
+                    TaskVoiceActionSheet(taskID: task.id)
                 }
             }
             .taskVoiceUndoBanner()
@@ -400,6 +437,10 @@ struct TaskDetailView: View {
             )
             .onExitCommand { handleBack() }
             #endif
+            // 挂在 NavigationStack 内部根内容上：无推入页时右滑关闭，未来推入子页时自动让位。
+            .swipeBackToDismiss {
+                handleBack()
+            }
         }
         // 撤回窗口 banner（与任务列表同一样式；confirm 落库前可撤回）。
         // 只展示本页发起的完成：pending 是跨页共享的单一状态，
@@ -417,7 +458,7 @@ struct TaskDetailView: View {
         .onChange(of: isCompletionPending) { _, pending in
             if pending {
                 taskStatus = .completed
-            } else if let task = existingTask {
+            } else if let task = liveTask {
                 if task.completed {
                     taskStatus = .completed
                 } else if task.taskStatus == .completed {
@@ -429,7 +470,7 @@ struct TaskDetailView: View {
         }
         // confirm 落库成功回执：命中当前详情任务且带计划时间段、未记录过时长 → 弹「实际用了多久」
         .onReceive(completionCoordinator.$lastConfirmed) { confirmed in
-            guard let confirmed, let task = existingTask else { return }
+            guard let confirmed, let task = liveTask else { return }
             // 只对详情页在场期间发生的确认反应（@Published 订阅会先发当前值，不吃页面打开前的旧回执）
             guard let appearedAt, confirmed.confirmedAt >= appearedAt else { return }
             guard confirmed.taskID == task.id else { return }
@@ -464,7 +505,7 @@ struct TaskDetailView: View {
             )
         }
         .sheet(isPresented: $showGoalPicker) {
-            GoalPickerSheet(currentGoalId: existingTask?.goal?.id) { goal in
+            GoalPickerSheet(currentGoalId: liveTask?.goal?.id) { goal in
                 applyGoalSelection(goal)
             }
         }
@@ -477,8 +518,8 @@ struct TaskDetailView: View {
                 plannedStart: $plannedStart,
                 plannedEnd: $plannedEnd,
                 defaultDay: hasDueDate ? dueDate : nil,
-                taskId: existingTask?.id,
-                taskTitle: title.isEmpty ? (existingTask?.title ?? "") : title,
+                taskId: liveTask?.id,
+                taskTitle: title.isEmpty ? (liveTask?.title ?? "") : title,
                 onPendingConflictMove: { move in
                     if let move { pendingConflictMove = move }
                 }
@@ -487,7 +528,7 @@ struct TaskDetailView: View {
         .sheet(isPresented: $showMoveToQuadrantSheet) {
             // 移动到象限（多视图 §6.3-10）：提交走统一动作协调器；
             // 关闭时重读两轴同步本页草稿显示
-            if let task = existingTask {
+            if let task = liveTask {
                 TaskQuadrantMoveSheet(
                     snapshot: TaskRecordSnapshot.make(from: task),
                     repository: repository,
@@ -498,13 +539,13 @@ struct TaskDetailView: View {
             }
         }
         .sheet(isPresented: $showActualDurationSheet) {
-            if let task = existingTask {
+            if let task = liveTask {
                 ActualDurationSheet(task: task, repository: repository)
             }
         }
         .sheet(isPresented: $showPostponeSheet) {
             // 面板入参用编辑态而非库值：时间弹窗里改过日期（未保存）也要立即反映
-            if let task = existingTask {
+            if let task = liveTask {
                 TaskPostponeSheet(
                     title: title.isEmpty ? task.title : title,
                     dueDate: hasDueDate ? dueDate : nil,
@@ -611,12 +652,6 @@ struct TaskDetailView: View {
             })
         }
         #endif
-        // ignoreNavigationStack: true —— 本页是 NavigationStack 根视图，
-        // 系统 pop 无内容可 pop；不传则 SwipeBackModifier 会因窗口内任意 push
-        // 的 NavigationStack 而让位，导致右滑失效（与 HealthDetailView 一致）。
-        .swipeBackToDismiss(ignoreNavigationStack: true) {
-            handleBack()
-        }
         .unsavedChangesAlert(isPresented: $showDismissAlert, message: String(localized: "还没填任务名称，退出后这次填写的内容不会被保存。")) {
             dismiss()
         }
@@ -663,6 +698,15 @@ struct TaskDetailView: View {
     // MARK: - 顶部标题
 
     private var headerSection: some View {
+        #if os(macOS)
+        TaskDetailMacHeader(
+            isEmbedded: onBack != nil,
+            hasExistingTask: existingTask != nil,
+            isSaving: isSaving,
+            onDone: { handleBack() },
+            onDelete: { showDeleteTaskAlert = true }
+        )
+        #else
         HStack {
             Spacer()
             Text("任务")
@@ -673,6 +717,7 @@ struct TaskDetailView: View {
         .padding(.horizontal, HoloSpacing.lg)
         .padding(.top, HoloSpacing.sm)
         .padding(.bottom, HoloSpacing.sm)
+        #endif
     }
 
     // MARK: - 未保存修改 / 可保存
@@ -801,7 +846,7 @@ struct TaskDetailView: View {
 
     /// 当前详情任务是否处于完成撤回窗口内
     private var isCompletionPending: Bool {
-        guard let task = existingTask else { return false }
+        guard let task = liveTask else { return false }
         return completionCoordinator.pending?.taskID == task.id
     }
 
@@ -812,7 +857,7 @@ struct TaskDetailView: View {
 
     /// - Parameter trigger: 由「子任务全勾」联动触发时带出触发子任务快照，撤回时恢复其原勾选状态
     private func toggleCompletion(trigger: (checkItemID: UUID, wasChecked: Bool)? = nil) {
-        guard let task = existingTask else { return }
+        guard let task = liveTask else { return }
         if task.completed {
             // 已完成 → 取消完成（立即落库，无撤回语义）
             do {
@@ -1069,9 +1114,16 @@ struct TaskDetailView: View {
         do {
             try repository.postpone(task: task, to: option)
             if let target = option.targetDate {
-                dueDate = target
+                dueDate = task.dueDate ?? target
                 hasDueDate = true
-                hasTime = !option.isAllDay
+                hasTime = !task.isAllDay
+            }
+            // 同步已平移的提醒与时间段回编辑态，防退出自动保存用旧状态覆盖
+            selectedReminders = task.remindersSet
+            if let start = task.plannedStart, let end = task.plannedEnd {
+                hasPlannedRange = true
+                plannedStart = start
+                plannedEnd = end
             }
             HapticManager.medium()
         } catch {
@@ -1092,64 +1144,6 @@ struct TaskDetailView: View {
             saveErrorMessage = error.localizedDescription
             showSaveErrorAlert = true
         }
-    }
-
-    // MARK: - 来源想法（只读追溯）
-
-    @ViewBuilder
-    private func sourceThoughtSection(_ thought: Thought) -> some View {
-        VStack(spacing: 8) {
-            Button {
-                let thoughtId = thought.id
-                HapticManager.selection()
-                dismiss()
-                // 先关闭任务详情，再交给 HomeView 切到想法模块并打开这条想法。
-                DispatchQueue.main.async {
-                    DeepLinkState.shared.navigate(to: .thoughtDetail(thoughtId: thoughtId))
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "lightbulb")
-                        .font(.system(size: 16))
-                        .foregroundColor(.holoPrimary)
-                        .frame(width: 24)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("来自想法")
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextSecondary)
-                        Text(thought.firstLine ?? String(thought.content.prefix(30)))
-                            .font(.holoCaption)
-                            .foregroundColor(.holoTextPrimary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.holoTextSecondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            // 选中文字转任务时保留的原文选区（任务标题后来改过时仍可追溯来源句）
-            if let snippet = existingTask?.sourceTextSnippet, !snippet.isEmpty {
-                Text("原文：\(snippet)")
-                    .font(.holoCaption)
-                    .foregroundColor(.holoTextSecondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color.holoBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 14)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
     }
 
     private var autosaveHint: some View {
@@ -1207,10 +1201,12 @@ struct TaskDetailView: View {
         }
     }
 
+    private func closeView() { if let onBack { onBack() } else { dismiss() } }
+
     // MARK: - 删除任务
 
     private func deleteTask() {
-        guard let task = existingTask else { return }
+        guard let task = liveTask else { closeView(); return }
         do {
             try repository.deleteTask(task)
             HapticManager.medium()
@@ -1232,6 +1228,7 @@ struct TaskDetailView: View {
         guard !isSaving else { return }
 
         if existingTask != nil {
+            guard liveTask != nil else { closeView(); return }
             saveAndDismiss()
         } else if canSave {
             saveAndDismiss()
@@ -1262,9 +1259,16 @@ struct TaskDetailView: View {
 
         Task { @MainActor in
             do {
-                if let task = existingTask {
+                if existingTask != nil {
+                    guard let task = liveTask else { closeView(); return }
                     // 标题被清空时不写空标题：回退原标题，其余改动照常保存
                     let finalTitle = trimmedTitle.isEmpty ? task.title : trimmedTitle
+
+                    // 强提醒开关先落本地库，随后的 updateTask → rescheduleReminders 会按新状态排期
+                    StrongReminderStore.shared.setTaskEnabled(
+                        task.id,
+                        enabled: !remindersToSave.isEmpty && isStrongReminder
+                    )
 
                     try repository.updateTask(
                         task,
@@ -1296,7 +1300,8 @@ struct TaskDetailView: View {
                         reminders: remindersToSave,
                         plannedStart: hasPlannedRange ? plannedStart : nil,
                         plannedEnd: hasPlannedRange ? plannedEnd : nil,
-                        timeWindow: editedTimeWindow ?? .unspecified
+                        timeWindow: editedTimeWindow ?? .unspecified,
+                        strongReminder: !remindersToSave.isEmpty && isStrongReminder
                     )
                     pendingConflictMove?.apply(using: repository)
 
@@ -1357,12 +1362,14 @@ struct TaskDetailView: View {
             try repository.deleteRepeatRule(existingRule)
         }
     }
+}
 
+private extension TaskDetailView {
     // MARK: - 日期与时间弹窗
 
     /// 日期与时间弹窗（草稿制：弹窗内改草稿，「确定」才写回这些 binding；
     /// 关「全天」的垫时刻规则已收进弹窗，新建与详情共用同一套）
-    private var dateTimeSheet: some View {
+    var dateTimeSheet: some View {
         TaskDatePickerSheet(
             dueDate: $dueDate,
             isAllDay: Binding(
@@ -1380,13 +1387,22 @@ struct TaskDetailView: View {
             monthlyRepeatMode: $monthlyRepeatMode,
             endConditionType: $endConditionType,
             repeatEndDate: $repeatEndDate,
-            repeatEndCount: $repeatEndCount
+            repeatEndCount: $repeatEndCount,
+            strongReminderEnabled: $isStrongReminder,
+            hasPlannedRange: $hasPlannedRange,
+            plannedStart: $plannedStart,
+            plannedEnd: $plannedEnd,
+            taskId: liveTask?.id,
+            taskTitle: title.isEmpty ? (liveTask?.title ?? "") : title,
+            onPendingConflictMove: { move in
+                if let move { pendingConflictMove = move }
+            }
         )
     }
 
     // MARK: - 冲突检查辅助
 
-    private var currentTimingSignature: String {
+    var currentTimingSignature: String {
         let dueStamp = hasDueDate ? Int(dueDate.timeIntervalSince1970) : 0
         let plannedStamp = hasPlannedRange
             ? "\(Int(plannedStart.timeIntervalSince1970))-\(Int(plannedEnd.timeIntervalSince1970))"
@@ -1394,7 +1410,7 @@ struct TaskDetailView: View {
         return "\(hasDueDate)|\(hasTime)|\(dueStamp)|\(plannedStamp)"
     }
 
-    private func applySelfConflictSuggestion(_ suggestion: TaskRescheduleSuggestion) {
+    func applySelfConflictSuggestion(_ suggestion: TaskRescheduleSuggestion) {
         if hasPlannedRange {
             let duration = max(plannedEnd.timeIntervalSince(plannedStart), 15 * 60)
             plannedStart = suggestion.newDueDate
@@ -1411,10 +1427,78 @@ struct TaskDetailView: View {
     }
 }
 
-private struct TaskDetailTrailingToolbar: View {
+#if os(macOS)
+private struct TaskDetailMacHeader: View {
+    let isEmbedded: Bool
     let hasExistingTask: Bool
     let isSaving: Bool
     let onDone: () -> Void
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isEmbedded {
+                Text(String(localized: "自动保存 · ⌘↩ 收起"))
+                    .font(.system(size: 11.5))
+                    .foregroundColor(.holoToolTextSecondary)
+            } else {
+                Text(String(localized: "任务"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.holoToolText)
+            }
+
+            Spacer(minLength: 8)
+
+            if hasExistingTask {
+                Menu {
+                    Button(role: .destructive, action: onDelete) {
+                        Label(String(localized: "删除任务"), systemImage: "trash")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .disabled(isSaving)
+                .accessibilityLabel(String(localized: "更多操作"))
+            }
+
+            if isEmbedded {
+                HoloMacHeaderIconButton(
+                    systemName: "xmark",
+                    title: String(localized: "收起详情 (⌘↩)"),
+                    action: onDone
+                )
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(isSaving)
+            } else {
+                HoloMacHeaderActionButton(
+                    title: String(localized: "完成 ⌘↩"),
+                    action: onDone
+                )
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(isSaving)
+            }
+        }
+        .padding(.horizontal, HoloSpacing.lg)
+        .frame(height: 40)
+    }
+}
+#endif
+
+private struct TaskDetailTrailingToolbar: View {
+    let hasExistingTask: Bool
+    let isSaving: Bool
+    var isCompleted: Bool = false
+    @Binding var taskStatus: TaskStatus
+    let onDone: () -> Void
+    var onLinkGoal: () -> Void = {}
+    var onVoiceToNote: () -> Void = {}
     let onDelete: () -> Void
 
     var body: some View {
@@ -1435,22 +1519,49 @@ private struct TaskDetailTrailingToolbar: View {
             .disabled(isSaving)
             #endif
 
-            if hasExistingTask {
-                Menu {
-                    Button(role: .destructive, action: onDelete) {
-                        Label("删除任务", systemImage: "trash")
+            Menu {
+                if hasExistingTask && !isCompleted {
+                    Menu {
+                        ForEach(TaskStatus.allCases, id: \.self) { status in
+                            Button {
+                                taskStatus = status
+                            } label: {
+                                if taskStatus == status {
+                                    Label(status.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(status.displayTitle)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(String(localized: "状态：\(taskStatus.displayTitle)"), systemImage: "circle.dashed")
                     }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.holoTextPrimary)
-                        .frame(width: 32, height: 44)
+
+                    Button(action: onLinkGoal) {
+                        Label(String(localized: "关联目标"), systemImage: "target")
+                    }
                 }
-                #if os(macOS)
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                #endif
+
+                Button(action: onVoiceToNote) {
+                    Label(String(localized: "语音输入到描述"), systemImage: "mic")
+                }
+
+                if hasExistingTask {
+                    Divider()
+                    Button(role: .destructive, action: onDelete) {
+                        Label(String(localized: "删除任务"), systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.holoTextPrimary)
+                    .frame(width: 32, height: 44)
             }
+            #if os(macOS)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            #endif
         }
     }
 }
@@ -1688,7 +1799,80 @@ private extension TaskDetailView {
 }
 #endif
 
+// MARK: - 原地语音改写后同步表单状态（防退出详情页时旧 @State 覆盖新数据）
+
+private extension TaskDetailView {
+    func syncDraftFromExistingTaskAfterVoiceEdit() {
+        guard let id = existingTask?.id,
+              let fresh = repository.findTask(by: id) else {
+            return
+        }
+        title = fresh.title
+        description = fresh.desc ?? ""
+        if let freshDue = fresh.dueDate {
+            dueDate = freshDue
+            hasDueDate = true
+            hasTime = !fresh.isAllDay
+        } else {
+            hasDueDate = false
+            hasTime = false
+        }
+        selectedReminders = Set(fresh.remindersArray)
+        classificationImportance = fresh.importance
+        classificationUrgencyMode = fresh.urgencyMode
+        let items = fresh.checkItems?.allObjects as? [CheckItem] ?? []
+        checkItems = items.sorted { $0.order < $1.order }
+        displayedChecklistProgress = checklistProgress
+    }
+
+    /// 任务详情「帮我起个头」区块（外提至 extension，减轻 body 类型推断压力）
+    @ViewBuilder
+    var taskStarterRow: some View {
+        if let task = existingTask, !task.completed {
+            TaskStarterSection(
+                task: task,
+                currentTitle: title,
+                currentNotes: description,
+                autoExpand: autoExpandStarter,
+                onQuickComplete: { toggleCompletion() },
+                onArchiveTask: { archiveTaskAndDismiss(task) }
+            )
+        }
+    }
+
+    /// 任务起头「其实不用办了」归档收起并退出详情
+    func archiveTaskAndDismiss(_ task: TodoTask) {
+        do {
+            try repository.archiveTask(task)
+            HapticManager.success()
+            if let onBack {
+                onBack()
+            } else {
+                dismiss()
+            }
+        } catch {
+            saveErrorMessage = "归档失败，请稍后重试。"
+            showSaveErrorAlert = true
+        }
+    }
+}
+
 // MARK: - Preview
+
+extension TaskDetailView {
+    /// 跨模块新建任务便捷入口（避免 DailyKanban 额外引入 TaskCreationSheet 耦合）
+    static func makeCreationSheet(
+        repository: TodoRepository,
+        defaultDueDate: Date?,
+        dueIsAllDay: Bool = true
+    ) -> some View {
+        TaskCreationSheet(
+            repository: repository,
+            defaultDueDate: defaultDueDate,
+            dueIsAllDay: dueIsAllDay
+        )
+    }
+}
 
 #Preview("编辑") {
     TaskDetailView(task: TodoTask(context: CoreDataStack.shared.viewContext), repository: TodoRepository.shared)

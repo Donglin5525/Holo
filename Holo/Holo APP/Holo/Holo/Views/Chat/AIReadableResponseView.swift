@@ -14,17 +14,72 @@ import SwiftUI
 // 内容跳动；上下反复滑动时每条消息反复重演。进程级缓存让第二次进屏同步命中、
 // 首帧即结构化，消除重复解析与高度跳变。聊天消息文本定稿后不可变，按全文做键。
 
-private struct AIResponseParsedContent {
+nonisolated struct AIResponseParsedContent: Sendable {
     let document: AIReadableResponseDocument
     let inline: [String: AttributedString]
 }
 
-private final class AIResponseParsedContentBox {
+nonisolated final class AIResponseParsedContentBox: @unchecked Sendable {
     let content: AIResponseParsedContent
     init(_ content: AIResponseParsedContent) { self.content = content }
 }
 
-private enum AIResponseParsedContentCache {
+nonisolated final class AIAttributedStringBox: @unchecked Sendable {
+    let value: AttributedString
+    init(_ value: AttributedString) { self.value = value }
+}
+
+nonisolated final class AIReadableBlocksBox: @unchecked Sendable {
+    let blocks: [AIReadableResponseBlock]
+    init(_ blocks: [AIReadableResponseBlock]) { self.blocks = blocks }
+}
+
+/// 行内 Markdown 富文本进程缓存（流式已定型段落 & 首帧回退共用，O(1) 命中）
+nonisolated enum AIInlineMarkdownCache {
+    private static let cache: NSCache<NSString, AIAttributedStringBox> = {
+        let c = NSCache<NSString, AIAttributedStringBox>()
+        c.countLimit = 600
+        return c
+    }()
+
+    static func getOrParse(_ text: String) -> AttributedString {
+        guard !text.isEmpty else { return AttributedString() }
+        let key = text as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit.value
+        }
+        let parsed = MarkdownAttributedStringRenderer.parseInlineSync(text) ?? AttributedString(text)
+        cache.setObject(AIAttributedStringBox(parsed), forKey: key)
+        return parsed
+    }
+
+    static func store(_ value: AttributedString, for text: String) {
+        guard !text.isEmpty else { return }
+        cache.setObject(AIAttributedStringBox(value), forKey: text as NSString)
+    }
+}
+
+/// 流式已换行定型前缀的块解析缓存：每次吐字只重算最后一段，避免 O(N²) 反复解析整篇
+nonisolated enum AIStreamingBlockPrefixCache {
+    private static let cache: NSCache<NSString, AIReadableBlocksBox> = {
+        let c = NSCache<NSString, AIReadableBlocksBox>()
+        c.countLimit = 64
+        return c
+    }()
+
+    static func blocks(for prefix: String) -> [AIReadableResponseBlock] {
+        guard !prefix.isEmpty else { return [] }
+        let key = prefix as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit.blocks
+        }
+        let parsed = AIReadableResponseParser.parse(prefix).blocks
+        cache.setObject(AIReadableBlocksBox(parsed), forKey: key)
+        return parsed
+    }
+}
+
+nonisolated enum AIResponseParsedContentCache {
     /// 条数上限覆盖长会话的滚动区间；内存压力下系统自动逐出，逐出后最多退回
     /// 「一次后台解析」的行为，不影响正确性。
     static let cache: NSCache<NSString, AIResponseParsedContentBox> = {
@@ -32,6 +87,49 @@ private enum AIResponseParsedContentCache {
         cache.countLimit = 300
         return cache
     }()
+
+    static func object(for text: String) -> AIResponseParsedContent? {
+        cache.object(forKey: text as NSString)?.content
+    }
+
+    static func store(document: AIReadableResponseDocument, inline: [String: AttributedString], for text: String) {
+        guard !text.isEmpty else { return }
+        cache.setObject(
+            AIResponseParsedContentBox(AIResponseParsedContent(document: document, inline: inline)),
+            forKey: text as NSString
+        )
+    }
+
+    static func buildContent(for text: String) -> AIResponseParsedContent {
+        let doc = AIReadableResponseParser.parse(text)
+        var inline: [String: AttributedString] = [:]
+        func cacheInline(_ s: String) {
+            guard !s.isEmpty, inline[s] == nil else { return }
+            inline[s] = AIInlineMarkdownCache.getOrParse(s)
+        }
+        for block in doc.blocks + doc.detailBlocks {
+            switch block {
+            case .lead(let s), .paragraph(let s), .heading(let s):
+                cacheInline(s)
+            case .unorderedList(let items), .orderedList(let items):
+                items.forEach(cacheInline)
+            case .table(let header, let rows):
+                header.forEach(cacheInline)
+                rows.forEach { $0.forEach(cacheInline) }
+            }
+        }
+        return AIResponseParsedContent(document: doc, inline: inline)
+    }
+
+    /// 后台预热历史 AI 回复排版结果：首次上屏直接命中缓存，零主线程解析与高度跳变
+    static func prewarm(texts: [String]) {
+        for text in texts {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, object(for: text) == nil else { continue }
+            let built = buildContent(for: text)
+            store(document: built.document, inline: built.inline, for: text)
+        }
+    }
 }
 
 struct AIReadableResponseView: View {
@@ -49,7 +147,23 @@ struct AIReadableResponseView: View {
 
     /// 本条消息文本在进程缓存中的解析结果（未解析过为 nil）
     private var cachedContent: AIResponseParsedContent? {
-        AIResponseParsedContentCache.cache.object(forKey: text as NSString)?.content
+        AIResponseParsedContentCache.object(for: text)
+    }
+
+    /// 纯函数：将流式文本按最后一个双换行拆为「已定型前缀」和「正在吐字的尾段」
+    nonisolated static func splitStreamingText(_ sanitized: String) -> (stablePrefix: String, activeTail: String) {
+        guard let range = sanitized.range(of: "\n\n", options: .backwards) else {
+            return ("", sanitized)
+        }
+        let prefix = String(sanitized[..<range.lowerBound])
+        let tail = String(sanitized[range.upperBound...])
+        return (prefix, tail)
+    }
+
+    private struct ParseTaskKey: Hashable {
+        let text: String
+        let isStreaming: Bool
+        let isError: Bool
     }
 
     var body: some View {
@@ -57,7 +171,7 @@ struct AIReadableResponseView: View {
             if isStreaming && text.isEmpty {
                 typingIndicator
             } else if isStreaming {
-                streamingText
+                streamingContent
             } else if isError {
                 errorContent
             } else {
@@ -65,11 +179,14 @@ struct AIReadableResponseView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 非流式时异步解析文档 + 预填富文本缓存；流式分支不依赖 document。
-        .task(id: text) {
+        // 必须同时绑定 text + isStreaming + isError：
+        // 此前只绑 text，流式结束时 text 未变导致 .task 不重跑，原始 Markdown 永久卡在屏幕上。
+        .task(id: ParseTaskKey(text: text, isStreaming: isStreaming, isError: isError)) {
             guard !isStreaming, !isError, !text.isEmpty else {
-                document = nil
-                inlineCache.removeAll(keepingCapacity: true)
+                if isError || text.isEmpty {
+                    document = nil
+                    inlineCache.removeAll(keepingCapacity: true)
+                }
                 return
             }
             // 进程缓存命中（第二次及以后进屏）：直接复用，不再后台解析
@@ -81,10 +198,7 @@ struct AIReadableResponseView: View {
             let source = text
             let (parsedDoc, parsedInline) = await Self.parseDocumentAndInline(source)
             guard source == text else { return }
-            AIResponseParsedContentCache.cache.setObject(
-                AIResponseParsedContentBox(AIResponseParsedContent(document: parsedDoc, inline: parsedInline)),
-                forKey: source as NSString
-            )
+            AIResponseParsedContentCache.store(document: parsedDoc, inline: parsedInline, for: source)
             document = parsedDoc
             inlineCache = parsedInline
         }
@@ -95,24 +209,8 @@ struct AIReadableResponseView: View {
         _ text: String
     ) async -> (AIReadableResponseDocument, [String: AttributedString]) {
         await Task.detached(priority: .utility) {
-            let doc = AIReadableResponseParser.parse(text)
-            var inline: [String: AttributedString] = [:]
-            func cache(_ s: String) {
-                guard !s.isEmpty, inline[s] == nil else { return }
-                inline[s] = MarkdownAttributedStringRenderer.parseInlineSync(s) ?? AttributedString(s)
-            }
-            for block in doc.blocks + doc.detailBlocks {
-                switch block {
-                case .lead(let s), .paragraph(let s), .heading(let s):
-                    cache(s)
-                case .unorderedList(let items), .orderedList(let items):
-                    items.forEach(cache)
-                case .table(let header, let rows):
-                    header.forEach(cache)
-                    rows.forEach { $0.forEach(cache) }
-                }
-            }
-            return (doc, inline)
+            let built = AIResponseParsedContentCache.buildContent(for: text)
+            return (built.document, built.inline)
         }.value
     }
 
@@ -129,36 +227,72 @@ struct AIReadableResponseView: View {
         .accessibilityLabel(String(localized: "Holo 正在回复"))
     }
 
-    private var streamingText: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            Text(text)
-                .font(.body)
-                .foregroundColor(.holoToolText)
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
+    private static func resolvedStableBlocks(for prefix: String, hasActiveTail: Bool) -> [AIReadableResponseBlock] {
+        var blocks = AIStreamingBlockPrefixCache.blocks(for: prefix)
+        if let first = blocks.first,
+           case .paragraph(let firstText) = first,
+           firstText.count <= 80,
+           blocks.count > 1 || hasActiveTail {
+            blocks[0] = .lead(firstText)
+        }
+        return blocks
+    }
 
-            Text("│")
-                .font(.body.weight(.medium))
-                .foregroundColor(.holoPrimary)
-                .holoAmbientOpacity()
+    /// 流式阶段分段锁缓存排版：已双换行定型的前缀走块缓存与行内缓存（O(1)），
+    /// 每帧仅重算末尾正在吐字的最后一段，彻底解决长回复越吐越卡与机身发热。
+    @ViewBuilder
+    private var streamingContent: some View {
+        let sanitized = MarkdownAttributedStringRenderer.sanitizeStreamingBlockTail(text)
+        let (stablePrefix, activeTail) = Self.splitStreamingText(sanitized)
+        let hasTail = !activeTail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let settled = Self.resolvedStableBlocks(for: stablePrefix, hasActiveTail: hasTail)
+        let tailDoc = hasTail
+            ? AIReadableResponseParser.parse(activeTail)
+            : AIReadableResponseDocument(blocks: [], detailBlocks: [])
+
+        if settled.isEmpty && tailDoc.blocks.isEmpty {
+            typingIndicator
+        } else {
+            VStack(alignment: .leading, spacing: 14) {
+                if !settled.isEmpty {
+                    blockList(settled, isStreamingContext: false)
+                }
+                if !tailDoc.blocks.isEmpty {
+                    blockList(tailDoc.blocks, isStreamingContext: true)
+                }
+            }
         }
     }
 
     @ViewBuilder
     private var readableContent: some View {
-        // document 解析完成前先纯文本秒开，解析完成后自动升级为结构化富文本。
-        // 进程缓存命中（第二次进屏）时不走纯文本兜底，首帧即结构化，高度不跳变。
+        // 首帧未命中进程缓存时，一次同步解析并立即写入缓存，
+        // 避免后续 .task 再次触发后台重算与整页二次刷新。
         if let document {
             structuredContent(document)
         } else if let cached = cachedContent {
             structuredContent(cached.document)
         } else {
-            Text(text)
-                .font(.body)
-                .foregroundColor(.holoToolText)
-                .lineSpacing(5)
-                .fixedSize(horizontal: false, vertical: true)
+            let built = Self.buildAndCacheIfNeeded(for: text)
+            if built.document.blocks.isEmpty {
+                Text(inlineAttributedString(text))
+                    .font(.body)
+                    .foregroundColor(.holoToolText)
+                    .lineSpacing(5)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                structuredContent(built.document)
+            }
         }
+    }
+
+    private static func buildAndCacheIfNeeded(for text: String) -> AIResponseParsedContent {
+        if let hit = AIResponseParsedContentCache.object(for: text) {
+            return hit
+        }
+        let built = AIResponseParsedContentCache.buildContent(for: text)
+        AIResponseParsedContentCache.store(document: built.document, inline: built.inline, for: text)
+        return built
     }
 
     @ViewBuilder
@@ -227,34 +361,34 @@ struct AIReadableResponseView: View {
         }
     }
 
-    private func blockList(_ blocks: [AIReadableResponseBlock]) -> some View {
+    private func blockList(_ blocks: [AIReadableResponseBlock], isStreamingContext: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                blockView(block)
+                blockView(block, isStreamingContext: isStreamingContext)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
-    private func blockView(_ block: AIReadableResponseBlock) -> some View {
+    private func blockView(_ block: AIReadableResponseBlock, isStreamingContext: Bool = false) -> some View {
         switch block {
         case .lead(let text):
-            Text(inlineAttributedString(text))
+            Text(inlineAttributedString(text, streaming: isStreamingContext))
                 .font(.body.weight(.semibold))
                 .foregroundColor(.holoToolText)
                 .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .paragraph(let text):
-            Text(inlineAttributedString(text))
+            Text(inlineAttributedString(text, streaming: isStreamingContext))
                 .font(.body)
                 .foregroundColor(.holoToolText)
                 .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
 
         case .heading(let text):
-            Text(inlineAttributedString(text))
+            Text(inlineAttributedString(text, streaming: isStreamingContext))
                 .font(.headline)
                 .foregroundColor(.holoToolText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -267,7 +401,7 @@ struct AIReadableResponseView: View {
                         Circle()
                             .fill(Color.holoPrimary)
                             .frame(width: 5, height: 5)
-                        listText(item)
+                        listText(item, streaming: isStreamingContext)
                     }
                 }
             }
@@ -281,7 +415,7 @@ struct AIReadableResponseView: View {
                             .monospacedDigit()
                             .foregroundColor(.holoPrimary)
                             .frame(minWidth: 20, alignment: .trailing)
-                        listText(item)
+                        listText(item, streaming: isStreamingContext)
                     }
                 }
             }
@@ -382,27 +516,27 @@ struct AIReadableResponseView: View {
         }
     }
 
-    private func listText(_ text: String) -> some View {
-        Text(inlineAttributedString(text))
+    private func listText(_ text: String, streaming: Bool = false) -> some View {
+        Text(inlineAttributedString(text, streaming: streaming))
             .font(.body)
             .foregroundColor(.holoToolText)
             .lineSpacing(5)
             .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
     }
 
-    private func inlineAttributedString(_ text: String) -> AttributedString {
-        // 两级缓存：先读本单元格预填缓存，再读进程缓存（@State 被回收后的路径）；
-        // 都未命中（错误态等少量路径）才同步解析。
-        if let cached = inlineCache[text] {
-            return cached
+    private func inlineAttributedString(_ text: String, streaming: Bool = false) -> AttributedString {
+        // 三级缓存：非流式优先读预填缓存 → 文档进程缓存 → 行内进程缓存；流式仅实时解析尾段。
+        if !streaming {
+            if let cached = inlineCache[text] {
+                return cached
+            }
+            if let cached = cachedContent?.inline[text] {
+                return cached
+            }
+            return AIInlineMarkdownCache.getOrParse(text)
         }
-        if let cached = cachedContent?.inline[text] {
-            return cached
-        }
-        let parsed = MarkdownAttributedStringRenderer.parseInlineSync(text) ?? AttributedString(text)
-        inlineCache[text] = parsed
-        return parsed
+        return MarkdownAttributedStringRenderer.parseInlineSync(text, streaming: true)
+            ?? AttributedString(text)
     }
 }
 

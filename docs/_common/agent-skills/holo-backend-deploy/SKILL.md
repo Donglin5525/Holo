@@ -74,11 +74,35 @@ npm run verify:prod --prefix HoloBackend
 - 部署锁被占用：停止，报告已有发布在跑，不杀进程。
 - 「服务器存在真正分歧的改动」：人工 `git diff deploy-target -- <file>` 看是什么；确认可丢弃才用 `HOLO_DEPLOY_FORCE_ALIGN=1`。
 - 备份失败：**不发布**。查磁盘空间、sqlite3/python3 是否可用。
+- 发版后需要回退到发版前的库：见下一节「从备份恢复」；同样需要东林授权，不自行覆盖生产库。
 - `deploy.sh` 非零且服务不健康：看脚本打印的 `/tmp/holo-deploy-*.log`、`docker compose ps/logs`，不盲目重试；重跑前先核实生产是否已被另一会话更新（ECS HEAD、`docker images` 时间、容器内 grep）。
 - 本机健康但公网失败：查 Nginx/域名/反代，不要判定应用发布失败。
 - 生产库文件消失：**立即停止**，按记忆档 `backend-deploy-pitfalls` 坑 15 用 `/proc/<容器PID>/fd` 恢复 db/wal/shm 三件。
 
 任何失败都要报告：失败阶段、已完成步骤、基线 commit、是否已改变生产容器。未经东林明确授权不删数据、不做破坏性回滚。
+
+## 从备份恢复（需东林授权，2026-12-19 D2 追加）
+
+**同机备份只是安全网，不是灾备。** 发版前的备份落在 `$DATA_DIR/backups/`，与生产库在同一台机器上同生共死；异机副本与云快照现状未核实。运行时的一致性备份只能用 SQLite 在线备份（`sqlite3 .backup` / python `Connection.backup`）；`src/db/database.js` 导出的 `backup()` 是「检查点 + 拷文件」，只在启动阶段、尚无写入时安全，**不要在运行时复用**。WAL 模式下直接拷贝正在写入的主库文件会丢掉尚未检查点的事务（`node HoloBackend/scripts/backup-restore-drill.mjs` 可在本机用合成数据复现，零外网、不碰任何真实库，可随时跑）。
+
+| 步骤 | 动作 | 何时可以自己做 |
+|---|---|---|
+| 1 | 东林批准恢复时间点、停写窗口与对账方案 | 需授权 |
+| 2 | 停止接入（Nginx 维护页），等在途任务结算 | 需授权 |
+| 3 | **保护故障现场**：把当前库及 `-wal` / `-shm` 另存，不覆盖 | 需授权 |
+| 4 | 体检选定备份：`node HoloBackend/scripts/backup-restore-drill.mjs --verify <备份文件>`（只读；目录不可写时会复制到临时目录检查） | 对生产备份执行属「操作生产备份」，需授权 |
+| 5 | 在隔离目录演练：`backup-restore-drill.mjs` 的 `restoreIsolated`，核对完整性、迁移版本、行数、密文可解 | 需授权（读取生产备份） |
+| 6 | 隔离验证通过才切换；启动后立刻 `node HoloBackend/scripts/readiness-check.mjs --db <库路径>`（只读：数据库可读、迁移记录、配置可解析、调度可接单） | 需授权 |
+| 7 | 对账：`quota_action_ledger` 与 Apple 订阅记录逐笔核对；恢复点之后的扣费与权益变更按渠道记录补账 | 需授权 |
+
+恢复会带回「备份之后被用户删除的内容」，切换前必须让东林知情。建议目标：最多可接受的数据时间缺口 24 小时、恢复用时 2 小时；订阅、权益与扣费必须单独对账，不能以「可丢一天」作为免责。
+
+## 关停约定（2026-12-19 D2 追加）
+
+服务收到终止信号后的顺序：停止接新请求 → 等在途请求（最多 `HOLO_SHUTDOWN_TIMEOUT_MS` 的 60%，默认共 8 秒）→ 到期仍在途的流式回答会被断开（客户端可重试），并等它们的收尾跑完 → 云任务停止领取、在途的交还队列 → 刷日志、停定时器 → 最后才关数据库。重复收到信号只执行一次。日志里应依次出现 `[shutdown] in-flight-requests 完成`、`cloud-tasks 完成`、`app-shutdown 完成`、`[DB] 数据库已关闭`，容器以退出码 0 结束。
+
+- 关停总时限必须小于部署环境的终止宽限：`deploy/docker-compose.yml` 目前未设 `stop_grace_period`（Docker 默认 10 秒），默认 8 秒可用；若调大 `HOLO_SHUTDOWN_TIMEOUT_MS`，必须同步调大 `stop_grace_period`（大于关停时限 + 3 秒），否则会被硬杀。
+- 出现 `关停超时，强制退出` 或 `关停后仍有句柄未释放，强制退出` 即为异常，按发版失败处理。
 
 ## 最终汇报（产品视角先行）
 

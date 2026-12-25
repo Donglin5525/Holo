@@ -256,7 +256,7 @@ final class TaskSplitTests: XCTestCase {
         guard case .quotaExhausted(let message, let upgradeAvailable) = outcome else {
             return XCTFail("应为 quotaExhausted，实际 \(String(describing: outcome))")
         }
-        XCTAssertTrue(message.contains("任务拆解"))
+        XCTAssertEqual(message, HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false))
         XCTAssertTrue(upgradeAvailable)
         // 档位限制不是解析失败：不得消耗修复重试多打一次 AI
         XCTAssertEqual(provider.callCount, 1)

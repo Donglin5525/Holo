@@ -33,6 +33,18 @@ enum VoiceSummaryPhase: Equatable {
 struct VoiceTranscriptSubmission: Equatable {
     let text: String
     let originalToRestore: String?
+    /// 识别成功但整理失败/超时时携带原始 ASR 文本，供编辑器底栏「重试整理」使用。
+    let failedSummarySource: String?
+
+    init(
+        text: String,
+        originalToRestore: String?,
+        failedSummarySource: String? = nil
+    ) {
+        self.text = text
+        self.originalToRestore = originalToRestore
+        self.failedSummarySource = failedSummarySource
+    }
 }
 
 enum VoiceInputError: Equatable {
@@ -110,18 +122,33 @@ final class VoiceInputViewModel: ObservableObject {
     }
 
     var submission: VoiceTranscriptSubmission {
-        VoiceTranscriptSubmission(
+        if autoSubmitOnComplete, let failedSummarySource {
+            return VoiceTranscriptSubmission(
+                text: editableTranscript,
+                originalToRestore: nil,
+                failedSummarySource: failedSummarySource
+            )
+        }
+        let original: String?
+        if transcriptDisplayMode == .summary && editableTranscript != originalTranscript {
+            original = originalTranscript
+        } else {
+            original = nil
+        }
+        return VoiceTranscriptSubmission(
             text: editableTranscript,
-            originalToRestore: transcriptDisplayMode == .summary && editableTranscript != originalTranscript
-                ? originalTranscript : nil
+            originalToRestore: original,
+            failedSummarySource: nil
         )
     }
 
-
     let postProcessor: (any VoiceTranscriptPostProcessing)?
     private var summaryTask: Task<Void, Never>?
+    private var failedSummarySource: String?
 
     let recordingService: VoiceRecordingServiceProviding
+    let autoSubmitOnComplete: Bool
+    private let contextHint: String?
 
     /// 录音前是否必须先拿到 AI 数据处理授权（纯云端 ASR 或带 AI 摘要后处理时为 true；
     /// 混合模式优先端侧识别，只在回退云端失败时按需弹授权）。
@@ -148,6 +175,8 @@ final class VoiceInputViewModel: ObservableObject {
         minimumDuration: TimeInterval = 0.8,
         maximumDuration: TimeInterval? = nil,
         postProcessor: (any VoiceTranscriptPostProcessing)? = nil,
+        contextHint: String? = nil,
+        autoSubmitOnComplete: Bool = false,
         transcriptFormatter: @escaping (String) -> String = { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     ) {
         self.speechProvider = speechProvider
@@ -157,6 +186,9 @@ final class VoiceInputViewModel: ObservableObject {
         // 走默认参数无法直接读 @MainActor 的权益状态，故在 init 内解析。
         self.maximumDuration = maximumDuration ?? HoloEntitlementState.shared.currentAsrMaxSeconds
         self.postProcessor = postProcessor
+        let trimmedHint = contextHint?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.contextHint = trimmedHint.isEmpty ? nil : String(trimmedHint.prefix(600))
+        self.autoSubmitOnComplete = autoSubmitOnComplete
         self.transcriptFormatter = transcriptFormatter
 
         self.recordingService.onInterruptionBegan = { [weak self] in
@@ -481,7 +513,8 @@ final class VoiceInputViewModel: ObservableObject {
             do {
                 let result = try await self.speechProvider.transcribe(
                     audioFileURL: url,
-                    locale: Self.currentLocale
+                    locale: Self.currentLocale,
+                    contextHint: self.contextHint
                 )
                 guard !Task.isCancelled else { return }
 
@@ -501,26 +534,36 @@ final class VoiceInputViewModel: ObservableObject {
 
     // MARK: - 智能总结
 
-    /// ASR 成功后，根据是否有 postProcessor 决定走总结路径还是直出路径
+    /// ASR 成功后，根据是否有 postProcessor 及 autoSubmitOnComplete 决定直出或整理路径
     private func handleTranscriptionResult(_ text: String) {
         let formattedText = formatTranscript(text)
+        failedSummarySource = nil
         if let postProcessor {
             originalTranscript = formattedText
             summaryTranscript = nil
             editableTranscript = formattedText
             transcriptDisplayMode = .original
             summaryInput = text
-            state = .transcriptReady(formattedText)
+            if autoSubmitOnComplete {
+                state = .summarizing(formattedText)
+            } else {
+                state = .transcriptReady(formattedText)
+            }
             startSummary(text, processor: postProcessor)
         } else {
+            originalTranscript = formattedText
+            summaryTranscript = nil
             editableTranscript = formattedText
+            transcriptDisplayMode = .original
             state = .transcriptReady(formattedText)
         }
     }
 
     private func startSummary(_ asrText: String, processor: any VoiceTranscriptPostProcessing) {
         summaryPhase = .processing
-        summaryNotice = String(localized: "正在智能总结，可先确认原文")
+        summaryNotice = autoSubmitOnComplete
+            ? String(localized: "正在整理表达…")
+            : String(localized: "正在智能总结，可先确认原文")
         summaryTask = Task { [weak self] in
             guard let self else { return }
             do {
@@ -540,12 +583,13 @@ final class VoiceInputViewModel: ObservableObject {
 
                 let formattedResult = self.formatTranscript(result)
                 guard !formattedResult.isEmpty else { throw SummaryError.emptyResult }
+                self.failedSummarySource = nil
                 self.summaryQualityNotice = Self.qualityNotice(summary: formattedResult, original: self.originalTranscript ?? asrText)
                 self.summaryNotice = self.summaryQualityNotice
                 let shouldApplySummary = self.transcriptDisplayMode == .original
                     && !self.keepsOriginalVisible
                     && !self.isTranscriptEdited
-                    && self.summaryNotice == nil
+                    && (self.autoSubmitOnComplete || self.summaryNotice == nil)
                 self.summaryTranscript = formattedResult
                 self.summaryPhase = .ready
                 if shouldApplySummary {
@@ -561,6 +605,9 @@ final class VoiceInputViewModel: ObservableObject {
                 // 原文已可编辑，失败只更新状态，避免覆盖用户手改。
                 self.summaryPhase = .failed
                 self.summaryNotice = String(localized: "整理失败，当前文字已保留")
+                if self.autoSubmitOnComplete {
+                    self.failedSummarySource = asrText
+                }
                 self.state = .transcriptReady(self.editableTranscript)
             }
         }
@@ -601,6 +648,7 @@ final class VoiceInputViewModel: ObservableObject {
         summaryInput = nil
         originalDraft = nil
         summaryDraft = nil
+        failedSummarySource = nil
         keepsOriginalVisible = false
     }
 

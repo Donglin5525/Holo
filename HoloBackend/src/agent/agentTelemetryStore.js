@@ -9,7 +9,7 @@
  * - 与 iOS 本地环形仓库同款 14 天滚动保留，写入时顺手清理过期行。
  */
 
-const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+export const RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function createAgentTelemetryStore(db) {
   const insertStmt = db.prepare(`

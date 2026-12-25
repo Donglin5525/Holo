@@ -7,7 +7,7 @@ import {
 } from "./adminAuth.js";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { renderAdminLoginPage, renderAdminLogsPage } from "./adminLogsPage.js";
+import { renderAdminLoginPage, renderAdminLogsPage, renderAdminTestChatResultPage } from "./adminLogsPage.js";
 import { renderAdminPromptEditorPage, renderAdminPromptsPage, renderAdminPromptHistoryPage } from "./adminPromptsPage.js";
 import { renderAdminReportsPage } from "./adminReportsPage.js";
 import { renderAdminFeedbackPage } from "./adminFeedbackPage.js";
@@ -29,7 +29,7 @@ function htmlHeaders({ allowImages = false } = {}) {
   };
 }
 
-export function registerAdminRoutes(app, { config, logStore, runTestChat, getReleaseStatus, reportStore, feedbackStore, featureFlagStore, db, acceptanceStore, entitlementResolver }) {
+export function registerAdminRoutes(app, { config, logStore, runTestChat, getReleaseStatus, reportStore, feedbackStore, featureFlagStore, db, acceptanceStore, entitlementResolver, getBusinessMetrics = null }) {
   app.get("/admin/login", (context) => {
     if (!isPasswordLoginEnabled(config)) {
       return adminJson(
@@ -290,15 +290,33 @@ export function registerAdminRoutes(app, { config, logStore, runTestChat, getRel
     if (!message) {
       return redirect("/admin/logs?error=message_required");
     }
+    const testMessage = message.slice(0, 2_000);
 
+    // 结果直接返回给管理员（业务响应）；日志只留元数据（2026-12-19 后端优化 A1），
+    // 不再靠日志页面回看测试正文。失败只展示受控错误码。
     try {
-      await runTestChat({
-        message: message.slice(0, 2_000),
-        purpose,
-      });
-      return redirect("/admin/logs?notice=test_sent");
-    } catch {
-      return redirect("/admin/logs?error=test_failed");
+      const { logId, result } = await runTestChat({ message: testMessage, purpose });
+      return new Response(
+        renderAdminTestChatResultPage({
+          purpose,
+          message: testMessage,
+          responseText: testChatResponseText(result),
+          errorCode: null,
+          logId,
+        }),
+        { headers: htmlHeaders() },
+      );
+    } catch (err) {
+      return new Response(
+        renderAdminTestChatResultPage({
+          purpose,
+          message: testMessage,
+          responseText: null,
+          errorCode: typeof err?.code === "string" ? err.code : "UPSTREAM_ERROR",
+          logId: null,
+        }),
+        { status: 502, headers: htmlHeaders() },
+      );
     }
   });
 
@@ -344,6 +362,21 @@ export function registerAdminRoutes(app, { config, logStore, runTestChat, getRel
     return adminJson(context, {
       logs: logStore.list(),
     });
+  });
+
+  // 业务指标快照（2026-12-19 后端优化 C1）：只返回聚合结果与告警，不含任务号、设备号或任何用户内容。
+  // hours 取 1–720；复用管理员鉴权。
+  app.get("/v1/admin/business-metrics", (context) => {
+    const auth = assertAdminAuthorized(context, config);
+    if (!auth.ok) {
+      return adminJson(context, auth.body, auth.status);
+    }
+    if (!getBusinessMetrics) {
+      return adminJson(context, { error: { code: "METRICS_UNAVAILABLE" } }, 503);
+    }
+    const requested = Number(context.req.query("hours"));
+    const hours = Number.isFinite(requested) && requested > 0 ? Math.min(720, Math.max(1, Math.round(requested))) : 24;
+    return adminJson(context, getBusinessMetrics({ hours }));
   });
 
   app.get("/v1/admin/release/status", (context) => {
@@ -436,7 +469,8 @@ export function registerAdminRoutes(app, { config, logStore, runTestChat, getRel
         expiresAt = new Date(Date.now() + count * 86400000).toISOString();
       }
       acceptanceStore.set(deviceId, tier, expiresAt);
-      console.log(`[Admin] entitlement override ${deviceId} → ${tier}${expiresAt ? ` until ${expiresAt}` : " (永久)"}`);
+      // 控制台只留设备号前 8 位，完整设备标识不进日志（A1）
+      console.log(`[Admin] entitlement override ${deviceId.slice(0, 8)}… → ${tier}${expiresAt ? ` until ${expiresAt}` : " (永久)"}`);
       return redirect(`/admin/entitlements?notice=${encodeURIComponent(`已将 ${deviceId.slice(0, 8)}… 设为 ${tier}${expiresAt ? `，${days} 天后到期` : "（永久）"}`)}`);
     } catch (err) {
       return redirect(`/admin/entitlements?error=${encodeURIComponent(err.message)}`);
@@ -451,7 +485,7 @@ export function registerAdminRoutes(app, { config, logStore, runTestChat, getRel
     const body = new URLSearchParams(await context.req.text());
     const deviceId = (body.get("deviceId") ?? "").trim();
     acceptanceStore.clear(deviceId);
-    console.log(`[Admin] entitlement override removed for ${deviceId}`);
+    console.log(`[Admin] entitlement override removed for ${deviceId.slice(0, 8)}…`);
     return redirect(`/admin/entitlements?notice=${encodeURIComponent(`已撤销 ${deviceId.slice(0, 8)}… 的覆盖，回退到按购买记录判定`)}`);
   });
 
@@ -559,6 +593,10 @@ function normalizePurpose(value, config) {
     return value;
   }
   return "chat";
+}
+
+function testChatResponseText(result) {
+  return result?.choices?.[0]?.message?.content ?? JSON.stringify(result ?? null, null, 2);
 }
 
 function adminJson(context, body, status = 200) {

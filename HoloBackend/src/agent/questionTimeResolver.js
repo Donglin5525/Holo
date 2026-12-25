@@ -16,6 +16,8 @@
  * - 只认显式时间表述：问句没有时间词就 hasTime=false，不猜测默认窗。
  */
 
+import { describeError } from "../errors.js";
+
 const RESOLVER_TIMEOUT_MS = 8_000;
 // reasoning 型模型思考要吃 token：300 会把正文挤空（容器实测「入秋以来」content=""）。
 // 时间提取是简单协议，按 config 惯例关思考档 + 留足正文余量。
@@ -127,7 +129,7 @@ export function createQuestionTimeResolver({ provider, route }) {
         new Promise((resolve) => setTimeout(() => resolve(null), RESOLVER_TIMEOUT_MS)),
       ]);
     } catch (error) {
-      log(`时间解析失败(回落无窗) ${logContext?.taskId ?? "-"}: ${error?.message ?? error}`);
+      log(`时间解析失败(回落无窗) ${logContext?.taskId ?? "-"}: ${describeError(error)}`);
       return null;
     }
   }

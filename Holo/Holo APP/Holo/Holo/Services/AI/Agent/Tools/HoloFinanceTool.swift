@@ -156,11 +156,13 @@ protocol HoloFinanceDataSource: Sendable {
     ) async -> HoloFinanceToolRecord?
     func balanceDiagnosis() async -> HoloFinanceBalanceDiagnosis?
     func queryRows(timeRange: HoloAgentTimeRange?, parameters: [String: String]) async -> [HoloQueryRow]
+    func queryLineItemRows(timeRange: HoloAgentTimeRange?, parameters: [String: String]) async -> [HoloQueryRow]
 }
 
 extension HoloFinanceDataSource {
     func balanceDiagnosis() async -> HoloFinanceBalanceDiagnosis? { nil }
     func queryRows(timeRange: HoloAgentTimeRange?, parameters: [String: String]) async -> [HoloQueryRow] { [] }
+    func queryLineItemRows(timeRange: HoloAgentTimeRange?, parameters: [String: String]) async -> [HoloQueryRow] { [] }
 }
 
 /// 财务工具：把聚合后的财务快照转为可信指标与证据。
@@ -182,6 +184,43 @@ struct HoloFinanceTool: HoloDataTool {
                 HoloDataField(name: "project", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "所属财务项目（如东京旅行），未挂项目的交易无此字段", label: "项目"),
                 HoloDataField(name: "fixed", type: .boolean, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "是否为周期固定支出的自动记账（房租、订阅等），true 时时刻是系统生成的", label: "固定支出"),
                 HoloDataField(name: "text", type: .text, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "备注、说明和标签合并文本", label: "商户备注")
+            ],
+            sensitivity: .normal,
+            maximumRangeDays: 366
+        ),
+        HoloDataSetSchema(
+            name: "finance.line_items",
+            domain: "finance",
+            description: "购物小账商品明细（主账单的拆解，严禁与 finance.transactions.amount 相加双计；paidAmount 已是该行实付总价不再乘 quantity）",
+            label: "购物商品明细",
+            timeField: "date",
+            fields: [
+                HoloDataField(name: "date", type: .date, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "购买日期", label: "日期"),
+                HoloDataField(name: "transactionId", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "所属主账单 ID（统计购买次数需去重）", label: "原账单"),
+                HoloDataField(name: "merchant", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "商家名称（已脱敏）", label: "商家"),
+                HoloDataField(name: "account", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "账户名称", label: "账户"),
+                HoloDataField(name: "project", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "所属财务项目", label: "项目"),
+                HoloDataField(name: "category", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "商品分类", label: "分类"),
+                HoloDataField(name: "itemName", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "归一化商品名称", label: "商品"),
+                HoloDataField(name: "variantKey", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "同款商品变体归组键（含用户别名、品牌归一与款式词隔离）", label: "商品变体键"),
+                HoloDataField(name: "displayTitle", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "同款商品展示标题", label: "商品展示名"),
+                HoloDataField(name: "brand", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "品牌", label: "品牌"),
+                HoloDataField(name: "specText", type: .text, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "包装规格原文", label: "规格"),
+                HoloDataField(name: "quantity", type: .number, unit: "件", filterable: true, groupable: false, aggregatable: true, description: "购买件数", label: "数量"),
+                HoloDataField(name: "paidAmount", type: .number, unit: "元", filterable: true, groupable: false, aggregatable: true, description: "行实付总额（绝不再乘数量）", label: "实付"),
+                HoloDataField(name: "listAmount", type: .number, unit: "元", filterable: true, groupable: false, aggregatable: true, description: "行原标价总额", label: "标价"),
+                HoloDataField(name: "currency", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "币种代码（如 CNY/USD）", label: "币种"),
+                HoloDataField(name: "isAncillaryFee", type: .boolean, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "是否为购物袋/包装/配送等履约杂费", label: "履约杂费"),
+                HoloDataField(name: "isFreeGift", type: .boolean, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "是否为 0 元赠品/买赠行", label: "赠品"),
+                HoloDataField(name: "perPackPrice", type: .number, unit: "元", filterable: true, groupable: false, aggregatable: true, description: "单件/每包实付价", label: "每包价"),
+                HoloDataField(name: "standardAmount", type: .number, unit: nil, filterable: false, groupable: false, aggregatable: true, description: "换算标准量（g/ml/pcs）", label: "标准量"),
+                HoloDataField(name: "standardUnit", type: .text, unit: nil, filterable: true, groupable: true, aggregatable: false, description: "标准单位（g/ml/pcs）", label: "标准单位"),
+                HoloDataField(name: "unitPricePerStandard", type: .number, unit: "元", filterable: true, groupable: false, aggregatable: true, description: "折算单位价（¥/kg、¥/L、¥/件）", label: "折算单位价"),
+                HoloDataField(name: "unitPricePerJin", type: .number, unit: "元/斤", filterable: true, groupable: false, aggregatable: true, description: "重量商品折算每斤价格", label: "每斤价"),
+                HoloDataField(name: "unitPriceLabel", type: .text, unit: nil, filterable: false, groupable: false, aggregatable: false, description: "单位价展示文案", label: "单位价"),
+                HoloDataField(name: "hasUnallocatedRefund", type: .boolean, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "所属主账单是否有未分配退款（未均摊到单品）", label: "未分配退款"),
+                HoloDataField(name: "needsReview", type: .boolean, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "是否待核对规格或价格", label: "待核对"),
+                HoloDataField(name: "text", type: .text, unit: nil, filterable: true, groupable: false, aggregatable: false, description: "脱敏合并检索文本（商品/品牌/商家/规格）", label: "检索文本")
             ],
             sensitivity: .normal,
             maximumRangeDays: 366
@@ -236,7 +275,9 @@ struct HoloFinanceTool: HoloDataTool {
             guard let plan = request.dynamicPlan else { return .invalid(reason: "dynamic_query 缺少 dynamicPlan") }
             do {
                 try HoloDynamicQueryValidator.validate(plan, catalog: Self.dynamicCatalog)
-                guard plan.source == "finance.transactions" else { return .invalid(reason: "财务工具不能访问 \(plan.source)") }
+                guard plan.source == "finance.transactions" || plan.source == "finance.line_items" else {
+                    return .invalid(reason: "财务工具不能访问 \(plan.source)")
+                }
                 return .valid
             } catch { return .invalid(reason: error.localizedDescription) }
         }
@@ -314,8 +355,15 @@ struct HoloFinanceTool: HoloDataTool {
             ?? HoloDynamicQueryRangeResolver.baselineIfNeeded(for: plan, currentRange: scopedPlan.timeRange)
         let resolvedBaseline = HoloAgentHistoricalTimePolicy.resolve(requestedBaseline)
         scopedPlan.baseline = resolvedBaseline.isEntirelyFuture ? nil : resolvedBaseline.effectiveRange
-        let current = await dataSource.queryRows(timeRange: scopedPlan.timeRange, parameters: request.parameters)
-        let baseline = await dataSource.queryRows(timeRange: scopedPlan.baseline, parameters: request.parameters)
+        let current: [HoloQueryRow]
+        let baseline: [HoloQueryRow]
+        if plan.source == "finance.line_items" {
+            current = await dataSource.queryLineItemRows(timeRange: scopedPlan.timeRange, parameters: request.parameters)
+            baseline = await dataSource.queryLineItemRows(timeRange: scopedPlan.baseline, parameters: request.parameters)
+        } else {
+            current = await dataSource.queryRows(timeRange: scopedPlan.timeRange, parameters: request.parameters)
+            baseline = await dataSource.queryRows(timeRange: scopedPlan.baseline, parameters: request.parameters)
+        }
         do {
             let output = try HoloDynamicQueryEngine.execute(
                 plan: scopedPlan,

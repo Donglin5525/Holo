@@ -3,7 +3,7 @@
 //  Holo
 //
 //  发版闸门·五大入口走查（脚本化，零模型成本；失败归因才派代理）：
-//  今日/看板 → HoloAI（进页 + 停留 3 秒覆盖异步初始化 + 发一条消息）→ 想法 → 任务 → 财务（含页内设置 tab）。
+//  今日/看板 → HoloAI（进页 + 停留 3 秒覆盖异步初始化 + 发一条消息）→ 想法 → 任务 → 财务，另查首页设置的 Apple 登录入口。
 //  断言口径：各入口进入并停留后 App 存活（.runningForeground）+ 关键导航元素存在；任一入口崩溃即闸门不通过。
 //  依据 docs/standards/quality-redlines.md §1 五大入口定义。
 //
@@ -39,35 +39,25 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
         }
     }
 
-    /// 清弹层回到可控状态：依次尝试常见关闭/返回元素
-    func dismissOverlays() {
-        for label in ["关闭", "取消", "返回", "关闭当前模块"] {
-            let el = app.buttons[label].firstMatch
-            if el.exists, el.isHittable {
-                el.tap()
-                sleep(1)
-                return
-            }
-        }
-        let back = app.buttons.matching(
-            NSPredicate(format: "identifier == 'chevron.left' OR identifier == 'BackButton' OR label == '返回'")
-        ).firstMatch
-        if back.exists, back.isHittable {
-            back.tap()
-            sleep(1)
-        }
+    /// 首页和访问过的模块都不会卸载。以首次进入时特有控件从无到有证明真正切换，
+    /// 避免手势层导致首页元素的 isHittable 误报。点击位置来自当前入口的无障碍坐标。
+    func enterModule(_ label: String, marker: String) {
+        let entry = app.buttons[label].firstMatch
+        let target = app.buttons[marker].firstMatch
+        XCTAssertFalse(target.exists, "走查前不应已经加载 \(label)")
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(target.waitForExistence(timeout: 8), "进入 \(label) 后应出现 \(marker)")
+        assertAlive(label)
     }
 
-    /// 回到首页（今日）：模块内先回，再点「前往今天」
-    func goHome() {
-        dismissOverlays()
-        let home = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS '前往今天'")
-        ).firstMatch
-        if home.exists, home.isHittable {
-            home.tap()
-            sleep(2)
+    func goHome(_ label: String) {
+        let controls = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        guard let back = controls.allElementsBoundByIndex.last(where: { $0.isHittable }) else {
+            XCTFail("找不到可点的返回按钮 \(label)")
+            return
         }
+        back.tap()
     }
 
     func assertAlive(_ entry: String) {
@@ -78,6 +68,7 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
     // MARK: - 五大入口闸门
 
     func testChatConsentKeepsNavigationAtTop() {
+        app.launchEnvironment["HOLO_BACKEND_URL"] = "http://127.0.0.1:9"
         app.launchArguments += [
             "-AppleLanguages", "(zh-Hans)",
             "-holoHomeTemplateStyle", "moonPhase",
@@ -107,6 +98,11 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
     }
 
     func testFiveEntryReleaseGate() throws {
+        // 专用模拟器使用本地断网地址，验证输入、发送及失败后的存活，不触发线上计费。
+        app.launchEnvironment["HOLO_BACKEND_URL"] = "http://127.0.0.1:9"
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-holoHomeTemplateStyle", "moonPhase",
+            "-holo_onboarding_lightweight_v1_completed", "YES", "-holo_first_step_card_dismissed_v1", "YES",
+            "-holo_ai_dataProcessingConsentGranted", "YES"]
         app.launch()
         skipOnboardingIfNeeded()
 
@@ -116,70 +112,61 @@ final class ReleaseGateFiveEntryUITests: XCTestCase {
         assertAlive("今日/看板")
 
         // ===== 入口二：HoloAI（进页 + 停留 3 秒 + 发一条消息）=====
-        let orb = app.buttons.matching(NSPredicate(format: "identifier == 'sparkles' OR label == '闪光'"))
-        var opened = false
-        if orb.firstMatch.waitForExistence(timeout: 8) {
-            for i in 0..<orb.count {
-                let tab = orb.element(boundBy: i)
-                if tab.isHittable {
-                    tab.tap()
-                    opened = true
-                    break
-                }
-            }
-        }
-        XCTAssertTrue(opened, "AI 入口（闪光光球）应可点击")
+        let orb = app.buttons["与 Holo 对话"].firstMatch
+        XCTAssertTrue(orb.waitForExistence(timeout: 8))
+        XCTAssertTrue(orb.isHittable)
+        orb.tap()
         assertAlive("HoloAI 进页")
 
-        // 发一条消息覆盖真实发送链路（模拟器独立 device_id，不污染真机数据）
-        let field = app.textViews.firstMatch
-        var typed = false
-        if field.waitForExistence(timeout: 8), field.isHittable {
-            field.tap()
-            sleep(1)
-            field.typeText("发版走查")
-            sleep(1)
-            let send = app.buttons["发送消息"].firstMatch
-            if send.exists, send.isHittable {
-                send.tap()
-                typed = true
-            }
-        }
-        if !typed {
-            // 文本框定位失败的兜底：断言聊天页存活即可（发消息链路由单测/后端监控覆盖）
-            print("[GATE] AI 消息发送跳过（输入框未定位），仅保留进页存活断言")
-        }
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("发版走查")
+        let send = app.buttons["发送消息"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertTrue(send.isHittable)
+        send.tap()
         sleep(3)
         XCTAssertEqual(app.state, .runningForeground, "HoloAI：发消息后 App 应存活")
-        goHome()
+        goHome("关闭")
 
         // ===== 入口三：想法 =====
-        let thoughts = app.buttons["想法"].firstMatch
-        XCTAssertTrue(thoughts.waitForExistence(timeout: 10), "想法入口应出现")
-        thoughts.tap()
-        assertAlive("想法")
-        goHome()
+        enterModule("想法", marker: "新增想法")
+        goHome("返回 Holo")
 
         // ===== 入口四：任务 =====
-        let tasks = app.buttons["任务"].firstMatch
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "任务入口应出现")
-        tasks.tap()
-        assertAlive("任务")
-        goHome()
+        enterModule("任务", marker: "todoAddFAB")
+        goHome("返回")
 
-        // ===== 入口五：财务（含页内设置 tab，「财务/设置」双覆盖）=====
-        let finance = app.buttons["财务"].firstMatch
-        XCTAssertTrue(finance.waitForExistence(timeout: 10), "财务入口应出现")
-        finance.tap()
-        assertAlive("财务")
-        let settingsTab = app.buttons["设置"].firstMatch
-        if settingsTab.waitForExistence(timeout: 8), settingsTab.isHittable {
-            settingsTab.tap()
-            assertAlive("财务·设置")
-        } else {
-            print("[GATE] 财务页内设置 tab 未定位到，设置域由启动路径覆盖，仅记录")
+        // ===== 入口五：财务 =====
+        enterModule("财务", marker: "finance.fab.addTransaction")
+        // 任务与账本常驻时有两个同名 page.back。用账本支持的左缘返回，随后实际进入首页设置验证。
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.16))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.16))
+        edge.press(forDuration: 0.1, thenDragTo: end)
+        sleep(1)
+
+        // 首页的设置入口才通往 Apple 账号页，财务模块内的设置不覆盖该路径。
+        let window = app.windows.firstMatch.frame
+        let settings = app.buttons.matching(NSPredicate(format: "label == '设置'"))
+            .allElementsBoundByIndex.first {
+                $0.frame.midY < window.minY + window.height * 0.25 && $0.frame.midX > window.midX
+            }
+        let homeSettings = try XCTUnwrap(settings, "首页右上角设置入口应可见")
+        homeSettings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let signIn = app.buttons.matching(NSPredicate(
+            format: "identifier == 'settings.signInWithApple' OR (label CONTAINS 'Apple' AND label CONTAINS '登录')"
+        )).firstMatch
+        guard signIn.waitForExistence(timeout: 10) else {
+            add(XCTAttachment(screenshot: XCUIScreen.main.screenshot()))
+            XCTFail("未找到设置页的 Apple 登录按钮")
+            return
         }
-        goHome()
+        XCTAssertTrue(signIn.isHittable)
+        assertAlive("设置·Apple 账号")
+        goHome("关闭设置")
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: signIn)
+        wait(for: [closed], timeout: 6)
 
         // 收口：回首页后 App 仍存活
         XCTAssertEqual(app.state, .runningForeground, "五入口走完后回首页 App 应存活")

@@ -280,7 +280,7 @@ test("云端 period_replay：context JSON 根字段 profileBrief → 注入档�
       return {
         choices: [{
           index: 0,
-          message: { role: "assistant", content: '{"title":"上周","summary":"摘要","cards":[{"id":"c1"}],"suggestedQuestions":[]}' },
+          message: { role: "assistant", content: '{"title":"上周","summary":"摘要","cards":[{"id":"c1","type":"overview","title":"回顾","body":"本周平稳","evidence":[]}],"suggestedQuestions":[]}' },
           finish_reason: "stop",
         }],
         usage: { prompt_tokens: 10, completion_tokens: 5 },

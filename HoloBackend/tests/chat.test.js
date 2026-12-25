@@ -154,7 +154,7 @@ test("insight retries one empty response and returns the second valid result", a
       assert.equal(request.responseFormat, undefined, "insight 不应强制 json_object");
       return callCount === 1
         ? completion("", "stop")
-        : completion('{"title":"上周","summary":"摘要","cards":[],"suggestedQuestions":[]}', "stop");
+        : completion('{"title":"上周","summary":"摘要","cards":[{"id":"c1","type":"overview","title":"概览","body":"本周平稳"}],"suggestedQuestions":[]}', "stop");
     },
   };
   const app = createTestApp({
@@ -587,11 +587,13 @@ test("admin login sets a session cookie that can access logs and JSON details", 
   });
   assert.equal(detailResponse.status, 200);
   const detail = await detailResponse.json();
-  assert.match(detail.log.request.messages[0].content, /Holo/);
-  assert.equal(detail.log.request.messages[1].content, "咖啡20");
+  // 2026-12-19 后端优化 A1：管理后台详情只含元数据，不再回显消息正文
+  assert.equal(detail.log.request.messages, undefined);
+  assert.deepEqual(detail.log.request.messageRoles, ["system", "user"]);
+  assert.equal(JSON.stringify(detail.log).includes("咖啡20"), false, "管理详情不含用户正文");
 });
 
-test("admin test chat form creates a visible AI call log", async () => {
+test("admin test chat form returns the result directly and keeps logs metadata-only", async () => {
   const app = createTestApp({
     admin: {
       username: "admin",
@@ -623,8 +625,11 @@ test("admin test chat form creates a visible AI call log", async () => {
       message: "后台测试：早餐18",
     }).toString(),
   });
-  assert.equal(testResponse.status, 302);
-  assert.equal(testResponse.headers.get("location"), "/admin/logs?notice=test_sent");
+  assert.equal(testResponse.status, 200, "测试聊天直接返回结果页（2026-12-19 A1）");
+  const resultPage = await testResponse.text();
+  assert.match(resultPage, /测试调用结果/);
+  assert.match(resultPage, /后台测试：早餐18/);
+  assert.match(resultPage, /Mock response for: 后台测试：早餐18/);
 
   const pageResponse = await app.request("/admin/logs", {
     headers: {
@@ -634,8 +639,10 @@ test("admin test chat form creates a visible AI call log", async () => {
   assert.equal(pageResponse.status, 200);
   const html = await pageResponse.text();
   assert.match(html, /测试 AI 调用/);
-  assert.match(html, /后台测试：早餐18/);
-  assert.match(html, /Mock response for: 后台测试：早餐18/);
+  // 日志页面只留元数据：测试输入与模型输出都不再出现在日志里
+  assert.doesNotMatch(html, /后台测试：早餐18/);
+  assert.doesNotMatch(html, /Mock response for: 后台测试：早餐18/);
+  assert.match(html, /admin-console/);
 });
 
 test("admin prompt editor saves prompts and affects prompt API", async () => {
@@ -723,7 +730,7 @@ test("admin login rejects invalid credentials without setting a session cookie",
   assert.match(await response.text(), /账号或密码不正确/);
 });
 
-test("admin logs record non-streaming AI request and response details", async () => {
+test("admin logs record non-streaming AI request and response metadata without content", async () => {
   const app = createTestApp({
     admin: {
       token: "test-admin-token",
@@ -767,10 +774,18 @@ test("admin logs record non-streaming AI request and response details", async ()
   });
   assert.equal(detailResponse.status, 200);
   const { log } = await detailResponse.json();
-  assert.match(log.request.messages[0].content, /Holo/);
-  assert.equal(log.request.messages[1].content, "你是 HoloAI");
-  assert.equal(log.request.messages[2].content, "午饭35");
-  assert.equal(log.response.choices[0].message.content, "Mock response for: 午饭35");
+  // 2026-12-19 后端优化 A1：详情只含安全元数据——角色序列、长度、结束原因、用量；正文一律不保留
+  assert.equal(log.request.messages, undefined);
+  assert.deepEqual(log.request.messageRoles, ["system", "system", "user"]);
+  assert.equal(log.request.messageCount, 3);
+  // 输入长度含服务端注入的系统提示词，必然大于客户端自带的文本
+  assert.ok(log.request.contentLength > "你是 HoloAI".length + "午饭35".length);
+  assert.equal(log.response.finishReason, "stop");
+  assert.equal(log.response.contentLength, "Mock response for: 午饭35".length);
+  const serialized = JSON.stringify(log);
+  assert.equal(serialized.includes("午饭35"), false, "日志不含用户正文");
+  assert.equal(serialized.includes("你是 HoloAI"), false, "日志不含系统提示词");
+  assert.equal(serialized.includes("Mock response for"), false, "日志不含模型输出");
 });
 
 test("admin logs page escapes logged content", async () => {
@@ -822,7 +837,7 @@ test("GET /v1/prompts/:type returns prompt content and version", async () => {
   assert.equal(response.status, 200);
   const json = await response.json();
   assert.equal(json.type, "intent_recognition");
-  assert.equal(json.version, 37);
+  assert.equal(json.version, 38);
   assert.match(json.content, /短意图 Router/);
   assert.match(json.content, /\[HOLO_INTENT_WEIGHT_RECORD_V36\]/);
 });

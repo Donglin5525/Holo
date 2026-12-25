@@ -112,6 +112,8 @@ nonisolated struct ChatMessageViewData: Identifiable, Equatable, Sendable, Hasha
     private var cachedExecutionTextItems: [AIExecutionItem] = []
     private var cachedSingleCard: ChatCardData?
     private var cachedSavedGoalCard: GoalSavedChatCardData?
+    private var cachedExecutionTrace: HoloAgentExecutionTrace?
+    private var cachedThinkingTrace: ChatThinkingTrace?
     /// 是否在该消息上方显示时间分隔条（由 ChatViewModel 按相邻消息间隔预计算）。
     var showsTimestampSeparator: Bool = false
     /// 是否显示「Holo + AI」名头行（由 ChatViewModel 在消息数组变更时一次性 O(N) 预计算，
@@ -339,6 +341,22 @@ nonisolated struct ChatMessageViewData: Identifiable, Equatable, Sendable, Hasha
         refreshDerivedState()
     }
 
+    /// Agent 执行步骤外显轨迹（优先取落库结果里的终态轨迹，运行/失败/快查态取 extractedDataJSON 缓存）
+    nonisolated var agentExecutionTrace: HoloAgentExecutionTrace? {
+        agentResult?.executionTrace ?? cachedExecutionTrace
+    }
+
+    /// 方案 A 思考与记忆/数据调用轨迹（优先读持久化快照，老历史消息自动从 memoryAttribution 兼容合成）
+    nonisolated var thinkingTrace: ChatThinkingTrace? {
+        if let cachedThinkingTrace {
+            return cachedThinkingTrace
+        }
+        if let count = memoryAttributionCount {
+            return ChatThinkingTrace.fromLegacyMemoryAttribution(count: count, ids: memoryAttributionIDs)
+        }
+        return nil
+    }
+
     // MARK: - Memory Attribution（记忆引用署名）
 
     /// 本条回答实际引用的长期记忆条数（读预算缓存；无引用返回 nil）
@@ -485,6 +503,12 @@ nonisolated struct ChatMessageViewData: Identifiable, Equatable, Sendable, Hasha
         }
         cachedSingleCard = derivedSingleCard()
         cachedSavedGoalCard = derivedSavedGoalCard()
+        cachedExecutionTrace = HoloAgentExecutionTrace.decode(
+            from: cachedExtractedDataDictionary?[HoloAgentExecutionTrace.extractedDataKey]
+        )
+        cachedThinkingTrace = ChatThinkingTrace.fromJSONString(
+            cachedExtractedDataDictionary?[ChatThinkingTrace.extractedDataKey]
+        )
     }
 
     private func decodeFlexibleQueryResult() -> FlexibleQueryResult? {

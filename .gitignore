@@ -125,3 +125,8 @@ build-116-ctrl/
 
 # 想法主题归类评测的私有数据（真实想法正文 / 金标标注 / 含正文的评测结果，2026-11-24）
 docs/thoughts/plans/2026-11-24-想法主题归类准确性闭环/eval/private/
+
+# 留存分析本地导出含设备级行为，仅供本地核对
+retention_events.csv
+crash_reports.csv
+web_channels.csv

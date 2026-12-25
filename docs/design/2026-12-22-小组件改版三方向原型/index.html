@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Holo 桌面小组件改版 · 三方向横评总览</title>
+<style>
+  :root {
+    --bg: #F2EFEA;
+    --surface: #FFFFFF;
+    --ink: #1D1B18;
+    --muted: #666057;
+    --dim: #928B80;
+    --border: rgba(29, 27, 24, 0.10);
+    --accent: #D94E1F;
+    --accent-soft: rgba(217, 78, 31, 0.10);
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+    --serif: "Songti SC", "STSong", "New York", Georgia, serif;
+    --mono: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.5;
+    padding: 28px 24px 72px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1360px; margin: 0 auto; }
+
+  /* Header */
+  .head {
+    padding-bottom: 20px;
+    border-bottom: 1.5px solid var(--ink);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .head h1 {
+    font-family: var(--serif);
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.18;
+  }
+  .head p {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--muted);
+    max-width: 760px;
+  }
+  .spec-bar {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .spec-chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.65);
+    color: var(--muted);
+  }
+
+  .approved-banner {
+    margin-top: 18px;
+    padding: 18px 22px;
+    border-radius: 18px;
+    background: #1B1917;
+    color: #F5F1EA;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    box-shadow: 0 12px 28px rgba(27, 25, 23, 0.16);
+  }
+  .approved-badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: rgba(232, 94, 43, 0.24);
+    color: #FF946B;
+    margin-bottom: 5px;
+  }
+  .approved-banner h2 {
+    font-family: var(--serif);
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .approved-banner p {
+    font-size: 12.5px;
+    color: rgba(245, 241, 234, 0.72);
+    margin-top: 3px;
+  }
+  .approved-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, #E85E2B, #CE4618);
+    color: #FFFFFF;
+    text-decoration: none;
+    font-size: 13.5px;
+    font-weight: 700;
+    padding: 11px 20px;
+    border-radius: 11px;
+    white-space: nowrap;
+    box-shadow: 0 3px 10px rgba(217,78,31,0.3), inset 0 1px 0 rgba(255,255,255,0.28);
+  }
+  .approved-cta:hover { opacity: 0.92; }
+
+  /* 5 Focus Pills */
+  .focus-strip {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+    margin-top: 18px;
+  }
+  @media (max-width: 1020px) { .focus-strip { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px) { .focus-strip { grid-template-columns: 1fr; } }
+  .focus-item {
+    background: rgba(255,255,255,0.68);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 13px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .focus-item b {
+    display: block;
+    font-size: 13px;
+    color: var(--ink);
+    margin-bottom: 2px;
+  }
+
+  /* Three Directions Grid */
+  .dir-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 22px;
+    margin-top: 24px;
+    align-items: stretch;
+  }
+  @media (max-width: 1180px) { .dir-grid { grid-template-columns: 1fr; max-width: 520px; margin-inline: auto; } }
+
+  .dir-card {
+    border-radius: 24px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 28px rgba(32, 28, 22, 0.08);
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .dir-card:hover { transform: translateY(-2px); box-shadow: 0 18px 36px rgba(32, 28, 22, 0.12); }
+
+  .dir-a { background: #101216; color: #F2F4F7; border-color: rgba(255,255,255,0.10); }
+  .dir-b { background: #F5F1E9; color: #221F1A; border-color: rgba(34,31,26,0.12); }
+  .dir-c { background: linear-gradient(155deg, #D9E4EE 0%, #C5D4E2 100%); color: #18222C; border-color: rgba(255,255,255,0.65); }
+
+  .dir-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .dir-name {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .dir-b .dir-name { font-family: var(--serif); }
+  .dir-tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 99px;
+    white-space: nowrap;
+  }
+  .dir-a .dir-tag { background: rgba(244,93,34,0.18); color: #FF8B5E; }
+  .dir-b .dir-tag { background: rgba(217,78,31,0.12); color: #C2410C; }
+  .dir-c .dir-tag { background: rgba(255,255,255,0.68); color: #1D4B38; }
+
+  .dir-desc {
+    font-size: 13px;
+    line-height: 1.55;
+    opacity: 0.78;
+  }
+
+  /* Live Preview Stage inside Card */
+  .preview-stage {
+    border-radius: 18px;
+    padding: 14px;
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    align-items: center;
+  }
+  .dir-a .preview-stage { background: #090A0D; border: 1px solid rgba(255,255,255,0.06); }
+  .dir-b .preview-stage { background: #E6E0D6; border: 1px solid rgba(34,31,26,0.08); }
+  .dir-c .preview-stage { background: linear-gradient(155deg, #98B2C6 0%, #5B7B96 100%); }
+
+  .mini-w {
+    width: 152px;
+    height: 152px;
+    border-radius: 22px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .mw-top { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 600; opacity: 0.78; }
+  .mw-num { font-size: 36px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .mw-sub { font-size: 9.5px; opacity: 0.65; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .mw-btns { display: grid; grid-template-columns: 32px 1fr; gap: 5px; margin-top: auto; }
+  .mw-b {
+    height: 28px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+  }
+  .mw-b:active { transform: scale(0.94); }
+  .mw-rib { display: flex; height: 12px; border-radius: 3px; overflow: hidden; gap: 1.5px; margin-top: 9px; }
+  .mw-rib span { height: 100%; }
+
+  /* Theme per mini widget */
+  .a-card { background: #16181E; color: #F4F6F9; border: 1px solid rgba(255,255,255,0.09); box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); }
+  .a-card .mw-b { background: #262A33; color: #F4F6F9; border: 1px solid rgba(255,255,255,0.12); }
+  .a-card .mw-b.pri { background: linear-gradient(180deg,#F86D35,#DC4D16); color: #fff; border-color: transparent; }
+
+  .b-day { background: #FDFCF8; color: #26231F; box-shadow: 0 8px 20px rgba(42,34,24,0.10); }
+  .b-day .mw-num { font-family: var(--serif); font-size: 40px; }
+  .b-day .mw-b { background: #F2ECE2; color: #26231F; }
+  .b-day .mw-b.pri { background: #D94E1F; color: #fff; }
+  .b-night { background: linear-gradient(155deg,#1E273A,#141B28); color: #F2EFE9; box-shadow: 0 10px 22px rgba(14,20,32,0.32); }
+
+  .c-safe { background: linear-gradient(150deg,#E2F1EA,#C2E0D2); color: #183629; transition: background 0.3s ease; }
+  .c-warn { background: linear-gradient(150deg,#FBF0DF,#EED0A2); color: #472D0D; }
+  .c-over { background: linear-gradient(150deg,#F9E5E2,#E7B8B0); color: #4C1E1A; }
+  .c-safe .mw-b, .c-warn .mw-b, .c-over .mw-b { border-radius: 99px; background: rgba(255,255,255,0.62); color: inherit; }
+  .c-safe .mw-b.pri { background: #2B6D4E; color: #fff; }
+  .c-warn .mw-b.pri { background: #B86D14; color: #fff; }
+  .c-over .mw-b.pri { background: #B34036; color: #fff; }
+  .c-sleep { background: linear-gradient(155deg,#253653,#121A2B); color: #F0F4F9; }
+
+  .diff-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+  .diff-list li {
+    padding-left: 14px;
+    position: relative;
+    opacity: 0.88;
+  }
+  .diff-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 6px;
+    height: 1.5px;
+    background: currentColor;
+    opacity: 0.45;
+  }
+
+  .enter-btn {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 11px 16px;
+    border-radius: 12px;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: opacity 0.15s;
+  }
+  .enter-btn:hover { opacity: 0.88; }
+  .dir-a .enter-btn { background: #F45D22; color: #fff; }
+  .dir-b .enter-btn { background: #221F1A; color: #FDFCF8; }
+  .dir-c .enter-btn { background: #18222C; color: #FFFFFF; }
+
+  /* Decision Checklist */
+  .section-box {
+    margin-top: 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 24px;
+  }
+  .sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .sec-head h2 { font-family: var(--serif); font-size: 20px; font-weight: 700; }
+  .sec-head span { font-size: 12.5px; color: var(--muted); }
+
+  .decision-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  @media (max-width: 900px) { .decision-list { grid-template-columns: 1fr; } }
+  .d-item {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    background: #FAF8F4;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .d-q { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .d-why { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .d-opts { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 2px; }
+  .d-opt {
+    border: 1px solid var(--border);
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 99px;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .d-opt.selected {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+  }
+
+  .summary-bar {
+    margin-top: 16px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #F4EFE7;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .copy-btn {
+    border: 1px solid var(--border);
+    background: var(--ink);
+    color: #fff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 6px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+
+  /* Backups */
+  .backup-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  @media (max-width: 900px) { .backup-grid { grid-template-columns: 1fr; } }
+  .backup-item {
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .backup-item b { display: block; color: var(--ink); font-size: 13.5px; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="head">
+    <div>
+      <h1>Holo 桌面小组件改版 · 三方向视觉与交互原型</h1>
+      <p>三版均内置真实可点的「戒烟计数 +1/-1」「睡眠数据三态切换」「收支本月/今日视角」「一个发现换一条」「动态时段今日全览」以及锁屏与控制中心联动。先点开体验，再选定视觉方向与 5 项交互细节。</p>
+    </div>
+    <div class="spec-bar">
+      <span class="spec-chip">S 170×170</span>
+      <span class="spec-chip">M 360×170</span>
+      <span class="spec-chip">L 360×368</span>
+      <span class="spec-chip">圆角 24px</span>
+    </div>
+  </header>
+
+  <section class="approved-banner">
+    <div>
+      <span class="approved-badge">已拍板定稿 · B + A 混搭</span>
+      <h2>纸匣仪轨 · 最终定稿交互原型</h2>
+      <p>已落实全部 5 项拍板口径：保留 +1/−1 双键、锁屏与控制中心联动、严格随系统浅/深（含睡眠与专注）、财务默认今日可用并可切换、开放 1 个单习惯免费位。</p>
+    </div>
+    <a class="approved-cta" href="final-b-plus-a-prototype.html">打开定稿原型（浅/深双模）</a>
+  </section>
+
+  <section class="focus-strip">
+    <div class="focus-item"><b>告别白底报表脸</b>引入材质分层、主角大数字与专属图形</div>
+    <div class="focus-item"><b>单习惯一步计数</b>戒烟/喝水桌面直按 +1 / −1，含克制计时</div>
+    <div class="focus-item"><b>补齐睡眠与恢复</b>分期色带 + 7 日作息浮动条 + 无表降级</div>
+    <div class="focus-item"><b>收支去圆环化</b>改用预算节奏刻度尺，支持切「今日可用」</div>
+    <div class="focus-item"><b>值得点开的发现</b>AI 跨模块对比洞察 + 时段流转今日全览</div>
+  </section>
+
+  <section class="dir-grid">
+    <!-- Direction A -->
+    <article class="dir-card dir-a">
+      <div class="dir-top">
+        <div>
+          <div class="dir-name">方向 A · 暗曜仪轨</div>
+        </div>
+        <span class="dir-tag">精密硬件表盘</span>
+      </div>
+      <p class="dir-desc">把日常记录做成桌面上的精密仪表：暗曜磨砂表盘配微立体物理按键，所有进度统一为等宽刻度尺，彻底跳出「暖纸衬线」定式。</p>
+
+      <div class="preview-stage">
+        <div class="mini-w a-card">
+          <div class="mw-top"><span>戒烟</span><span class="mono" style="font-size:9px;" id="ovAStatus">3/5</span></div>
+          <div style="margin:auto 0;">
+            <div class="mw-num"><span id="ovACount">3</span><span style="font-size:12px;opacity:0.5;margin-left:3px;">/ 5支</span></div>
+            <div class="mw-sub" id="ovALast">距上次 2h 15m</div>
+          </div>
+          <div class="mw-btns">
+            <button class="mw-b" data-ov="a-dec" type="button">−1</button>
+            <button class="mw-b pri" data-ov="a-inc" type="button">+1 支</button>
+          </div>
+        </div>
+        <div class="mini-w a-card">
+          <div class="mw-top"><span>昨晚睡眠</span><span class="mono" style="font-size:9px;">23:40</span></div>
+          <div style="margin:auto 0;">
+            <div class="mw-num" style="font-size:26px;">7h24m</div>
+            <div class="mw-rib">
+              <span style="width:18%;background:#6395E8;"></span>
+              <span style="width:15%;background:#395B9E;"></span>
+              <span style="width:20%;background:#6395E8;"></span>
+              <span style="width:10%;background:#8DC2E8;"></span>
+              <span style="width:4%;background:#E08266;"></span>
+              <span style="width:16%;background:#395B9E;"></span>
+              <span style="width:17%;background:#6395E8;"></span>
+            </div>
+          </div>
+          <div class="mw-sub" style="color:#4CAF7D;opacity:1;">恢复充沛 · 深睡22%</div>
+        </div>
+      </div>
+
+      <ul class="diff-list">
+        <li>浅色模式为冷钛银铝，深色模式为暗曜磨砂</li>
+        <li>展示板采用「1.25× 特写解剖台 + 实境手机」</li>
+        <li>优点：最耐看、操作键一眼分明；不足：人文温度偏冷</li>
+      </ul>
+
+      <a class="enter-btn" href="direction-a-instrument.html">打开方向 A 完整交互原型</a>
+    </article>
+
+    <!-- Direction B -->
+    <article class="dir-card dir-b">
+      <div class="dir-top">
+        <div>
+          <div class="dir-name">方向 B · 物候纸匣</div>
+        </div>
+        <span class="dir-tag">昼白夜靛 2.0</span>
+      </div>
+      <p class="dir-desc">延续 Holo 纸本基因的深度升维：白天用暖米白宣纸与印章朱砂操作键，昨晚睡眠独享深邃「靛青夜纸」，砍掉旧版泛滥圆环与表格线。</p>
+
+      <div class="preview-stage">
+        <div class="mini-w b-day">
+          <div class="mw-top"><span>戒烟</span><span style="font-size:9px;" id="ovBStatus">上限 5支</span></div>
+          <div style="margin:auto 0;">
+            <div class="mw-num"><span id="ovBCount">3</span><span style="font-size:12px;opacity:0.45;margin-left:3px;font-family:var(--sans);">/ 5支</span></div>
+            <div class="mw-sub" id="ovBLast">距上次 2h 15m</div>
+          </div>
+          <div class="mw-btns">
+            <button class="mw-b" data-ov="b-dec" type="button">−1</button>
+            <button class="mw-b pri" data-ov="b-inc" type="button">+1 支</button>
+          </div>
+        </div>
+        <div class="mini-w b-night">
+          <div class="mw-top"><span>昨晚睡眠</span><span style="font-size:9px;">23:40</span></div>
+          <div style="margin:auto 0;">
+            <div class="mw-num" style="font-family:var(--serif);font-size:27px;">7h24m</div>
+            <div class="mw-rib">
+              <span style="width:18%;background:#8DB2DF;"></span>
+              <span style="width:15%;background:#5B82C4;"></span>
+              <span style="width:20%;background:#8DB2DF;"></span>
+              <span style="width:10%;background:#C2D8EE;"></span>
+              <span style="width:4%;background:#E69A7B;"></span>
+              <span style="width:16%;background:#5B82C4;"></span>
+              <span style="width:17%;background:#8DB2DF;"></span>
+            </div>
+          </div>
+          <div class="mw-sub" style="color:#9CD2AF;opacity:1;">晨起恢复充沛</div>
+        </div>
+      </div>
+
+      <ul class="diff-list">
+        <li>与 App 内现有纸本气质衔接最顺畅，落地成本最低</li>
+        <li>展示板采用「编辑画册双页 + 三时段氛围手机」</li>
+        <li>优点：昼白夜靛反差高级；需确认浅色桌面是否保留夜靛睡眠卡</li>
+      </ul>
+
+      <a class="enter-btn" href="direction-b-editorial.html">打开方向 B 完整交互原型</a>
+    </article>
+
+    <!-- Direction C -->
+    <article class="dir-card dir-c">
+      <div class="dir-top">
+        <div>
+          <div class="dir-name">方向 C · 微光浮境</div>
+        </div>
+        <span class="dir-tag">语义色场融合</span>
+      </div>
+      <p class="dir-desc">让底色本身直接说话：戒烟卡随支数在「清冽松青 → 暖雾琥珀 → 印泥红」间流转，睡眠为深海暮蓝，其余卡片通透融合壁纸。</p>
+
+      <div class="preview-stage">
+        <div class="mini-w c-safe" id="ovCCard">
+          <div class="mw-top"><span>戒烟</span><span style="font-size:9px;" id="ovCStatus">比昨少2支</span></div>
+          <div style="margin:auto 0;">
+            <div class="mw-num"><span id="ovCCount">3</span><span style="font-size:12px;opacity:0.5;margin-left:3px;">/ 5支</span></div>
+            <div class="mw-sub" id="ovCLast">距上次 2h 15m</div>
+          </div>
+          <div class="mw-btns">
+            <button class="mw-b" data-ov="c-dec" type="button">−1</button>
+            <button class="mw-b pri" data-ov="c-inc" type="button">+1 支</button>
+          </div>
+        </div>
+        <div class="mini-w c-sleep">
+          <div class="mw-top"><span>昨晚睡眠</span><span style="font-size:9px;">23:40</span></div>
+          <div style="margin:auto 0;">
+            <div class="mw-num" style="font-size:26px;">7h24m</div>
+            <div class="mw-rib">
+              <span style="width:18%;background:#94BBE8;"></span>
+              <span style="width:15%;background:#6290D6;"></span>
+              <span style="width:20%;background:#94BBE8;"></span>
+              <span style="width:10%;background:#C8E0F4;"></span>
+              <span style="width:4%;background:#E89D7E;"></span>
+              <span style="width:16%;background:#6290D6;"></span>
+              <span style="width:17%;background:#94BBE8;"></span>
+            </div>
+          </div>
+          <div class="mw-sub" style="color:#93D2AD;opacity:1;">恢复充沛 · 深睡22%</div>
+        </div>
+      </div>
+
+      <ul class="diff-list">
+        <li>内置「山岚晨雾 / 深海夜空 / 极简暖沙」三壁纸检验</li>
+        <li>展示板采用「双机壁纸实境舞台」对比两套组合</li>
+        <li>优点：贴壁纸最漂亮、直觉最强；需克制同屏强色数量</li>
+      </ul>
+
+      <a class="enter-btn" href="direction-c-atmosphere.html">打开方向 C 完整交互原型</a>
+    </article>
+  </section>
+
+  <!-- 5 Interactive Decisions Checklist -->
+  <section class="section-box">
+    <div class="sec-head">
+      <h2>边看边敲定：5 个关键交互细节</h2>
+      <span>点击记录你的倾向（保存在本机浏览器），方便一次性收口进入正式开发</span>
+    </div>
+
+    <div class="decision-list" id="decisionList">
+      <div class="d-item" data-key="smoke_ux">
+        <div class="d-q">1. 控量/戒烟习惯的操作与心理刹车</div>
+        <div class="d-why">单靠 +1 容易无感连点；保留「−1 撤回」和「距上一支计时」，每次点完都能看见节奏变化。</div>
+        <div class="d-opts">
+          <button class="d-opt selected" data-val="保留 −1 撤回 + 距上次计时" type="button">保留 −1 + 计时（推荐）</button>
+          <button class="d-opt" data-val="只留大号 +1，撤销进 App" type="button">只留大号 +1</button>
+        </div>
+      </div>
+
+      <div class="d-item" data-key="cc_button">
+        <div class="d-q">2. 控制中心与锁屏是否同步支持「指定习惯 +1」</div>
+        <div class="d-why">下拉控制中心或绑定操作按钮直接记一支烟，连桌面都不用回，真正零摩擦。</div>
+        <div class="d-opts">
+          <button class="d-opt selected" data-val="同步上控制中心 + 锁屏圆环" type="button">同步支持（推荐）</button>
+          <button class="d-opt" data-val="先只做桌面小组件" type="button">先只做桌面</button>
+        </div>
+      </div>
+
+      <div class="d-item" data-key="sleep_dark">
+        <div class="d-q">3. 浅色桌面下，睡眠卡是否固定保持暗夜质感</div>
+        <div class="d-why">浅色桌面中夹一张深靛/暗夜睡眠卡层次感极强，也直观区分「夜间恢复」与「白昼任务」。</div>
+        <div class="d-opts">
+          <button class="d-opt selected" data-val="固定暗夜质感" type="button">固定暗夜质感（推荐）</button>
+          <button class="d-opt" data-val="严格跟随系统浅/深色" type="button">跟随系统浅/深色</button>
+        </div>
+      </div>
+
+      <div class="d-item" data-key="finance_default">
+        <div class="d-q">4. 财务小组件默认展示哪个视角</div>
+        <div class="d-why">月中后很多人对月总额麻木，「今日花销 + 日均还可用」更容易驱动当天克制。</div>
+        <div class="d-opts">
+          <button class="d-opt selected" data-val="默认今日可用，可切换本月" type="button">默认今日可用（推荐）</button>
+          <button class="d-opt" data-val="默认本月大盘，可切换今日" type="button">默认本月大盘</button>
+        </div>
+      </div>
+
+      <div class="d-item" data-key="free_quota">
+        <div class="d-q">5. 单习惯快捷卡是否对免费用户开放 1 个名额</div>
+        <div class="d-why">高频习惯打卡能快速形成桌面肌肉记忆，留 1 个免费位、第 2 个起需 Plus 更利留存与转化。</div>
+        <div class="d-opts">
+          <button class="d-opt selected" data-val="开放 1 个免费位，多开需 Plus" type="button">开放 1 个免费位（推荐）</button>
+          <button class="d-opt" data-val="全部纳入 Holo Plus" type="button">全部纳入 Plus</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="summary-bar">
+      <div id="decisionSummary">已选 5 项默认推荐方案</div>
+      <button class="copy-btn" id="copyBtn" type="button">复制当前选择</button>
+    </div>
+  </section>
+
+  <!-- Backup Directions -->
+  <section class="section-box">
+    <div class="sec-head">
+      <h2>未入选的 3 个备选方向（简述留档）</h2>
+      <span>完整分析见同目录 directions.md</span>
+    </div>
+    <div class="backup-grid">
+      <div class="backup-item">
+        <b>备选 D · 点阵电子墨</b>
+        黑白灰极简点阵墨水屏风，克制感极强，但在彩色壁纸上偏冷且睡眠分期层次不足。
+      </div>
+      <div class="backup-item">
+        <b>备选 E · 印章色块志</b>
+        高饱和运动看板式大色块，扫读很快，但与 Holo 内敛安静的私人生活气质偏离较大。
+      </div>
+      <div class="backup-item">
+        <b>备选 F · 微景日历签</b>
+        竖排撕页老黄历风格，适合单独做「历史上的今天 / 纪念日」，不适合高频戒烟计数操作。
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  // Mini interactive smoking counters on overview cards
+  const counts = { a: 3, b: 3, c: 3 };
+  function updateOv(k, delta) {
+    counts[k] = Math.max(0, counts[k] + delta);
+    const v = counts[k];
+    if (k === 'a') {
+      document.getElementById('ovACount').textContent = v;
+      document.getElementById('ovAStatus').textContent = `${v}/5`;
+      document.getElementById('ovALast').textContent = delta > 0 ? '刚刚记下' : '距上次 2h 15m';
+    } else if (k === 'b') {
+      document.getElementById('ovBCount').textContent = v;
+      document.getElementById('ovBStatus').textContent = v > 5 ? `超 ${v-5} 支` : '上限 5支';
+      document.getElementById('ovBLast').textContent = delta > 0 ? '刚刚记下' : '距上次 2h 15m';
+    } else {
+      document.getElementById('ovCCount').textContent = v;
+      document.getElementById('ovCStatus').textContent = v > 5 ? `已超 ${v-5} 支` : v === 5 ? '触及上限' : `比昨少 ${5-v} 支`;
+      document.getElementById('ovCLast').textContent = delta > 0 ? '刚刚记下' : '距上次 2h 15m';
+      const card = document.getElementById('ovCCard');
+      card.className = 'mini-w ' + (v > 5 ? 'c-over' : v === 5 ? 'c-warn' : 'c-safe');
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ov]');
+    if (!b) return;
+    const [k, op] = b.dataset.ov.split('-');
+    updateOv(k, op === 'inc' ? 1 : -1);
+  });
+
+  // Decision checklist persistence
+  const STORAGE_KEY = 'holo_widget_decisions_2026_12_22';
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  function refreshSummary() {
+    const lines = [];
+    document.querySelectorAll('.d-item').forEach(item => {
+      const sel = item.querySelector('.d-opt.selected');
+      if (sel) lines.push(`${item.querySelector('.d-q').textContent.split('.')[0]}:${sel.dataset.val}`);
+    });
+    document.getElementById('decisionSummary').textContent = `当前已选：${lines.join(' ｜ ')}`;
+  }
+  document.querySelectorAll('.d-item').forEach(item => {
+    const key = item.dataset.key;
+    if (saved[key]) {
+      item.querySelectorAll('.d-opt').forEach(btn => btn.classList.toggle('selected', btn.dataset.val === saved[key]));
+    }
+    item.addEventListener('click', (e) => {
+      const btn = e.target.closest('.d-opt');
+      if (!btn) return;
+      item.querySelectorAll('.d-opt').forEach(x => x.classList.toggle('selected', x === btn));
+      saved[key] = btn.dataset.val;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      refreshSummary();
+    });
+  });
+  refreshSummary();
+
+  document.getElementById('copyBtn').addEventListener('click', async (e) => {
+    const lines = [];
+    document.querySelectorAll('.d-item').forEach(item => {
+      const q = item.querySelector('.d-q').textContent;
+      const sel = item.querySelector('.d-opt.selected');
+      lines.push(`${q} → ${sel ? sel.dataset.val : '未选'}`);
+    });
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      e.currentTarget.textContent = '已复制';
+      setTimeout(() => e.currentTarget.textContent = '复制当前选择', 1500);
+    } catch {
+      e.currentTarget.textContent = '请手动选中复制';
+      setTimeout(() => e.currentTarget.textContent = '复制当前选择', 1500);
+    }
+  });
+})();
+</script>
+</body>
+</html>

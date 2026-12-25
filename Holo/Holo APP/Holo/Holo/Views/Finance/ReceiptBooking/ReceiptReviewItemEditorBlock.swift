@@ -29,6 +29,18 @@ struct ReceiptReviewItemEditState: Identifiable {
     var selectedCategoryID: UUID?
     var suggestedCategoryTitle = ""
     var suggestedCategoryTask: Task<Void, Never>?
+    /// 已选财务标签（默认为空：识别结果只进 suggestedTags 提示，用户点了才带上）
+    var selectedTags: [String] = []
+    /// 识别到的候选标签（虚线胶囊点了才带上；2026-12-19 东林口径：自动预选容易误伤）
+    var suggestedTags: [ReceiptSuggestedTag] = []
+}
+
+/// 复核页识别到、但尚未带上的一个候选标签
+struct ReceiptSuggestedTag: Equatable {
+    let name: String
+    let isObject: Bool
+    /// 尚未入库的候选（清晰商户/转账对象）：带上时先建标签
+    let isNew: Bool
 }
 
 struct ReceiptReviewItemEditorBlock: View {
@@ -47,6 +59,7 @@ struct ReceiptReviewItemEditorBlock: View {
     var onDirectionChange: () -> Void
     var onTapEvidence: () -> Void
     var onTapDateChip: () -> Void
+    @State private var showTagPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -161,6 +174,90 @@ struct ReceiptReviewItemEditorBlock: View {
             .padding(.vertical, 8)
             .overlay(alignment: .bottom) { HoloHairlineDivider() }
         fieldGrid
+        tagSection
+    }
+
+    // MARK: - 标签胶囊栏
+
+    private var tagSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("标签")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                if !pendingSuggestions.isEmpty {
+                    Text(String(localized: "识别到，点一下带上"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                }
+            }
+
+            FinanceTagFlowLayout(spacing: 7, lineSpacing: 7) {
+                ForEach(state.selectedTags, id: \.self) { name in
+                    FinanceTagChip(
+                        title: name,
+                        isObject: FinanceTagRepository.shared.isObjectTagName(name),
+                        isSelected: true,
+                        compact: true
+                    ) {
+                        state.selectedTags.removeAll { $0 == name }
+                    }
+                }
+
+                ForEach(pendingSuggestions, id: \.name) { suggestion in
+                    FinanceTagChip(
+                        title: "+ \(suggestion.name)",
+                        isObject: suggestion.isObject,
+                        isDashed: true,
+                        compact: true
+                    ) {
+                        adopt(suggestion)
+                    }
+                }
+
+                FinanceTagChip(
+                    title: String(localized: "+ 添加"),
+                    compact: true
+                ) {
+                    showTagPicker = true
+                }
+            }
+        }
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { HoloHairlineDivider() }
+            .sheet(isPresented: $showTagPicker) {
+            FinanceTagPickerSheet(
+                selectedTags: $state.selectedTags,
+                noteHint: state.note.isEmpty ? nil : state.note
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    /// 还没带上的候选（用户经选择器手动选了同名的，候选随之消失）
+    private var pendingSuggestions: [ReceiptSuggestedTag] {
+        state.suggestedTags.filter { !state.selectedTags.contains($0.name) }
+    }
+
+    /// 采纳一个候选：已有标签直接带上；未入库的先建标签再带上
+    private func adopt(_ suggestion: ReceiptSuggestedTag) {
+        let name: String
+        if suggestion.isNew {
+            let groupId = suggestion.isObject
+                ? FinanceTagGroup.objectGroupId
+                : FinanceTagGroup.generalGroupId
+            guard let created = FinanceTagRepository.shared.createTag(name: suggestion.name, groupId: groupId) else {
+                return
+            }
+            name = created.name
+        } else {
+            name = suggestion.name
+        }
+        state.suggestedTags.removeAll { $0.name == suggestion.name }
+        if !state.selectedTags.contains(name) {
+            state.selectedTags.append(name)
+        }
     }
 
     // MARK: - 四字段 2×2 宫格（科目/账户/项目/日期，替代四整行）

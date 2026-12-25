@@ -24,6 +24,9 @@ struct ImportResultSheet: View {
     /// 「以账单为准」失败提示
     @State private var errorMessage: String?
     @State private var showError = false
+    /// 导入后扫描出的高频商户候选
+    @State private var frequentMerchants: [FrequentMerchantCandidate] = []
+    @State private var merchantAdoptionPayload: FinanceMerchantAdoptionPayload? = nil
 
     /// 单账户的导入后余额核对
     struct BalanceCheck: Identifiable {
@@ -41,7 +44,8 @@ struct ImportResultSheet: View {
         /// 首个不连续点的行号（展示用）
         let firstDiscontinuityRow: Int?
 
-        var id: UUID { account.id }
+        var id: NSManagedObjectID { account.objectID }
+        var isRenderable: Bool { account.isRenderable }
     }
 
     init(result: BatchImportResult, onUndo: (() -> Void)? = nil) {
@@ -157,6 +161,31 @@ struct ImportResultSheet: View {
                         balanceCheckSection
                     }
 
+                    // 高频商户转标签入口
+                    if !frequentMerchants.isEmpty {
+                        Button {
+                            merchantAdoptionPayload = FinanceMerchantAdoptionPayload(candidates: frequentMerchants)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text(String(localized: "可整理 \(frequentMerchants.count) 个常用标签"))
+                                    .font(.system(size: 14.5, weight: .medium))
+                                    .foregroundStyle(Color.holoToolText)
+                                Spacer()
+                                Text("去整理")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(Color.holoToolAction)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Color.holoToolAction)
+                            }
+                            .padding(.vertical, 12)
+                            .overlay(alignment: .top) { HoloHairlineDivider() }
+                            .overlay(alignment: .bottom) { HoloHairlineDivider() }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     // 失败明细（最多 5 条）
                     if !result.failedItems.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
@@ -222,7 +251,17 @@ struct ImportResultSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.hidden)
-        .onAppear { loadBalanceChecks() }
+        .onAppear {
+            loadBalanceChecks()
+            if result.successCount > 0 {
+                frequentMerchants = FinanceTagRepository.shared.discoverFrequentMerchants(minCount: 3)
+            }
+        }
+        .sheet(item: $merchantAdoptionPayload) { payload in
+            FinanceFrequentMerchantAdoptionSheet(candidates: payload.candidates) {
+                frequentMerchants = FinanceTagRepository.shared.discoverFrequentMerchants(minCount: 3)
+            }
+        }
         .alert("对账失败", isPresented: $showError) {
             Button("确定", role: .cancel) {}
         } message: {

@@ -179,10 +179,18 @@ actor ThoughtSemanticStore {
     private var db: OpaquePointer?
     private let directory: URL
     private let dbPath: URL
+    nonisolated let maintenanceGate: ThoughtMaintenanceGate
 
     /// - Parameter root: 覆盖根目录（测试注入用）；默认 Application Support。
     init(root: URL? = nil) async {
         let base = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let root {
+            let scope = ThoughtSemanticText.contentHash(root.standardizedFileURL.path)
+            maintenanceGate = ThoughtMaintenanceGate(store: UserDefaultsThoughtMaintenanceRejectionStore(
+                key: "holo.thoughtMaintenance.rejections." + scope))
+        } else {
+            maintenanceGate = .shared
+        }
         directory = base.appendingPathComponent("ThoughtSemanticV3", isDirectory: true)
         dbPath = directory.appendingPathComponent("semantic.sqlite")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -238,8 +246,6 @@ actor ThoughtSemanticStore {
                 try exec("UPDATE semantic_job SET next_attempt_at=NULL, last_error_code=NULL WHERE state='pending' AND last_error_code='RATE_LIMITED'")
             }
             try exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_semantic_job_active_unique ON semantic_job(thought_id,kind) WHERE state IN ('pending','running')")
-            // 与新版重试策略对齐：恢复旧版模型格式错误留下的长退避，不改额度/网络等待。
-            try exec("UPDATE semantic_job SET next_attempt_at=MIN(next_attempt_at,strftime('%s','now')+60) WHERE state='pending' AND last_error_code='MODEL_OUTPUT_INVALID'")
             try exec("COMMIT")
         } catch {
             try? exec("ROLLBACK")
@@ -784,6 +790,12 @@ actor ThoughtSemanticStore {
         try bindExec("UPDATE semantic_job SET state='running' WHERE id=?1", .uuid(job.id))
         claimed = job
         return claimed
+    }
+
+    /// 服务端在模型调用前暂停整个用途。保留尝试次数，已取消的任务不恢复。
+    func deferUnstartedJob(id: UUID, until: Date) throws {
+        try bindExec("UPDATE semantic_job SET state='pending', next_attempt_at=?2 WHERE id=?1 AND state='running'",
+                     .uuid(id), .date(until))
     }
 
     func finishJob(id: UUID, state: String, nextAttemptAt: Date? = nil, errorCode: String? = nil) throws {

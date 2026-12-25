@@ -17,20 +17,50 @@ import os
 enum DiscoveryInsightService {
 
     private static let logger = Logger(subsystem: "com.holo.app", category: "DiscoveryInsight")
-    private static var refreshTask: Task<Bool, Never>?
+    private static var refreshTask: Task<RefreshOutcome, Never>?
 
-    /// 评审页的重载共享同一次生成，界面取消等待时仍可完成写入。
+    enum RefreshOutcome: Equatable {
+        case delivered
+        case noneAvailable
+        case failed
+    }
+
+    enum HealthNotice: Equatable {
+        case noReadings, waitingForUnlock, unavailable
+    }
+
+    /// 轻量健康数据可用性提示（替代已退役的 DiscoveryMemoryReviewService.HealthNotice）。
+    static func checkHealthNotice() async -> HealthNotice? {
+        guard DiscoverySettings.shared.memoryReviewDomains().contains(.health) else { return nil }
+        #if targetEnvironment(simulator)
+        return .noReadings
+        #else
+        let health = HealthRepository.shared
+        guard health.hasRequestedPermission || health.isAuthorized else { return .noReadings }
+        let now = Date()
+        let start = Calendar.current.date(byAdding: .day, value: -14, to: now) ?? now
+        switch await health.fetchDailyRangeStrict(for: .steps, from: start, to: now) {
+        case .value(let days): return days.isEmpty ? .noReadings : nil
+        case .noData: return .noReadings
+        case .waitingForUnlock: return .waitingForUnlock
+        case .unavailable(.authorizationDenied): return .noReadings
+        case .unavailable(.recoverable): return .unavailable
+        }
+        #endif
+    }
+
+    /// 评审页的重载共享同一次生成，界面取消等待时仍可完成写入；区分「无发现」与「网络/解码失败」。
     @discardableResult
-    static func refreshIfNeeded(
-        proposals: [HoloKnowledgeRevision],
+    static func refresh(
+        proposals: [HoloKnowledgeRevision] = [],
         now: Date = Date()
-    ) async -> Bool {
+    ) async -> RefreshOutcome {
         guard DiscoveryFeatureFlags.insightV2Enabled,
-              HoloAIDataProcessingConsent.shared.isGranted else { return false }
+              HoloAIDataProcessingConsent.shared.isGranted else { return .noneAvailable }
         if let refreshTask { return await refreshTask.value }
         let store = DiscoveryTopicStore.shared
         store.discardLegacyQueueIfNeeded()
-        guard store.canRequestInsight(now: now) else { return false }
+        guard store.canRequestInsight(now: now) else { return .noneAvailable }
 
         let task = Task { await generate(proposals: proposals, store: store, now: now) }
         refreshTask = task
@@ -38,31 +68,42 @@ enum DiscoveryInsightService {
         return await task.value
     }
 
+    @discardableResult
+    static func refreshIfNeeded(
+        proposals: [HoloKnowledgeRevision] = [],
+        now: Date = Date()
+    ) async -> Bool {
+        await refresh(proposals: proposals, now: now) == .delivered
+    }
+
     private static func generate(
         proposals: [HoloKnowledgeRevision],
         store: DiscoveryTopicStore,
         now: Date
-    ) async -> Bool {
+    ) async -> RefreshOutcome {
         // 材料组装与请求。
         guard let built = await buildMaterials(proposals: proposals, store: store, now: now) else {
-            return noCardToday(reason: "材料不足")
+            _ = noCardToday(reason: "材料不足")
+            return .noneAvailable
         }
         do {
             let draft = try await requestInsight(packet: built.packet)
-            guard HoloAIDataProcessingConsent.shared.isGranted else { return false }
-            return applyDraft(draft, built: built, store: store, now: now)
+            guard HoloAIDataProcessingConsent.shared.isGranted else { return .noneAvailable }
+            return applyDraft(draft, built: built, store: store, now: now) ? .delivered : .noneAvailable
         } catch is InsightDraftParser.ParseError {
             store.markInvalidInsightResponse(now: now)
-            return noCardToday(reason: "响应解码失败")
+            _ = noCardToday(reason: "响应解码失败")
+            return .failed
         } catch {
             logger.error("v4 洞察请求失败，当天不出卡: \(String(describing: error), privacy: .public)")
-            return noCardToday(reason: "error")
+            _ = noCardToday(reason: "error")
+            return .failed
         }
     }
 
-    /// 材料组装：画像仓 + 七域特征包 + 挖掘器提案 → 候选包（2026-11-21 I5 抽出，自动生成与点名共用）。
+    /// 材料组装：画像仓 + 全量七域特征包 → 候选包（自动生成与点名共用）。
     private static func buildMaterials(
-        proposals: [HoloKnowledgeRevision],
+        proposals: [HoloKnowledgeRevision] = [],
         store: DiscoveryTopicStore,
         now: Date
     ) async -> DiscoveryInsightCandidateBuilder.Output? {
@@ -70,6 +111,8 @@ enum DiscoveryInsightService {
         let portraitStore = HoloPortraitSynthesisRuntime.loadStore()
         let ledger = HoloShortTermEventLedger.load(directory: dir, now: now)
         guard let featurePacket = await HoloLifeFeatureDataSource.buildPacket(now: now) else { return nil }
+        let allowed = DiscoverySettings.shared.memoryReviewDomains()
+        let allowedDomainKeys = Set(allowed.map(\.rawValue))
         return DiscoveryInsightCandidateBuilder.build(
             portraitStore: portraitStore,
             featurePacket: featurePacket,
@@ -77,7 +120,8 @@ enum DiscoveryInsightService {
             recentTopics: store.recentAngleKeys(now: now),
             rejectedAngles: store.rejectedAngleKeys,
             now: now,
-            shortTermLedger: ledger
+            shortTermLedger: ledger,
+            allowedDomains: allowedDomainKeys.isEmpty ? nil : allowedDomainKeys
         )
     }
 
@@ -169,7 +213,7 @@ enum DiscoveryInsightService {
 
     static func requestFocused(
         clue: DiscoveryTeaserClue,
-        proposals: [HoloKnowledgeRevision],
+        proposals: [HoloKnowledgeRevision] = [],
         now: Date = Date()
     ) async -> FocusOutcome {
         if let focusTask { return await focusTask.value }

@@ -8,6 +8,10 @@
 //  推广约定：设置类页面的「区块标题 + 卡片 + 行」一律用本家族组装，
 //  禁止再手写 background/clipShape/shadow 三件套与散落的图标底座规格。
 //
+//  2026-12-15 Mac 调性统一：macOS 上整族改走纸本语言（与设置/个人双栏的 HoloPropertyRow 同源）——
+//  不包白卡、不配圆形图标底座、行间 0.5pt 暖灰发丝线、区块标题用字距小标题、开关一律拨动式；
+//  iOS / iPadOS 外观不变。用到本族的页面（财务设置、导入导出、通知/AI 设置子页等）在 Mac 上一并对齐。
+//
 
 import SwiftUI
 
@@ -25,6 +29,22 @@ struct HoloSettingsSection<Content: View>: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // Mac 纸本：无卡片，首尾各一条发丝线，行间由 HoloSettingsDivider 分隔
+        VStack(spacing: 0) {
+            if let title {
+                HoloSectionLabel(text: title)
+            }
+            HoloHairlineDivider()
+            VStack(spacing: 0) {
+                content
+            }
+            // 与设置/个人纸本页同一款暖墨拨动开关（系统 Mac 开关默认是方形勾选框）
+            .toggleStyle(.holoPaper)
+            HoloHairlineDivider()
+        }
+        .padding(.horizontal, HoloSpacing.page)
+        #else
         VStack(spacing: 0) {
             if let title {
                 HStack {
@@ -45,6 +65,7 @@ struct HoloSettingsSection<Content: View>: View {
             .holoSurface()
             .padding(.horizontal, HoloSpacing.lg)
         }
+        #endif
     }
 }
 
@@ -78,6 +99,32 @@ struct HoloSettingsRow<Trailing: View>: View {
     }
 
     var body: some View {
+        #if os(macOS)
+        // Mac 纸本行：去掉圆形图标底座（反 AI 味「图标克制」），字号与 HoloPropertyRow 一致
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(titleColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Spacer(minLength: HoloSpacing.sm)
+
+            trailing
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(minHeight: 48)
+        .padding(.vertical, 4)
+        .holoRowHitArea()
+        #else
         HStack(spacing: HoloSpacing.sm) {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .medium))
@@ -107,6 +154,7 @@ struct HoloSettingsRow<Trailing: View>: View {
         }
         .padding(.vertical, HoloSpacing.sm)
         .holoRowHitArea()
+        #endif
     }
 }
 
@@ -160,7 +208,12 @@ struct HoloSettingsFootnote: View {
 /// HoloSettingsSection 已提供 16pt 内边距，这里只跨过图标与文字间距。
 struct HoloSettingsDivider: View {
     var body: some View {
+        #if os(macOS)
+        // Mac 纸本行无图标底座：发丝线通栏
+        HoloHairlineDivider()
+        #else
         Divider()
             .padding(.leading, 36 + HoloSpacing.sm)
+        #endif
     }
 }

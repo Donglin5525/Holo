@@ -8,6 +8,8 @@ export const DEFAULT_FLAGS = {
   agentDeepAnalysis: true,
   // 目标共创 P0（2026-09-17 完整开发计划）：默认关，客户端入口/链路总闸；开闸才显示「一起想清楚」
   goalWorkshopV1: false,
+  // 自由对话原生 Tool Calling 新轨道（1.2.3+）：默认关，白名单/灰度开闸用；关闸即秒级回落老 intent 轨道
+  chatAgentV1: false,
 };
 
 export function createFeatureFlagStore(db) {

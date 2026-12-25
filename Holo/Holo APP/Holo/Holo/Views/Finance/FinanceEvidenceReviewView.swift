@@ -25,6 +25,8 @@ struct FinanceEvidenceReviewView: View {
 
     @State private var currentTransactions: [Transaction] = []
     @State private var baselineTransactions: [Transaction] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
     @State private var categoryInfos: [UUID: CategoryComparisonInfo] = [:]
     @State private var selectedPeriod: EvidencePeriod = .current
     @State private var viewMode: EvidenceViewMode = .transactions
@@ -42,7 +44,7 @@ struct FinanceEvidenceReviewView: View {
                 errorView(errorMessage)
             } else {
                 ScrollView {
-                    VStack(spacing: HoloSpacing.lg) {
+                    LazyVStack(spacing: HoloSpacing.lg) {
                         summaryBand
 
                         if hasBaseline {
@@ -278,10 +280,14 @@ struct FinanceEvidenceReviewView: View {
             if transactions.isEmpty {
                 emptySection
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(transactions.renderable) { transaction in
                         VStack(spacing: 0) {
-                            TransactionRowView(transaction: transaction) {
+                            TransactionRowView(
+                                transaction: transaction,
+                                preloadedRefundTotal: .some(cachedRefundTotals[transaction.id]),
+                                preloadedTransferRecord: .some(transaction.transferGroupId.flatMap { cachedTransferRecords[$0] })
+                            ) {
                                 editingTransaction = transaction
                             }
                             if transaction.id != transactions.last?.id {
@@ -355,7 +361,7 @@ struct FinanceEvidenceReviewView: View {
     private func comparisonInput(_ transaction: Transaction) -> CategoryComparisonInput {
         CategoryComparisonInput(
             categoryID: transaction.category?.id,
-            amount: transaction.amount.decimalValue
+            amount: transaction.statisticsAmount
         )
     }
 
@@ -381,15 +387,21 @@ struct FinanceEvidenceReviewView: View {
         errorMessage = nil
         do {
             FinanceRepository.shared.setup()
-            let current = try await FinanceRepository.shared.getTransactions(from: link.start, to: link.end)
+            let current = try await FinanceRepository.shared.getStatisticsTransactions(from: link.start, to: link.end)
             currentTransactions = filteredTransactions(current)
 
             if let baselineStart = link.baselineStart, let baselineEnd = link.baselineEnd {
-                let baseline = try await FinanceRepository.shared.getTransactions(from: baselineStart, to: baselineEnd)
+                let baseline = try await FinanceRepository.shared.getStatisticsTransactions(from: baselineStart, to: baselineEnd)
                 baselineTransactions = filteredTransactions(baseline)
             } else {
                 baselineTransactions = []
             }
+
+            let allLoaded = currentTransactions + baselineTransactions
+            let expenseIDs = allLoaded.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+            cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+            let transferGroupIDs = allLoaded.compactMap(\.transferGroupId)
+            cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
 
             // 科目对比所需的分类信息（id → 名称/层级/样式）
             let categories = try await FinanceRepository.shared.getCategories(by: .expense)
@@ -411,7 +423,7 @@ struct FinanceEvidenceReviewView: View {
     private func filteredTransactions(_ transactions: [Transaction]) -> [Transaction] {
         transactions
             .filter { transaction in
-                guard transaction.transactionType == .expense else { return false }
+                guard transaction.statisticsType == .expense else { return false }
                 guard let keyword = normalizedKeyword else { return true }
                 return searchableText(for: transaction).localizedCaseInsensitiveContains(keyword)
             }
@@ -430,17 +442,21 @@ struct FinanceEvidenceReviewView: View {
     }
 
     private func totalAmount(_ transactions: [Transaction]) -> Decimal {
-        transactions.reduce(Decimal(0)) { $0 + $1.amount.decimalValue }
+        transactions.categoryStatisticsTotal()
     }
 
     private func currency(_ amount: Decimal) -> String {
         NumberFormatter.currency.string(from: NSDecimalNumber(decimal: amount)) ?? "¥0"
     }
 
-    private func rangeText(start: Date, end: Date) -> String {
+    private static let rangeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy.MM.dd"
-        return "\(formatter.string(from: start)) - \(formatter.string(from: end))"
+        return formatter
+    }()
+
+    private func rangeText(start: Date, end: Date) -> String {
+        "\(Self.rangeFormatter.string(from: start)) - \(Self.rangeFormatter.string(from: end))"
     }
 }

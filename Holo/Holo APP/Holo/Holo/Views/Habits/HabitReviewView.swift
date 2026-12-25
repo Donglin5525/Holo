@@ -30,8 +30,27 @@ struct HabitReviewView: View {
 
     // MARK: Body
 
+    /// 左右滑动切换月份的实时手势状态（与账本共用同一个滑动容器）
+    @State private var periodSwipeState = DaySwipeGestureState()
+
     var body: some View {
-        ScrollView {
+        #if os(macOS)
+        // macOS 没有触摸滑动，鼠标拖拽不该触发切换
+        scroll
+        #else
+        DaySwipeContainer(
+            state: periodSwipeState,
+            onDayChange: { forward in moveMonth(forward ? 1 : -1) },
+            canSwipeForward: canGoNextMonth,
+            edgeExclusionWidth: 24
+        ) {
+            scroll
+        }
+        #endif
+    }
+
+    private var scroll: some View {
+            ScrollView {
             LazyVStack(alignment: .leading, spacing: HoloSpacing.sm) {
                 if model.reviewLoadFailed {
                     loadFailedState

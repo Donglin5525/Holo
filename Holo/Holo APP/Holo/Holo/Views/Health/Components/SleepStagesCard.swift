@@ -25,7 +25,7 @@ struct SleepStagesCard: View {
                     .holoText(.body)
                     .fontWeight(.semibold)
                     .foregroundStyle(Color.holoToolText)
-                Text(detail.napCount.map { $0 > 0 } == true ? "按总睡眠时长计算，含小睡" : "各阶段占总睡眠时长的比例")
+                Text(detail.napCount.map { $0 > 0 } == true ? "按夜间主睡眠计算，不含小睡" : "各阶段占夜间主睡眠的比例")
                     .holoText(.metadata)
                     .foregroundStyle(Color.holoToolTextSecondary)
             }
@@ -45,7 +45,7 @@ struct SleepStagesCard: View {
                         .holoText(.supporting)
                         .monospacedDigit()
                 }
-                Text("清醒不计入总睡眠时长；未记录表示没有该阶段样本。")
+                Text("清醒不计入睡眠时长；未记录表示没有该阶段样本。")
                     .holoText(.metadata)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -50,7 +50,7 @@ struct HabitSourceDetailView: View {
         NavigationStack {
             List {
                 Group {
-                if let habit, !habit.isDeleted, habit.deletedAt == nil {
+                if let habit = habit.renderable, habit.deletedAt == nil {
                     sourceHeader(habit)
                     if habit.isMeasureType {
                         recordActions(for: habit)
@@ -132,7 +132,12 @@ struct HabitSourceDetailView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            .holoMacSheetHeader(habit?.name ?? String(localized: "习惯来源"))
+            #else
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
+            #endif
             .sheet(item: $editor) { target in editorView(target) }
             .holoBottomConfirm(
                 isPresented: $showDeleteRecordConfirm,
@@ -364,8 +369,13 @@ struct HabitDayConfirmationSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（保存中不响应关闭，与原 ✕ 的 disabled(saving) 一致）
+            .holoMacSheetHeader(String(localized: "每日确认"), onClose: { if !saving { dismiss() } })
+            #else
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                             .accessibilityLabel(Text("关闭")).disabled(saving) } }
+            #endif
         }.interactiveDismissDisabled(saving)
     }
     private func save(_ value: HabitDailyConfirmationStatus?) {

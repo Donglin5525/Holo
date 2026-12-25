@@ -9,14 +9,33 @@
 // 共享出口网偶有误判——定位是方向性统计，不做计费依据。
 
 const VIEW_DEDUPE_MINUTES = 10;
+// 只保留投放短码，不采集完整落地链接和查询参数。
+const campaignCode = (value) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,48}$/.test(value) ? value : null;
+
+export function webPlatform(ua = "") {
+  if (/android/i.test(ua)) return "android";
+  if (/iphone|ipod/i.test(ua)) return "iphone";
+  if (/ipad|macintosh.*mobile/i.test(ua)) return "ipad";
+  if (/macintosh/i.test(ua)) return "mac";
+  return "other";
+}
+
+const botKeywords = ["bot", "spider", "crawl", "slurp", "bingpreview", "dns-tools", "sogou", "headlesschrome"];
+const crawlerIP = /^(?:106\.8|116\.132|123\.182|124\.239|40\.77|69\.171|173\.252|69\.63|117\.147|111\.0\.4[0-9]|71\.132|8\.130)\./;
+export function knownWebBot(ip, ua, keywords = botKeywords) {
+  const agent = String(ua ?? "").toLowerCase();
+  return crawlerIP.test(String(ip ?? "").replace(/^::ffff:/i, "")) ||
+    keywords.some(keyword => agent.includes(keyword.toLowerCase()));
+}
 
 export function createWebAnalyticsStore(db, options = {}) {
+  db.function("known_web_bot", { deterministic: true }, (ip, ua) => Number(knownWebBot(ip, ua)));
   const now = options.now ?? (() => new Date());
   const windowHours = Number(options.windowHours ?? 24);
 
   const insertHit = db.prepare(`
-    INSERT INTO web_hits (kind, path, referrer, ip, user_agent)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO web_hits (kind, path, referrer, ip, user_agent, campaign, traffic_source)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const recentDuplicateView = db.prepare(`
     SELECT id FROM web_hits
@@ -29,9 +48,9 @@ export function createWebAnalyticsStore(db, options = {}) {
    * 记录一条官网埋点。view 按 IP+路径 10 分钟去重（防刷新刷表），download 全记。
    * @returns {boolean} 是否真正入库
    */
-  function recordHit({ kind, path, referrer, ip, userAgent }) {
+  function recordHit({ kind, path, referrer, ip, userAgent, campaign, trafficSource }) {
     if (kind === "view" && ip && recentDuplicateView.get(ip, path)) return false;
-    insertHit.run(kind, path, referrer ?? null, ip ?? "", userAgent ?? null);
+    insertHit.run(kind, path, referrer ?? null, ip ?? "", userAgent ?? null, campaignCode(campaign), campaignCode(trafficSource));
     return true;
   }
 
@@ -41,7 +60,7 @@ export function createWebAnalyticsStore(db, options = {}) {
   `);
   const recentDownloadHit = db.prepare(`
     SELECT id FROM web_hits
-    WHERE kind = 'download' AND ip = ?
+    WHERE kind = 'download' AND ip = ? AND NOT known_web_bot(ip, user_agent)
       AND created_at >= datetime('now', '-' || ? || ' hours')
     ORDER BY id DESC LIMIT 1
   `);
@@ -66,19 +85,19 @@ export function createWebAnalyticsStore(db, options = {}) {
     return "web";
   }
 
-  /** 报表：官网流量概览 + 归因装机数。botUAs 过滤已知爬虫 UA 关键词。 */
-  function summary({ botUAs = ["bot", "spider", "crawl", "slurp", "bingpreview", "dns-tools"] } = {}) {
-    const bots = botUAs.map((b) => `%${b.toLowerCase()}%`);
-    const notBot = `(user_agent IS NULL OR (${bots.map(() => "lower(user_agent) NOT LIKE ?").join(" AND ")}))`;
+  // 北京自然日，访问和下载使用同一批爬虫规则。历史设备归因保留原判定。
+  function summary({ botUAs = botKeywords } = {}) {
+    const bots = botUAs.map((b) => '%' + b.toLowerCase() + '%');
+    const notBot = ["NOT known_web_bot(ip, '')", ...bots.map(() => "lower(coalesce(user_agent,'')) NOT LIKE ?")].join(" AND ");
     const dailyViews = db.prepare(`
-      SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS views
+      SELECT date(created_at, '+8 hours') AS day, COUNT(*) AS views
       FROM web_hits WHERE kind = 'view' AND ${notBot}
       GROUP BY day ORDER BY day
     `).all(...bots);
     const downloads = db.prepare(`
-      SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS clicks
-      FROM web_hits WHERE kind = 'download' GROUP BY day ORDER BY day
-    `).all();
+      SELECT date(created_at, '+8 hours') AS day, COUNT(*) AS clicks
+      FROM web_hits WHERE kind = 'download' AND ${notBot} GROUP BY day ORDER BY day
+    `).all(...bots);
     const referrers = db.prepare(`
       SELECT COALESCE(NULLIF(referrer, ''), '(direct)') AS referrer, COUNT(*) AS hits
       FROM web_hits WHERE kind = 'view' AND ${notBot}
@@ -89,7 +108,7 @@ export function createWebAnalyticsStore(db, options = {}) {
       FROM install_attribution GROUP BY install_source
     `).all();
     const webInstalls = db.prepare(`
-      SELECT substr(first_seen_at, 1, 10) AS day, COUNT(*) AS devices
+      SELECT date(first_seen_at, '+8 hours') AS day, COUNT(*) AS devices
       FROM install_attribution WHERE install_source = 'web' GROUP BY day ORDER BY day DESC LIMIT 30
     `).all();
     return { dailyViews, downloads, referrers, installs, webInstalls };

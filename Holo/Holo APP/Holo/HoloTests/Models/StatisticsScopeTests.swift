@@ -2,11 +2,12 @@
 //  StatisticsScopeTests.swift
 //  HoloTests
 //
-//  统计维度筛选（账户/项目下钻）数据层单测：
+//  统计维度筛选（账户/项目/对象/标签下钻）数据层单测：
 //  - scope 谓词：单账户 / 单项目 / 交集 / 默认全量（既有消费点零回归）
 //  - 归档账户可选可筛（历史交易不消失）
 //  - 账户/项目排行聚合：降序、占比、退款负冲、已删项目剔除
 //  - 单账户累计余额（账户维度余额线起点）
+//  - 对象 / 标签条件：TagScopeFilter 包含与排除、空选择不筛、与项目条件取「且」、取数后内存过滤、tagStats 带 scope
 //
 
 import XCTest
@@ -55,11 +56,12 @@ final class StatisticsScopeTests: XCTestCase {
         _ amount: Decimal,
         account: Account,
         project: FinanceProject? = nil,
-        date: Date = Date()
+        date: Date = Date(),
+        tags: [String]? = nil
     ) async throws -> Transaction {
         try await repo.addTransaction(
             amount: amount, type: .expense, category: lunchCategory,
-            account: account, date: date, note: nil, financeProject: project
+            account: account, date: date, note: nil, tags: tags, financeProject: project
         )
     }
 
@@ -353,6 +355,235 @@ final class StatisticsScopeTests: XCTestCase {
         let project = try projectRepo.create(name: "空项目", icon: "🫙", color: "#64748B")
         XCTAssertNil(projectRepo.projectSpan(of: project))
     }
+
+    // MARK: - 全局筛选：多项目仅看 / 排除
+
+    func test_scope_multiProjectInclude_returnsOnlySelectedProjects() async throws {
+        let p1 = try projectRepo.create(name: "保险报销开支", icon: "🩺", color: "#D4622B")
+        let p2 = try projectRepo.create(name: "回家看爷爷", icon: "🚄", color: "#3E526A")
+        let p3 = try projectRepo.create(name: "东京旅行", icon: "🗾", color: "#CCA04A")
+
+        let t1 = try await addExpense(500, account: cashAccount, project: p1)
+        let t2 = try await addExpense(200, account: cashAccount, project: p2)
+        _ = try await addExpense(300, account: cashAccount, project: p3)
+        _ = try await addExpense(50, account: cashAccount, project: nil)
+
+        let filter = ProjectScopeFilter(mode: .include, projectIds: [p1.id, p2.id])
+        let ids = try await statisticsIds(scope: StatisticsScope(accountId: nil, projectFilter: filter))
+        XCTAssertEqual(Set(ids), [t1.id, t2.id], "仅看多个项目时应只返回所选项目的交易，不含未挂项目和其他项目")
+    }
+
+    func test_scope_multiProjectExclude_keepsUntaggedAndOtherProjects() async throws {
+        let p1 = try projectRepo.create(name: "保险报销开支", icon: "🩺", color: "#D4622B")
+        let p2 = try projectRepo.create(name: "回家看爷爷", icon: "🚄", color: "#3E526A")
+        let p3 = try projectRepo.create(name: "日常宠物", icon: "🐾", color: "#CCA04A")
+
+        _ = try await addExpense(500, account: cashAccount, project: p1)
+        _ = try await addExpense(200, account: cashAccount, project: p2)
+        let keptProjectTx = try await addExpense(120, account: cashAccount, project: p3)
+        let keptDailyTx = try await addExpense(50, account: cashAccount, project: nil)
+
+        let filter = ProjectScopeFilter(mode: .exclude, projectIds: [p1.id, p2.id])
+        let ids = try await statisticsIds(scope: StatisticsScope(accountId: nil, projectFilter: filter))
+        XCTAssertEqual(
+            Set(ids),
+            [keptProjectTx.id, keptDailyTx.id],
+            "排除多个项目时必须保留未挂项目的日常消费（financeProjectId == nil）以及其他未被排除的项目"
+        )
+    }
+
+    func test_scope_accountAndExcludeProjects_intersect() async throws {
+        let p1 = try projectRepo.create(name: "保险报销开支", icon: "🩺", color: "#D4622B")
+        _ = try await addExpense(500, account: cashAccount, project: p1)            // 同账户但项目被排除
+        let kept = try await addExpense(45, account: cashAccount, project: nil)      // 同账户且日常消费
+        _ = try await addExpense(60, account: wechatAccount, project: nil)           // 其他账户
+
+        let filter = ProjectScopeFilter(mode: .exclude, projectIds: [p1.id])
+        let ids = try await statisticsIds(scope: StatisticsScope(accountId: cashAccount.id, projectFilter: filter))
+        XCTAssertEqual(Set(ids), [kept.id], "账户维度与项目排除叠加应取交集")
+    }
+
+    func test_financeAnalysisFilter_stateAndMemoryMatching() {
+        let p1 = UUID()
+        let p2 = UUID()
+        let p3 = UUID()
+
+        var filter = FinanceAnalysisFilter.empty
+        XCTAssertFalse(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 0)
+        XCTAssertTrue(filter.statisticsScope.isUnfiltered)
+
+        filter.projectFilter = ProjectScopeFilter(mode: .exclude, projectIds: [p1, p2])
+        XCTAssertTrue(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 1)
+        XCTAssertFalse(filter.projectFilter.matches(projectId: p1))
+        XCTAssertFalse(filter.projectFilter.matches(projectId: p2))
+        XCTAssertTrue(filter.projectFilter.matches(projectId: p3))
+        XCTAssertTrue(filter.projectFilter.matches(projectId: nil))
+
+        filter.projectFilter.mode = .include
+        XCTAssertTrue(filter.projectFilter.matches(projectId: p1))
+        XCTAssertFalse(filter.projectFilter.matches(projectId: p3))
+        XCTAssertFalse(filter.projectFilter.matches(projectId: nil))
+
+        filter.reset()
+        XCTAssertFalse(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 0)
+    }
+
+    // MARK: - 全局筛选：对象 / 标签条件（2026-12-19）
+
+    func test_tagScopeFilter_includeExcludeAndEmpty() {
+        let include = TagScopeFilter(mode: .include, names: ["妈妈", "孩子"])
+        XCTAssertFalse(include.isEmpty)
+        XCTAssertTrue(include.matches(tags: ["妈妈", "出差"]), "仅看：带任一所选标签即命中")
+        XCTAssertFalse(include.matches(tags: ["出差"]))
+        XCTAssertFalse(include.matches(tags: []), "仅看：没带标签的账不算")
+
+        let exclude = TagScopeFilter(mode: .exclude, names: ["妈妈", "孩子"])
+        XCTAssertFalse(exclude.matches(tags: ["妈妈", "出差"]), "排除：带任一所选标签即剔除")
+        XCTAssertTrue(exclude.matches(tags: ["出差"]))
+        XCTAssertTrue(exclude.matches(tags: []), "排除：没带标签的账保留")
+
+        // names 为空：两种模式都不筛
+        XCTAssertTrue(TagScopeFilter(mode: .include).isEmpty)
+        XCTAssertTrue(TagScopeFilter(mode: .include).matches(tags: []))
+        XCTAssertTrue(TagScopeFilter(mode: .exclude).matches(tags: ["妈妈"]))
+    }
+
+    func test_statisticsScope_tagFiltersNormalizeAndMatch() {
+        // 空选择归一成 nil：等价于不筛选
+        XCTAssertTrue(StatisticsScope().isUnfiltered)
+        let emptySelected = StatisticsScope(
+            objectFilter: TagScopeFilter(mode: .include, names: []),
+            tagFilter: TagScopeFilter(mode: .exclude, names: [])
+        )
+        XCTAssertNil(emptySelected.objectFilter)
+        XCTAssertNil(emptySelected.tagFilter)
+        XCTAssertFalse(emptySelected.hasTagFilters)
+        XCTAssertEqual(emptySelected, .all)
+
+        let scoped = StatisticsScope(objectFilter: TagScopeFilter(names: ["妈妈"]))
+        XCTAssertFalse(scoped.isUnfiltered)
+        XCTAssertTrue(scoped.hasTagFilters)
+        XCTAssertTrue(scoped.matches(accountId: nil, projectId: nil, tags: ["妈妈"]))
+        XCTAssertFalse(scoped.matches(accountId: nil, projectId: nil, tags: ["出差"]))
+        // tags 传 nil（及两参旧写法）：该调用方不按标签过滤
+        XCTAssertTrue(scoped.matches(accountId: nil, projectId: nil, tags: nil))
+        XCTAssertTrue(scoped.matches(accountId: nil, projectId: nil))
+    }
+
+    func test_financeAnalysisFilter_tagDimensionsCountResetAndScope() {
+        var filter = FinanceAnalysisFilter.empty
+        filter.objectFilter.names = ["妈妈"]
+        XCTAssertTrue(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 1, "对象条件算一个维度")
+
+        filter.tagFilter.names = ["出差"]
+        filter.projectFilter.projectIds = [UUID()]
+        XCTAssertEqual(filter.activeConditionCount, 3, "项目 / 对象 / 标签各算一个维度")
+
+        XCTAssertEqual(filter.statisticsScope.objectFilter, TagScopeFilter(mode: .include, names: ["妈妈"]))
+        XCTAssertEqual(filter.statisticsScope.tagFilter, TagScopeFilter(mode: .include, names: ["出差"]))
+        XCTAssertNotNil(filter.statisticsScope.projectFilter)
+
+        filter.reset()
+        XCTAssertFalse(filter.isActive)
+        XCTAssertEqual(filter.activeConditionCount, 0)
+        XCTAssertEqual(filter.statisticsScope, .all, "清空后三个维度都归一成 nil")
+    }
+
+    func test_transactions_respectTagFilterIncludeAndExclude() async throws {
+        let trip = try await addExpense(100, account: cashAccount, tags: ["出差", "旅行"])
+        let grocery = try await addExpense(50, account: cashAccount, tags: ["买菜"])
+        let plain = try await addExpense(30, account: cashAccount)
+        let w = window
+
+        // 仅看「出差 / 买菜」：带其中任一标签的账才算，没带标签的不算
+        let include = StatisticsScope(tagFilter: TagScopeFilter(mode: .include, names: ["出差", "买菜"]))
+        let included = try await repo.getStatisticsTransactions(from: w.start, to: w.end, scope: include)
+        XCTAssertEqual(Set(included.map(\.id)), [trip.id, grocery.id])
+
+        // 排除「出差」：带出差的账去掉，其余（含没带标签的）保留
+        let exclude = StatisticsScope(tagFilter: TagScopeFilter(mode: .exclude, names: ["出差"]))
+        let kept = try await repo.getStatisticsTransactions(from: w.start, to: w.end, scope: exclude)
+        XCTAssertEqual(Set(kept.map(\.id)), [grocery.id, plain.id])
+
+        // 两个条件之间是「且」：只看「出差」且排除「旅行」→ 带出差的账同时带了旅行，一笔不剩
+        let both = StatisticsScope(
+            objectFilter: TagScopeFilter(mode: .include, names: ["出差"]),
+            tagFilter: TagScopeFilter(mode: .exclude, names: ["旅行"])
+        )
+        let intersected = try await repo.getStatisticsTransactions(from: w.start, to: w.end, scope: both)
+        XCTAssertTrue(intersected.isEmpty)
+
+        // 明细口径入口同样过滤（统计页当前交易集合走它）
+        let ledger = try await repo.getTransactions(from: w.start, to: w.end, scope: include)
+        XCTAssertEqual(Set(ledger.map(\.id)), [trip.id, grocery.id])
+    }
+
+    func test_scope_projectAndTagFilters_intersect() async throws {
+        let project = try projectRepo.create(name: "日本行", icon: "🗾", color: "#FF9500")
+        let inProjectWithTag = try await addExpense(100, account: cashAccount, project: project, tags: ["出差"])
+        let inProjectOtherTag = try await addExpense(80, account: cashAccount, project: project, tags: ["买菜"])
+        let outProjectWithTag = try await addExpense(60, account: cashAccount, tags: ["出差"])
+
+        let scope = StatisticsScope(
+            accountId: nil,
+            projectFilter: ProjectScopeFilter(mode: .include, projectIds: [project.id]),
+            tagFilter: TagScopeFilter(mode: .include, names: ["出差"])
+        )
+        let ids = try await statisticsIds(scope: scope)
+        XCTAssertEqual(Set(ids), [inProjectWithTag.id], "项目条件与标签条件同时生效是「且」：只算既在项目里、又带了出差的账")
+        XCTAssertFalse(ids.contains(inProjectOtherTag.id), "在项目里但没带出差的账不算")
+        XCTAssertFalse(ids.contains(outProjectWithTag.id), "带了出差但不在项目里的账不算")
+    }
+
+    func test_tagStats_respectsProjectAndTagScope() async throws {
+        let project = try projectRepo.create(name: "日本行", icon: "🗾", color: "#FF9500")
+        let now = Date()
+        var catalog = FinanceTagCatalog.makeDefault()
+        catalog.tags = [
+            FinanceTagItem(
+                id: UUID(), name: "妈妈", groupId: FinanceTagGroup.objectGroupId,
+                aliases: [], isArchived: false, sortOrder: 0, createdAt: now, updatedAt: now
+            ),
+            FinanceTagItem(
+                id: UUID(), name: "出差", groupId: FinanceTagGroup.generalGroupId,
+                aliases: [], isArchived: false, sortOrder: 0, createdAt: now, updatedAt: now
+            )
+        ]
+        // 独立上下文 + 内存目录：不碰 UserDefaults 与云端偏好
+        let tagRepository = FinanceTagRepository(context: context, catalog: catalog)
+
+        _ = try await addExpense(100, account: cashAccount, project: project, tags: ["妈妈"])
+        _ = try await addExpense(60, account: cashAccount, tags: ["妈妈"])
+        _ = try await addExpense(80, account: cashAccount, project: project, tags: ["出差"])
+        _ = try await addExpense(20, account: cashAccount)
+
+        // 项目切片：只算挂「日本行」的账（妈妈 100、出差 80）
+        let projectScope = StatisticsScope(accountId: nil, financeProjectId: project.id)
+        var stats = tagRepository.tagStats(scope: projectScope)
+        XCTAssertEqual(stats.first { $0.name == "妈妈" }?.netExpense, 100)
+        XCTAssertEqual(stats.first { $0.name == "妈妈" }?.isObject, true)
+        XCTAssertEqual(stats.first { $0.name == "出差" }?.netExpense, 80)
+
+        // 标签条件：只看「出差」→ 那笔账上只有出差一个标签，排行只剩出差一行
+        let onlyTrip = StatisticsScope(tagFilter: TagScopeFilter(mode: .include, names: ["出差"]))
+        stats = tagRepository.tagStats(scope: onlyTrip)
+        XCTAssertEqual(stats.map(\.name), ["出差"])
+        XCTAssertEqual(stats.first?.netExpense, 80)
+
+        // 排除对象「妈妈」：妈妈名下的账都不算
+        let noMom = StatisticsScope(objectFilter: TagScopeFilter(mode: .exclude, names: ["妈妈"]))
+        stats = tagRepository.tagStats(scope: noMom)
+        XCTAssertEqual(stats.map(\.name), ["出差"])
+
+        // 不带条件：按净额从多到少
+        stats = tagRepository.tagStats()
+        XCTAssertEqual(stats.map(\.name), ["妈妈", "出差"])
+        XCTAssertEqual(stats.first?.netExpense, 160)
+    }
 }
 
 // MARK: - 退款净额口径（深度分析：支出 1000、退款 300 → 实际支出 700）
@@ -435,5 +666,149 @@ final class BillRefundParserTests: XCTestCase {
         XCTAssertEqual(candidate?.amount, 300)
         XCTAssertEqual(candidate?.product, "羽绒服")
         XCTAssertNil(BillRefundParser.candidate(row: ["", "x", "10"], mapping: mapping, date: nil))
+    }
+}
+
+// MARK: - 退款分类明细与排行一致性
+
+@MainActor
+final class RefundCategoryConsistencyTests: XCTestCase {
+
+    private var context: NSManagedObjectContext!
+    private var repo: FinanceRepository!
+    private var account: Account!
+    private var otherParent: Holo.Category!
+    private var otherSub: Holo.Category!
+    private var incomeParent: Holo.Category!
+    private var incomeSub: Holo.Category!
+
+    override func setUp() async throws {
+        context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Transaction", "Category", "Account", "Budget", "FinanceProject"])
+
+        repo = FinanceRepository(context: context)
+        account = try repo.addAccount(name: "测试账户", type: .bank, initialBalance: 5000)
+
+        otherParent = Holo.Category.create(
+            in: context, name: "其他", icon: "circle", color: "#8E8E93",
+            type: TransactionType.expense.rawValue
+        )
+        otherSub = Holo.Category.create(
+            in: context, name: "宠物医疗", icon: "pawprint", color: "#8E8E93",
+            type: TransactionType.expense.rawValue, parentId: otherParent.id
+        )
+        incomeParent = Holo.Category.create(
+            in: context, name: "其他收入", icon: "circle", color: "#34C759",
+            type: TransactionType.income.rawValue
+        )
+        incomeSub = Holo.Category.create(
+            in: context, name: "工资", icon: "banknote", color: "#34C759",
+            type: TransactionType.income.rawValue, parentId: incomeParent.id
+        )
+        try? context.save()
+    }
+
+    override func tearDown() async throws {
+        context = nil
+        repo = nil
+    }
+
+    func test_matchesDetailCategory_includesRefundAndExcludesReconciliation() async throws {
+        let day = Date().addingTimeInterval(-3600)
+        let petTx = try await repo.addTransaction(
+            amount: 1659, type: .expense, category: otherSub, account: account, date: day, note: "大福治病"
+        )
+        _ = try await repo.addTransaction(
+            amount: 235, type: .expense, category: otherSub, account: account, date: day, note: "兴悦超市"
+        )
+        _ = try await repo.addTransaction(
+            amount: 135, type: .expense, category: otherSub, account: account, date: day, note: "初心宠物医院"
+        )
+        let refundTx = try await repo.addRefundTransaction(
+            original: petTx, amount: 1343, date: day, account: account, remark: "部分退款"
+        )
+        let reconTx = try repo.adjustBalance(account: account, newBalance: 4000, note: "对账调整")
+
+        let state = FinanceAnalysisState()
+        XCTAssertTrue(state.transaction(petTx, matchesDetailCategory: otherParent))
+        XCTAssertTrue(state.transaction(refundTx, matchesDetailCategory: otherParent), "退款笔必须归入原消费一级分类明细")
+        XCTAssertTrue(state.transaction(refundTx, matchesDetailCategory: otherSub), "退款笔必须归入原消费二级分类明细")
+        XCTAssertFalse(state.transaction(reconTx, matchesDetailCategory: otherParent), "对账调整流水不得进入分类统计明细")
+    }
+
+    func test_categoryStatisticsTotal_equalsTopLevelAggregation_withSameDayAndCrossDayRefund() async throws {
+        let cal = Calendar.current
+        // 统一落在已发生的历史窗口内：前 5 天与前 2 天，避免未来时间被 occurredPredicate 排除
+        let spendDay = cal.startOfDay(for: Date()).addingTimeInterval(-5 * 86400 + 3600)
+        let laterRefundDay = cal.startOfDay(for: Date()).addingTimeInterval(-2 * 86400 + 3600)
+        let windowStart = spendDay.addingTimeInterval(-3600)
+        let windowEnd = laterRefundDay.addingTimeInterval(3600)
+
+        // 场景 1：同日部分退款
+        let petSameDay = try await repo.addTransaction(
+            amount: 1659, type: .expense, category: otherSub, account: account, date: spendDay, note: "大福治病"
+        )
+        _ = try await repo.addTransaction(
+            amount: 235, type: .expense, category: otherSub, account: account, date: spendDay, note: "兴悦超市"
+        )
+        _ = try await repo.addTransaction(
+            amount: 135, type: .expense, category: otherSub, account: account, date: spendDay, note: "初心宠物医院"
+        )
+        _ = try await repo.addRefundTransaction(
+            original: petSameDay, amount: 1343, date: spendDay, account: account, remark: "同日退款"
+        )
+
+        let sameDayTxns = try await repo.getTransactions(from: windowStart, to: windowEnd)
+        let sameDayMatched = sameDayTxns.filter { $0.matchesStatisticsCategory(otherParent) }
+        let sameDayTotals = sameDayMatched.statisticsTotals()
+        let sameDayAggs = try await repo.getTopLevelCategoryAggregations(
+            from: windowStart, to: windowEnd, type: .expense
+        )
+
+        XCTAssertEqual(sameDayMatched.categoryStatisticsTotal(), 686)
+        XCTAssertEqual(sameDayTotals.expense, 686)
+        XCTAssertEqual(sameDayTotals.income, 0)
+        XCTAssertEqual(sameDayAggs.first?.amount, 686, "同日退款场景：分类明细总额必须与分类排行完全一致")
+
+        // 场景 2：隔日退款（清空重造）
+        try CoreDataTestSupport.clearEntities(context, ["Transaction"])
+        let petCrossDay = try await repo.addTransaction(
+            amount: 1659, type: .expense, category: otherSub, account: account, date: spendDay, note: "大福治病"
+        )
+        _ = try await repo.addTransaction(
+            amount: 235, type: .expense, category: otherSub, account: account, date: spendDay, note: "兴悦超市"
+        )
+        _ = try await repo.addTransaction(
+            amount: 135, type: .expense, category: otherSub, account: account, date: spendDay, note: "初心宠物医院"
+        )
+        _ = try await repo.addRefundTransaction(
+            original: petCrossDay, amount: 1343, date: laterRefundDay, account: account, remark: "隔日退款"
+        )
+
+        let crossDayTxns = try await repo.getTransactions(from: windowStart, to: windowEnd)
+        let crossDayMatched = crossDayTxns.filter { $0.matchesStatisticsCategory(otherParent) }
+        let spendDayOnly = crossDayMatched.filter { cal.isDate($0.date, inSameDayAs: spendDay) }
+        let refundDayOnly = crossDayMatched.filter { cal.isDate($0.date, inSameDayAs: laterRefundDay) }
+        let crossDayAggs = try await repo.getTopLevelCategoryAggregations(
+            from: windowStart, to: windowEnd, type: .expense
+        )
+
+        XCTAssertEqual(spendDayOnly.statisticsTotals().expense, 2029, "消费日小计保持原支出总额")
+        XCTAssertEqual(refundDayOnly.statisticsTotals().expense, -1343, "纯退款日小计为负支出（净退回日）")
+        XCTAssertEqual(crossDayMatched.categoryStatisticsTotal(), 686)
+        XCTAssertEqual(crossDayAggs.first?.amount, 686, "隔日退款场景：周期内分类明细总额必须与分类排行完全一致")
+    }
+
+    func test_categoryStatisticsTotal_forIncomeCategory_remainsPositive() async throws {
+        let day = Date().addingTimeInterval(-3600)
+        let salary = try await repo.addTransaction(
+            amount: 5000, type: .income, category: incomeSub, account: account, date: day, note: "工资"
+        )
+
+        XCTAssertTrue(salary.matchesStatisticsCategory(incomeParent))
+        XCTAssertTrue(salary.matchesStatisticsCategory(incomeSub))
+        XCTAssertEqual([salary].categoryStatisticsTotal(), 5000)
+        XCTAssertEqual([salary].statisticsTotals().income, 5000)
+        XCTAssertEqual([salary].statisticsTotals().expense, 0)
     }
 }

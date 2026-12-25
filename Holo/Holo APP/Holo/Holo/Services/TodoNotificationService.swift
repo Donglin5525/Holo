@@ -223,6 +223,10 @@ class TodoNotificationService: NSObject, ObservableObject {
             billDueCategory, budgetOverrunCategory, receiptBookingCategory, screenshotCaptureCategory,
             budgetCarryoverCategory, ccDueCategory
         ])
+        // 监听 iCloud 远端变更，自动重排/清理多设备同步过来的补货提醒本地通知
+        Task { @MainActor in
+            ReceiptReplenishmentReminderSyncObserver.shared.start()
+        }
         Self.logger.info("已注册通知分类")
     }
 
@@ -230,6 +234,21 @@ class TodoNotificationService: NSObject, ObservableObject {
 
     /// 为任务创建提醒
     func scheduleReminder(for task: TodoTask, reminders: [TaskReminder]) async throws {
+        // iOS 26+ 已开启强提醒的任务优先走 AlarmKit，接管后同步清理残留的普通推送避免双响
+        if StrongReminderScheduler.isPlatformSupported,
+           StrongReminderScheduler.shared.store.isTaskEnabled(task.id) {
+            let handled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
+                taskID: task.id,
+                title: task.title,
+                dueDate: task.dueDate,
+                reminders: reminders
+            )
+            if handled {
+                await cancelLocalNotificationsOnly(taskIDs: [task.id])
+                return
+            }
+        }
+
         guard isAuthorized else {
             throw TodoNotificationError.permissionDenied
         }
@@ -293,7 +312,13 @@ class TodoNotificationService: NSObject, ObservableObject {
             trigger: trigger
         )
 
-        try await UNUserNotificationCenter.current().add(request)
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+            ReminderAnalytics.record(request, result: "scheduled")
+        } catch {
+            ReminderAnalytics.record(request, result: "failed")
+            throw error
+        }
         Self.logger.info("已创建提醒：\(task.title) - \(reminder.displayTitle)")
     }
 
@@ -381,9 +406,18 @@ class TodoNotificationService: NSObject, ObservableObject {
         await cancelReminders(taskIDs: [task.id])
     }
 
-    /// 按任务 ID 批量取消提醒（通知 id 以「任务UUID-」开头；UUID 自带连字符，
-    /// 不能按第一个连字符切前缀——见 2026-10-31 审计 A1）
+    /// 按任务 ID 批量取消提醒（同时取消强提醒闹钟与普通本地推送；
+    /// 通知 id 以「任务UUID-」开头，UUID 自带连字符，不能按第一个连字符切前缀——见 2026-10-31 审计 A1）
     func cancelReminders(taskIDs: [UUID]) async {
+        guard !taskIDs.isEmpty else { return }
+        for taskID in taskIDs {
+            StrongReminderScheduler.shared.cancelTaskAlarms(taskID: taskID)
+        }
+        await cancelLocalNotificationsOnly(taskIDs: taskIDs)
+    }
+
+    /// 仅取消任务的普通本地推送（不动 AlarmKit 强提醒闹钟），供强提醒接管后清理旧推送使用
+    func cancelLocalNotificationsOnly(taskIDs: [UUID]) async {
         guard !taskIDs.isEmpty else { return }
         let prefixes = taskIDs.map { "\($0.uuidString)-" }
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
@@ -395,6 +429,9 @@ class TodoNotificationService: NSObject, ObservableObject {
         UNUserNotificationCenter.current().removePendingNotificationRequests(
             withIdentifiers: taskRequestIds
         )
+        for request in requests where taskRequestIds.contains(request.identifier) {
+            ReminderAnalytics.record(request, result: "cancelled")
+        }
     }
 
     /// 删除任务时移除提醒
@@ -542,6 +579,8 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
 
         switch response.actionIdentifier {
         case TodoNotificationAction.complete.rawValue:
+            let fields = ReminderAnalytics.opened(response.notification.request, action: "complete", target: "task")
+            if !fields.isEmpty { HoloProductAnalytics.shared.track(.notificationOpened, fields) }
             // 点击"完成任务"按钮
             if let taskIdString = taskIdString, let taskId = UUID(uuidString: taskIdString) {
                 handleCompleteTask(taskId: taskId)
@@ -590,7 +629,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             let category = response.notification.request.content.categoryIdentifier
             let target = Self.routeDefaultActionTap(category: category, userInfo: userInfo)
             let source = (userInfo["source"] as? String) ?? (category.isEmpty ? nil : category) ?? "system"
-            HoloProductAnalytics.shared.track(.notificationOpened, ["source": source, "target": target ?? "none"])
+            var fields = ReminderAnalytics.opened(response.notification.request, action: "tap", target: target)
+            fields["source"] = source
+            fields["target"] = target ?? "none"
+            HoloProductAnalytics.shared.track(.notificationOpened, fields)
 
         default:
             break
@@ -609,6 +651,14 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
     static func routeDefaultActionTap(category: String, userInfo: [AnyHashable: Any]) -> String? {
         let taskIdString = userInfo["taskId"] as? String
         switch category {
+        #if os(iOS)
+        case JourneyReminder.thoughtCategory:
+            DeepLinkState.shared.navigate(to: .recordThought)
+            return "recordThought"
+        case JourneyReminder.moneyCategory:
+            DeepLinkState.shared.navigate(to: .addTransaction)
+            return "addTransaction"
+        #endif
         case TodoNotificationCategory.task:
             if let taskIdString = taskIdString, let taskId = UUID(uuidString: taskIdString) {
                 Self.logger.info("任务通知 Deep Link：\(taskIdString)")
@@ -693,7 +743,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             return "cloudAnalysisReport"
         case ReceiptBookingNotificationService.categoryIdentifier:
             Self.logger.info("图片自动记账通知 Deep Link")
-            if let draftIDString = userInfo["draftID"] as? String,
+            if userInfo["action"] as? String == "openQuotaPaywall" {
+                _ = ScreenshotQuotaPaywallSurfacer.openFromNotification()
+                return "receiptQuotaPaywall"
+            } else if let draftIDString = userInfo["draftID"] as? String,
                let draftID = UUID(uuidString: draftIDString) {
                 // 统一走 Presenter：导航同时落「已自动弹过」标记，关掉后回前台兜底不再重复弹
                 ReceiptBookingForegroundPresenter.present(draftID: draftID)
@@ -710,7 +763,10 @@ extension TodoNotificationService: UNUserNotificationCenterDelegate {
             return nil
         case ScreenshotCaptureNotificationService.categoryIdentifier:
             Self.logger.info("全能截图捕捉通知 Deep Link")
-            if let draftIDString = userInfo["draftID"] as? String,
+            if userInfo["action"] as? String == "openQuotaPaywall" {
+                _ = ScreenshotQuotaPaywallSurfacer.openFromNotification()
+                return "screenshotQuotaPaywall"
+            } else if let draftIDString = userInfo["draftID"] as? String,
                let draftID = UUID(uuidString: draftIDString) {
                 ScreenshotCaptureForegroundPresenter.present(draftID: draftID)
                 return "screenshotCaptureDraft"

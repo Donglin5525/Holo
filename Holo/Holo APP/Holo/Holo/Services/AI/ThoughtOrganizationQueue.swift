@@ -258,7 +258,7 @@ final class ThoughtOrganizationQueue: ObservableObject {
                 self.logger.info("处理成功：\(thoughtId)")
                 self.onItemDone(isTerminal: true)
             } catch let error as APIError {
-                if case .rateLimited = error {
+                if error.isRateLimited {
                     // 配额耗尽：当前条回退 pending（次日 rebuild 续做），当日整体暂停
                     self.logger.warning("配额耗尽，\(thoughtId) 回退 pending，当日暂停")
                     self.handleRateLimited(thoughtId: thoughtId)

@@ -21,6 +21,9 @@ struct FinanceProjectDetailView: View {
     @State private var expenseCount: Int = 0
     @State private var categoryAggregations: [CategoryAggregation] = []
     @State private var transactions: [Transaction] = []
+    @State private var cachedDayGroups: [(date: Date, label: String, items: [Transaction])] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
 
     @State private var editingProject = false
     @State private var editingTransaction: Transaction?
@@ -37,13 +40,28 @@ struct FinanceProjectDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: HoloSpacing.md) {
+            #if os(macOS)
+            // Mac 宽窗口：项目概况与分类在左、交易在右（与账户详情同构）；窄窗自动堆叠
+            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+                VStack(spacing: HoloSpacing.md) {
+                    headerCard
+                    categorySection
+                }
+            } right: {
+                transactionSection
+            }
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.vertical, HoloSpacing.md)
+            .holoDashboardColumn()
+            #else
+            LazyVStack(spacing: HoloSpacing.md) {
                 headerCard
                 categorySection
                 transactionSection
             }
             .padding(.horizontal, HoloSpacing.lg)
             .padding(.top, HoloSpacing.xs)
+            #endif
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -65,64 +83,20 @@ struct FinanceProjectDetailView: View {
         #else
         // macOS：导航栏背景恒等
         #endif
+        #if os(macOS)
+        // Mac：系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头（项目操作菜单迁到右侧）
+        .holoMacSubpage(project.name) {
+            projectActionsMenu {
+                HoloMacHeaderMenuGlyph()
+            }
+            .holoMacHeaderMenuStyle(help: String(localized: "项目操作菜单"))
+            .accessibilityLabel("项目操作菜单")
+            .accessibilityIdentifier("projectDetail.menu")
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                Menu {
-                    Section {
-                        Button {
-                            showAddTransaction = true
-                        } label: {
-                            Label("记一笔挂到项目", systemImage: "plus.circle")
-                        }
-                        Button {
-                            showHistoryPicker = true
-                        } label: {
-                            Label("从历史挑一笔补挂", systemImage: "clock.arrow.circlepath")
-                        }
-                    }
-                    Section {
-                        Button { editingProject = true } label: {
-                            Label("编辑项目", systemImage: "pencil")
-                        }
-                        .accessibilityIdentifier("projectDetail.edit")
-                        if project.statusEnum == .active {
-                            Button {
-                                changeStatus(to: .completed, toast: String(localized: "「\(project.name)」已完结"), type: .success)
-                            } label: {
-                                Label("完结项目", systemImage: "checkmark.circle")
-                            }
-                            .accessibilityIdentifier("projectDetail.complete")
-                        } else if project.statusEnum == .completed {
-                            Button {
-                                changeStatus(to: .active, toast: String(localized: "「\(project.name)」已重新开启"), type: .info)
-                            } label: {
-                                Label("重新开启", systemImage: "arrow.counterclockwise")
-                            }
-                        }
-                        if project.statusEnum == .archived {
-                            Button {
-                                changeStatus(to: .active, toast: String(localized: "「\(project.name)」已取消归档"), type: .info)
-                            } label: {
-                                Label("取消归档", systemImage: "tray.and.arrow.up")
-                            }
-                        } else {
-                            Button {
-                                changeStatus(to: .archived, toast: String(localized: "「\(project.name)」已归档"), type: .info)
-                                dismiss()
-                            } label: {
-                                Label("归档项目", systemImage: "archivebox")
-                            }
-                        }
-                    }
-                    Section {
-                        Button(role: .destructive) {
-                            showDeleteConfirm = true
-                        } label: {
-                            Label("删除项目", systemImage: "trash")
-                        }
-                        .accessibilityIdentifier("projectDetail.delete")
-                    }
-                } label: {
+                projectActionsMenu {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.holoToolText)
@@ -131,6 +105,7 @@ struct FinanceProjectDetailView: View {
                 .accessibilityIdentifier("projectDetail.menu")
             }
         }
+        #endif
         #if os(macOS)
         .sheet(item: macUnifiedSheetBinding) { sheet in
             macUnifiedSheetContent(sheet)
@@ -174,6 +149,9 @@ struct FinanceProjectDetailView: View {
         }
         .onDisappear { performPendingDeletion() }
         .onAppear { loadData() }
+        .onChange(of: categoryFilter.renderable?.id) { _, _ in
+            rebuildDayGroups()
+        }
     }
 
     #if os(macOS)
@@ -250,6 +228,68 @@ struct FinanceProjectDetailView: View {
         }
         HoloToastCenter.shared.show(toast, type: type)
         withAnimation(HoloAnimation.quick) { loadData() }
+    }
+
+    /// 项目操作菜单（iOS 走导航栏「⋯」，Mac 走纸本子页头右侧）
+    private func projectActionsMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
+        Menu {
+            Section {
+                Button {
+                    showAddTransaction = true
+                } label: {
+                    Label("记一笔挂到项目", systemImage: "plus.circle")
+                }
+                Button {
+                    showHistoryPicker = true
+                } label: {
+                    Label("从历史挑一笔补挂", systemImage: "clock.arrow.circlepath")
+                }
+            }
+            Section {
+                Button { editingProject = true } label: {
+                    Label("编辑项目", systemImage: "pencil")
+                }
+                .accessibilityIdentifier("projectDetail.edit")
+                if project.statusEnum == .active {
+                    Button {
+                        changeStatus(to: .completed, toast: String(localized: "「\(project.name)」已完结"), type: .success)
+                    } label: {
+                        Label("完结项目", systemImage: "checkmark.circle")
+                    }
+                    .accessibilityIdentifier("projectDetail.complete")
+                } else if project.statusEnum == .completed {
+                    Button {
+                        changeStatus(to: .active, toast: String(localized: "「\(project.name)」已重新开启"), type: .info)
+                    } label: {
+                        Label("重新开启", systemImage: "arrow.counterclockwise")
+                    }
+                }
+                if project.statusEnum == .archived {
+                    Button {
+                        changeStatus(to: .active, toast: String(localized: "「\(project.name)」已取消归档"), type: .info)
+                    } label: {
+                        Label("取消归档", systemImage: "tray.and.arrow.up")
+                    }
+                } else {
+                    Button {
+                        changeStatus(to: .archived, toast: String(localized: "「\(project.name)」已归档"), type: .info)
+                        dismiss()
+                    } label: {
+                        Label("归档项目", systemImage: "archivebox")
+                    }
+                }
+            }
+            Section {
+                Button(role: .destructive) {
+                    showDeleteConfirm = true
+                } label: {
+                    Label("删除项目", systemImage: "trash")
+                }
+                .accessibilityIdentifier("projectDetail.delete")
+            }
+        } label: {
+            label()
+        }
     }
 
     // MARK: - 头卡
@@ -466,7 +506,7 @@ struct FinanceProjectDetailView: View {
     }
 
     private var transactionSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+        LazyVStack(alignment: .leading, spacing: HoloSpacing.sm) {
             HStack {
                 Text("交易记录 · \(visibleTransactions.count) 笔")
                     .font(.holoLabel)
@@ -488,7 +528,7 @@ struct FinanceProjectDetailView: View {
                 Spacer()
             }
 
-            if visibleTransactions.isEmpty {
+            if cachedDayGroups.isEmpty {
                 VStack(spacing: HoloSpacing.md) {
                     Image(systemName: "receipt")
                         .font(.system(size: 32))
@@ -505,32 +545,32 @@ struct FinanceProjectDetailView: View {
                 .background(Color.holoToolSurface)
                 .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
             } else {
-                let grouped = groupByDate(visibleTransactions)
-                ForEach(grouped.keys.sorted(by: >), id: \.self) { date in
-                    if let dayTransactions = grouped[date] {
-                        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                            Text(Self.dateFormatter.string(from: date))
-                                .font(.holoCaption)
-                                .foregroundColor(.holoToolTextSecondary)
-                                .padding(.leading, HoloSpacing.sm)
+                ForEach(cachedDayGroups, id: \.date) { group in
+                    Text(group.label)
+                        .font(.holoCaption)
+                        .foregroundColor(.holoToolTextSecondary)
+                        .padding(.leading, HoloSpacing.sm)
+                        .padding(.top, group.date == cachedDayGroups.first?.date ? 0 : HoloSpacing.xs)
 
-                            ForEach(dayTransactions, id: \.objectID) { tx in
-                                TransactionRowView(transaction: tx) {
-                                    editingTransaction = tx
-                                }
-                                .contextMenu {
-                                    Button {
-                                        editingTransaction = tx
-                                    } label: {
-                                        Label("编辑", systemImage: "pencil")
-                                    }
-                                    Button {
-                                        try? projectRepo.detach([tx])
-                                        loadData()
-                                    } label: {
-                                        Label("移出项目", systemImage: "minus.circle")
-                                    }
-                                }
+                    ForEach(group.items.renderable, id: \.objectID) { tx in
+                        TransactionRowView(
+                            transaction: tx,
+                            preloadedRefundTotal: .some(cachedRefundTotals[tx.id]),
+                            preloadedTransferRecord: .some(tx.transferGroupId.flatMap { cachedTransferRecords[$0] })
+                        ) {
+                            editingTransaction = tx
+                        }
+                        .contextMenu {
+                            Button {
+                                editingTransaction = tx
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+                            Button {
+                                try? projectRepo.detach([tx])
+                                loadData()
+                            } label: {
+                                Label("移出项目", systemImage: "minus.circle")
                             }
                         }
                     }
@@ -542,15 +582,30 @@ struct FinanceProjectDetailView: View {
     // MARK: - 数据
 
     private func loadData() {
+        guard project.isRenderable else { return }
         totalExpense = projectRepo.totalExpense(forProject: project.id)
         totalIncome = projectRepo.totalIncome(forProject: project.id)
         expenseCount = projectRepo.fetchExpenseTransactions(forProject: project.id).count
         categoryAggregations = projectRepo.categoryAggregations(forProject: project.id)
-        transactions = projectRepo.fetchTransactions(forProject: project.id)
-        // 被过滤的分类可能已不在聚合里，兜底清空筛选
+        let fetched = projectRepo.fetchTransactions(forProject: project.id)
+        transactions = fetched
+        let expenseIDs = fetched.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+        let transferGroupIDs = fetched.compactMap(\.transferGroupId)
+        cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
+        // 被过滤的分类可能已不在聚合里或已失效，兜底清空筛选
         if let filter = categoryFilter,
-           !categoryAggregations.contains(where: { $0.category.id == filter.id }) {
+           (!filter.isRenderable || !categoryAggregations.contains(where: { $0.category.id == filter.id })) {
             categoryFilter = nil
+        }
+        rebuildDayGroups()
+    }
+
+    private func rebuildDayGroups() {
+        let grouped = groupByDate(visibleTransactions)
+        cachedDayGroups = grouped.keys.sorted(by: >).compactMap { date in
+            guard let items = grouped[date], !items.isEmpty else { return nil }
+            return (date: date, label: Self.dateFormatter.string(from: date), items: items)
         }
     }
 
@@ -624,6 +679,15 @@ struct ProjectHistoryPickerSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（左 ✕ 关闭 / 右「挂到项目 (n)」）
+            .holoMacSheetHeader(String(localized: "选择交易")) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "挂到项目 (\(selectedIds.count))"),
+                    isEnabled: !selectedIds.isEmpty
+                ) { attachSelected() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
@@ -637,6 +701,7 @@ struct ProjectHistoryPickerSheet: View {
                         .disabled(selectedIds.isEmpty)
                 }
             }
+            #endif
             .onAppear {
                 Task { await loadCandidates() }
             }
@@ -660,7 +725,9 @@ struct ProjectHistoryPickerSheet: View {
                     .contentTransition(.symbolEffect(.replace))
                     .animation(HoloAnimation.quick, value: isSelected)
 
+                // 内层 TransactionRowView 自带 Button，关闭命中测试避免吞掉外层整行勾选点击
                 TransactionRowView(transaction: tx, showsDate: true) {}
+                    .allowsHitTesting(false)
             }
             .padding(.horizontal, HoloSpacing.md)
             .padding(.vertical, 2)

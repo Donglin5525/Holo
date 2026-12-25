@@ -175,6 +175,8 @@ struct AccountCardMaterial: ViewModifier {
                         .opacity(0.05)
                     #endif
                 }
+                // 静态多层渐变 + 噪点混合离屏光栅化为单张纹理，避免 ScrollView 逐帧重算 blendMode
+                .drawingGroup()
             )
             .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
             .overlay(
@@ -188,13 +190,14 @@ struct AccountCardMaterial: ViewModifier {
             // 深度感交给叠压几何本身，阴影只做轻托底
             .shadow(color: .black.opacity(compact ? 0.22 : 0.28), radius: compact ? 7 : 20, y: compact ? 4 : 14)
             .shadow(color: .black.opacity(compact ? 0.10 : 0.16), radius: compact ? 2 : 5, y: compact ? 1 : 3)
-            .overlay(
-                RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                    .strokeBorder(Color.holoPrimary.opacity(0.45), lineWidth: 1)
-                    .shadow(color: Color.holoPrimary.opacity(0.22), radius: 14)
-                    .allowsHitTesting(false)
-                    .opacity(isCurrent ? 1 : 0)
-            )
+            .overlay {
+                if isCurrent {
+                    RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                        .strokeBorder(Color.holoPrimary.opacity(0.45), lineWidth: 1)
+                        .shadow(color: Color.holoPrimary.opacity(0.22), radius: 14)
+                        .allowsHitTesting(false)
+                }
+            }
     }
 }
 

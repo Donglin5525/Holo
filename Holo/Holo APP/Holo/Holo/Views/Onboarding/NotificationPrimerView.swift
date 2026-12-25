@@ -156,7 +156,7 @@ struct OnboardingReminderTimeHeadline: View {
             .datePickerStyle(.wheel)
             #endif
             .labelsHidden()
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
             .onChange(of: draftTime) { _, newValue in
                 commitDraft(newValue)
             }

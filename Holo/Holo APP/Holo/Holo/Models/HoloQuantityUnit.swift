@@ -3,7 +3,7 @@ import Foundation
 /// 生活数值的存储单位。自定义量词只能在同一口径下原样使用。
 nonisolated enum HoloQuantityUnit {
     enum Dimension: Sendable {
-        case mass, distance, duration, volume, occurrence
+        case mass, distance, duration, volume, occurrence, stick
     }
 
     struct Standard: Sendable {
@@ -28,10 +28,11 @@ nonisolated enum HoloQuantityUnit {
         .init(dimension: .volume, factor: 1, aliases: ["ml", "毫升", "cc", "milliliter", "milliliters"]),
         .init(dimension: .volume, factor: 1000, aliases: ["l", "升", "公升", "liter", "liters", "litre", "litres"]),
         .init(dimension: .occurrence, factor: 1, aliases: ["个", "個", "次", "rep", "reps"]),
+        .init(dimension: .stick, factor: 1, aliases: ["支", "根"]),
     ]
 
     static let quantityLabels = standards.flatMap(\.aliases) + [
-        "斤", "个", "個", "次", "组", "組", "杯", "瓶", "页", "頁", "步", "支", "根", "片", "枚",
+        "斤", "个", "個", "次", "组", "組", "杯", "瓶", "页", "頁", "步", "支", "根", "包", "盒", "袋", "片", "枚",
         "遍", "圈", "套", "题", "題", "章", "条", "條", "张", "張", "分", "%", "元", "块", "塊",
     ]
 

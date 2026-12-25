@@ -198,7 +198,7 @@ final class HoloPlusGateTests: XCTestCase {
 
     func testBenefitComparisonTableAlignsWithDeepAnalysisAndAllLocalGates() {
         let all = HoloPlusBenefits.all
-        XCTAssertEqual(all.count, 8)
+        XCTAssertEqual(all.count, 9)
         let credits = all.first { $0.name == "AI 积分额度" }
         XCTAssertEqual(credits?.freeValue, .text("60 / 月"))
         XCTAssertEqual(credits?.plusValue, .text("1,000 / 月"))
@@ -210,12 +210,35 @@ final class HoloPlusGateTests: XCTestCase {
             "「一个发现」",
             "AI 记忆跨度",
             "财务进阶工具",
+            "账单分期",
             "4 类桌面小组件",
             "习惯连胜保护",
         ]
         for name in requiredNames {
             XCTAssertTrue(all.contains { $0.name == name }, "精简权益表缺少项目：\(name)")
         }
+    }
+
+    /// 2026-12-16 分期从 Plus 专属改为免费有限开放：权益表与付费墙都说清免费额度
+    func testInstallmentIsListedAsLimitedFreeBenefit() {
+        let installment = HoloPlusBenefits.all.first { $0.name == "账单分期" }
+        // 免费列只放得下短值：额度写格子里，「一次一个」放进行说明
+        XCTAssertEqual(installment?.freeValue, .text("3 个"))
+        XCTAssertEqual(installment?.plusValue, .text("不限"))
+        XCTAssertEqual(installment?.detail, "一次一个，结束再建下一个")
+
+        // 付费墙：分期自成一屏，标题保留、描述讲清免费额度与升级后的差别
+        let presentation = HoloPlusPaywallPresentation.make(for: .financeInstallment)
+        XCTAssertEqual(presentation.items.count, 2)
+        XCTAssertEqual(presentation.headline, HoloPlusGateContext.financeInstallment.title)
+        XCTAssertTrue(presentation.subtitle.contains("3 个分期"))
+        XCTAssertEqual(presentation.items[0].axis, .finance)
+
+        // 分期不再并入「财务进阶工具全解锁」
+        let budget = HoloPlusPaywallPresentation.make(for: .budget)
+        XCTAssertTrue(budget.items[0].title.contains("财务进阶工具"))
+        XCTAssertFalse(budget.items[0].detail.contains("分期"))
+        XCTAssertFalse(presentation.items.contains { $0.id == "feat.finance" })
     }
 }
 
@@ -561,7 +584,7 @@ final class SubscriptionCreditsContractTests: XCTestCase {
         let plusError = try XCTUnwrap(HoloQuotaError.decode(from: Data(plusJson.utf8)))
 
         XCTAssertTrue(freeError.upgradeAvailable)
-        XCTAssertTrue(freeError.userMessage.contains("1,000"))
+        XCTAssertTrue(freeError.userMessage.contains("高于免费版10倍用量"))
         XCTAssertFalse(freeError.userMessage.contains("/次"))
 
         XCTAssertFalse(plusError.upgradeAvailable)
@@ -569,13 +592,13 @@ final class SubscriptionCreditsContractTests: XCTestCase {
         XCTAssertFalse(plusError.userMessage.contains("/次"))
     }
 
-    func testScreenshotCapturePaywallPresentationAnd8BenefitsHaveNoPerActionPrices() {
+    func testScreenshotCapturePaywallPresentationAnd9BenefitsHaveNoPerActionPrices() {
         let presentation = HoloPlusPaywallPresentation.make(for: .screenshotCapture)
         XCTAssertEqual(presentation.items.count, 2)
         XCTAssertEqual(presentation.items[0].axis, .credits)
         XCTAssertTrue(presentation.items[0].title.contains("1,000"))
 
-        XCTAssertEqual(HoloPlusBenefits.all.count, 8)
+        XCTAssertEqual(HoloPlusBenefits.all.count, 9)
         for item in HoloPlusBenefits.all {
             XCTAssertFalse(item.name.contains("/次"))
         }

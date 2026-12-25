@@ -15,6 +15,10 @@ struct AccountDetailView: View {
     @State private var balance: Decimal = 0
     @State private var monthlySummary: (income: Decimal, expense: Decimal, net: Decimal) = (0, 0, 0)
     @State private var transactions: [Transaction] = []
+    /// 预计算的按日分组 + 批量预取退款/转账缓存：避免大账单账户下滑时每帧重算分组与触发 N+1 查库
+    @State private var cachedDayGroups: [AccountTransactionDayGroup] = []
+    @State private var cachedRefundTotals: [UUID: Decimal] = [:]
+    @State private var cachedTransferRecords: [UUID: FinanceRepository.TransferRecord] = [:]
     // 信用卡账单信息（loadData 里取一次；body 内查库会让转场掉帧）
     @State private var creditCycleRange: (start: Date, end: Date)?
     @State private var creditStatement: (income: Decimal, expense: Decimal, net: Decimal) = (0, 0, 0)
@@ -43,6 +47,12 @@ struct AccountDetailView: View {
 
     /// 正在编辑的交易（点击交易行进入编辑）
     @State private var editingTransaction: Transaction?
+    /// 原地语音改写锁定的交易 ID
+    @State private var voiceActionTransactionID: UUID?
+
+    private struct IdentifiableAccountTxID: Identifiable {
+        let id: UUID
+    }
 
     /// 记退款的目标原交易
     @State private var refundTarget: Transaction?
@@ -73,7 +83,27 @@ struct AccountDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: HoloSpacing.md) {
+            #if os(macOS)
+            // Mac 宽窗口：账户概况与预算在左、交易流水在右（与账户页签「总资产卡 + 账户清单」同构），
+            // 不再把一串卡片拉成整窗宽；窄窗自动上下堆叠
+            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+                VStack(spacing: HoloSpacing.md) {
+                    accountHeader
+                    if account.accountType.isCreditCard {
+                        creditCardStatementCard
+                    }
+                    monthlyStatsCard
+                    budgetCard
+                    categoryBudgetSection
+                }
+            } right: {
+                transactionListSection
+            }
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.vertical, HoloSpacing.md)
+            .holoDashboardColumn()
+            #else
+            LazyVStack(spacing: HoloSpacing.md) {
                 // 账户信息头部
                 accountHeader
 
@@ -95,90 +125,42 @@ struct AccountDetailView: View {
                 transactionListSection
             }
             .padding(HoloSpacing.lg)
+            #endif
         }
         // 背景必须贯穿到导航栏/状态栏后面：否则 iOS 26 玻璃导航栏底下
         // 露出系统窗口黑底，页面顶部出现黑色片区
         .background(Color.holoBackground.ignoresSafeArea())
+        #if !os(macOS)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             // 让位 FinanceView 的「记一笔」浮钮（右下角，悬在列表上层）：
             // 浮钮顶缘约在屏底 156pt 处，浮钮顶缘实测距屏底 190pt，扣除主屏指示条后内容让出 160pt
             // 才能保证滚到底时最后一笔金额完整可见（2026-10-17 设计审查 C4）
             Color.clear.frame(height: 160)
         }
+        #endif
         .navigationTitle(account.name)
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头（操作菜单迁到右侧）
+        .holoMacSubpage(account.name) {
+            accountActionsMenu {
+                HoloMacHeaderMenuGlyph()
+            }
+            .holoMacHeaderMenuStyle()
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                Menu {
-                    Button {
-                        showEditSheet = true
-                    } label: {
-                        Label("编辑", systemImage: "pencil")
-                    }
-
-                    Button {
-                        showAdjustBalance = true
-                    } label: {
-                        Label("对账", systemImage: "checkmark.seal")
-                    }
-
-                    Button {
-                        gateBudget { showBudgetSettings = true }
-                    } label: {
-                        Label("预算设置", systemImage: "chart.line.uptrend.xyaxis")
-                    }
-
-                    if account.isDefault {
-                        Button {} label: {
-                            Label("设为默认（当前默认）", systemImage: "star.fill")
-                        }
-                        .disabled(true)
-                    } else {
-                        Button {
-                            FinanceRepository.shared.setDefaultAccount(account)
-                            loadData()
-                        } label: {
-                            Label("设为默认", systemImage: "star")
-                        }
-                    }
-
-                    Divider()
-
-                    if !account.isArchived {
-                        Button(role: .destructive) {
-                            do {
-                                try FinanceRepository.shared.archiveAccount(account)
-                                loadData()
-                            } catch {
-                                errorMessage = error.localizedDescription
-                                showError = true
-                            }
-                        } label: {
-                            Label("归档", systemImage: "archivebox")
-                        }
-                    } else {
-                        Button {
-                            FinanceRepository.shared.unarchiveAccount(account)
-                            loadData()
-                        } label: {
-                            Label("取消归档", systemImage: "archivebox.fill")
-                        }
-                    }
-
-                    Button(role: .destructive) {
-                        showDeleteConfirm = true
-                    } label: {
-                        Label("删除", systemImage: "trash")
-                    }
-                } label: {
+                accountActionsMenu {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.holoTextPrimary)
                 }
             }
         }
+        #endif
         #if os(macOS)
         .sheet(item: macUnifiedSheetBinding) { sheet in
             macUnifiedSheetContent(sheet)
@@ -273,12 +255,21 @@ struct AccountDetailView: View {
                 loadData()
             }
         }
+        .sheet(item: Binding(
+            get: { voiceActionTransactionID.map(IdentifiableAccountTxID.init) },
+            set: { voiceActionTransactionID = $0?.id }
+        ), onDismiss: {
+            loadData()
+        }) { wrapper in
+            TransactionVoiceActionSheet(transactionID: wrapper.id)
+        }
+        .taskVoiceUndoBanner()
         // 记退款（从原支出发起）
         .sheet(item: $refundTarget) { original in
             RefundEntrySheet(original: original)
                 .onDisappear { loadData() }
         }
-        // 编辑退款笔：按退款笔解析原交易后进入同一弹层
+        // 正在编辑的退款笔
         .sheet(item: $refundEditing) { refund in
             RefundEntrySheet(
                 original: refund.refundOfTransactionId.flatMap { FinanceRepository.shared.findTransaction(by: $0) } ?? refund,
@@ -309,7 +300,7 @@ struct AccountDetailView: View {
                     displayedComponents: [.date]
                 )
                 .datePickerStyle(.graphical)
-                .environment(\.locale, Locale(identifier: "zh_CN"))
+                .environment(\.locale, SeedLanguage.current.displayLocale)
                 .padding(.horizontal, HoloSpacing.lg)
                 .navigationTitle("复制到")
                 #if canImport(UIKit)
@@ -384,6 +375,74 @@ struct AccountDetailView: View {
         }
         .onAppear {
             loadData()
+        }
+    }
+
+    /// 账户操作菜单（iOS 走导航栏「⋯」，Mac 走纸本子页头右侧）
+    private func accountActionsMenu<MenuLabel: View>(@ViewBuilder label: () -> MenuLabel) -> some View {
+        Menu {
+            Button {
+                showEditSheet = true
+            } label: {
+                Label("编辑", systemImage: "pencil")
+            }
+
+            Button {
+                showAdjustBalance = true
+            } label: {
+                Label("对账", systemImage: "checkmark.seal")
+            }
+
+            Button {
+                gateBudget { showBudgetSettings = true }
+            } label: {
+                Label("预算设置", systemImage: "chart.line.uptrend.xyaxis")
+            }
+
+            if account.isDefault {
+                Button {} label: {
+                    Label("设为默认（当前默认）", systemImage: "star.fill")
+                }
+                .disabled(true)
+            } else {
+                Button {
+                    FinanceRepository.shared.setDefaultAccount(account)
+                    loadData()
+                } label: {
+                    Label("设为默认", systemImage: "star")
+                }
+            }
+
+            Divider()
+
+            if !account.isArchived {
+                Button(role: .destructive) {
+                    do {
+                        try FinanceRepository.shared.archiveAccount(account)
+                        loadData()
+                    } catch {
+                        errorMessage = error.localizedDescription
+                        showError = true
+                    }
+                } label: {
+                    Label("归档", systemImage: "archivebox")
+                }
+            } else {
+                Button {
+                    FinanceRepository.shared.unarchiveAccount(account)
+                    loadData()
+                } label: {
+                    Label("取消归档", systemImage: "archivebox.fill")
+                }
+            }
+
+            Button(role: .destructive) {
+                showDeleteConfirm = true
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        } label: {
+            label()
         }
     }
 
@@ -1084,12 +1143,12 @@ struct AccountDetailView: View {
     // MARK: - Transaction List
 
     private var transactionListSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+        LazyVStack(alignment: .leading, spacing: HoloSpacing.sm) {
             Text("交易记录")
                 .font(.holoLabel)
                 .foregroundColor(.holoTextSecondary)
 
-            if transactions.isEmpty {
+            if cachedDayGroups.isEmpty {
                 VStack(spacing: HoloSpacing.md) {
                     Image(systemName: "receipt")
                         .font(.system(size: 32))
@@ -1103,86 +1162,94 @@ struct AccountDetailView: View {
                 .background(Color.holoCardBackground)
                 .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
             } else {
-                // 按日期分组
-                let grouped = groupByDate(transactions)
-                ForEach(grouped.keys.sorted(by: >), id: \.self) { date in
-                    if let dayTransactions = grouped[date] {
-                        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-                            Text(formatDate(date))
-                                .font(.holoCaption)
-                                .foregroundColor(.holoTextSecondary)
-                                .padding(.leading, HoloSpacing.sm)
+                ForEach(cachedDayGroups) { group in
+                    Text(group.dateLabel)
+                        .font(.holoCaption)
+                        .foregroundColor(.holoTextSecondary)
+                        .padding(.leading, HoloSpacing.sm)
+                        .padding(.top, group.id == cachedDayGroups.first?.id ? 0 : HoloSpacing.xs)
 
-                            ForEach(dayTransactions, id: \.objectID) { tx in
-                                TransactionRowView(transaction: tx) {
-                                    // 退款笔不走通用编辑表单，直接进退款编辑层
-                                    if tx.isRefund {
-                                        refundEditing = tx
-                                    } else {
-                                        editingTransaction = tx
-                                    }
-                                }
-                                .contextMenu {
-                                    if let refundOrigin = FinanceRefundOriginState.resolve(for: tx) {
-                                        switch refundOrigin {
-                                        case .linked(let summary):
-                                            Section(header: Text("关联原消费 · \(FinanceRefundOriginSummary.dateText(summary.date))")) {
-                                                Button {
-                                                    if let original = FinanceRepository.shared.findTransaction(by: summary.transactionID) {
-                                                        editingTransaction = original
-                                                    }
-                                                } label: {
-                                                    Label("查看原消费（\(summary.name) · ¥\(summary.amount.formattedAsCurrency())）", systemImage: "arrow.right.circle")
-                                                }
-                                            }
-                                        case .deleted:
-                                            Section {
-                                                Button {} label: {
-                                                    Label("原消费已删除", systemImage: "exclamationmark.circle")
-                                                }
-                                                .disabled(true)
-                                            }
-                                        }
-                                    }
-
-                                    Button {
-                                        if let gid = tx.transferGroupId {
-                                            viewingTransferTarget = AccountTransferDetailTarget(id: gid)
-                                        } else if tx.isRefund {
-                                            refundEditing = tx
-                                        } else {
-                                            editingTransaction = tx
-                                        }
-                                    } label: {
-                                        Label("编辑", systemImage: "pencil")
-                                    }
-
-                                    Button {
-                                        copyingTransaction = tx
-                                        copyTargetDate = tx.date
-                                    } label: {
-                                        Label("复制", systemImage: "doc.on.doc")
-                                    }
-
-                                    if tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund {
+                    ForEach(group.transactions.renderable, id: \.objectID) { tx in
+                        TransactionRowView(
+                            transaction: tx,
+                            preloadedRefundTotal: .some(cachedRefundTotals[tx.id]),
+                            preloadedTransferRecord: .some(tx.transferGroupId.flatMap { cachedTransferRecords[$0] })
+                        ) {
+                            // 转账笔进专属转账明细页；退款笔进退款编辑层
+                            if let gid = tx.transferGroupId {
+                                viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                            } else if tx.isRefund {
+                                refundEditing = tx
+                            } else {
+                                editingTransaction = tx
+                            }
+                        }
+                        .contextMenu {
+                            Button {
+                                HapticManager.light()
+                                voiceActionTransactionID = tx.id
+                            } label: {
+                                Label(String(localized: "对 Holo 说"), systemImage: "mic")
+                            }
+                            Divider()
+                            if let refundOrigin = FinanceRefundOriginState.resolve(for: tx) {
+                                switch refundOrigin {
+                                case .linked(let summary):
+                                    Section(header: Text("关联原消费 · \(FinanceRefundOriginSummary.dateText(summary.date))")) {
                                         Button {
-                                            refundTarget = tx
+                                            if let original = FinanceRepository.shared.findTransaction(by: summary.transactionID) {
+                                                editingTransaction = original
+                                            }
                                         } label: {
-                                            Label("记退款", systemImage: "arrow.uturn.backward")
+                                            Label("查看原消费（\(summary.name) · ¥\(summary.amount.formattedAsCurrency())）", systemImage: "arrow.right.circle")
                                         }
                                     }
-
-                                    Button(role: .destructive) {
-                                        transactionToDelete = tx
-                                        if tx.isInstallment {
-                                            showInstallmentDeleteOptions = true
-                                        } else {
-                                            showDeleteTransactionConfirm = true
+                                case .deleted:
+                                    Section {
+                                        Button {} label: {
+                                            Label("原消费已删除", systemImage: "exclamationmark.circle")
                                         }
-                                    } label: {
-                                        Label("删除", systemImage: "trash")
+                                        .disabled(true)
                                     }
                                 }
+                            }
+
+                            Button {
+                                if let gid = tx.transferGroupId {
+                                    viewingTransferTarget = AccountTransferDetailTarget(id: gid)
+                                } else if tx.isRefund {
+                                    refundEditing = tx
+                                } else {
+                                    editingTransaction = tx
+                                }
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                            }
+
+                            Button {
+                                copyingTransaction = tx
+                                copyTargetDate = tx.date
+                            } label: {
+                                Label("复制", systemImage: "doc.on.doc")
+                            }
+
+                            if tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund {
+                                Button {
+                                    refundTarget = tx
+                                } label: {
+                                    Label("记退款", systemImage: "arrow.uturn.backward")
+                                }
+                            }
+
+                            Button(role: .destructive) {
+                                transactionToDelete = tx
+                                if tx.isInstallment {
+                                    showInstallmentDeleteOptions = true
+                                } else {
+                                    showDeleteTransactionConfirm = true
+                                }
+                            } label: {
+                                Label("删除", systemImage: "trash")
                             }
                         }
                     }
@@ -1194,6 +1261,7 @@ struct AccountDetailView: View {
     // MARK: - Helpers
 
     private func loadData() {
+        guard account.isRenderable else { return }
         canTransferBetweenAccounts = FinanceRepository.shared.getAccounts(includeArchived: false).count >= 2
         balance = FinanceRepository.shared.getAccountBalance(account)
         reconciliationStatus = FinanceRepository.shared.getReconciliationStatus(account)
@@ -1201,7 +1269,13 @@ struct AccountDetailView: View {
             accountId: account.id,
             month: Date()
         )
-        transactions = FinanceRepository.shared.getAccountTransactions(accountId: account.id)
+        let fetched = FinanceRepository.shared.getAccountTransactions(accountId: account.id)
+        transactions = fetched
+        cachedDayGroups = Self.buildDayGroups(from: fetched)
+        let expenseIDs = fetched.compactMap { ($0.transactionType == .expense && !$0.isRefund && !$0.isTransfer) ? $0.id : nil }
+        cachedRefundTotals = FinanceRepository.shared.fetchRefundTotalsByOriginalID(expenseIDs)
+        let transferGroupIDs = fetched.compactMap(\.transferGroupId)
+        cachedTransferRecords = FinanceRepository.shared.fetchTransferRecordsByGroupId(transferGroupIDs)
 
         // 信用卡账单信息（一次取好，body 只读状态）
         if account.accountType.isCreditCard {
@@ -1234,8 +1308,17 @@ struct AccountDetailView: View {
             return (budget, status)
         }
     }
+}
 
-    private static let currencyFormatter: NumberFormatter = {
+private struct AccountTransactionDayGroup: Identifiable {
+    let date: Date
+    let dateLabel: String
+    let transactions: [Transaction]
+    var id: Date { date }
+}
+
+private extension AccountDetailView {
+    static let currencyFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.locale = Locale(identifier: "zh_CN")
@@ -1243,18 +1326,18 @@ struct AccountDetailView: View {
         return formatter
     }()
 
-    private func formatAmount(_ amount: Decimal) -> String {
+    func formatAmount(_ amount: Decimal) -> String {
         Self.currencyFormatter.string(from: NSDecimalNumber(decimal: abs(amount))) ?? "¥0.00"
     }
 
     /// 带符号金额：净变动、账户余额这类「方向即信息」的数值必须保留负号，
     /// 否则 -¥592 的欠款会被读成 ¥592 的存款
-    private func formatSignedAmount(_ amount: Decimal) -> String {
+    func formatSignedAmount(_ amount: Decimal) -> String {
         amount < 0 ? "-\(formatAmount(amount))" : formatAmount(amount)
     }
 
     /// 同年分组标题：「8月22日 星期六」
-    private static let sameYearDateFormatter: DateFormatter = {
+    static let sameYearDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 EEEE"
@@ -1262,34 +1345,42 @@ struct AccountDetailView: View {
     }()
 
     /// 跨年分组标题：「2027年1月5日 星期二」，不带年份会分不清归属年份
-    private static let crossYearDateFormatter: DateFormatter = {
+    static let crossYearDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "yyyy年M月d日 EEEE"
         return formatter
     }()
 
-    private func formatDate(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.component(.year, from: date) == calendar.component(.year, from: Date()) {
-            return Self.sameYearDateFormatter.string(from: date)
+    static func formatDate(_ date: Date, currentYear: Int, calendar: Calendar) -> String {
+        if calendar.component(.year, from: date) == currentYear {
+            return sameYearDateFormatter.string(from: date)
         }
-        return Self.crossYearDateFormatter.string(from: date)
+        return crossYearDateFormatter.string(from: date)
     }
 
-    private func groupByDate(_ transactions: [Transaction]) -> [Date: [Transaction]] {
+    static func buildDayGroups(from transactions: [Transaction]) -> [AccountTransactionDayGroup] {
+        let calendar = Calendar.current
+        let currentYear = calendar.component(.year, from: Date())
         var groups: [Date: [Transaction]] = [:]
         for tx in transactions {
-            let key = Calendar.current.startOfDay(for: tx.date)
+            let key = calendar.startOfDay(for: tx.date)
             groups[key, default: []].append(tx)
         }
-        return groups
+        return groups.keys.sorted(by: >).compactMap { date in
+            guard let dayTxns = groups[date], !dayTxns.isEmpty else { return nil }
+            return AccountTransactionDayGroup(
+                date: date,
+                dateLabel: formatDate(date, currentYear: currentYear, calendar: calendar),
+                transactions: dayTxns
+            )
+        }
     }
 
     // MARK: - 交易编辑/删除/复制
 
     /// 删除单笔交易
-    private func deleteTransaction(_ transaction: Transaction) {
+    func deleteTransaction(_ transaction: Transaction) {
         Task {
             do {
                 try await FinanceRepository.shared.deleteTransaction(transaction)
@@ -1304,7 +1395,7 @@ struct AccountDetailView: View {
     }
 
     /// 删除整个分期组
-    private func deleteInstallmentGroup(_ groupId: UUID) {
+    func deleteInstallmentGroup(_ groupId: UUID) {
         Task {
             do {
                 try await FinanceRepository.shared.deleteInstallmentGroup(groupId: groupId)
@@ -1319,7 +1410,7 @@ struct AccountDetailView: View {
     }
 
     /// 复制交易到指定日期
-    private func performCopyTransaction(_ original: Transaction, targetDate: Date) {
+    func performCopyTransaction(_ original: Transaction, targetDate: Date) {
         Task {
             do {
                 guard let category = original.category,
@@ -1454,18 +1545,17 @@ private extension AccountDetailView {
             NavigationStack {
                 DatePicker("", selection: $copyTargetDate, displayedComponents: [.date])
                     .datePickerStyle(.graphical)
-                    .environment(\.locale, Locale(identifier: "zh_CN"))
+                    .environment(\.locale, SeedLanguage.current.displayLocale)
                     .padding(.horizontal, HoloSpacing.lg)
                     .navigationTitle("复制到")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { copyingTransaction = nil }
-                        }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("确认") {
-                                performCopyTransaction(tx, targetDate: copyTargetDate)
-                                copyingTransaction = nil
-                            }
+                    // Mac：纸本弹层头（✕ = 原「取消」，右侧「确认」）
+                    .holoMacSheetHeader(
+                        String(localized: "复制到"),
+                        onClose: { copyingTransaction = nil }
+                    ) {
+                        HoloMacSheetPrimaryButton(title: String(localized: "确认")) {
+                            performCopyTransaction(tx, targetDate: copyTargetDate)
+                            copyingTransaction = nil
                         }
                     }
             }

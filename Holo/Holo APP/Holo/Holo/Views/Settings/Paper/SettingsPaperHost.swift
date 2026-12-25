@@ -16,6 +16,7 @@ struct SettingsPaperHost: View {
     @ObservedObject private var authService = AppleSignInAuthService.shared
     @ObservedObject private var iCloudSyncStatus = ICloudSyncStatusService.shared
     @ObservedObject private var aiConsent = HoloAIDataProcessingConsent.shared
+    @ObservedObject private var aiModuleCoordinator = HoloAIModuleCoordinator.shared
     @ObservedObject private var appLockSettings = AppLockSettings.shared
     @ObservedObject private var darkModeManager = DarkModeManager.shared
 
@@ -147,15 +148,15 @@ struct SettingsPaperHost: View {
                     .navigationDestination(item: $activeRoute) { route in
                         routeDestinationView(for: route)
                     }
+                    .swipeBackToDismiss(isEnabled: !hasPushedSubpage, ignoreNavigationStack: isPushed) {
+                        closeSettings()
+                    }
             }
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .swipeBackToDismiss(isEnabled: !isSplitLayout && !hasPushedSubpage, ignoreNavigationStack: isPushed) {
-            closeSettings()
-        }
         .task {
             await authService.refreshCredentialState()
             await iCloudSyncStatus.refreshAccountStatus()
@@ -385,7 +386,13 @@ struct SettingsPaperHost: View {
     /// iPad 宽屏与竖屏 834pt 纸本双栏：左列 6 组无卡属性导航 + 右栏直出选中子页
     private var splitPaperLayout: some View {
         let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: settingsContentWidth ?? 834)
-        return HStack(spacing: 0) {
+        return VStack(spacing: 0) {
+            #if os(macOS)
+            HoloMacWorkspaceHeader {
+                HoloMacHeaderTitle(title: String(localized: "设置"))
+            }
+            #endif
+            HStack(spacing: 0) {
             VStack(spacing: 0) {
                 // macOS：「设置」在窗口标题栏，左栏直接从账号条开始
                 #if !os(macOS)
@@ -408,16 +415,23 @@ struct SettingsPaperHost: View {
 
             NavigationStack {
                 routeDestinationView(for: selectedSplitRoute)
+                    #if os(macOS)
+                    .frame(maxWidth: 660, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    #endif
             }
             .id(selectedSplitRoute)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.holoToolBackground.ignoresSafeArea())
+        }
         }
     }
 
     private var settingsPaperPageView: some View {
         SettingsPaperPage(
             isPushed: isPushed,
+            selectedRouteId: isSplitLayout ? selectedSplitRouteId : nil,
             onClose: { dismiss() },
             appearanceValue: darkModeManager.currentSetting.displayName,
             notificationValue: notificationValue,
@@ -428,6 +442,7 @@ struct SettingsPaperHost: View {
             appLockValue: SettingsRowValues.appLockValue(enabled: appLockSettings.isEnabled),
             aiConsentValue: SettingsRowValues.aiConsentValue(granted: aiConsent.isGranted),
             thoughtScopeValue: SettingsRowValues.thoughtScopeValue(tagCount: excludedTagCount),
+            holoAIValue: aiModuleCoordinator.settingsSummaryText,
             versionValue: SettingsRowValues.versionValue(
                 short: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
             ),
@@ -475,6 +490,19 @@ struct SettingsPaperHost: View {
             onSignOut: { showSignOutConfirmation = true },
             onDeleteAccount: { showDeleteConfirmation = true }
         )
+    }
+
+    private var selectedSplitRouteId: String {
+        switch selectedSplitRoute {
+        case .appearance: return "appearance"
+        case .notifications: return "notifications"
+        case .iCloudSync: return "iCloudSync"
+        case .appLock: return "appLock"
+        case .aiConsent: return "aiConsent"
+        case .holoAI: return "holoAI"
+        case .help: return "help"
+        case .about: return "about"
+        }
     }
 
     @ViewBuilder

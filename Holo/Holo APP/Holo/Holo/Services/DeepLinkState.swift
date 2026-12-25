@@ -66,8 +66,12 @@ enum DeepLinkTarget: Equatable {
     case goalDetail(goalId: UUID)
     case dailyReminder
     case habitDetail(habitId: UUID)
+    /// 输数量/测量型习惯：进习惯页并直接弹出数值输入面板
+    case habitRecord(habitId: UUID)
     /// 习惯页（习惯打卡提醒点击进入）
     case habits
+    /// 专注一键启动（小组件/控制中心拉起）
+    case focusLaunch(minutes: Int?)
     /// 周一晨报：打开今日看板并展示上周小结卡
     case weeklyBrief
     /// 每周回顾：打开个人页并直达每周回顾页（周四晚回顾推送点击进入）
@@ -119,12 +123,19 @@ class DeepLinkState: ObservableObject {
 
     // MARK: - Published Properties
 
-    /// 从任务原地语音发起的开放式求助上下文（进入对话页自动承接，聊完可一键写回该任务）
-    @Published var pendingTaskConsult: TaskConsultContext? = nil
+    /// 从对象原地语音发起的开放式求助上下文（进入对话页自动承接，聊完可一键写回该对象）
+    @Published var pendingTaskConsult: HoloConsultContext? = nil
+    /// 在 AI 对话页内直接拉起语音输入的信号（用于卡片底栏「语音调整」）
+    @Published var voiceInputRequestToken: Int = 0
     /// 从「今天」快记抽屉发起的自动发送文本（进入对话页直接发出，免二次点击）
     var pendingChatAutoSendText: String? = nil
     /// 从「今天」快记抽屉发起的直接发图识图请求（进入对话页直接发图）
     var pendingChatImage: (data: Data, caption: String)? = nil
+
+    func requestChatVoiceInput() {
+        voiceInputRequestToken += 1
+        navigate(to: .ai(voiceInput: true))
+    }
 
     func openChatAndAutoSend(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -152,17 +163,17 @@ class DeepLinkState: ObservableObject {
         return pendingChatImage
     }
 
-    func openTaskConsult(_ context: TaskConsultContext) {
+    func openTaskConsult(_ context: HoloConsultContext) {
         pendingTaskConsult = context
         var promptParts: [String] = []
-        if let due = context.dueDateText, !due.isEmpty {
-            promptParts.append("关于任务「\(context.taskTitle)」（\(due)）")
+        if let meta = context.entityMetaText, !meta.isEmpty {
+            promptParts.append("关于「\(context.entityTitle)」（\(meta)）")
         } else {
-            promptParts.append("关于任务「\(context.taskTitle)」")
+            promptParts.append("关于「\(context.entityTitle)」")
         }
-        if let desc = context.taskDescription?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
-            let shortDesc = String(desc.prefix(80))
-            promptParts.append("备注：\(shortDesc)")
+        if let detail = context.entityDetail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+            let shortDetail = String(detail.prefix(80))
+            promptParts.append("备注：\(shortDetail)")
         }
         promptParts.append(context.userQuestion)
         navigate(to: .chat(prefill: promptParts.joined(separator: "，")))
@@ -253,6 +264,12 @@ private extension DeepLinkTarget {
             self = .thoughtDetail(thoughtId: id)
         case .habits:
             self = .habits
+        case .habitDetail(let id):
+            self = .habitDetail(habitId: id)
+        case .habitRecord(let id):
+            self = .habitRecord(habitId: id)
+        case .focus(let minutes):
+            self = .focusLaunch(minutes: minutes)
         case .tasks:
             self = .tasks
         case .taskDetail(let id):

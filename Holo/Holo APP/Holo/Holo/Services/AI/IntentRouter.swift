@@ -82,7 +82,10 @@ final class IntentRouter {
         let habitCheckIn: HabitCheckInReceipt?
         let savedQuantity: AIQuantityInput.SavedValue?
         let pendingQuantity: QuantityTarget?
+        let quantityIssue: AIQuantityInput.Issue?
         let taskQueryPayloadJSON: String?
+        let taskTitle: String?
+        let taskDueDateText: String?
 
         init(
             text: String,
@@ -98,7 +101,10 @@ final class IntentRouter {
             habitCheckIn: HabitCheckInReceipt? = nil,
             savedQuantity: AIQuantityInput.SavedValue? = nil,
             pendingQuantity: QuantityTarget? = nil,
-            taskQueryPayloadJSON: String? = nil
+            taskQueryPayloadJSON: String? = nil,
+            taskTitle: String? = nil,
+            taskDueDateText: String? = nil,
+            quantityIssue: AIQuantityInput.Issue? = nil
         ) {
             self.text = text
             self.transactionId = transactionId
@@ -113,7 +119,10 @@ final class IntentRouter {
             self.habitCheckIn = habitCheckIn
             self.savedQuantity = savedQuantity
             self.pendingQuantity = pendingQuantity
+            self.quantityIssue = quantityIssue
             self.taskQueryPayloadJSON = taskQueryPayloadJSON
+            self.taskTitle = taskTitle
+            self.taskDueDateText = taskDueDateText
         }
     }
 
@@ -528,15 +537,15 @@ final class IntentRouter {
         guard let data = result.extractedData,
               let amountStr = data["amount"],
               let amount = Decimal(string: amountStr) else {
-            return RouteResult(text: result.responseText ?? "请告诉我预算金额")
+            return RouteResult(text: result.responseText ?? "请告诉我预算金额", status: .failed)
         }
         guard amount > 0 else {
-            return RouteResult(text: "预算金额需要大于 0")
+            return RouteResult(text: "预算金额需要大于 0", status: .failed)
         }
 
         // 预算挂在默认账户（与预算设置页一致）
         guard let account = FinanceRepository.shared.getDefaultAccountSync() else {
-            return RouteResult(text: "还没有账户，请先在账本的账户管理里创建一个")
+            return RouteResult(text: "还没有账户，请先在账本的账户管理里创建一个", status: .failed)
         }
         let period = Self.parseBudgetPeriod(data["period"])
         let periodLabel = period.displayName
@@ -555,7 +564,8 @@ final class IntentRouter {
             guard let category else {
                 return RouteResult(
                     text: "没找到「\(candidate)」对应的支出分类，可以在账本的分类管理里确认分类名后再试",
-                    categoryUnmatched: true
+                    categoryUnmatched: true,
+                    status: .failed
                 )
             }
             let repo = BudgetRepository.shared
@@ -595,9 +605,15 @@ final class IntentRouter {
 
     private func handleCreateTask(_ result: ParsedResult, originalInput: String? = nil) throws -> RouteResult {
         guard let data = result.extractedData,
-              let title = data["title"], !title.isEmpty else {
+              let titleRaw = data["title"], !titleRaw.isEmpty else {
             return RouteResult(text: result.responseText ?? "请告诉我任务内容")
         }
+
+        let wantsStrongReminder = (data["strongReminderEnabled"] == "true")
+            || (data["strongReminderEnabled"] != "false" && TaskPendingDefaults.requestsStrongReminder(in: originalInput))
+        let title = wantsStrongReminder
+            ? TaskPendingDefaults.stripStrongReminderDirective(from: titleRaw)
+            : titleRaw
 
         let todoRepo = TodoRepository.shared
 
@@ -609,7 +625,17 @@ final class IntentRouter {
         let checkItemTitles = TaskPendingDefaults.effectiveSubtasks(data: data)
 
         // 提醒：用户改过（含显式清空）优先；否则 AI 绝对提醒；有截止时刻默认提前 15 分钟
-        let reminders = TaskPendingDefaults.effectiveReminders(data: data, dueDate: dueDate, hasTime: hasTime)
+        let baseReminders = TaskPendingDefaults.effectiveReminders(data: data, dueDate: dueDate, hasTime: hasTime)
+        let reminders: Set<TaskReminder>?
+        if wantsStrongReminder, (baseReminders == nil || baseReminders?.isEmpty == true) {
+            if dueDate != nil {
+                reminders = [TaskReminder(offsetMinutes: 0)]
+            } else {
+                reminders = [TaskReminder(triggerDate: Date().addingTimeInterval(3600))]
+            }
+        } else {
+            reminders = baseReminders
+        }
 
         if originalInput != nil && dueDate != nil && hasTime {
             logger.info("任务时间解析（含兜底）：dueDate=\(dueDate.map { String(describing: $0) } ?? "nil") hasTime=\(hasTime)")
@@ -654,7 +680,8 @@ final class IntentRouter {
             isAllDay: !hasTime,
             reminders: reminders,
             checkItemTitles: checkItemTitles.isEmpty ? nil : checkItemTitles,
-            timeWindow: TaskPendingDefaults.effectiveTimeWindow(data: data)
+            timeWindow: TaskPendingDefaults.effectiveTimeWindow(data: data),
+            strongReminder: wantsStrongReminder
         )
         let conflictMoveNote = applyPendingConflictMove(data: data, repository: todoRepo)
 
@@ -1349,13 +1376,19 @@ final class IntentRouter {
         if case .success(let quantity) = result, intent != .recordWeight || quantity.value > 0 {
             return try save(quantity)
         }
+        let issue: AIQuantityInput.Issue?
+        if case .failure(let err) = result {
+            issue = err
+        } else {
+            issue = .unverified
+        }
         let text: String
         if let unit = target.storageUnit, case .failure(.incompatibleUnit) = result {
             text = String(localized: "「\(target.title)」按\(unit)记录。请补充这一项的数值和单位。")
         } else {
             text = String(localized: "请补充「\(target.title)」这一项的数值和单位。")
         }
-        return RouteResult(text: text, status: .skipped, pendingQuantity: target)
+        return RouteResult(text: text, status: .skipped, pendingQuantity: target, quantityIssue: issue)
     }
 
     /// 补充输入直接交给上次已经确定的来源，沿用该动作身份。
@@ -1470,10 +1503,15 @@ final class IntentRouter {
         let task = matches[0]
         try todoRepo.completeTask(task)
         logger.info("任务已完成：\(task.title)")
+        let dueText: String? = task.dueDate.map {
+            TaskPendingDefaults.formatUserDueDate($0, hasTime: !task.isAllDay)
+        }
         return RouteResult(
             text: "已完成任务：\(task.title)",
             taskId: task.id,
-            linkedEntity: LinkedEntity(type: .task, id: task.id)
+            linkedEntity: LinkedEntity(type: .task, id: task.id),
+            taskTitle: task.title,
+            taskDueDateText: dueText
         )
     }
 
@@ -1514,17 +1552,54 @@ final class IntentRouter {
         // 只在用户确实要改时间（dueDate 非空）时同步 isAllDay，避免误标原无截止时间任务。
         let isAllDay: Bool? = dueDate != nil ? !hasTime : nil
 
+        // 四象限两轴与提醒开关（与原地语音共用同一套原子语义）
+        var importanceUpdate: TaskImportance? = nil
+        var urgencyUpdate: TaskUrgencyMode? = nil
+        if let q = data["quadrant"] {
+            switch q {
+            case "doFirst": importanceUpdate = .p1; urgencyUpdate = .p1
+            case "scheduleTime": importanceUpdate = .p1; urgencyUpdate = .p3
+            case "batchHandle": importanceUpdate = .p3; urgencyUpdate = .p1
+            case "reviewLater": importanceUpdate = .p3; urgencyUpdate = .p3
+            case "unclassified": importanceUpdate = .unknown; urgencyUpdate = .unknown
+            default: break
+            }
+        }
+        var remindersUpdate: Set<TaskReminder>? = nil
+        if let remStr = data["enableReminder"]?.lowercased() {
+            var tempMutation = TaskVoiceMutation()
+            if remStr == "true" {
+                tempMutation.enableReminder = true
+                tempMutation.reminderOffsetMinutes = data["reminderOffsetMinutes"].flatMap(Int.init)
+            } else if remStr == "false" {
+                tempMutation.disableReminder = true
+            }
+            let calc = TaskVoiceActionEngine.computeReminderUpdate(
+                mutation: tempMutation,
+                effectiveDueDate: dueDate ?? task.dueDate,
+                effectiveIsAllDay: isAllDay ?? task.isAllDay,
+                existingReminders: Set(task.remindersArray)
+            )
+            remindersUpdate = calc.reminders
+        }
+
         try todoRepo.updateTask(
             task,
             title: newTitle,
             description: newDesc,
             priority: priority,
+            importance: importanceUpdate,
+            urgencyMode: urgencyUpdate,
             // 用户没提到时间时 map 产 nil = 不修改原截止时间
             dueDate: dueDate.map { TodoRepository.TaskDueDateUpdate.set($0) },
-            isAllDay: isAllDay
+            isAllDay: isAllDay,
+            reminders: remindersUpdate
         )
 
         logger.info("任务已更新：\(task.title)")
+        let effectiveDueDateText: String? = (dueDate ?? task.dueDate).map {
+            TaskPendingDefaults.formatUserDueDate($0, hasTime: hasTime || !task.isAllDay)
+        }
         return RouteResult(
             text: AIResponseTextBuilder.taskUpdated(
                 title: newTitle ?? task.title,
@@ -1532,7 +1607,9 @@ final class IntentRouter {
                 hasTime: hasTime
             ),
             taskId: task.id,
-            linkedEntity: LinkedEntity(type: .task, id: task.id)
+            linkedEntity: LinkedEntity(type: .task, id: task.id),
+            taskTitle: newTitle ?? task.title,
+            taskDueDateText: effectiveDueDateText
         )
     }
 
@@ -1594,12 +1671,8 @@ final class IntentRouter {
         }
 
         let dateText = data["anniversaryDate"]
-        let date = parseDate(from: dateText)
-            ?? dateText.flatMap { parseFlexibleDate($0) }
-            ?? parseDate(from: originalInput)
-            ?? (originalInput.flatMap { parseFlexibleDate($0) })
-        guard let date else {
-            return RouteResult(text: "请告诉我具体日期，比如「10月3号是爸妈结婚纪念日」")
+        guard let resolution = resolveAnniversaryDate(dateText: dateText, originalInput: originalInput) else {
+            return RouteResult(text: "请告诉我具体日期，比如「10月3号是爸妈结婚纪念日」或「农历八月初五」")
         }
 
         let type = AnniversaryType(rawValue: data["typeCandidate"] ?? "") ?? .anniversary
@@ -1612,13 +1685,14 @@ final class IntentRouter {
 
         let item = try await AnniversaryRepository.shared.addAnniversary(
             title: title,
-            date: date,
+            date: resolution.date,
             type: type,
-            repeatYearly: repeatYearly
+            repeatYearly: repeatYearly,
+            isLunar: resolution.isLunar
         )
 
         return RouteResult(
-            text: "已创建\(type.displayName)「\(title)」（\(Self.anniversaryDisplayDate(date))）",
+            text: "已创建\(type.displayName)「\(title)」（\(Self.anniversaryDisplayDate(resolution))）",
             linkedEntity: LinkedEntity(type: .anniversary, id: item.id)
         )
     }
@@ -1631,6 +1705,7 @@ final class IntentRouter {
 
         // 唯一匹配才执行（同 update_task 模式）：精确 > 包含；无命中/多命中走文本追问
         let repo = AnniversaryRepository.shared
+        repo.setup()
         let candidates = repo.activeAnniversaries
         let matched: Anniversary?
         if let exact = candidates.first(where: { $0.title == keyword }) {
@@ -1647,19 +1722,53 @@ final class IntentRouter {
         }
 
         let newTitle = data["anniversaryTitle"]
-        let dateText = data["anniversaryDate"]
-        let newDate = parseDate(from: dateText) ?? dateText.flatMap { parseFlexibleDate($0) }
-        guard newTitle != nil || newDate != nil else {
+        let resolution = resolveAnniversaryDate(dateText: data["anniversaryDate"], originalInput: nil)
+        guard newTitle != nil || resolution != nil else {
             return RouteResult(text: "请说明要改成什么（新日期或新名称）")
         }
 
-        try await repo.updateAnniversary(item, title: newTitle, date: newDate)
+        try await repo.updateAnniversary(item, title: newTitle, date: resolution?.date, isLunar: resolution?.isLunar)
 
         var text = "已更新\(item.anniversaryType.displayName)「\(newTitle ?? item.title)」"
-        if let newDate {
-            text += "，日期改为 \(Self.anniversaryDisplayDate(newDate))"
+        if let resolution {
+            text += "，日期改为 \(Self.anniversaryDisplayDate(resolution))"
         }
         return RouteResult(text: text, linkedEntity: LinkedEntity(type: .anniversary, id: item.id))
+    }
+
+    /// 纪念日日期的解析结果：`lunarDate` 非空表示对话里说的是农历。
+    /// 农历只是日期的表达方式，是否年年重复由 repeatYearly 决定，两者相互独立。
+    private struct AnniversaryDateResolution {
+        let date: Date
+        let lunarDate: LunarDate?
+
+        var isLunar: Bool { lunarDate != nil }
+    }
+
+    /// 对话里的纪念日日期：先认农历写法（「农历八月初五」「闰四月初一」），认不出再按公历解析。
+    /// 带农历字样却认不出细节的文本不回落公历——「农历8月5日」否则会被 NLDateParser 当成公历 8 月 5 日。
+    private func resolveAnniversaryDate(dateText: String?, originalInput: String?) -> AnniversaryDateResolution? {
+        let now = Date()
+        for text in [dateText, originalInput].compactMap({ $0 }) {
+            if let lunar = ChineseLunarCalendar.lunarDate(fromText: text, reference: now),
+               let date = ChineseLunarCalendar.date(
+                    lunarYear: lunar.year, month: lunar.month, day: lunar.day, isLeapMonth: lunar.isLeapMonth) {
+                return AnniversaryDateResolution(date: date, lunarDate: lunar)
+            }
+            if ChineseLunarCalendar.isLunarNotation(text) { return nil }
+            if let date = parseDate(from: text) ?? parseFlexibleDate(text) {
+                return AnniversaryDateResolution(date: date, lunarDate: nil)
+            }
+        }
+        return nil
+    }
+
+    /// 纪念日日期展示：农历显示农历月日；公历同年省年份
+    private static func anniversaryDisplayDate(_ resolution: AnniversaryDateResolution) -> String {
+        if let lunar = resolution.lunarDate {
+            return "农历" + ChineseLunarCalendar.lunarDateText(lunar, style: .chinese)
+        }
+        return anniversaryDisplayDate(resolution.date)
     }
 
     /// 纪念日日期展示（同年省年份）
@@ -1720,10 +1829,41 @@ final class IntentRouter {
                 }
         }
 
+        var sourceAnniversaries: [TaskQuerySourceAnniversary] = []
+        if filter.includeAnniversaries {
+            let todayStart = calendar.startOfDay(for: now)
+            sourceAnniversaries = AnniversaryRepository.shared.activeAnniversaries
+                .filter { !$0.isArchived && !$0.isSoftDeleted }
+                .compactMap { ann -> TaskQuerySourceAnniversary? in
+                    let occ: Date
+                    if ann.repeatYearly {
+                        var comps = calendar.dateComponents([.month, .day], from: ann.date)
+                        comps.year = calendar.component(.year, from: todayStart)
+                        if let thisYear = calendar.date(from: comps) {
+                            occ = thisYear < todayStart
+                                ? (calendar.date(byAdding: .year, value: 1, to: thisYear) ?? thisYear)
+                                : thisYear
+                        } else {
+                            occ = ann.date
+                        }
+                    } else {
+                        occ = ann.date
+                    }
+                    let reminder = ann.reminderEnabled ? String(localized: "已设提醒") : nil
+                    return TaskQuerySourceAnniversary(
+                        id: ann.id,
+                        title: ann.title,
+                        occurrenceDate: occ,
+                        reminderText: reminder
+                    )
+                }
+        }
+
         let payload = TaskQueryEngine.buildPayload(
             filter: filter,
             tasks: sourceTasks,
             habits: sourceHabits,
+            anniversaries: sourceAnniversaries,
             now: now,
             calendar: calendar
         )
@@ -1764,11 +1904,25 @@ final class IntentRouter {
 
     // MARK: - Task Matching
 
-    /// 任务搜索：精确匹配 > 标题包含 > 备注包含，按匹配优先级排序
+    /// 任务搜索：精确匹配 > 标题包含 > 备注包含，按匹配优先级排序；
+    /// 若原词未命中，剥离口语尾部泛词（「的任务/任务/待办」）后再兜底匹配一次。
     private func searchTasks(keyword: String) -> [TodoTask] {
         let todoRepo = TodoRepository.shared
         let active = todoRepo.activeTasks.filter { !$0.completed && !$0.deletedFlag }
-        let lowerKeyword = keyword.lowercased()
+
+        let direct = matchTasks(active: active, keyword: keyword)
+        if !direct.isEmpty { return direct }
+
+        let stripped = Self.stripTaskReferenceSuffix(from: keyword)
+        if stripped != keyword, stripped.count >= 2 {
+            return matchTasks(active: active, keyword: stripped)
+        }
+        return []
+    }
+
+    private func matchTasks(active: [TodoTask], keyword: String) -> [TodoTask] {
+        let lowerKeyword = keyword.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !lowerKeyword.isEmpty else { return [] }
 
         // 三级匹配
         var exactMatches: [TodoTask] = []
@@ -1790,6 +1944,17 @@ final class IntentRouter {
         return exactMatches.sorted(by: sortByDate)
             + titleContains.sorted(by: sortByDate)
             + descContains.sorted(by: sortByDate)
+    }
+
+    private static func stripTaskReferenceSuffix(from keyword: String) -> String {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["的任务", "的待办", "的清单", "任务", "待办", "清单"] {
+            if trimmed.hasSuffix(suffix) {
+                let core = String(trimmed.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                if core.count >= 2 { return core }
+            }
+        }
+        return trimmed
     }
 
     // MARK: - Date & Tag Utilities
@@ -2080,6 +2245,52 @@ nonisolated enum TaskPendingDefaults {
     /// 用户改过子条目：换行分隔（单项合法；AI 通道 subtasks 沿用「≥2 项才算清单」约定）
     static let userSubtasksKey = "userSubtasks"
 
+    // MARK: - 强提醒指令识别与标题清洗
+
+    /// 判断原话是否明确请求开启强提醒（排除否定表达）。
+    static func requestsStrongReminder(in text: String?) -> Bool {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        let negations = [
+            "不要强提醒", "不用强提醒", "别强提醒", "关闭强提醒", "关掉强提醒",
+            "取消强提醒", "不需要强提醒", "别用强提醒", "不用闹钟", "不要闹钟"
+        ]
+        if negations.contains(where: { raw.contains($0) }) {
+            return false
+        }
+        let positives = ["强提醒", "闹钟提醒", "响铃提醒", "全屏提醒", "设个闹钟", "定个闹钟"]
+        return positives.contains(where: { raw.contains($0) })
+    }
+
+    /// 剥离标题首尾残留的「强提醒 / 闹钟提醒 / 响铃提醒 / 全屏提醒」修饰短语；
+    /// 若剥离后为空串则回退保留原标题（去首尾空白）。
+    static func stripStrongReminderDirective(from title: String) -> String {
+        let original = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !original.isEmpty else { return original }
+        var cleaned = original
+        let wrapSeparators = #"[\s,，:：、\-—–（）()\[\]【】]*"#
+        let directiveGroup = #"(?:强提醒|闹钟提醒|响铃提醒|全屏提醒)"#
+        let leadingPattern = #"^\#(wrapSeparators)\#(directiveGroup)\#(wrapSeparators)"#
+        let trailingPattern = #"\#(wrapSeparators)\#(directiveGroup)\#(wrapSeparators)$"#
+        if let regex = try? NSRegularExpression(pattern: leadingPattern) {
+            cleaned = regex.stringByReplacingMatches(
+                in: cleaned,
+                range: NSRange(cleaned.startIndex..., in: cleaned),
+                withTemplate: ""
+            )
+        }
+        if let regex = try? NSRegularExpression(pattern: trailingPattern) {
+            cleaned = regex.stringByReplacingMatches(
+                in: cleaned,
+                range: NSRange(cleaned.startIndex..., in: cleaned),
+                withTemplate: ""
+            )
+        }
+        cleaned = cleaned.trimmingCharacters(in: CharacterSet(charactersIn: " ,，:：、-—–"))
+        return cleaned.isEmpty ? original : cleaned
+    }
+
     // MARK: - 时段词未来下限
 
     /// 时段词未来下限（2026-10-19）：用户没报具体钟点、只说「今晚/晚上」这类时段词时，
@@ -2093,27 +2304,60 @@ nonisolated enum TaskPendingDefaults {
         originalInput: String,
         now: Date = Date()
     ) -> AIParseBatch {
-        if NLDateParser.hasExplicitClock(originalInput) { return batch }
+        let hasExplicitClock = NLDateParser.hasExplicitClock(originalInput)
         let floor = now.addingTimeInterval(3600)
+        let wantsStrongInInput = requestsStrongReminder(in: originalInput)
         let items = batch.items.map { item -> AIParseItem in
             guard item.intent == .createTask || item.intent == .updateTask,
                   var data = item.extractedData else { return item }
+
+            // 先对「凌晨/午夜/半夜 12 点」与「今天凌晨」做确定性规范化（无论是否有显式钟点都执行）
             for key in ["dueDate", "reminderDate"] {
-                if let floored = futureFlooredString(data[key], floor: floor) {
-                    data[key] = floored
+                if let rolled = rolloverEarlyMorningString(data[key], originalInput: originalInput, now: now) {
+                    data[key] = rolled
                 }
             }
             if let multi = data["reminderDates"] {
                 data["reminderDates"] = multi.components(separatedBy: ",")
-                    .map { futureFlooredString($0, floor: floor) ?? $0.trimmingCharacters(in: .whitespaces) }
+                    .map {
+                        rolloverEarlyMorningString($0, originalInput: originalInput, now: now)
+                            ?? $0.trimmingCharacters(in: .whitespaces)
+                    }
                     .joined(separator: ",")
             }
-            // 模型漏填时间、但原话带时段词（「提醒我今晚买猫砂」只回了标题）：
-            // 在这里解析并冻结顺延值——否则路由/卡片各自从原话兜底解析出过期时刻且冻结不住
-            if data["dueDate"] == nil && data["reminderDate"] == nil && data["reminderDates"] == nil,
-               NLDateParser.containsTimeComponent(originalInput),
-               let parsed = NLDateParser.parse(originalInput, referenceDate: now) {
-                data["dueDate"] = DateFormatter.holoUserDueDateTime.string(from: max(parsed, floor))
+
+            if item.intent == .createTask,
+               data["strongReminderEnabled"] == nil,
+               wantsStrongInInput {
+                data["strongReminderEnabled"] = "true"
+                if let currentTitle = data["title"] {
+                    data["title"] = stripStrongReminderDirective(from: currentTitle)
+                }
+            }
+
+            if !hasExplicitClock {
+                for key in ["dueDate", "reminderDate"] {
+                    if let floored = futureFlooredString(data[key], floor: floor) {
+                        data[key] = floored
+                    }
+                }
+                if let multi = data["reminderDates"] {
+                    data["reminderDates"] = multi.components(separatedBy: ",")
+                        .map { futureFlooredString($0, floor: floor) ?? $0.trimmingCharacters(in: .whitespaces) }
+                        .joined(separator: ",")
+                }
+                // 模型漏填时间、但原话带时段词（「提醒我今晚买猫砂」只回了标题）：
+                // 在这里解析并冻结顺延值——否则路由/卡片各自从原话兜底解析出过期时刻且冻结不住
+                if data["dueDate"] == nil && data["reminderDate"] == nil && data["reminderDates"] == nil,
+                   NLDateParser.containsTimeComponent(originalInput),
+                   let parsed = NLDateParser.parse(originalInput, referenceDate: now) {
+                    let rolled = NLDateParser.adjustEarlyMorningFutureRollover(
+                        date: parsed,
+                        originalInput: originalInput,
+                        referenceDate: now
+                    )
+                    data["dueDate"] = DateFormatter.holoUserDueDateTime.string(from: max(rolled, floor))
+                }
             }
             return AIParseItem(
                 id: item.id,
@@ -2132,6 +2376,21 @@ nonisolated enum TaskPendingDefaults {
             clarificationQuestion: batch.clarificationQuestion,
             fallbackResponseText: batch.fallbackResponseText
         )
+    }
+
+    private static func rolloverEarlyMorningString(_ raw: String?, originalInput: String, now: Date) -> String? {
+        guard let raw else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty,
+              NLDateParser.containsTimeComponent(trimmed),
+              let date = NLDateParser.parse(trimmed, referenceDate: now) else { return nil }
+        let rolled = NLDateParser.adjustEarlyMorningFutureRollover(
+            date: date,
+            originalInput: originalInput,
+            referenceDate: now
+        )
+        guard rolled != date else { return nil }
+        return DateFormatter.holoUserDueDateTime.string(from: rolled)
     }
 
     /// 单个时间字符串的未来下限：带时刻且早于 floor 时改写为 floor（yyyy-MM-dd HH:mm）；

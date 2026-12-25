@@ -110,6 +110,11 @@ nonisolated struct HealthStandHourAggregator {
     }
 }
 
+enum HealthReauthorizeOutcome: Equatable {
+    case prompted
+    case openSystemSettings
+}
+
 // MARK: - HealthRepository
 
 /// 健康数据仓库
@@ -141,6 +146,13 @@ class HealthRepository: ObservableObject {
     /// nil = 今天与近 7 天都没有可用的主睡眠记录（≠ 0 小时睡眠）。
     @Published var lastNightSleep: HealthNightSleepRecord?
 
+    /// 今日归属的当日总睡眠时长（含主睡眠与小睡，按记录结束日归属；仅当最新记录结束日为今天时有值）。
+    var todayEndDayTotalSleepHours: Double? {
+        guard let record = lastNightSleep,
+              Calendar.current.isDateInToday(record.endDate) else { return nil }
+        return record.totalAsleepHours
+    }
+
     /// 今日站立时长（小时）
     @Published var todayStandHours: Double = 0
 
@@ -171,6 +183,17 @@ class HealthRepository: ObservableObject {
     /// 是否使用模拟数据（模拟器环境）
     private let useMockData: Bool
 
+    /// 身体负荷 2.0：60 天历史 HRV + 原始睡着态单飞缓存（仅含 todayStart 之前的历史数据）
+    private struct BodyLoadBaselineCache: Sendable {
+        let windowStart: Date
+        let windowEnd: Date
+        let cachedOnDay: Date
+        let hrvSamples: [HealthVitalSample]
+        let asleepIntervals: [BodyLoadTimeInterval]
+    }
+    private var bodyLoadBaselineCache: BodyLoadBaselineCache?
+    private var bodyLoadBaselineInFlight: (windowStart: Date, windowEnd: Date, task: Task<BodyLoadBaselineCache, Never>)?
+
     // MARK: - Initialization
 
     private init() {
@@ -199,6 +222,106 @@ class HealthRepository: ObservableObject {
 
     // MARK: - 权限管理
 
+    nonisolated struct AuthorizationResolution: Equatable {
+        let hasRequestedPermission: Bool
+        let isAuthorized: Bool
+        let dataSourceState: HealthDataSourceState
+        let shouldFetch: Bool
+    }
+
+    nonisolated static func resolveAuthorizationRequestResult(
+        success: Bool,
+        hasError: Bool,
+        wasRequested: Bool,
+        hasAnyFetchedData: Bool,
+        currentState: HealthDataSourceState
+    ) -> AuthorizationResolution {
+        if success && !hasError {
+            return AuthorizationResolution(
+                hasRequestedPermission: true,
+                isAuthorized: true,
+                dataSourceState: .connected,
+                shouldFetch: true
+            )
+        }
+        if hasAnyFetchedData {
+            return AuthorizationResolution(
+                hasRequestedPermission: wasRequested,
+                isAuthorized: true,
+                dataSourceState: currentState,
+                shouldFetch: false
+            )
+        }
+        return AuthorizationResolution(
+            hasRequestedPermission: wasRequested,
+            isAuthorized: false,
+            dataSourceState: .denied,
+            shouldFetch: false
+        )
+    }
+
+    nonisolated static func resolveAuthorizationCheck(
+        requestStatus: HKAuthorizationRequestStatus?,
+        wasRequested: Bool,
+        hasAnyFetchedData: Bool,
+        currentState: HealthDataSourceState
+    ) -> AuthorizationResolution {
+        if requestStatus == .shouldRequest && !hasAnyFetchedData {
+            return AuthorizationResolution(
+                hasRequestedPermission: false,
+                isAuthorized: false,
+                dataSourceState: .notRequested,
+                shouldFetch: false
+            )
+        }
+        if wasRequested || hasAnyFetchedData {
+            let nextState: HealthDataSourceState =
+                (currentState == .notRequested || currentState == .denied) ? .connected : currentState
+            return AuthorizationResolution(
+                hasRequestedPermission: wasRequested,
+                isAuthorized: true,
+                dataSourceState: nextState,
+                shouldFetch: false
+            )
+        }
+        return AuthorizationResolution(
+            hasRequestedPermission: false,
+            isAuthorized: false,
+            dataSourceState: .notRequested,
+            shouldFetch: false
+        )
+    }
+
+    private func applyAuthorizationResolution(_ resolved: AuthorizationResolution) {
+        if hasRequestedPermission != resolved.hasRequestedPermission {
+            hasRequestedPermission = resolved.hasRequestedPermission
+        }
+        isAuthorized = resolved.isAuthorized
+        dataSourceState = resolved.dataSourceState
+    }
+
+    private func performHealthAuthorizationRequest() async -> AuthorizationResolution {
+        let (success, error): (Bool, Error?) = await withCheckedContinuation { continuation in
+            healthStore.requestAuthorization(toShare: nil, read: Set(readTypes)) { success, error in
+                continuation.resume(returning: (success, error))
+            }
+        }
+        let resolved = Self.resolveAuthorizationRequestResult(
+            success: success,
+            hasError: error != nil,
+            wasRequested: hasRequestedPermission,
+            hasAnyFetchedData: hasAnyFetchedData,
+            currentState: dataSourceState
+        )
+        applyAuthorizationResolution(resolved)
+        if resolved.shouldFetch {
+            errorMessage = nil
+        } else {
+            errorMessage = error?.localizedDescription ?? String(localized: "未能发起 Apple Health 授权，请重试")
+        }
+        return resolved
+    }
+
     /// 检查授权状态
     func checkAuthorizationStatus() async {
         if useMockData {
@@ -214,18 +337,23 @@ class HealthRepository: ObservableObject {
             return
         }
 
-        // HealthKit deliberately does not expose reliable read-authorization
-        // status. Once the read request has completed, keep the module in a
-        // connected state and let fetch results decide per-metric availability.
-        if hasRequestedPermission || hasAnyFetchedData {
-            isAuthorized = true
-            if dataSourceState == .notRequested || dataSourceState == .denied {
-                dataSourceState = .connected
-            }
+        let requestStatus: HKAuthorizationRequestStatus?
+        if hasRequestedPermission && !hasAnyFetchedData {
+            requestStatus = try? await healthStore.statusForAuthorizationRequest(
+                toShare: [],
+                read: Set(coreReadTypes)
+            )
         } else {
-            isAuthorized = false
-            dataSourceState = .notRequested
+            requestStatus = nil
         }
+
+        let resolved = Self.resolveAuthorizationCheck(
+            requestStatus: requestStatus,
+            wasRequested: hasRequestedPermission,
+            hasAnyFetchedData: hasAnyFetchedData,
+            currentState: dataSourceState
+        )
+        applyAuthorizationResolution(resolved)
     }
 
     /// 请求 HealthKit 授权
@@ -248,26 +376,43 @@ class HealthRepository: ObservableObject {
             return
         }
 
-        // 调用 HealthKit 授权（异步回调，不会阻塞主线程）
-        healthStore.requestAuthorization(toShare: nil, read: Set(readTypes)) { [weak self] success, error in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.hasRequestedPermission = true
-                if let error = error {
-                    self.errorMessage = error.localizedDescription
-                    self.dataSourceState = .denied
-                    self.isAuthorized = false
-                } else {
-                    self.dataSourceState = .connected
-                    self.isAuthorized = true
-                }
-                Task {
-                    if success {
-                        await self.fetchTodayData()
-                    }
-                }
+        Task {
+            let resolved = await performHealthAuthorizationRequest()
+            if resolved.shouldFetch {
+                await fetchTodayData()
             }
         }
+    }
+
+    /// 兜底重授权入口：若系统仍允许弹窗则拉起授权页，否则告知界面引导用户前往系统设置
+    func requestOrCheckAuthorization() async -> HealthReauthorizeOutcome {
+        if useMockData {
+            isAuthorized = true
+            hasRequestedPermission = true
+            dataSourceState = .connected
+            await fetchTodayData()
+            return .prompted
+        }
+
+        guard HKHealthStore.isHealthDataAvailable() else {
+            dataSourceState = .unavailable
+            isAuthorized = false
+            return .openSystemSettings
+        }
+
+        let status = try? await healthStore.statusForAuthorizationRequest(
+            toShare: [],
+            read: Set(readTypes)
+        )
+        if status == .unnecessary {
+            return .openSystemSettings
+        }
+
+        let resolved = await performHealthAuthorizationRequest()
+        if resolved.shouldFetch {
+            await fetchTodayData()
+        }
+        return .prompted
     }
 
     /// 刷新授权和今日数据
@@ -286,21 +431,26 @@ class HealthRepository: ObservableObject {
             await loadMockTodayData()
             // mock 与真实 HealthKit 同一还原入口（方案完成条件）
             lastNightSleep = await fetchLatestNightSleep()
+            if let todayTotal = todayEndDayTotalSleepHours {
+                todaySleep = todayTotal
+                sleepAvailability = .available
+            }
             return
         }
 
         async let steps = fetchSteps(for: Date())
-        async let sleep = fetchSleep(for: Date())
         async let stand = fetchStandTime(for: Date())
         async let activeMinutes = fetchActiveMinutes(for: Date())
         async let workoutSessions = fetchWorkoutSessionsStrict(for: Date())
         async let lastNight = fetchLatestNightSleep()
 
-        let (stepsValue, sleepValue, standValue, activeMinutesValue, workoutOutcome, lastNightRecord) = await (steps, sleep, stand, activeMinutes, workoutSessions, lastNight)
+        let (stepsValue, standValue, activeMinutesValue, workoutOutcome, lastNightRecord) = await (steps, stand, activeMinutes, workoutSessions, lastNight)
 
         await MainActor.run {
             self.todaySteps = stepsValue
-            self.todaySleep = sleepValue
+            self.todaySleep = (lastNightRecord.flatMap {
+                Calendar.current.isDateInToday($0.endDate) ? $0.totalAsleepHours : nil
+            }) ?? 0
             self.todayStandHours = standValue
             self.todayActiveMinutes = activeMinutesValue
             self.lastNightSleep = lastNightRecord
@@ -358,10 +508,24 @@ class HealthRepository: ObservableObject {
 
     // MARK: - 获取历史数据
 
+    /// 按记录结束日归属的每日总睡眠时长序列（主睡眠 + 可采信小睡/额外睡眠，不含来源冲突）。
+    func fetchDailyTotalSleepRange(from start: Date, to end: Date) async -> [DailyHealthData] {
+        guard case .value(let records) = await fetchNightSleepRangeStrict(from: start, to: end) else {
+            return []
+        }
+        return records.compactMap { record in
+            record.totalAsleepHours.map { DailyHealthData(date: record.endDate, value: $0) }
+        }
+    }
+
     /// 图表保留严格查询的无样本语义，不把未读取到的天转换成零值。
+    /// 睡眠统一走按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡），保证首页与详情柱图同源同值。
     func fetchChartWeeklyData(for type: HealthMetricType, endingOn endDate: Date? = nil) async -> [DailyHealthData] {
         let end = Calendar.current.startOfDay(for: endDate ?? Date())
         let start = Calendar.current.date(byAdding: .day, value: -6, to: end) ?? end
+        if type == .sleep {
+            return await fetchDailyTotalSleepRange(from: start, to: end)
+        }
         if case let .value(data) = await fetchDailyRangeStrict(for: type, from: start, to: end) { return data }
         return []
     }
@@ -1973,6 +2137,15 @@ class HealthRepository: ObservableObject {
         return results
     }
 
+    /// 核心只读类型，用于核对系统是否登记过基础健康权限，避免因版本新增冷门指标而把老用户退回引导页
+    private var coreReadTypes: [HKObjectType] {
+        [
+            HKObjectType.quantityType(forIdentifier: .stepCount),
+            HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
+            HKObjectType.workoutType()
+        ].compactMap { $0 }
+    }
+
     private var readTypes: [HKObjectType] {
         [
             HKObjectType.quantityType(forIdentifier: .stepCount),
@@ -1995,7 +2168,7 @@ class HealthRepository: ObservableObject {
     }
 
     private var hasAnyFetchedData: Bool {
-        todaySteps > 0 || todaySleep > 0 || todayStandHours > 0 || todayActiveMinutes > 0 || todayWorkoutMinutes > 0
+        todaySteps > 0 || todaySleep > 0 || (lastNightSleep?.totalAsleepHours ?? 0) > 0 || todayStandHours > 0 || todayActiveMinutes > 0 || todayWorkoutMinutes > 0
     }
 
     private func updateAvailabilityAfterFetch() {
@@ -2032,9 +2205,8 @@ class HealthRepository: ObservableObject {
     }
 
     var dashboardSnapshot: HealthDashboardSnapshot {
-        // 睡眠环走按晚口径（与首页/详情/「今日」同一结果）；无主睡眠记录时如实缺数，
-        // 不再回退自然日合计——三个入口必须同晚一致（方案第三步）
-        let nightHours = lastNightSleep?.mainSession?.asleepHours
+        // 睡眠环走按记录结束日归属的当日总睡眠（主睡眠 + 可采信小睡/额外睡眠），与首页/详情/7天趋势同源
+        let totalSleepHours = lastNightSleep?.totalAsleepHours
         return HealthDashboardSnapshot(
             steps: HealthMetricSnapshot(
                 type: .steps,
@@ -2043,8 +2215,8 @@ class HealthRepository: ObservableObject {
             ),
             sleep: HealthMetricSnapshot(
                 type: .sleep,
-                value: nightHours ?? 0,
-                availability: nightHours != nil ? .available : .noData
+                value: totalSleepHours ?? 0,
+                availability: totalSleepHours != nil ? .available : .noData
             ),
             workout: HealthMetricSnapshot(
                 type: .workout,
@@ -2106,12 +2278,17 @@ class HealthRepository: ObservableObject {
         guard let startDay = calendar.date(byAdding: .day, value: 1 - count, to: endDay) else { return .noData }
         switch await fetchNightSleepRangeStrict(from: startDay, to: endDay) {
         case .value(let nights):
-            let completed = nights.compactMap(\.mainSession).filter {
-                $0.asleepEnd < cutoff && $0.asleepHours > 0 && !$0.excludedFromTrends && !$0.possiblyIncomplete
+            let completed: [(hours: Double, latestEnd: Date)] = nights.compactMap { record in
+                let valid = record.confirmedSessions.filter {
+                    $0.asleepEnd < cutoff && $0.asleepHours > 0 && !$0.excludedFromTrends && !$0.possiblyIncomplete
+                }
+                guard let latestEnd = valid.map(\.asleepEnd).max() else { return nil }
+                let totalHours = valid.reduce(0.0) { $0 + $1.asleepHours }
+                return (hours: totalHours, latestEnd: latestEnd)
             }
-            guard let latest = completed.map(\.asleepEnd).max() else { return .noData }
+            guard let latest = completed.map(\.latestEnd).max() else { return .noData }
             return .value(GoalHealthSample(
-                value: completed.reduce(0) { $0 + $1.asleepHours } / Double(completed.count),
+                value: completed.reduce(0.0) { $0 + $1.hours } / Double(completed.count),
                 date: latest,
                 coveredNights: count == 7 ? completed.count : nil
             ))
@@ -2184,9 +2361,11 @@ class HealthRepository: ObservableObject {
         }
     }
 
-    // MARK: - 身体负荷（方向 A · 刻度留痕）
+    // MARK: - 身体负荷（方向 A · 刻度留痕 · 算法 2.0）
 
-    /// 获取指定日期的「身体负荷」快照：复用主睡眠、运动排除、30 天个人基线与当日离散 HRV/心率采样。
+    /// 获取指定日期的「身体负荷」快照：
+    /// 2.0 升级：全量睡眠排除（含回笼觉/午睡/跨日早睡）+ 2 分钟去重步数去噪 +
+    /// 跨午夜运动与动态冷静期 + 60 天单飞历史基线精确分轨 + 双信号联合评分。
     func fetchBodyLoadSnapshot(
         for date: Date,
         nightRecord: HealthNightSleepRecord?,
@@ -2197,6 +2376,8 @@ class HealthRepository: ObservableObject {
         let dayStart = calendar.startOfDay(for: date)
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86400)
         let mainSession = nightRecord?.mainSession
+        let extraSessions = nightRecord?.extraSessions ?? []
+        let isToday = calendar.isDateInToday(dayStart)
 
         if useMockData {
             var nightVitals: HealthNightVitals?
@@ -2208,16 +2389,21 @@ class HealthRepository: ObservableObject {
             return HealthBodyLoadAnalyzer.analyze(
                 date: dayStart,
                 sleepSession: mainSession,
+                extraSleepSessions: extraSessions,
                 nightVitals: nightVitals,
                 daytimeHRVSamples: mock.hrv,
                 daytimeHeartRates: mock.heartRates,
                 workoutSessions: effectiveWorkouts,
                 baselineDailyVitals: vitals30Days,
+                isToday: isToday,
                 calendar: calendar
             )
         }
 
+        let todayStart = calendar.startOfDay(for: Date())
+        let neededHistoryStart = calendar.date(byAdding: .day, value: -HealthThresholds.vitalsWindowDays, to: dayStart) ?? dayStart
         let span = HealthSleepSampleAggregator.Interval(start: dayStart, end: dayEnd)
+
         async let hrvOutcome = fetchQuantitySamples(
             .heartRateVariabilitySDNN,
             unit: HKUnit.secondUnit(with: .milli),
@@ -2228,6 +2414,18 @@ class HealthRepository: ObservableObject {
             unit: HKUnit.count().unitDivided(by: .minute()),
             in: span
         )
+        async let stepBucketsTask = fetchDeduplicatedStepBuckets(from: dayStart, to: dayEnd)
+        async let rawAsleepTask = fetchRawAsleepIntervals(from: dayStart, to: dayEnd)
+        async let midnightWorkoutsTask = fetchWorkoutsOverlapping(
+            from: dayStart.addingTimeInterval(-3600),
+            to: dayStart
+        )
+        async let baselineHistoryTask = fetchBodyLoadBaselineHistory(
+            neededStart: neededHistoryStart,
+            todayStart: todayStart,
+            calendar: calendar
+        )
+
         let nightVitals: HealthNightVitals?
         if let mainSession, case .value(let resolved) = await fetchNightVitals(for: mainSession) {
             nightVitals = resolved
@@ -2235,7 +2433,15 @@ class HealthRepository: ObservableObject {
             nightVitals = nil
         }
 
-        let (resolvedHRV, resolvedHR) = await (hrvOutcome, hrOutcome)
+        let (resolvedHRV, resolvedHR, stepBuckets, rawAsleep, midnightWorkouts, baselineHistory) = await (
+            hrvOutcome,
+            hrOutcome,
+            stepBucketsTask,
+            rawAsleepTask,
+            midnightWorkoutsTask,
+            baselineHistoryTask
+        )
+
         let hrvSamples: [HealthVitalSample] = {
             if case .value(let items) = resolvedHRV { return items }
             return []
@@ -2245,16 +2451,198 @@ class HealthRepository: ObservableObject {
             return []
         }()
 
+        // 合并当日运动与跨午夜运动（按 id 去重）
+        var mergedWorkouts = workouts
+        let existingIDs = Set(workouts.map(\.id))
+        for session in midnightWorkouts where !existingIDs.contains(session.id) {
+            mergedWorkouts.append(session)
+        }
+
         return HealthBodyLoadAnalyzer.analyze(
             date: dayStart,
             sleepSession: mainSession,
+            extraSleepSessions: extraSessions,
+            rawAsleepIntervals: rawAsleep,
             nightVitals: nightVitals,
             daytimeHRVSamples: hrvSamples,
             daytimeHeartRates: hrSamples,
-            workoutSessions: workouts,
+            stepBuckets: stepBuckets,
+            workoutSessions: mergedWorkouts,
             baselineDailyVitals: vitals30Days,
+            historicalHRVSamples: baselineHistory.hrvSamples,
+            historicalAsleepIntervals: baselineHistory.asleepIntervals,
+            isToday: isToday,
             calendar: calendar
         )
+    }
+
+    /// 60 天历史 HRV + 原始睡着态单飞缓存（windowEnd 严格取 todayStart，防当天实时采样污染历史基线）
+    private func fetchBodyLoadBaselineHistory(
+        neededStart: Date,
+        todayStart: Date,
+        calendar: Calendar
+    ) async -> BodyLoadBaselineCache {
+        if let cached = bodyLoadBaselineCache,
+           cached.cachedOnDay == todayStart,
+           cached.windowStart <= neededStart,
+           cached.windowEnd >= todayStart {
+            return cached
+        }
+
+        if let inFlight = bodyLoadBaselineInFlight,
+           inFlight.windowStart <= neededStart,
+           inFlight.windowEnd >= todayStart {
+            return await inFlight.task.value
+        }
+
+        let defaultStart = calendar.date(byAdding: .day, value: -60, to: todayStart) ?? todayStart
+        let extendedNeeded = calendar.date(byAdding: .day, value: -30, to: neededStart) ?? neededStart
+        let fetchStart = min(defaultStart, extendedNeeded)
+        let fetchEnd = todayStart
+
+        let task = Task<BodyLoadBaselineCache, Never> { [weak self] in
+            guard let self else {
+                return BodyLoadBaselineCache(
+                    windowStart: fetchStart,
+                    windowEnd: fetchEnd,
+                    cachedOnDay: todayStart,
+                    hrvSamples: [],
+                    asleepIntervals: []
+                )
+            }
+            let span = HealthSleepSampleAggregator.Interval(start: fetchStart, end: fetchEnd)
+            async let hrvOutcome = self.fetchQuantitySamples(
+                .heartRateVariabilitySDNN,
+                unit: HKUnit.secondUnit(with: .milli),
+                in: span
+            )
+            async let asleepIntervals = self.fetchRawAsleepIntervals(from: fetchStart, to: fetchEnd)
+
+            let (resolvedHRV, resolvedAsleep) = await (hrvOutcome, asleepIntervals)
+            let samples: [HealthVitalSample] = {
+                if case .value(let items) = resolvedHRV { return items }
+                return []
+            }()
+            return BodyLoadBaselineCache(
+                windowStart: fetchStart,
+                windowEnd: fetchEnd,
+                cachedOnDay: todayStart,
+                hrvSamples: samples,
+                asleepIntervals: resolvedAsleep
+            )
+        }
+
+        bodyLoadBaselineInFlight = (fetchStart, fetchEnd, task)
+        let result = await task.value
+        bodyLoadBaselineCache = result
+        if bodyLoadBaselineInFlight?.windowStart == fetchStart && bodyLoadBaselineInFlight?.windowEnd == fetchEnd {
+            bodyLoadBaselineInFlight = nil
+        }
+        return result
+    }
+
+    /// 拉取时间区间内真实「睡着态」归并区间（严格剔除 inBed 与 awake，防躺床刷手机误杀）
+    private func fetchRawAsleepIntervals(from start: Date, to end: Date) async -> [BodyLoadTimeInterval] {
+        guard end > start,
+              let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else {
+            return []
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        let raw: [BodyLoadTimeInterval] = await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: sleepType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+            ) { _, samples, error in
+                guard error == nil, let categorySamples = samples as? [HKCategorySample] else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                let intervals = categorySamples.compactMap { sample -> BodyLoadTimeInterval? in
+                    guard Self.isAsleepCategoryValue(sample.value), sample.endDate > sample.startDate else {
+                        return nil
+                    }
+                    return BodyLoadTimeInterval(start: sample.startDate, end: sample.endDate)
+                }
+                continuation.resume(returning: intervals)
+            }
+            healthStore.execute(query)
+        }
+        return HealthBodyLoadAnalyzer.mergeIntervals(raw, mergeGap: 15 * 60)
+    }
+
+    private nonisolated static func isAsleepCategoryValue(_ rawValue: Int) -> Bool {
+        guard let value = HKCategoryValueSleepAnalysis(rawValue: rawValue) else { return false }
+        switch value {
+        case .asleepUnspecified, .asleepCore, .asleepDeep, .asleepREM:
+            return true
+        case .inBed, .awake:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    /// 使用 HKStatisticsCollectionQuery(.cumulativeSum) 获取 2 分钟原生去重步数桶（杜绝 Watch+iPhone 双源翻倍）
+    private func fetchDeduplicatedStepBuckets(from dayStart: Date, to dayEnd: Date) async -> [BodyLoadStepBucket] {
+        guard dayEnd > dayStart,
+              let stepType = HKObjectType.quantityType(forIdentifier: .stepCount) else {
+            return []
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: dayStart, end: dayEnd, options: .strictStartDate)
+        return await withCheckedContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(
+                quantityType: stepType,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum,
+                anchorDate: dayStart,
+                intervalComponents: DateComponents(minute: 2)
+            )
+            query.initialResultsHandler = { _, results, error in
+                guard error == nil, let results else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                var buckets: [BodyLoadStepBucket] = []
+                let enumEnd = dayEnd.addingTimeInterval(-1)
+                guard enumEnd >= dayStart else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                results.enumerateStatistics(from: dayStart, to: enumEnd) { stats, _ in
+                    guard stats.startDate >= dayStart, stats.startDate < dayEnd else { return }
+                    let count = stats.sumQuantity()?.doubleValue(for: .count()) ?? 0
+                    if count > 0 {
+                        buckets.append(BodyLoadStepBucket(start: stats.startDate, end: stats.endDate, steps: count))
+                    }
+                }
+                continuation.resume(returning: buckets)
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    /// 补查与给定区间有交集的运动记录（用于捕获昨晚跨零点运动及其次日凌晨冷静期）
+    private func fetchWorkoutsOverlapping(from start: Date, to end: Date) async -> [WorkoutSessionData] {
+        guard end > start else { return [] }
+        let workoutType = HKObjectType.workoutType()
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: [])
+        return await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: workoutType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: nil
+            ) { _, samples, error in
+                guard error == nil, let workouts = samples as? [HKWorkout] else {
+                    continuation.resume(returning: [])
+                    return
+                }
+                continuation.resume(returning: workouts.map(Self.session(from:)))
+            }
+            healthStore.execute(query)
+        }
     }
 
     /// 模拟器确定性身体负荷采样（与真实分析器共用同一套逻辑，按日期稳定演示紧绷/放松/稀疏三种日常态）。

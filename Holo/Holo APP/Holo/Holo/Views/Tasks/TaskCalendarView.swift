@@ -2,9 +2,13 @@
 //  TaskCalendarView.swift
 //  Holo
 //
-//  日历容器（多视图方案 §5.1）：年月导航 + 月览/日程二级切换 + 月格/周条 +
-//  计数说明 + 待安排 + 逾期入口 + 选中日明细（月览）或 24 小时时间轴（日程）。
-//  不自行取库：成员与投影全部来自 TaskExperienceViewModel 的同一份快照派生。
+//  任务日历容器（2026-12-19 减负与日/周/月三视图改造）：
+//  - 统一使用日历独立清单筛选口径（不受四象限/列表「今天」「逾期」限制）；
+//  - Paper 开启时：
+//    - 日：极薄 7 天纸感周条 + 按需「全天」折叠条 + 减负版单日时间轴（点空白小时弹排程抽屉）
+//    - 周：周 A · 7 列时间块网格（点日期头直达单日，点列弹当天抽屉）
+//    - 月：方案 A · 全景大月历（格内直接展示任务条，点日期弹当天抽屉）
+//  - Paper 关闭时保留旧版回退路径。
 //
 
 import SwiftUI
@@ -18,109 +22,149 @@ struct TaskCalendarView: View {
     let onOpenDetail: (UUID) -> Void
     let onCreateForSelectedDay: () -> Void
     let onCreateAtHour: (Int) -> Void
-    /// 外层页面滚动代理（进入日程首滚定位，§5.2-4）
     var scrollProxy: ScrollViewProxy? = nil
 
     @State private var showUnplannedSheet = false
     @State private var showOverdueSheet = false
+    @State private var isAllDayExpanded = false
+    @State private var selectedSheetDay: Date? = nil
+    @State private var hourSlotSelection: HourSlotSelection? = nil
+    @State private var slotScheduleTarget: SlotScheduleTarget? = nil
     @State private var timelineScrollProxy: ScrollViewProxy? = nil
     @ObservedObject private var completionCoordinator = HoloTaskCompletionCoordinator.shared
 
+    private struct DaySheetItem: Identifiable {
+        let day: Date
+        var id: TimeInterval { day.timeIntervalSince1970 }
+    }
+
+    private struct HourSlotSelection: Identifiable {
+        let hour: Int
+        var id: Int { hour }
+    }
+
+    private struct SlotScheduleTarget: Identifiable {
+        let id = UUID()
+        let snapshot: TaskRecordSnapshot
+        let preferredStart: Date
+    }
+
     private var calendar: Calendar { model.calendar }
 
-    /// 日历投影成员（显示已完成变体）
     private var members: [TaskRecordSnapshot] {
-        model.calendarMembers(showsCompleted: session.calendarShowsCompleted)
+        model.calendarMembers(
+            showsCompleted: session.calendarShowsCompleted,
+            listFilter: session.calendarListFilter
+        )
+    }
+
+    private var unplannedMembersList: [TaskRecordSnapshot] {
+        let active = members.filter { !$0.completed }
+        return TaskCalendarProjection.unplannedMembers(from: active, now: model.now, calendar: calendar)
     }
 
     var body: some View {
         Group {
-            if session.calendarMode == .day {
-                // 时间轴模式：上方日期周条与待排入托盘固定不动，仅下方时间轴独立滚动
-                VStack(spacing: 0) {
-                    VStack(spacing: 0) {
-                        if TaskPaperFlag.isEnabled {
-                            compactDayTopBar
-                        } else {
-                            calendarHead
-                            modeSwitch
-                        }
-                        weekSection
-                        unplannedTray
-                    }
-                    .padding(.horizontal, HoloSpacing.page)
-                    .padding(.top, HoloSpacing.xs)
-                    .background(Color.holoToolBackground)
-
-                    HoloHairlineDivider()
-
-                    ScrollView {
-                        ScrollViewReader { proxy in
-                            VStack(spacing: 0) {
-                                overdueEntry
-                                daySection
-                                // 右下浮动「新增」让位
-                                Color.clear.frame(height: 140)
-                            }
-                            .padding(.horizontal, HoloSpacing.page)
-                            .onAppear {
-                                timelineScrollProxy = proxy
-                                scrollToDayStart(using: proxy)
-                            }
-                        }
-                    }
-                }
+            if TaskPaperFlag.isEnabled {
+                paperBody
             } else {
-                // 月览模式：月格与选中日明细整体滚动
-                ScrollView {
-                    VStack(spacing: 0) {
-                        calendarHead
-                        modeSwitch
-                        monthSection
-                        unplannedTray
-                        overdueEntry
-                        agendaSection
-                        Color.clear.frame(height: 140)
-                    }
-                    .padding(.horizontal, HoloSpacing.page)
-                    .padding(.top, HoloSpacing.xs)
-                }
+                legacyBody
             }
         }
+        .sheet(item: Binding(
+            get: { selectedSheetDay.map { DaySheetItem(day: $0) } },
+            set: { selectedSheetDay = $0?.day }
+        )) { item in
+            let proj = TaskCalendarProjection.dayProjection(
+                day: item.day,
+                members: members,
+                now: model.now,
+                calendar: calendar
+            )
+            TaskPaperCalendarDaySheet(
+                day: item.day,
+                isToday: calendar.isDate(item.day, inSameDayAs: model.now),
+                members: proj.members,
+                isCompleting: { model.isCompletionInFlight($0) },
+                calendar: calendar,
+                onToggleCompletion: { actions.onToggleCompletion($0) },
+                onOpenDetail: { member in
+                    selectedSheetDay = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        onOpenDetail(member.id)
+                    }
+                },
+                onEnterDayTimeline: {
+                    let targetDay = item.day
+                    selectedSheetDay = nil
+                    session.selectDay(targetDay)
+                    withAnimation(HoloAnimation.quick) {
+                        session.calendarMode = .day
+                    }
+                },
+                onCreateForDay: {
+                    session.selectDay(item.day)
+                    selectedSheetDay = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        onCreateForSelectedDay()
+                    }
+                },
+                onClose: { selectedSheetDay = nil }
+            )
+        }
+        .sheet(item: $hourSlotSelection) { slot in
+            TaskPaperHourSlotSheet(
+                day: session.selectedDay,
+                hour: slot.hour,
+                unplannedMembers: unplannedMembersList,
+                calendar: calendar,
+                onCreateAtHour: {
+                    let hour = slot.hour
+                    hourSlotSelection = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        onCreateAtHour(hour)
+                    }
+                },
+                onPlaceTask: { member in
+                    let start = TaskPlannedTimeDefaults.hourSlot(
+                        day: session.selectedDay,
+                        hour: slot.hour,
+                        calendar: calendar
+                    ).start
+                    hourSlotSelection = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        slotScheduleTarget = SlotScheduleTarget(snapshot: member, preferredStart: start)
+                    }
+                },
+                onClose: { hourSlotSelection = nil }
+            )
+        }
+        .sheet(item: $slotScheduleTarget) { target in
+            TaskPlannedRangeQuickSheet(
+                repository: repository,
+                snapshot: target.snapshot,
+                defaultDay: session.selectedDay,
+                preferredStart: target.preferredStart,
+                onApplied: { plannedDay in
+                    if let plannedDay {
+                        session.revealDay(plannedDay)
+                    }
+                    model.reload()
+                }
+            )
+        }
         .sheet(isPresented: $showUnplannedSheet) {
-            if TaskPaperFlag.isEnabled {
-                TaskPaperUnplannedSheet(
-                    dayLabel: monthDayText(session.selectedDay),
-                    members: unplannedMembersList,
-                    now: model.now,
-                    calendar: calendar,
-                    onSchedule: { member in
-                        showUnplannedSheet = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            actions.onPlanRange(member)
-                        }
-                    },
-                    onOpenDetail: { member in
-                        showUnplannedSheet = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            onOpenDetail(member.id)
-                        }
-                    },
-                    onClose: { showUnplannedSheet = false }
-                )
-            } else {
-                TaskPresentationListSheet(
-                    title: String(localized: "待安排 · \(monthDayText(session.selectedDay))"),
-                    members: unplannedMembersList,
-                    model: model,
-                    actions: actions,
-                    onUndoCompletion: {
-                        completionCoordinator.undo(in: repository)
-                        HapticManager.light()
-                    },
-                    footnote: String(localized: "没有计划时段的任务，包括已设截止的任务。选择任务后可安排到当前选中日。")
-                )
-            }
+            TaskPresentationListSheet(
+                title: String(localized: "待安排 · \(monthDayText(session.selectedDay))"),
+                members: unplannedMembersList,
+                model: model,
+                actions: actions,
+                onUndoCompletion: {
+                    completionCoordinator.undo(in: repository)
+                    HapticManager.light()
+                },
+                footnote: String(localized: "没有计划时段的任务，包括已设截止的任务。选择任务后可安排到当前选中日。")
+            )
         }
         .sheet(isPresented: $showOverdueSheet) {
             TaskPresentationListSheet(
@@ -140,334 +184,423 @@ struct TaskCalendarView: View {
             scrollToDayStart()
         }
         .onChange(of: session.selectedDay) { _, _ in
+            isAllDayExpanded = false
             guard session.calendarMode == .day else { return }
             scrollToDayStart()
         }
     }
 
-    // MARK: - 年月导航
+    // MARK: - 纸感日 / 周 / 月主体
 
-    /// 时间轴紧凑顶栏：把年月、月览入口、周导航合进一行，给下方 24 小时时间轴留出更多可视空间
-    private var compactDayTopBar: some View {
-        HStack(spacing: 8) {
-            Text(yearMonthText)
-                .font(.system(size: 16, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Color.holoInkDeep)
-                .lineLimit(1)
+    private var paperBody: some View {
+        VStack(spacing: 0) {
+            #if os(macOS)
+            macCalendarBar
+            #endif
 
-            Button {
-                HapticManager.selection()
-                session.calendarMode = .month
-            } label: {
-                Text(String(localized: "月览"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color.holoInkSoft)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: 26)
-                    .overlay(
-                        Capsule().strokeBorder(Color.holoRuleStrong, lineWidth: 0.5)
-                    )
-                    .frame(minHeight: 40)
-                    .contentShape(Rectangle())
+            switch session.calendarMode {
+            case .day:
+                paperDayContent
+            case .week:
+                TaskPaperCalendarWeekView(
+                    selectedDay: session.selectedDay,
+                    today: model.now,
+                    members: members,
+                    now: model.now,
+                    calendar: calendar,
+                    onTapDayColumn: { day in
+                        session.selectDay(day)
+                        selectedSheetDay = day
+                    },
+                    onJumpToDay: { day in
+                        session.selectDay(day)
+                        withAnimation(HoloAnimation.quick) {
+                            session.calendarMode = .day
+                        }
+                    },
+                    onShiftWeek: { session.shiftWeek(direction: $0) }
+                )
+            case .month:
+                TaskPaperCalendarMonthView(
+                    monthAnchor: session.displayedMonth,
+                    selectedDay: session.selectedDay,
+                    today: model.now,
+                    members: members,
+                    now: model.now,
+                    calendar: calendar,
+                    onSelectDay: { day in
+                        session.selectDay(day)
+                        selectedSheetDay = day
+                    },
+                    onShiftMonth: { session.shiftMonth(direction: $0) }
+                )
             }
-            .buttonStyle(.plain)
+        }
+    }
 
-            Spacer(minLength: 4)
-
-            HStack(spacing: 2) {
+    #if os(macOS)
+    /// macOS 专用紧凑日历头（主刊头在 Mac 上已收进统一顶栏）
+    private var macCalendarBar: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 Button {
-                    navigateBackward()
+                    stepPeriod(-1)
                 } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.holoInkSoft)
-                        .frame(width: 36, height: 40)
+                        .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(navigationBackwardLabel)
 
+                Text(macPeriodTitle)
+                    .font(.holoEditorialSerifFixed(size: 17, bold: true))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoInkDeep)
+
+                Button {
+                    stepPeriod(1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if session.needsBackToToday {
                 Button {
                     session.goToday()
                 } label: {
-                    Text(String(localized: "今天"))
+                    Text(String(localized: "回今天"))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(session.isTodaySelected ? Color.holoInkSoft : Color.holoInkDeep)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 26)
-                        .overlay(
-                            Capsule().strokeBorder(Color.holoRuleStrong, lineWidth: 0.5)
-                        )
-                        .frame(minHeight: 40)
-                        .contentShape(Rectangle())
+                        .foregroundStyle(Color.holoToolAction)
                 }
                 .buttonStyle(.plain)
+            }
 
-                Button {
-                    navigateForward()
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.holoInkSoft)
-                        .frame(width: 36, height: 40)
-                        .contentShape(Rectangle())
+            Spacer()
+
+            HStack(spacing: 14) {
+                ForEach(TaskCalendarMode.allCases) { mode in
+                    let isSelected = session.calendarMode == mode
+                    Button {
+                        withAnimation(HoloAnimation.quick) {
+                            session.calendarMode = mode
+                        }
+                    } label: {
+                        Text(mode.displayTitle)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                            .foregroundStyle(isSelected ? Color.holoInkDeep : Color.holoInkSoft)
+                            .padding(.bottom, 3)
+                            .overlay(alignment: .bottom) {
+                                if isSelected {
+                                    Rectangle()
+                                        .fill(Color.holoInkDeep)
+                                        .frame(height: 1.5)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(navigationForwardLabel)
             }
         }
+        .padding(.horizontal, HoloSpacing.page)
+        .padding(.vertical, 8)
+        .background(Color.holoToolBackground)
     }
 
-    private var calendarHead: some View {
-        HStack {
-            Text(yearMonthText)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(.holoTextPrimary)
-            Spacer()
-            HStack(spacing: 2) {
-                Button {
-                    navigateBackward()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.holoTextSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(navigationBackwardLabel)
+    private var macPeriodTitle: String {
+        let day = session.selectedDay
+        let year = calendar.component(.year, from: day)
+        let month = calendar.component(.month, from: day)
+        let dateNum = calendar.component(.day, from: day)
+        switch session.calendarMode {
+        case .day:
+            return session.isTodaySelected
+                ? String(localized: "今天 · \(month)月\(dateNum)日")
+                : String(format: "%d月%d日", month, dateNum)
+        case .week:
+            let weekNum = Calendar(identifier: .iso8601).component(.weekOfYear, from: day)
+            return session.isCurrentWeekSelected
+                ? String(localized: "本周")
+                : String(localized: "第 \(weekNum) 周")
+        case .month:
+            return String(format: "%d 年 %d 月", year, month)
+        }
+    }
 
-                Button {
-                    session.goToday()
-                } label: {
-                    Text("今天")
-                        .font(.system(size: 12))
-                        .foregroundColor(.holoTextSecondary)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: 44)
-                        .background(
-                            Capsule().strokeBorder(Color.holoBorder, lineWidth: 1)
-                        )
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
+    private func stepPeriod(_ direction: Int) {
+        switch session.calendarMode {
+        case .day: session.shiftDay(direction: direction)
+        case .week: session.shiftWeek(direction: direction)
+        case .month: session.shiftMonth(direction: direction)
+        }
+    }
+    #endif
 
-                Button {
-                    navigateForward()
-                } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.holoTextSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(navigationForwardLabel)
+    // MARK: - 纸感单日视图（极薄周条 + 按需「全天」条 + 极简时间轴）
+
+    private var paperDayContent: some View {
+        let projection = dayProjection
+        let weekDays = TaskCalendarGridModel.weekDays(around: session.selectedDay, calendar: calendar)
+        let counts = TaskCalendarProjection.dayCounts(days: weekDays, members: members, calendar: calendar)
+
+        return VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.holoRule)
+                .frame(height: 0.5)
+
+            paperSlimWeekStrip(days: weekDays, dayCounts: counts)
+                .padding(.horizontal, 12)
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 50)
+                        .onEnded { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            guard abs(dx) > 56, abs(dx) > abs(dy) * 2 else { return }
+                            HapticManager.selection()
+                            session.shiftWeek(direction: dx < 0 ? 1 : -1)
+                        }
+                )
+
+            Rectangle()
+                .fill(Color.holoRule)
+                .frame(height: 0.5)
+
+            if !projection.dueOnlyMembers.isEmpty {
+                allDayFoldSection(dues: projection.dueOnlyMembers)
             }
-        }
-        .padding(.top, HoloSpacing.xs)
-    }
 
-    private func navigateBackward() {
-        if session.calendarMode == .day {
-            session.shiftWeek(direction: -1)
-        } else {
-            session.shiftMonth(direction: -1)
-        }
-    }
-
-    private func navigateForward() {
-        if session.calendarMode == .day {
-            session.shiftWeek(direction: 1)
-        } else {
-            session.shiftMonth(direction: 1)
-        }
-    }
-
-    private var navigationBackwardLabel: String {
-        session.calendarMode == .day ? String(localized: "上一周") : String(localized: "上一月")
-    }
-
-    private var navigationForwardLabel: String {
-        session.calendarMode == .day ? String(localized: "下一周") : String(localized: "下一月")
-    }
-
-    private var yearMonthText: String {
-        let components = calendar.dateComponents([.year, .month], from: session.displayedMonth)
-        return String(format: "%d年%d月", components.year ?? 0, components.month ?? 0)
-    }
-
-    // MARK: - 月览/日程二级切换（§9.2：无第二个橙胶囊）
-
-    private var modeSwitch: some View {
-        HStack(spacing: 24) {
-            modeButton(String(localized: "月览"), mode: .month)
-            modeButton(String(localized: "日程"), mode: .day)
-            Spacer()
-        }
-        .padding(.bottom, 2)
-    }
-
-    private func modeButton(_ title: String, mode: TaskCalendarMode) -> some View {
-        let isSelected = session.calendarMode == mode
-        return Button {
-            session.calendarMode = mode
-        } label: {
-            Text(title)
-                .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
-                .foregroundColor(isSelected ? .holoTextPrimary : .holoTextSecondary)
-                .frame(minHeight: 44, alignment: .bottom)
-                .overlay(alignment: .bottom) {
-                    if isSelected {
-                        Capsule()
-                            .fill(Color.holoTextPrimary)
-                            .frame(height: 2)
+            ScrollView {
+                ScrollViewReader { proxy in
+                    TaskPaperDayTimelineView(
+                        projection: projection,
+                        model: model,
+                        session: session,
+                        calendar: calendar,
+                        actions: actions,
+                        repository: repository,
+                        onOpenDetail: onOpenDetail,
+                        onTapEmptyHour: { hour in
+                            hourSlotSelection = HourSlotSelection(hour: hour)
+                        }
+                    )
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.top, 10)
+                    .padding(.bottom, 140)
+                    .onAppear {
+                        timelineScrollProxy = proxy
+                        scrollToDayStart(using: proxy)
                     }
                 }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-    }
-
-    // MARK: - 月览
-
-    private var monthGridDays: [Date] {
-        TaskCalendarGridModel.monthGridDays(anchor: session.displayedMonth, calendar: calendar)
-    }
-
-    private var monthDayCounts: [Date: Int] {
-        // 网格含邻月补齐日：把投影也按整网格一次索引（P01：不逐格全量扫描）
-        let allDays = monthGridDays + TaskCalendarGridModel.weekDays(around: session.selectedDay, calendar: calendar)
-        return TaskCalendarProjection.dayCounts(days: allDays, members: members, calendar: calendar)
-    }
-
-    private var monthSection: some View {
-        VStack(spacing: 0) {
-            TaskCalendarMonthGrid(
-                monthAnchor: session.displayedMonth,
-                selectedDay: session.selectedDay,
-                today: model.now,
-                calendar: calendar,
-                dayCounts: monthDayCounts,
-                onSelectDay: { session.selectDay($0) }
-            )
-            HStack {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(Color.holoTextSecondary)
-                        .frame(width: 5, height: 5)
-                    Text("数字为当天任务数（去重）")
-                }
-                Spacer()
-                Text("计划 / 截止均计入")
             }
-            .font(.system(size: 11))
-            .foregroundColor(.holoTextSecondary)
-            .padding(.vertical, 10)
         }
-        // 左右轻扫月份＝箭头等价操作（§5.1-10；非唯一入口）
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 60)
-                .onEnded { value in
-                    let dx = value.translation.width
-                    let dy = value.translation.height
-                    guard abs(dx) > 70, abs(dx) > abs(dy) * 2 else { return }
-                    session.shiftMonth(direction: dx < 0 ? 1 : -1)
+    }
+
+    private func paperSlimWeekStrip(days: [Date], dayCounts: [Date: Int]) -> some View {
+        let weekdayNames = [
+            String(localized: "一"),
+            String(localized: "二"),
+            String(localized: "三"),
+            String(localized: "四"),
+            String(localized: "五"),
+            String(localized: "六"),
+            String(localized: "日")
+        ]
+
+        return HStack(spacing: 0) {
+            ForEach(Array(days.enumerated()), id: \.element) { index, day in
+                let isToday = calendar.isDate(day, inSameDayAs: model.now)
+                let isSelected = calendar.isDate(day, inSameDayAs: session.selectedDay)
+                let hasAny = (dayCounts[calendar.startOfDay(for: day)] ?? 0) > 0
+
+                Button {
+                    HapticManager.selection()
+                    session.selectDay(day)
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(weekdayNames[index])
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.holoInkSoft)
+
+                        Text(verbatim: "\(calendar.component(.day, from: day))")
+                            .font(.system(size: 13.5, weight: (isSelected || isToday) ? .semibold : .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(isSelected ? (isToday ? Color.white : Color.holoToolBackground) : (isToday ? Color.holoToolAction : Color.holoInkDeep))
+                            .frame(width: 26, height: 26)
+                            .background(
+                                Circle().fill(isSelected ? (isToday ? Color.holoToolAction : Color.holoInkDeep) : Color.clear)
+                            )
+                            .overlay(
+                                Circle().strokeBorder(isToday && !isSelected ? Color.holoToolAction : Color.clear, lineWidth: 1)
+                            )
+
+                        Circle()
+                            .fill(hasAny ? Color.holoInkSoft : Color.clear)
+                            .frame(width: 4, height: 4)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .contentShape(Rectangle())
                 }
-        )
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(format: "%d月%d日", calendar.component(.month, from: day), calendar.component(.day, from: day)))
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+            }
+        }
+        .padding(.vertical, 3)
     }
 
-    // MARK: - 日程（周条）
+    private func allDayFoldSection(dues: [TaskRecordSnapshot]) -> some View {
+        let previewText = dues.count == 1
+            ? dues[0].title
+            : String(localized: "\(dues[0].title) 等 \(dues.count) 项")
 
-    private var weekSection: some View {
-        TaskCalendarWeekStrip(
-            selectedDay: session.selectedDay,
-            today: model.now,
-            calendar: calendar,
-            dayCounts: monthDayCounts,
-            onSelectDay: { session.selectDay($0) }
-        )
-        .padding(.top, 4)
-    }
-
-    // MARK: - 待安排与逾期（§5.3）
-
-    private var unplannedMembersList: [TaskRecordSnapshot] {
-        TaskCalendarProjection.unplannedMembers(from: model.activeMembers, now: model.now, calendar: calendar)
-    }
-
-    private var unplannedCount: Int {
-        unplannedMembersList.count
-    }
-
-    @ViewBuilder
-    private var unplannedTray: some View {
-        if TaskPaperFlag.isEnabled {
-            TaskPaperUnplannedTray(
-                unplannedMembers: unplannedMembersList,
-                onScheduleMember: { member in
-                    actions.onPlanRange(member)
-                },
-                onOpenUnplannedSheet: { showUnplannedSheet = true }
-            )
-        } else {
+        return VStack(spacing: 0) {
             Button {
-                showUnplannedSheet = true
+                withAnimation(HoloAnimation.quick) {
+                    isAllDayExpanded.toggle()
+                }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "tray")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundColor(.holoTextSecondary)
-                    Text("待安排")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.holoTextPrimary)
-                    HoloCountBadge(count: unplannedCount)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.holoTextPlaceholder)
+                    Text(String(localized: "全天"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .tracking(0.6)
+                        .foregroundStyle(Color.holoInkDeep)
+                    Text(previewText)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .rotationEffect(.degrees(isAllDayExpanded ? 180 : 0))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(minHeight: 48)
-                .background(Color.primary.opacity(0.03))
-                .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+                .padding(.horizontal, HoloSpacing.page)
+                .frame(minHeight: 38)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .padding(.top, 8)
-            .accessibilityLabel(String(localized: "待安排，\(unplannedCount)项"))
+
+            if isAllDayExpanded {
+                VStack(spacing: 0) {
+                    ForEach(dues) { member in
+                        let isDone = member.completed || model.isCompletionInFlight(member.id)
+                        HStack(spacing: 8) {
+                            TaskPaperCheckCircle(
+                                state: isDone ? .done : .open,
+                                size: 16,
+                                accessibilityLabelText: isDone
+                                    ? String(localized: "恢复 \(member.title)")
+                                    : String(localized: "完成 \(member.title)"),
+                                action: {
+                                    HapticManager.light()
+                                    actions.onToggleCompletion(member)
+                                }
+                            )
+                            .padding(.leading, -12)
+
+                            Button {
+                                onOpenDetail(member.id)
+                            } label: {
+                                HStack {
+                                    Text(member.title)
+                                        .font(.system(size: 13.5))
+                                        .foregroundStyle(isDone ? Color.holoInkSoft : Color.holoInkDeep)
+                                        .strikethrough(isDone, color: Color.holoInkSoft)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(dueLabel(member))
+                                        .font(.system(size: 11))
+                                        .monospacedDigit()
+                                        .foregroundStyle(Color.holoInkSoft)
+                                }
+                                .frame(minHeight: 36)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if member.id != dues.last?.id {
+                            HoloHairlineDivider()
+                        }
+                    }
+                }
+                .padding(.horizontal, HoloSpacing.page)
+                .padding(.bottom, 6)
+            }
+
+            Rectangle()
+                .fill(Color.holoRule)
+                .frame(height: 0.5)
         }
+        .background(Color.holoPaperWarm)
     }
 
-    private var overdueCount: Int {
-        TaskCalendarProjection.overdueMembers(from: model.activeMembers, asOf: model.now, calendar: calendar).count
+    private func dueLabel(_ member: TaskRecordSnapshot) -> String {
+        if member.isAllDay { return String(localized: "全天") }
+        guard let due = member.dueDate else { return String(localized: "全天") }
+        return String(localized: "\(Self.dueTimeFormatter.string(from: due))截止")
     }
 
-    @ViewBuilder
-    private var overdueEntry: some View {
-        if overdueCount > 0 {
-            Button {
-                showOverdueSheet = true
-            } label: {
-                Text("查看当前范围逾期任务 \(overdueCount) 项")
-                    .font(.system(size: 13))
-                    .foregroundColor(.holoToolError)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(
-                        RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                            .strokeBorder(Color.holoBorder, lineWidth: 1)
+    private static let dueTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    // MARK: - 旧版回退路径（TaskPaperFlag 关闭时保留）
+
+    private var legacyBody: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if session.calendarMode == .month {
+                    TaskCalendarMonthGrid(
+                        monthAnchor: session.displayedMonth,
+                        selectedDay: session.selectedDay,
+                        today: model.now,
+                        calendar: calendar,
+                        dayCounts: TaskCalendarProjection.dayCounts(
+                            days: TaskCalendarGridModel.monthGridDays(anchor: session.displayedMonth, calendar: calendar),
+                            members: members,
+                            calendar: calendar
+                        ),
+                        onSelectDay: { session.selectDay($0) }
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+                    TaskDayAgendaView(
+                        projection: dayProjection,
+                        model: model,
+                        session: session,
+                        calendar: calendar,
+                        actions: actions,
+                        onCreateForSelectedDay: onCreateForSelectedDay,
+                        onOpenUnplanned: { showUnplannedSheet = true }
+                    )
+                } else {
+                    TaskDayTimelineView(
+                        projection: dayProjection,
+                        model: model,
+                        session: session,
+                        calendar: calendar,
+                        actions: actions,
+                        repository: repository,
+                        onOpenDetail: onOpenDetail,
+                        onCreateAtHour: onCreateAtHour
+                    )
+                }
+                Color.clear.frame(height: 140)
             }
-            .buttonStyle(.plain)
-            .padding(.top, 8)
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.top, HoloSpacing.xs)
         }
     }
 
-    // MARK: - 选中日内容
+    // MARK: - 投影与首滚
 
     private var dayProjection: TaskCalendarProjection.DayProjection {
         TaskCalendarProjection.dayProjection(
@@ -478,87 +611,6 @@ struct TaskCalendarView: View {
         )
     }
 
-    private var agendaSection: some View {
-        TaskDayAgendaView(
-            projection: dayProjection,
-            model: model,
-            session: session,
-            calendar: calendar,
-            actions: actions,
-            onCreateForSelectedDay: onCreateForSelectedDay,
-            onOpenUnplanned: { showUnplannedSheet = true }
-        )
-    }
-
-    private var daySection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(monthDayText(session.selectedDay))
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.holoTextPrimary)
-                Text(session.isTodaySelected ? String(localized: "今天") : "")
-                    .font(.holoCaption)
-                    .foregroundColor(.holoTextSecondary)
-                Spacer()
-                Text(daySummary)
-                    .font(.system(size: 12))
-                    .foregroundColor(.holoTextSecondary)
-            }
-            .padding(.top, HoloSpacing.sm)
-            .padding(.bottom, 2)
-
-            if TaskPaperFlag.isEnabled {
-                TaskPaperDayTimelineView(
-                    projection: dayProjection,
-                    unplannedMembers: unplannedMembersList,
-                    model: model,
-                    session: session,
-                    calendar: calendar,
-                    actions: actions,
-                    repository: repository,
-                    onOpenDetail: onOpenDetail,
-                    onCreateAtHour: onCreateAtHour
-                )
-            } else {
-                if dayProjection.members.isEmpty {
-                    Text("这天还没有安排，点击时间轴空白处创建任务。")
-                        .font(.system(size: 12))
-                        .foregroundColor(.holoTextSecondary)
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous)
-                                .strokeBorder(Color.holoDivider, lineWidth: 1)
-                        )
-                        .padding(.bottom, 8)
-                }
-
-                TaskDayTimelineView(
-                    projection: dayProjection,
-                    model: model,
-                    session: session,
-                    calendar: calendar,
-                    actions: actions,
-                    repository: repository,
-                    onOpenDetail: onOpenDetail,
-                    onCreateAtHour: onCreateAtHour
-                )
-            }
-        }
-    }
-
-    private var daySummary: String {
-        let projection = dayProjection
-        var parts = [String(format: "%d 项任务", projection.members.count)]
-        if projection.occupiedMinutes > 0 {
-            parts.append(String(localized: "已占用 \(TaskDayAgendaView.formatMinutes(projection.occupiedMinutes))"))
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    // MARK: - 进入日程首滚（§5.2-4）
-
-    /// 最早计划开始前一小时；无安排滚到 08:00
     private func scrollToDayStart(using explicitProxy: ScrollViewProxy? = nil) {
         guard let proxy = explicitProxy ?? timelineScrollProxy ?? scrollProxy else { return }
         let planned = dayProjection.plannedMembers

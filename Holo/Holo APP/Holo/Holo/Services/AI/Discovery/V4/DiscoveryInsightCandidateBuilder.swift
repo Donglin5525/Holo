@@ -20,38 +20,46 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
         var teaserPhrases: [String: String] = [:]
     }
 
-    /// portrait + features < 3 → 返回 nil（数据不足，不请求，调用方走 v3）。
+    /// portrait + features < 3 → 返回 nil（数据不足，不请求）。
     static func build(
         requestId: String = UUID().uuidString,
         portraitStore: PortraitStore,
         featurePacket: CrossDomainFeaturePacket,
-        proposals: [HoloKnowledgeRevision],
+        proposals: [HoloKnowledgeRevision] = [],
         recentTopics: [String],
         rejectedAngles: [String],
         windowDays: Int = 28,
         now: Date = Date(),
-        shortTermLedger: HoloShortTermEventLedger? = nil
+        shortTermLedger: HoloShortTermEventLedger? = nil,
+        allowedDomains: Set<String>? = nil
     ) -> Output? {
         var features: [InsightInputPacket.FeatureItem] = []
         var slots = SlotValueTable()
         var phrases: [String: String] = [:]
 
-        // 1) 跨域异常信号（价值最高：D1/D2 的主要原料）。
+        // 1) 跨域异常信号（含睡眠同源个人基线偏移、身体负荷、习惯节律、任务积压、财务预算/支出变化）。
         appendAnomalies(featurePacket, into: &features, slots: &slots, phrases: &phrases)
 
-        // 2) 习惯趋势（断签/回涨与数值变化）。
+        // 2) 习惯趋势与节律（断签/回涨与数值变化）。
         appendHabitTrends(featurePacket, into: &features, slots: &slots, phrases: &phrases)
 
-        // 3) 财务反复消费概念。
+        // 3) 财务反复消费概念（优先吸收财务标签与消费对象）。
         appendFinanceConcepts(featurePacket, into: &features, slots: &slots, phrases: &phrases)
 
         // 4) 健康睡眠/活动量基线对照。
         appendHealthBaselines(featurePacket, into: &features, slots: &slots, phrases: &phrases)
 
-        // 5) 挖掘器提案（财务/健康统计真值，槽位口径与 v3 slotValues 一致；不生成短句——01 §5 短句表）。
-        appendMinerProposals(proposals, into: &features, slots: &slots)
+        // 5) 历史兼容提案（老挖掘器已退役，生产默认空数组）。
+        if !proposals.isEmpty {
+            appendMinerProposals(proposals, into: &features, slots: &slots)
+        }
 
-        // 数量上限（总纲 §5.1）：异常 > 习惯 > 财务 > 健康 > 挖掘器，超限截断。
+        // 按用户在「一个发现」设置里勾选的来源模块过滤特征。
+        if let allowedDomains {
+            features = features.filter { allowedDomains.contains($0.domain) }
+        }
+
+        // 数量上限（总纲 §5.1）：异常 > 习惯 > 财务 > 健康，超限截断。
         if features.count > InsightInputPacket.featureLimit {
             features = Array(features.prefix(InsightInputPacket.featureLimit))
         }
@@ -60,9 +68,15 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
         let keptPhrases = phrases.filter { keptIds.contains($0.key) }
 
         // 画像条目：confirmed/inferred（黑名单条目已被 reject() 移出 entries），
-        // 按「置信度优先 + 新近优先」截断。
+        // 按「用户授权来源模块」+「置信度优先 + 新近优先」过滤截断。
         let portraitItems = portraitStore.entries.values
-            .filter { $0.confidence == .confirmed || $0.confidence == .inferred }
+            .filter { entry in
+                guard entry.confidence == .confirmed || entry.confidence == .inferred else { return false }
+                if let allowedDomains, !entry.sourceDomains.isEmpty {
+                    return entry.sourceDomains.contains(where: { allowedDomains.contains($0) })
+                }
+                return true
+            }
             .sorted {
                 if ($0.confidence == .confirmed) != ($1.confidence == .confirmed) {
                     return $0.confidence == .confirmed
@@ -81,8 +95,14 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
                 )
             }
 
-        // 用户意图：目标（desiredOutcome 优先）> 想法摘录 > 想坚持的习惯；上限 10。
-        let intents = buildUserIntents(featurePacket, shortTermLedger: shortTermLedger, now: now)
+        // 用户意图：目标（desiredOutcome 优先）> 想法摘录 > 想坚持的习惯；按授权来源模块过滤，上限 10。
+        let rawIntents = buildUserIntents(featurePacket, shortTermLedger: shortTermLedger, now: now)
+        let intents: [InsightInputPacket.UserIntentItem]
+        if let allowedDomains {
+            intents = rawIntents.filter { allowedDomains.contains($0.source) }
+        } else {
+            intents = rawIntents
+        }
 
         guard portraitItems.count + features.count >= 3 else { return nil }
 
@@ -128,24 +148,59 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
             var phrase: String?
 
             switch anomaly.code {
-            case "sleep_short":
-                description = "近期睡眠偏短，不足七小时的天数占多数"
+            case "sleep_duration_shorter", "sleep_short":
+                description = "近期主睡眠时长比个人常态更短"
                 direction = "down"
-                slotList = [InsightInputPacket.Slot(name: "avgHours", unit: "hours")]
+                slotList = [
+                    InsightInputPacket.Slot(name: "avgHours", unit: "hours"),
+                    InsightInputPacket.Slot(name: "deltaMinutes", unit: "minutes"),
+                ]
                 if let avg = packet.health.sleep.recentAvgHours {
                     values["avgHours"] = String(format: "%.1f", avg)
                 }
-                phrase = "最近你睡得比较少"
-            case "sleep_later", "sleep_late":
-                description = "入睡时间比之前更晚"
+                if let delta = packet.health.sleep.durationDeltaMinutes {
+                    values["deltaMinutes"] = String(abs(delta))
+                }
+                phrase = "最近你睡得比平时短"
+            case "sleep_duration_longer":
+                description = "近期主睡眠时长比个人常态更长"
+                direction = "up"
+                slotList = [
+                    InsightInputPacket.Slot(name: "avgHours", unit: "hours"),
+                    InsightInputPacket.Slot(name: "deltaMinutes", unit: "minutes"),
+                ]
+                if let avg = packet.health.sleep.recentAvgHours {
+                    values["avgHours"] = String(format: "%.1f", avg)
+                }
+                if let delta = packet.health.sleep.durationDeltaMinutes {
+                    values["deltaMinutes"] = String(abs(delta))
+                }
+                phrase = "最近你睡得比平时更充足"
+            case "sleep_onset_later", "sleep_later", "sleep_late":
+                description = "近期入睡时间比个人常态更晚"
                 direction = "up"
                 slotList = [
                     InsightInputPacket.Slot(name: "shiftMinutes", unit: "minutes"),
                     InsightInputPacket.Slot(name: "recentBedtime", unit: "clock"),
                 ]
-                if let shift = packet.health.sleep.bedtimeShiftMinutes { values["shiftMinutes"] = String(shift) }
+                if let shift = packet.health.sleep.bedtimeShiftMinutes { values["shiftMinutes"] = String(abs(shift)) }
                 if let bed = packet.health.sleep.recentAvgBedtimeHHMM { values["recentBedtime"] = bed }
                 phrase = "最近你睡得越来越晚"
+            case "sleep_onset_earlier":
+                description = "近期入睡时间比个人常态更早"
+                direction = "down"
+                slotList = [
+                    InsightInputPacket.Slot(name: "shiftMinutes", unit: "minutes"),
+                    InsightInputPacket.Slot(name: "recentBedtime", unit: "clock"),
+                ]
+                if let shift = packet.health.sleep.bedtimeShiftMinutes { values["shiftMinutes"] = String(abs(shift)) }
+                if let bed = packet.health.sleep.recentAvgBedtimeHHMM { values["recentBedtime"] = bed }
+                phrase = "最近你睡得比平时更早了"
+            case "body_load_elevated":
+                let cal = packet.health.bodyLoad?.recentCalibrations.first
+                description = cal.map { "近期身体负荷偏高或晨起恢复偏弱，体感偏\($0)" } ?? "近期身体负荷偏高或晨起恢复偏弱"
+                direction = "up"
+                phrase = "最近身体负荷偏高、恢复偏弱"
             case "activity_drop":
                 description = "活动量比之前明显减少"
                 direction = "down"
@@ -153,9 +208,50 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
                     InsightInputPacket.Slot(name: "stepsChangePct", unit: "percent"),
                     InsightInputPacket.Slot(name: "recentAvgSteps", unit: "steps"),
                 ]
-                if let pct = packet.health.activity.stepsChangePercent { values["stepsChangePct"] = String(pct) }
+                if let pct = packet.health.activity.stepsChangePercent { values["stepsChangePct"] = String(abs(pct)) }
                 if let steps = packet.health.activity.recentAvgSteps { values["recentAvgSteps"] = String(steps) }
                 phrase = "最近你走路、运动少了"
+            case "activity_surge":
+                description = "活动量比之前明显回升"
+                direction = "up"
+                slotList = [
+                    InsightInputPacket.Slot(name: "stepsChangePct", unit: "percent"),
+                    InsightInputPacket.Slot(name: "recentAvgSteps", unit: "steps"),
+                ]
+                if let pct = packet.health.activity.stepsChangePercent { values["stepsChangePct"] = String(abs(pct)) }
+                if let steps = packet.health.activity.recentAvgSteps { values["recentAvgSteps"] = String(steps) }
+                phrase = "最近你活动量明显回升了"
+            case "habit_weekly_lag":
+                description = stripNumerals("周频习惯\(wrappedName(habitName(from: anomaly.summary)))本周进度落后于往常节奏")
+                direction = "down"
+                phrase = "\(wrappedName(habitName(from: anomaly.summary)))这周进度比平时慢"
+            case "bad_habit_over_limit":
+                description = stripNumerals("待控习惯\(wrappedName(habitName(from: anomaly.summary)))昨日出现超限")
+                direction = "up"
+                phrase = "\(wrappedName(habitName(from: anomaly.summary)))昨天超限了"
+            case "habit_drop":
+                description = stripNumerals("习惯\(wrappedName(habitName(from: anomaly.summary)))近期打卡明显回落")
+                direction = "down"
+                phrase = "\(wrappedName(habitName(from: anomaly.summary)))最近打卡变少了"
+            case "finance_over_budget":
+                let cats = (packet.finance.overBudgetCategories ?? []).prefix(2).joined(separator: "、")
+                description = cats.isEmpty ? "部分消费类目超出本月预算" : stripNumerals("\(cats)等类目超出本月预算")
+                direction = "up"
+                phrase = "本月部分消费超出了预算"
+            case "finance_spend_up", "finance_spend_down":
+                let isUp = anomaly.code == "finance_spend_up"
+                description = "近期可控支出较上月明显\(isUp ? "增加" : "减少")"
+                direction = isUp ? "up" : "down"
+                slotList = [InsightInputPacket.Slot(name: "changePct", unit: "percent")]
+                if let pct = packet.finance.recent30dExpenseChangePct { values["changePct"] = String(abs(pct)) }
+                phrase = "最近可控支出比上月\(isUp ? "多了不少" : "省了不少")"
+            case "task_overdue_backlog":
+                let topList = packet.taskSummary?.topOverdueList.map { "，集中在「\($0)」" } ?? ""
+                description = stripNumerals("近期有未完成逾期任务或反复延期事项\(topList)")
+                direction = "up"
+                slotList = [InsightInputPacket.Slot(name: "overdueCount", unit: "tasks")]
+                if let count = packet.taskSummary?.openOverdueCount { values["overdueCount"] = String(count) }
+                phrase = "最近有几项待办一直在延期或逾期"
             case "numeric_habit_up", "numeric_habit_down":
                 let isUp = anomaly.code == "numeric_habit_up"
                 description = stripNumerals("数值习惯\(wrappedName(habitName(from: anomaly.summary)))的记录值在\(isUp ? "变多" : "变少")")
@@ -377,13 +473,14 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
         shortTermLedger: HoloShortTermEventLedger?,
         now: Date
     ) -> [InsightInputPacket.UserIntentItem] {
+        // 仅抑制「今天」页 72h 内刚刚处理过的同主题事件，不再用关键词硬删短期想法（交给 AI 语义判断）。
         var suppressedSummaries: [String] = []
         if let shortTermLedger {
             for event in shortTermLedger.events.values where event.expiresAt > now {
                 let recentlyHandledOnToday = event.addressedRecords.contains { rec in
                     rec.surface == .today && now.timeIntervalSince(rec.addressedAt) < 72 * 3600
                 }
-                if event.kind == .transientState || event.kind == .routineNote || recentlyHandledOnToday {
+                if recentlyHandledOnToday {
                     suppressedSummaries.append(event.summary)
                 }
             }
@@ -397,7 +494,6 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
         }
         for (index, thought) in packet.thoughts.enumerated() {
             let excerpt = thought.excerpt
-            if HoloShortTermEventIngestor.isSingleShotTransient(excerpt) { continue }
             let isSuppressed = suppressedSummaries.contains { summary in
                 summary.count >= 4 && excerpt.count >= 4
                     && (summary.contains(excerpt) || excerpt.contains(summary))
@@ -426,15 +522,21 @@ nonisolated enum DiscoveryInsightCandidateBuilder {
         phrases[id] = phrase
     }
 
-    /// 剥离数字（ASCII/全角/中文数字整段删除）——意图与描述的去标识化出口。
+    private static let quantitativeStripRegex = try? NSRegularExpression(
+        pattern: "[0-9０-９]+(?:\\.[0-9０-９]+)?[周天日次个块笔杯元小时分钟秒月年点成倍斤公斤公里步%]?|[零一二两三四五六七八九十百千万亿半]+(?:小时|分钟|秒钟|周|天|日|次|个月|月|年|点|杯|笔|条|成|倍|元|块|斤|公斤|公里|步|%)|几分之[零一二两三四五六七八九十百千万亿]*|百分之[零一二两三四五六七八九十百千万亿]*"
+    )
+
+    /// 剥离定量统计数字（与新版定量数字纪律同口径）：
+    /// 清除阿拉伯/全角数字和「数字+量词」，保留「一个人」「周二」「一会儿」「一般」「一直」等自然中文。
     static func stripNumerals(_ text: String) -> String {
-        let banned = CharacterSet(charactersIn: InsightNumberDiscipline.numeralCharacters)
-        var result = ""
-        result.reserveCapacity(text.count)
-        for ch in text where !banned.contains(ch.unicodeScalars.first ?? " ") {
-            result.append(ch)
+        guard let regex = quantitativeStripRegex else {
+            return text.trimmingCharacters(in: .whitespaces)
         }
-        return result.trimmingCharacters(in: .whitespaces)
+        let range = NSRange(text.startIndex..., in: text)
+        let stripped = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        return stripped
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespaces)
     }
 
     private static func wrappedName(_ name: String) -> String {

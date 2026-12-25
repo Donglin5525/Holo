@@ -267,10 +267,65 @@ nonisolated enum NLDateParser {
         return (adjustedHour, minute)
     }
 
+    /// 将口语中的「今天凌晨 12:20 / 今天凌晨 2 点」规范化为未来时刻（仅用于任务/提醒等未来意图）：
+    /// - 兜底修正上游误算的「凌晨/午夜/半夜 12 点 → 00:xx」
+    /// - 若落在当天 00:00–05:59 且已早于参考时刻，则顺延至次日凌晨
+    /// 含过去日期词（昨天/昨日/前天/大前天）时原样返回，不影响补录/查询场景。
+    static func adjustEarlyMorningFutureRollover(
+        date: Date,
+        originalInput: String?,
+        referenceDate: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Date {
+        guard let input = originalInput?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !input.isEmpty else {
+            return date
+        }
+        let earlyMorningTokens = ["凌晨", "午夜", "半夜"]
+        guard earlyMorningTokens.contains(where: { input.contains($0) }) else {
+            return date
+        }
+        let pastDayTokens = ["昨天", "昨日", "前天", "大前天"]
+        guard !pastDayTokens.contains(where: { input.contains($0) }) else {
+            return date
+        }
+
+        var adjusted = date
+        // 步骤 A：兜底修正上游把「凌晨 12:20」算成中午 12:20 的情况
+        if input.range(of: #"(?:凌晨|午夜|半夜)\s*12"#, options: .regularExpression) != nil,
+           calendar.component(.hour, from: adjusted) == 12 {
+            var comps = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: adjusted)
+            comps.hour = 0
+            if let fixed = calendar.date(from: comps) {
+                adjusted = fixed
+            }
+        }
+
+        // 步骤 B：口语「今天凌晨」在傍晚/夜间说出时，若落在当天 00:00–05:59 且已过去，顺延至次日
+        let hour = calendar.component(.hour, from: adjusted)
+        if adjusted <= referenceDate,
+           calendar.isDate(adjusted, inSameDayAs: referenceDate),
+           (0...5).contains(hour),
+           let nextDay = calendar.date(byAdding: .day, value: 1, to: adjusted) {
+            return nextDay
+        }
+        return adjusted
+    }
+
     /// 根据时段关键词调整小时数
     private static func applyPeriodAdjustment(_ text: String, hour: Int) -> Int {
-        // 凌晨: 0-5 → 不调整
-        if text.contains("凌晨") { return hour }
+        // 凌晨 / 午夜: 12 点 → 0 点；0-5 → 不调整
+        if text.contains("凌晨") || text.contains("午夜") {
+            if hour == 12 { return 0 }
+            return hour
+        }
+
+        // 半夜 / 深夜: 12 点 → 0 点；8-11 点 → 20-23 点；其余保持
+        if text.contains("半夜") || text.contains("深夜") {
+            if hour == 12 { return 0 }
+            if hour >= 8 && hour <= 11 { return hour + 12 }
+            return hour
+        }
 
         // 上午/早上/今早: → 不调整
         if text.contains("上午") || text.contains("早上") || text.contains("今早") { return hour }

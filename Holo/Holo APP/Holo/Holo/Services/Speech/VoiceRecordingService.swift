@@ -29,6 +29,101 @@ struct VoiceRecordingResult: Equatable {
     let duration: TimeInterval
 }
 
+/// 标准 RIFF/WAVE PCM 文件头构造（16-bit Little-Endian，单声道 16kHz 等通用参数）。
+enum VoiceRecordingWAVHeader {
+    nonisolated static let headerSize = 44
+
+    nonisolated static func makeHeader(
+        pcmByteCount: UInt32,
+        sampleRate: UInt32,
+        channels: UInt16,
+        bitsPerSample: UInt16 = 16
+    ) -> Data {
+        let byteRate = sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)
+        let blockAlign = channels * (bitsPerSample / 8)
+        let riffChunkSize = pcmByteCount &+ 36
+
+        var data = Data(capacity: headerSize)
+        data.append(contentsOf: Array("RIFF".utf8))
+        appendLittleEndian(riffChunkSize, to: &data)
+        data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8))
+        appendLittleEndian(UInt32(16), to: &data)
+        appendLittleEndian(UInt16(1), to: &data) // PCM
+        appendLittleEndian(channels, to: &data)
+        appendLittleEndian(sampleRate, to: &data)
+        appendLittleEndian(byteRate, to: &data)
+        appendLittleEndian(blockAlign, to: &data)
+        appendLittleEndian(bitsPerSample, to: &data)
+        data.append(contentsOf: Array("data".utf8))
+        appendLittleEndian(pcmByteCount, to: &data)
+        return data
+    }
+
+    nonisolated private static func appendLittleEndian<T: FixedWidthInteger>(_ value: T, to data: inout Data) {
+        var le = value.littleEndian
+        withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+    }
+}
+
+/// 跨音频回调线程与主线程共享的轻量状态存储，保证顺序读写且不阻塞音频渲染。
+private final class VoiceRecordingIOState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fileHandle: FileHandle?
+    private var pcmByteCount = 0
+    private var averagePower: Float = -160
+    private var pcmHandler: ((Data) -> Void)?
+
+    func beginSession(fileHandle: FileHandle, pcmHandler: ((Data) -> Void)?) {
+        lock.lock()
+        self.fileHandle = fileHandle
+        self.pcmByteCount = 0
+        self.averagePower = -160
+        self.pcmHandler = pcmHandler
+        lock.unlock()
+    }
+
+    func updatePCMHandler(_ handler: ((Data) -> Void)?) {
+        lock.lock()
+        self.pcmHandler = handler
+        lock.unlock()
+    }
+
+    func appendPCM(_ data: Data, power: Float) -> (handle: FileHandle?, handler: ((Data) -> Void)?) {
+        lock.lock()
+        let handle = self.fileHandle
+        let handler = self.pcmHandler
+        if handle != nil {
+            self.pcmByteCount += data.count
+            self.averagePower = power
+        }
+        lock.unlock()
+        return (handle, handler)
+    }
+
+    func currentByteCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return pcmByteCount
+    }
+
+    func currentPower() -> Float {
+        lock.lock()
+        defer { lock.unlock() }
+        return averagePower
+    }
+
+    func endSession() -> (handle: FileHandle?, pcmByteCount: Int) {
+        lock.lock()
+        let handle = self.fileHandle
+        let count = self.pcmByteCount
+        self.fileHandle = nil
+        self.pcmHandler = nil
+        lock.unlock()
+        return (handle, count)
+    }
+}
+
 @MainActor
 protocol VoiceRecordingServiceProviding: AnyObject {
     var currentFileURL: URL? { get }
@@ -52,10 +147,9 @@ protocol VoiceRecordingServiceProviding: AnyObject {
 final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVAudioRecorderDelegate {
     private let configuration: VoiceRecordingConfiguration
     private let fileManager: FileManager
+    private let ioQueue = DispatchQueue(label: "com.holo.voice.recording.io", qos: .userInitiated)
+    private let ioState = VoiceRecordingIOState()
     private var audioEngine: AVAudioEngine?
-    private var outputFileHandle: FileHandle?
-    private var recordedPCMByteCount = 0
-    private var lastAveragePower: Float = -160
     #if canImport(UIKit)
     private var savedCategory: AVAudioSession.Category?
     private var savedOptions: AVAudioSession.CategoryOptions?
@@ -66,11 +160,15 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
 
     var onInterruptionBegan: (() -> Void)?
     var onInterruptionEnded: (() -> Void)?
-    var onAudioPCMData: ((Data) -> Void)?
+    var onAudioPCMData: ((Data) -> Void)? {
+        didSet {
+            ioState.updatePCMHandler(onAudioPCMData)
+        }
+    }
     private(set) var currentFileURL: URL?
 
     var currentTime: TimeInterval {
-        Double(recordedPCMByteCount) / (configuration.sampleRate * Double(configuration.channels) * 2)
+        Double(ioState.currentByteCount()) / (configuration.sampleRate * Double(configuration.channels) * 2)
     }
 
     init(
@@ -102,8 +200,16 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
             }
         }
         #else
-        // macOS：麦克风权限由系统 TCC 在首次录音时弹窗，无前置请求 API
-        return true
+        // macOS：沙盒下必须显式请求麦克风授权（需 NSMicrophoneUsageDescription +
+        // com.apple.security.device.audio-input）；不请求直接开录会拿到静音/零格式输入
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            return true
+        case .notDetermined:
+            return await AVCaptureDevice.requestAccess(for: .audio)
+        default:
+            return false
+        }
         #endif
     }
 
@@ -120,28 +226,61 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
 
         let url = createTempFileURL()
         fileManager.createFile(atPath: url.path, contents: nil)
-        outputFileHandle = try FileHandle(forWritingTo: url)
-        recordedPCMByteCount = 0
-        lastAveragePower = -160
+        let handle = try FileHandle(forWritingTo: url)
+        let placeholderHeader = VoiceRecordingWAVHeader.makeHeader(
+            pcmByteCount: 0,
+            sampleRate: UInt32(configuration.sampleRate),
+            channels: UInt16(configuration.channels),
+            bitsPerSample: 16
+        )
+        try handle.write(contentsOf: placeholderHeader)
+        ioState.beginSession(fileHandle: handle, pcmHandler: onAudioPCMData)
 
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
         let inputFormat = inputNode.outputFormat(forBus: 0)
+        // 无可用输入设备 / 未授权时 inputNode 返回 0Hz 或 0 声道格式，
+        // 直接 installTap 会触发 AVFoundation 的 ObjC 断言异常（Swift 无法捕获，进程直接崩）
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+            let ended = ioState.endSession()
+            try? ended.handle?.close()
+            try? fileManager.removeItem(at: url)
+            throw VoiceRecordingError.noAudioInputDevice
+        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: configuration.sampleRate,
             channels: configuration.channels,
             interleaved: false
         ), let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
+            let ended = ioState.endSession()
+            try? ended.handle?.close()
+            try? fileManager.removeItem(at: url)
             throw VoiceRecordingError.failedToCreateAudioConverter
         }
 
-        inputNode.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { [weak self] buffer, _ in
-            self?.handleInputBuffer(buffer, converter: converter, targetFormat: targetFormat)
+        let ioQueue = self.ioQueue
+        let ioState = self.ioState
+        inputNode.installTap(onBus: 0, bufferSize: 1_024, format: inputFormat) { buffer, _ in
+            Self.handleInputBuffer(
+                buffer,
+                converter: converter,
+                targetFormat: targetFormat,
+                ioQueue: ioQueue,
+                ioState: ioState
+            )
         }
 
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            inputNode.removeTap(onBus: 0)
+            let ended = ioState.endSession()
+            try? ended.handle?.close()
+            try? fileManager.removeItem(at: url)
+            throw error
+        }
 
         audioEngine = engine
         currentFileURL = url
@@ -159,12 +298,28 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
     }
 
     func stopRecording() -> VoiceRecordingResult? {
-        let duration = currentTime
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop()
         audioEngine = nil
-        try? outputFileHandle?.close()
-        outputFileHandle = nil
+
+        let sampleRate = UInt32(configuration.sampleRate)
+        let channels = UInt16(configuration.channels)
+        let finalByteCount = ioQueue.sync { () -> Int in
+            let ended = ioState.endSession()
+            if let handle = ended.handle {
+                let header = VoiceRecordingWAVHeader.makeHeader(
+                    pcmByteCount: UInt32(clamping: ended.pcmByteCount),
+                    sampleRate: sampleRate,
+                    channels: channels,
+                    bitsPerSample: 16
+                )
+                try? handle.seek(toOffset: 0)
+                try? handle.write(contentsOf: header)
+                try? handle.close()
+            }
+            return ended.pcmByteCount
+        }
+        let duration = Double(finalByteCount) / (configuration.sampleRate * Double(configuration.channels) * 2)
         #if canImport(UIKit)
         restoreAudioSession()
         #endif
@@ -177,8 +332,10 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine?.stop()
         audioEngine = nil
-        try? outputFileHandle?.close()
-        outputFileHandle = nil
+        ioQueue.sync {
+            let ended = ioState.endSession()
+            try? ended.handle?.close()
+        }
         deleteCurrentRecording()
         #if canImport(UIKit)
         restoreAudioSession()
@@ -205,13 +362,15 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
     }
 
     func currentPowerLevel() -> Float {
-        lastAveragePower
+        ioState.currentPower()
     }
 
-    private func handleInputBuffer(
+    private nonisolated static func handleInputBuffer(
         _ buffer: AVAudioPCMBuffer,
         converter: AVAudioConverter,
-        targetFormat: AVAudioFormat
+        targetFormat: AVAudioFormat,
+        ioQueue: DispatchQueue,
+        ioState: VoiceRecordingIOState
     ) {
         let ratio = targetFormat.sampleRate / buffer.format.sampleRate
         let targetCapacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 1
@@ -238,16 +397,20 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
               !data.isEmpty else { return }
 
         let averagePower = Self.averagePowerLevel(fromPCMData: data)
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            self.recordedPCMByteCount += data.count
-            self.lastAveragePower = averagePower
-            try? self.outputFileHandle?.write(contentsOf: data)
-            self.onAudioPCMData?(data)
+        ioQueue.async {
+            let snapshot = ioState.appendPCM(data, power: averagePower)
+            if let handle = snapshot.handle {
+                try? handle.write(contentsOf: data)
+            }
+            if let handler = snapshot.handler {
+                DispatchQueue.main.async {
+                    handler(data)
+                }
+            }
         }
     }
 
-    private static func pcmData(from buffer: AVAudioPCMBuffer) -> Data? {
+    private nonisolated static func pcmData(from buffer: AVAudioPCMBuffer) -> Data? {
         guard let channelData = buffer.int16ChannelData else { return nil }
         let frameLength = Int(buffer.frameLength)
         guard frameLength > 0 else { return nil }
@@ -256,7 +419,7 @@ final class VoiceRecordingService: NSObject, VoiceRecordingServiceProviding, AVA
         return Data(bytes: channelData[0], count: byteCount)
     }
 
-    private static func averagePowerLevel(fromPCMData data: Data) -> Float {
+    private nonisolated static func averagePowerLevel(fromPCMData data: Data) -> Float {
         let sampleCount = data.count / MemoryLayout<Int16>.size
         guard sampleCount > 0 else { return -160 }
 
@@ -356,11 +519,14 @@ private final class AudioConverterInputState: @unchecked Sendable {
 
 private enum VoiceRecordingError: LocalizedError {
     case failedToCreateAudioConverter
+    case noAudioInputDevice
 
     var errorDescription: String? {
         switch self {
         case .failedToCreateAudioConverter:
             return String(localized: "无法初始化录音转换器")
+        case .noAudioInputDevice:
+            return String(localized: "没有可用的麦克风，请检查输入设备或麦克风权限")
         }
     }
 }

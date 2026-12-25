@@ -25,11 +25,13 @@ struct VoiceInputSheet: View {
     @StateObject private var viewModel: VoiceInputViewModel
     @ObservedObject private var entitlementState = HoloEntitlementState.shared
     @State private var showReRecordConfirm = false
+    @State private var didAutoSubmit = false
 
     let readySubtitle: String
     let submitButtonTitle: String
     let resultConfig: VoiceResultConfig?
     private let thoughtReview: Bool
+    private let autoSubmitOnComplete: Bool
     private let onSubmitDraft: (VoiceTranscriptSubmission) -> Void
 
     init(
@@ -40,11 +42,13 @@ struct VoiceInputSheet: View {
         submitButtonTitle: String = String(localized: "发送"),
         resultConfig: VoiceResultConfig? = nil,
         postProcessor: (any VoiceTranscriptPostProcessing)? = nil,
+        contextHint: String? = nil,
         transcriptFormatter: @escaping (String) -> String = { $0 },
         onSendTranscript: @escaping (String) -> Void
     ) {
         self.init(
             thoughtReview: false,
+            autoSubmitOnComplete: false,
             speechProvider: speechProvider,
             recordingService: recordingService,
             maximumDuration: maximumDuration,
@@ -52,6 +56,7 @@ struct VoiceInputSheet: View {
             submitButtonTitle: submitButtonTitle,
             resultConfig: resultConfig,
             postProcessor: postProcessor,
+            contextHint: contextHint,
             transcriptFormatter: transcriptFormatter
         ) { draft in
             onSendTranscript(draft.text)
@@ -60,6 +65,7 @@ struct VoiceInputSheet: View {
 
     init(
         thoughtReview: Bool,
+        autoSubmitOnComplete: Bool = false,
         speechProvider: SpeechRecognitionProvider,
         recordingService: VoiceRecordingServiceProviding? = nil,
         maximumDuration: TimeInterval? = nil,
@@ -67,6 +73,7 @@ struct VoiceInputSheet: View {
         submitButtonTitle: String = String(localized: "插入"),
         resultConfig: VoiceResultConfig? = nil,
         postProcessor: (any VoiceTranscriptPostProcessing)? = nil,
+        contextHint: String? = nil,
         transcriptFormatter: @escaping (String) -> String = { $0 },
         onSubmitDraft: @escaping (VoiceTranscriptSubmission) -> Void
     ) {
@@ -76,6 +83,8 @@ struct VoiceInputSheet: View {
                 recordingService: recordingService,
                 maximumDuration: maximumDuration,
                 postProcessor: postProcessor,
+                contextHint: contextHint,
+                autoSubmitOnComplete: autoSubmitOnComplete,
                 transcriptFormatter: transcriptFormatter
             )
         )
@@ -83,6 +92,7 @@ struct VoiceInputSheet: View {
         self.submitButtonTitle = submitButtonTitle
         self.resultConfig = resultConfig
         self.thoughtReview = thoughtReview
+        self.autoSubmitOnComplete = autoSubmitOnComplete
         self.onSubmitDraft = onSubmitDraft
     }
 
@@ -92,13 +102,10 @@ struct VoiceInputSheet: View {
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 460, minHeight: 320)
         #endif
-        .background((thoughtReview ? Color.holoToolBackground : Color.holoBackground).ignoresSafeArea())
-        // 内容会超出现在的高度：补全屏档，底部不再被切掉
-        .presentationDetents(thoughtReview && isTranscriptReady ? [.height(preferredSheetHeight), .large] : [.height(preferredSheetHeight), .medium, .large])
-        .presentationDragIndicator(thoughtReview && isTranscriptReady ? .visible : .hidden)
+        .background((usesThoughtPalette ? Color.holoToolBackground : Color.holoBackground).ignoresSafeArea())
         .interactiveDismissDisabled(
             viewModel.state == .recording ||
-            (isTranscriptReady && !viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            (!autoSubmitOnComplete && isTranscriptReady && !viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         )
         .holoBottomConfirm(
             isPresented: $showReRecordConfirm,
@@ -108,11 +115,22 @@ struct VoiceInputSheet: View {
             HapticManager.selection()
             viewModel.reRecord()
         }
+        // 内容会超出现在的高度：补全屏档，底部不再被切掉
+        .presentationDetents([.height(preferredSheetHeight), .medium, .large])
+        .presentationDragIndicator(.hidden)
         .task {
             #if canImport(UIKit)
             UIApplication.shared.isIdleTimerDisabled = true
             #endif
             if viewModel.requiresConsentBeforeRecording {
+                guard HoloAIModuleSettings.isCaptureAndVoiceAIEnabled else {
+                    HoloToastCenter.shared.show(
+                        String(localized: "已在 HoloAI 设置中关闭快捷输入与语音识别，可在 HoloAI 设置中开启"),
+                        type: .info
+                    )
+                    dismiss()
+                    return
+                }
                 let granted = await HoloAIConsentCoordinator.shared.ensureConsent()
                 guard granted else {
                     dismiss()
@@ -132,6 +150,14 @@ struct VoiceInputSheet: View {
         }
         .onChange(of: viewModel.state) { _, newState in
             handleStateFeedback(newState)
+            if autoSubmitOnComplete,
+               case .transcriptReady(let text) = newState,
+               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+               !didAutoSubmit {
+                didAutoSubmit = true
+                submit()
+                return
+            }
             if case .failed(.serverMessage(let msg)) = newState,
                msg == HoloAIDataProcessingConsent.requiredMessage {
                 Task { @MainActor in
@@ -143,20 +169,13 @@ struct VoiceInputSheet: View {
         }
     }
 
+    private var usesThoughtPalette: Bool {
+        thoughtReview || autoSubmitOnComplete
+    }
+
     @ViewBuilder
     private var sheetContent: some View {
-        if thoughtReview && isTranscriptReady {
-            ScrollView {
-                VStack(spacing: ThoughtLayout.cardGap) {
-                    ThoughtVoiceReview(model: viewModel, onClose: { dismiss() }, onInsert: submit)
-                    plusUpgradeHint
-                }
-                .padding(.horizontal, ThoughtLayout.pageInset)
-                .padding(.vertical, ThoughtLayout.contentInset)
-            }
-        } else {
-            standardSheet
-        }
+        standardSheet
     }
 
     private var standardSheet: some View {
@@ -170,7 +189,7 @@ struct VoiceInputSheet: View {
             Spacer().frame(height: 10)
             #endif
 
-            if isTranscriptReady {
+            if isTranscriptReady && !autoSubmitOnComplete {
                 transcriptReadyHeader
             } else {
                 header
@@ -178,11 +197,12 @@ struct VoiceInputSheet: View {
                     recordingService: viewModel.recordingService,
                     isRecording: viewModel.state == .recording,
                     isFrozen: viewModel.state == .paused || viewModel.state == .interrupted,
-                    isLoading: viewModel.state == .transcribing
+                    isLoading: viewModel.state == .transcribing || isSummarizing
                 )
                 .padding(.horizontal, 8)
 
-                if (viewModel.state == .recording || viewModel.state == .paused),
+                if !autoSubmitOnComplete,
+                   (viewModel.state == .recording || viewModel.state == .paused),
                    !viewModel.liveTranscript.isEmpty {
                     Text(viewModel.liveTranscript)
                         .font(.system(size: 14))
@@ -289,7 +309,12 @@ struct VoiceInputSheet: View {
         case .summarizing:
             summarizingControls
         case .transcriptReady:
-            transcriptEditor
+            if autoSubmitOnComplete {
+                ProgressView()
+                    .tint(.holoThoughtVoiceAction)
+            } else {
+                transcriptEditor
+            }
         case .failed(let error):
             failedControls(error)
         }
@@ -318,7 +343,7 @@ struct VoiceInputSheet: View {
                 HapticManager.medium()
                 Task { await viewModel.finishRecording() }
             }
-            .buttonStyle(VoicePrimaryButtonStyle(usesThoughtPalette: thoughtReview))
+            .buttonStyle(VoicePrimaryButtonStyle(usesThoughtPalette: usesThoughtPalette))
         }
     }
 
@@ -338,9 +363,18 @@ struct VoiceInputSheet: View {
                         .strokeBorder(Color.holoToolBorder, lineWidth: 0.75)
                 )
 
-            Button(submitButtonTitle, action: submit)
-                .buttonStyle(VoicePrimaryButtonStyle())
-                .disabled(viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            HStack(spacing: 12) {
+                Button("取消") {
+                    HapticManager.light()
+                    viewModel.cancel()
+                    dismiss()
+                }
+                .buttonStyle(VoiceSecondaryButtonStyle())
+
+                Button(submitButtonTitle, action: submit)
+                    .buttonStyle(VoicePrimaryButtonStyle())
+                    .disabled(viewModel.editableTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
 
             plusUpgradeHint
         }
@@ -377,16 +411,30 @@ struct VoiceInputSheet: View {
 
     private var summarizingControls: some View {
         VStack(spacing: 16) {
-            ProgressView()
-                .tint(.holoPrimary)
-                .scaleEffect(1.2)
-
-            Button("重录") {
-                HapticManager.selection()
-                viewModel.cancelSummary()
-                viewModel.reRecord()
+            if !autoSubmitOnComplete {
+                ProgressView()
+                    .tint(.holoPrimary)
+                    .scaleEffect(1.2)
             }
-            .buttonStyle(VoiceSecondaryButtonStyle())
+
+            HStack(spacing: 12) {
+                Button("取消") {
+                    HapticManager.light()
+                    viewModel.cancelSummary()
+                    viewModel.cancel()
+                    dismiss()
+                }
+                .buttonStyle(VoiceSecondaryButtonStyle())
+
+                if !autoSubmitOnComplete {
+                    Button("重录") {
+                        HapticManager.selection()
+                        viewModel.cancelSummary()
+                        viewModel.reRecord()
+                    }
+                    .buttonStyle(VoiceSecondaryButtonStyle())
+                }
+            }
         }
     }
 
@@ -490,7 +538,7 @@ struct VoiceInputSheet: View {
         case .transcribing:
             return String(localized: "正在识别")
         case .summarizing:
-            return String(localized: "正在智能总结")
+            return autoSubmitOnComplete ? String(localized: "正在整理") : String(localized: "正在智能总结")
         case .transcriptReady:
             if viewModel.summaryNotice == String(localized: "正在智能总结，可先确认原文") {
                 return String(localized: "识别结果")
@@ -505,12 +553,19 @@ struct VoiceInputSheet: View {
         }
     }
 
+    private var isSummarizing: Bool {
+        if case .summarizing = viewModel.state {
+            return true
+        }
+        return false
+    }
+
     private var preferredSheetHeight: CGFloat {
         switch viewModel.state {
         case .transcriptReady:
-            return thoughtReview ? 560 : 270
+            return autoSubmitOnComplete ? 310 : 270
         case .summarizing:
-            return 340
+            return autoSubmitOnComplete ? 310 : 340
         case .failed:
             return 360
         default:
@@ -534,10 +589,15 @@ struct VoiceInputSheet: View {
             let maxText = formatDuration(viewModel.maximumDuration)
             return "\(formatDuration(viewModel.recordingDuration)) / \(maxText)"
         case .transcribing:
+            if autoSubmitOnComplete {
+                return String(localized: "正在转成文字…")
+            }
             let maxDesc = viewModel.maximumDuration >= 60 ? String(localized: "\(Int(viewModel.maximumDuration / 60)) 分钟") : String(localized: "\(Int(viewModel.maximumDuration)) 秒")
             return viewModel.didAutoFinishBecauseOfLimit ? String(localized: "已到 \(maxDesc)，正在整理你的语音") : String(localized: "正在整理你的语音")
         case .summarizing:
-            return String(localized: "正在将语音整理成更适合想法记录的表达")
+            return autoSubmitOnComplete
+                ? String(localized: "正在整理表达…")
+                : String(localized: "正在将语音整理成更适合想法记录的表达")
         case .transcriptReady:
             if let notice = viewModel.summaryNotice {
                 return notice

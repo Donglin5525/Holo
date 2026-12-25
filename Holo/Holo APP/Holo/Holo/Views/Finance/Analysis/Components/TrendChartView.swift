@@ -73,7 +73,13 @@ struct TrendChartView: View {
         }
     }
 
+    /// 趋势图整卡声明为时段滑动豁免区：图内横滑是「拖动查看数据点」，不触发外层（账本/统计页）切时段
     var body: some View {
+        chartBody
+            .daySwipeExcluded()
+    }
+
+    private var chartBody: some View {
         let content = Group {
             if dataPoints.allSatisfy({ !$0.hasTransactions }) {
                 emptyBody
@@ -81,19 +87,21 @@ struct TrendChartView: View {
                 activeBody
             }
         }
-        if isCardless {
-            content
-                .onChange(of: selectedDate) { _, date in syncSelection(with: date) }
-                .onChange(of: availableModes) { _, modes in
-                    if !modes.contains(activePane) { activePane = .flow }
-                }
-        } else {
+        return Group {
+            if isCardless {
+                content
+                    .onChange(of: selectedDate) { _, date in syncSelection(with: date) }
+                    .onChange(of: availableModes) { _, modes in
+                        if !modes.contains(activePane) { activePane = .flow }
+                    }
+            } else {
             HoloChartFrame(title: "", independent: true) {
                 content
             }
             .onChange(of: selectedDate) { _, date in syncSelection(with: date) }
-            .onChange(of: availableModes) { _, modes in
-                if !modes.contains(activePane) { activePane = .flow }
+                .onChange(of: availableModes) { _, modes in
+                    if !modes.contains(activePane) { activePane = .flow }
+                }
             }
         }
     }
@@ -300,12 +308,9 @@ struct TrendChartView: View {
             ForEach(availableModes, id: \.self) { item in
                 modeSegment(title(for: item), active: activePane == item) {
                     if activePane == item { return }
-                    // 选中读数先直接清空（不进动画事务，避免 Chart 内 RuleMark 增删被插值，开发规范 §11.6），
-                    // 只让分段高亮与图表整块替换走轻量淡入淡出
+                    // 选中读数与图表切换均不进动画事务（开发规范 §11.6：避免 Swift Charts 在切换/插值 Mark 时触发 SIGTRAP）
                     selection = nil
-                    withAnimation(HoloAnimation.quick) {
-                        activePane = item
-                    }
+                    activePane = item
                 }
             }
         }

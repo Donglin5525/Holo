@@ -5,6 +5,8 @@ const APPLE_TOKEN_URL = "https://appleid.apple.com/auth/oauth2/token";
 const APPLE_AUDIENCE = "https://appleid.apple.com";
 // client_secret 有效期上限 6 个月
 const CLIENT_SECRET_TTL_SECONDS = 15777000;
+// 单次调用 Apple 的总时限。超时抛 APPLE_REQUEST_TIMEOUT，由路由转成 502，客户端据此提示重试。
+const DEFAULT_REQUEST_TIMEOUT_MS = 8000;
 
 export function createAppleRevokeService(options = {}) {
   const teamId = options.teamId ?? "";
@@ -12,6 +14,10 @@ export function createAppleRevokeService(options = {}) {
   const clientId = options.clientId ?? "";
   const privateKeyPem = normalizePem(options.privateKeyPem ?? "");
   const fetchImpl = options.fetch ?? fetch;
+  // 换取与撤销都是删除账号时用户在等的一步：到点即失败，不让请求无限挂着
+  const requestTimeoutMs = Number.isFinite(options.requestTimeoutMs) && options.requestTimeoutMs > 0
+    ? options.requestTimeoutMs
+    : DEFAULT_REQUEST_TIMEOUT_MS;
 
   function isConfigured() {
     return Boolean(teamId && keyId && clientId && privateKeyPem);
@@ -52,11 +58,7 @@ export function createAppleRevokeService(options = {}) {
       token: refreshToken,
       token_type_hint: "refresh_token",
     });
-    const response = await fetchImpl(APPLE_REVOKE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-    });
+    const response = await fetchApple(APPLE_REVOKE_URL, body);
     if (!response.ok) {
       throw new Error(`Apple revoke failed with status ${response.status}`);
     }
@@ -80,11 +82,7 @@ export function createAppleRevokeService(options = {}) {
       client_id: effectiveClientId,
       client_secret: clientSecret,
     });
-    const response = await fetchImpl(APPLE_TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: body.toString(),
-    });
+    const response = await fetchApple(APPLE_TOKEN_URL, body);
     if (!response.ok) {
       throw new Error(`Apple token exchange failed with status ${response.status}`);
     }
@@ -93,6 +91,27 @@ export function createAppleRevokeService(options = {}) {
       throw new Error("Apple token exchange returned no refresh token");
     }
     return { refreshToken: payload.refresh_token };
+  }
+
+  /// 总时限由本服务自己兜底：既给 fetch 传中止信号，也用计时器兜住不认信号的实现。
+  async function fetchApple(url, body) {
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error("APPLE_REQUEST_TIMEOUT"), { code: "APPLE_REQUEST_TIMEOUT" })), requestTimeoutMs);
+    });
+    try {
+      return await Promise.race([
+        fetchImpl(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: body.toString(),
+          signal: AbortSignal.timeout(requestTimeoutMs),
+        }),
+        deadline,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   return { revoke, exchangeAuthorizationCode, buildClientSecret, isConfigured };

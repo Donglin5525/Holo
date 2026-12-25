@@ -60,31 +60,40 @@ struct CategoryManagementView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .toolbar {
-            if visibleParentID == nil {
-                ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
-                    HStack(spacing: HoloSpacing.sm) {
-                        sortingButton(count: topLevelCategories.count)
-                        // 编辑、删除从具体分类行侧滑发起，避免行内嵌套按钮。
-                        Button {
-                            openAddTopLevelCategory()
-                        } label: {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.system(size: 22))
-                                .foregroundColor(.holoPrimary)
-                        }
-                        .disabled(isSorting)
-                        .accessibilityLabel("新增一级分类")
+        #if os(macOS)
+        // Mac：被 push 进入时系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头；
+        // 以弹层根页打开（showsDoneButton）时没有可返回的上级，保留原工具栏
+        .categoryManagementMacChrome(isPushed: !showsDoneButton) { pushed in
+            pushed.holoMacSubpage(String(localized: "分类管理")) {
+                HStack(spacing: 4) {
+                    macSortingButton(count: topLevelCategories.count)
+                    HoloMacHeaderIconButton(
+                        systemName: "plus",
+                        title: String(localized: "新增一级分类")
+                    ) {
+                        openAddTopLevelCategory()
                     }
+                    .disabled(isSorting)
                 }
-                // 「完成」是主动作，放在导航栏最右（声明顺序决定同侧多个按钮的左右排列）
-                if showsDoneButton {
-                    ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
-                        Button("完成") { dismiss() }
+            }
+        } sheetRoot: { root in
+            // 弹层根页：纸本弹层头（「完成」只是关闭，由 ✕ / Esc 承担）
+            root.holoMacSheetHeader(String(localized: "分类管理")) {
+                HStack(spacing: 4) {
+                    macSortingButton(count: topLevelCategories.count)
+                    HoloMacHeaderIconButton(
+                        systemName: "plus",
+                        title: String(localized: "新增一级分类")
+                    ) {
+                        openAddTopLevelCategory()
                     }
+                    .disabled(isSorting)
                 }
             }
         }
+        #else
+        .toolbar { rootToolbarContent }
+        #endif
         #if os(macOS)
         .sheet(item: macUnifiedSheetBinding) { sheet in
             macUnifiedSheetContent(sheet)
@@ -263,14 +272,38 @@ struct CategoryManagementView: View {
     }
     #endif
     
+    /// 列表行底色：iOS 白卡行；Mac 行直接落在纸底上（与财务其它页的无卡纸本一致）
+    static var listRowFill: Color {
+        #if os(macOS)
+        return .holoToolBackground
+        #else
+        return .holoToolSurface
+        #endif
+    }
+
     private var typePicker: some View {
-        Picker("类型", selection: $transactionType) {
-            Text("支出").tag(TransactionType.expense)
-            Text("收入").tag(TransactionType.income)
+        Group {
+            #if os(macOS)
+            // Mac：与财务各页签同款居左胶囊分段（系统分段在 Mac 上是居中的橙色小药丸）
+            FocusSegmented(
+                items: [(TransactionType.expense, String(localized: "支出")),
+                        (TransactionType.income, String(localized: "收入"))],
+                selection: $transactionType
+            )
+            .frame(maxWidth: 200)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HoloSpacing.page)
+            .padding(.vertical, HoloSpacing.sm)
+            #else
+            Picker("类型", selection: $transactionType) {
+                Text("支出").tag(TransactionType.expense)
+                Text("收入").tag(TransactionType.income)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, HoloSpacing.lg)
+            .padding(.vertical, HoloSpacing.sm)
+            #endif
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, HoloSpacing.lg)
-        .padding(.vertical, HoloSpacing.sm)
         .background(Color.holoBackground)
         .onChange(of: transactionType) { _, _ in
             isSorting = false
@@ -356,7 +389,7 @@ struct CategoryManagementView: View {
             } header: {
                 sortingHint
             }
-            .listRowBackground(Color.holoToolSurface)
+            .listRowBackground(Self.listRowFill)
             if !isSorting {
                 Button {
                     openAddTopLevelCategory()
@@ -367,7 +400,7 @@ struct CategoryManagementView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .listRowBackground(Color.holoToolSurface)
+                .listRowBackground(Self.listRowFill)
             }
         }
         .categorySortingMode(isSorting)
@@ -445,6 +478,33 @@ struct CategoryManagementView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：二级分类页一律是推入页（无论根页是 push 还是弹层），用纸本子页头提供返回
+        .holoMacSubpage(parent.name) {
+            HStack(spacing: 4) {
+                HoloMacHeaderIconButton(
+                    systemName: "plus",
+                    title: String(localized: "新增二级分类")
+                ) {
+                    openAddSubCategory(parent)
+                }
+                .disabled(isSorting)
+                macSortingButton(count: subCategoriesMap[parent.id]?.count ?? 0)
+                if !parent.isSystem {
+                    HoloMacHeaderIconButton(
+                        systemName: "ellipsis",
+                        title: String(localized: "编辑当前一级分类")
+                    ) {
+                        editingCategory = parent
+                    }
+                    .disabled(isSorting)
+                }
+                if showsDoneButton {
+                    HoloMacHeaderGhostButton(title: String(localized: "完成")) { dismiss() }
+                }
+            }
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
                 Button {
@@ -477,6 +537,7 @@ struct CategoryManagementView: View {
                 }
             }
         }
+        #endif
         .onAppear {
             visibleParentID = parent.id
             isSorting = false
@@ -598,7 +659,7 @@ struct CategoryManagementView: View {
             } header: {
                 sortingHint
             }
-            .listRowBackground(Color.holoToolSurface)
+            .listRowBackground(Self.listRowFill)
             if !isSorting {
                 Button {
                     openAddSubCategory(parent)
@@ -609,7 +670,7 @@ struct CategoryManagementView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .listRowBackground(Color.holoToolSurface)
+                .listRowBackground(Self.listRowFill)
             }
         }
         .categorySortingMode(isSorting)
@@ -636,6 +697,34 @@ struct CategoryManagementView: View {
             .textCase(nil)
     }
 
+    /// 分类管理根页的导航栏动作（iOS；Mac 仅弹层根页使用）
+    @ToolbarContentBuilder
+    private var rootToolbarContent: some ToolbarContent {
+        if visibleParentID == nil {
+            ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
+                HStack(spacing: HoloSpacing.sm) {
+                    sortingButton(count: topLevelCategories.count)
+                    // 编辑、删除从具体分类行侧滑发起，避免行内嵌套按钮。
+                    Button {
+                        openAddTopLevelCategory()
+                    } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundColor(.holoPrimary)
+                    }
+                    .disabled(isSorting)
+                    .accessibilityLabel("新增一级分类")
+                }
+            }
+            // 「完成」是主动作，放在导航栏最右（声明顺序决定同侧多个按钮的左右排列）
+            if showsDoneButton {
+                ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func sortingButton(count: Int) -> some View {
         if count > 1 || isSorting {
@@ -645,6 +734,21 @@ struct CategoryManagementView: View {
             .accessibilityIdentifier("finance.category.sort")
         }
     }
+
+    #if os(macOS)
+    /// Mac 纸本子页头里的「排序 / 完成排序」文字按钮（与 sortingButton 同条件、同标识）
+    @ViewBuilder
+    private func macSortingButton(count: Int) -> some View {
+        if count > 1 || isSorting {
+            HoloMacHeaderGhostButton(
+                title: isSorting ? String(localized: "完成排序") : String(localized: "排序"),
+                accessibilityId: "finance.category.sort"
+            ) {
+                withAnimation(HoloAnimation.standard) { isSorting.toggle() }
+            }
+        }
+    }
+    #endif
 
     private func moveTopLevelCategories(from source: IndexSet, to destination: Int) {
         var reordered = topLevelCategories
@@ -827,8 +931,9 @@ struct AddCategorySheet: View {
                 .listRowBackground(Color.holoToolSurface)
 
                 Section("图标") {
-                    UnifiedIconGrid(currentIcon: iconName, emojiPaneMaxHeight: 420) { iconName = $0 }
-                        .padding(.vertical, 8)
+                    NavigationLink(value: UnifiedIconPickerRoute.iconPicker) {
+                        UnifiedIconEntryRow(iconName: iconName, color: Color(hex: selectedColorHex))
+                    }
                 }
                 .listRowBackground(Color.holoToolSurface)
 
@@ -841,11 +946,31 @@ struct AddCategorySheet: View {
                 .listRowBackground(Color.holoToolSurface)
             }
             .holoFormSurface()
-            .presentationBackground(Color.holoToolBackground)
+            .navigationDestination(for: UnifiedIconPickerRoute.self) { _ in
+                UnifiedIconPickerPage(currentIcon: iconName, tint: Color(hex: selectedColorHex)) { iconName = $0 }
+            }
             .navigationTitle(parentId != nil ? String(localized: "新增二级分类") : String(localized: "新增一级分类"))
             #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走原「取消」的未保存确认，右「保存」）
+            .holoMacSheetHeader(
+                parentId != nil ? String(localized: "新增二级分类") : String(localized: "新增一级分类"),
+                onClose: {
+                    if hasUnsavedChanges {
+                        showDismissAlert = true
+                    } else {
+                        dismiss()
+                    }
+                }
+            ) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "保存"),
+                    isEnabled: !(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
+                ) { saveCategory() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -863,6 +988,7 @@ struct AddCategorySheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
                 }
             }
+            #endif
             .task {
                 if let pid = parentId {
                     do {
@@ -882,6 +1008,7 @@ struct AddCategorySheet: View {
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
+        .presentationBackground(Color.holoToolBackground)
     }
 
     private var hasUnsavedChanges: Bool {
@@ -942,33 +1069,26 @@ struct EditCategorySheet: View {
                 }
                 .listRowBackground(Color.holoToolSurface)
                 Section("图标") {
-                    HStack(spacing: HoloSpacing.md) {
-                        CategoryIconBadge(iconName: iconName, color: category.swiftUIColor, diameter: 44)
-
-                        Text("当前图标")
-                            .font(.holoBody)
-                            .foregroundColor(.holoTextPrimary)
-
-                        Spacer()
-
-                        if canRestoreDefaultIcon {
-                            Button("恢复默认") {
-                                if let defaultIconName {
-                                    iconName = defaultIconName
-                                }
-                            }
-                            .font(.holoCaption)
-                            .buttonStyle(.borderless)
-                        }
+                    NavigationLink(value: UnifiedIconPickerRoute.iconPicker) {
+                        UnifiedIconEntryRow(iconName: iconName, color: category.swiftUIColor)
                     }
 
-                    UnifiedIconGrid(currentIcon: iconName, emojiPaneMaxHeight: 420) { iconName = $0 }
-                        .padding(.vertical, 8)
+                    if canRestoreDefaultIcon {
+                        Button("恢复默认") {
+                            if let defaultIconName {
+                                iconName = defaultIconName
+                            }
+                        }
+                        .font(.holoCaption)
+                        .buttonStyle(.borderless)
+                    }
                 }
                 .listRowBackground(Color.holoToolSurface)
             }
             .holoFormSurface()
-            .presentationBackground(Color.holoToolBackground)
+            .navigationDestination(for: UnifiedIconPickerRoute.self) { _ in
+                UnifiedIconPickerPage(currentIcon: iconName, tint: category.swiftUIColor) { iconName = $0 }
+            }
             .navigationTitle("编辑分类")
             #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
@@ -980,6 +1100,24 @@ struct EditCategorySheet: View {
             .task {
                 await loadDefaultIconName()
             }
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走原「取消」的未保存确认，右「保存」）
+            .holoMacSheetHeader(
+                String(localized: "编辑分类"),
+                onClose: {
+                    if name != category.name || iconName != category.icon {
+                        showDismissAlert = true
+                    } else {
+                        dismiss()
+                    }
+                }
+            ) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "保存"),
+                    isEnabled: !(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
+                ) { saveChanges() }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -997,11 +1135,12 @@ struct EditCategorySheet: View {
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isSaving)
                 }
             }
+            #endif
         }
-        .interactiveDismissDisabled((name != category.name || iconName != category.icon) || isSaving)
+        .interactiveDismissDisabled((category.isRenderable && (name != category.name || iconName != category.icon)) || isSaving)
         .sheetDismissGuard {
             guard !isSaving else { return }
-            if name != category.name || iconName != category.icon {
+            if category.isRenderable && (name != category.name || iconName != category.icon) {
                 showDismissAlert = true
             } else {
                 dismiss()
@@ -1010,6 +1149,7 @@ struct EditCategorySheet: View {
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
+        .presentationBackground(Color.holoToolBackground)
     }
 
     private func saveChanges() {
@@ -1055,3 +1195,21 @@ struct EditCategorySheet: View {
 // MARK: - Category Identifiable
 
 extension Category: Identifiable {}
+
+#if os(macOS)
+fileprivate extension View {
+    /// 分类管理在 Mac 上按呈现方式二选一：被 push 进入走纸本子页头，弹层根页保留原工具栏
+    @ViewBuilder
+    func categoryManagementMacChrome<Pushed: View, SheetRoot: View>(
+        isPushed: Bool,
+        @ViewBuilder pushed: (Self) -> Pushed,
+        @ViewBuilder sheetRoot: (Self) -> SheetRoot
+    ) -> some View {
+        if isPushed {
+            pushed(self)
+        } else {
+            sheetRoot(self)
+        }
+    }
+}
+#endif

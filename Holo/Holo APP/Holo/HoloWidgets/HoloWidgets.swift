@@ -47,35 +47,86 @@ private struct HoloVoiceLaunchView: View {
     let entry: HoloWidgetEntry<Date>
 
     var body: some View {
+        let primaryTint = HoloWidgetBrand.primary(for: colorScheme)
+        let textPrimary = HoloWidgetBrand.textPrimary(for: colorScheme)
+        let textSecondary = HoloWidgetBrand.textSecondary(for: colorScheme)
+        let textTertiary = HoloWidgetBrand.textTertiary(for: colorScheme)
+
         Link(destination: URL(string: "holo://ai?voiceInput=true")!) {
             if family == .systemMedium {
-                HStack(spacing: 18) {
-                    voiceCore(size: 80)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("问 Holo")
-                            .font(HoloWidgetTypography.serif(22, weight: .bold))
-                            .foregroundStyle(HoloWidgetBrand.textPrimary(for: colorScheme))
-                        Text("说话，是和 Holo 相处最省力的方式")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(HoloWidgetBrand.textSecondary(for: colorScheme))
-                            .lineLimit(2)
+                HStack(spacing: 14) {
+                    voiceCore(size: 70)
+                        .frame(width: 112)
+
+                    HoloWidgetHairline(colorScheme: colorScheme, vertical: true)
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 5) {
+                            HoloWidgetSignalDot(color: primaryTint)
+                            Text("HoloAI · 语音直达")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(textSecondary)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("问 Holo")
+                                .font(HoloWidgetTypography.serif(20, weight: .bold))
+                                .foregroundStyle(textPrimary)
+                            Text("说话，是和 Holo 相处最省力的方式")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(textSecondary)
+                                .lineLimit(2)
+                                .lineSpacing(2)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        HoloWidgetTactileKey(style: .primary, colorScheme: colorScheme) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "mic.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("开始语音输入")
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 31)
+                        }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
             } else {
-                VStack(spacing: 10) {
-                    Spacer(minLength: 0)
-                    voiceCore(size: 74)
-                    VStack(spacing: 2) {
-                        Text("问 Holo")
-                            .font(HoloWidgetTypography.serif(16, weight: .bold))
-                            .foregroundStyle(HoloWidgetBrand.textPrimary(for: colorScheme))
-                        Text("语音输入")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(HoloWidgetBrand.textSecondary(for: colorScheme))
+                VStack(spacing: 0) {
+                    HStack(spacing: 5) {
+                        HoloWidgetSignalDot(color: primaryTint)
+                        Text("HoloAI")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(textSecondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("语音")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(textTertiary)
                     }
+
                     Spacer(minLength: 0)
+                    voiceCore(size: 52)
+                    Spacer(minLength: 0)
+
+                    HoloWidgetTactileKey(style: .primary, colorScheme: colorScheme) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "mic.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("问 Holo")
+                                .font(.system(size: 12, weight: .bold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(14)
@@ -192,31 +243,24 @@ private struct HoloQuickActionsView: View {
     private func smallCell(_ action: HoloWidgetQuickAction) -> some View {
         let isAccent = action == .askHolo
         return Link(destination: action.deepLink) {
-            VStack(spacing: 5) {
-                Image(systemName: action.paperIconName)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isAccent ? HoloWidgetBrand.primary(for: colorScheme) : HoloWidgetBrand.textPrimary(for: colorScheme))
-                Text(action.title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(isAccent ? HoloWidgetBrand.primary(for: colorScheme) : HoloWidgetBrand.textPrimary(for: colorScheme))
-                    .lineLimit(1)
+            HoloWidgetTactileKey(style: isAccent ? .primary : .secondary, colorScheme: colorScheme, cornerRadius: 12) {
+                VStack(spacing: 5) {
+                    Image(systemName: action.paperIconName)
+                        .font(.system(size: 16, weight: .medium))
+                    Text(action.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isAccent ? HoloWidgetBrand.primarySubtle(for: colorScheme) : HoloWidgetBrand.inset(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(isAccent ? Color.clear : HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.5)
-            )
         }
     }
 
     private var mediumGrid: some View {
         let actions = Array(entry.value.actions.prefix(4))
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(spacing: 5.5) {
+                HoloWidgetSignalDot(color: HoloWidgetBrand.info(for: colorScheme))
                 Text("Holo 快捷")
                     .font(HoloWidgetTypography.serif(14.5, weight: .bold))
                     .foregroundStyle(HoloWidgetBrand.textPrimary(for: colorScheme))
@@ -226,12 +270,12 @@ private struct HoloQuickActionsView: View {
                     .foregroundStyle(HoloWidgetBrand.textTertiary(for: colorScheme))
             }
 
-            VStack(spacing: 9) {
-                HStack(spacing: 9) {
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
                     if actions.indices.contains(0) { mediumCell(actions[0]) }
                     if actions.indices.contains(1) { mediumCell(actions[1]) }
                 }
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
                     if actions.indices.contains(2) { mediumCell(actions[2]) }
                     if actions.indices.contains(3) { mediumCell(actions[3]) }
                 }
@@ -243,27 +287,19 @@ private struct HoloQuickActionsView: View {
     private func mediumCell(_ action: HoloWidgetQuickAction) -> some View {
         let isAccent = action == .askHolo
         return Link(destination: action.deepLink) {
-            HStack(spacing: 9) {
-                Image(systemName: action.paperIconName)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(isAccent ? HoloWidgetBrand.primary(for: colorScheme) : HoloWidgetBrand.textPrimary(for: colorScheme))
-                    .frame(width: 20)
-                Text(action.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isAccent ? HoloWidgetBrand.primary(for: colorScheme) : HoloWidgetBrand.textPrimary(for: colorScheme))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+            HoloWidgetTactileKey(style: isAccent ? .primary : .secondary, colorScheme: colorScheme, cornerRadius: 11) {
+                HStack(spacing: 8) {
+                    Image(systemName: action.paperIconName)
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 20)
+                    Text(action.title)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isAccent ? HoloWidgetBrand.primarySubtle(for: colorScheme) : HoloWidgetBrand.inset(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(isAccent ? Color.clear : HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.5)
-            )
         }
     }
 }
@@ -280,7 +316,7 @@ private extension HoloWidgetQuickAction {
     }
 }
 
-// MARK: - Finance · 本月收支（接通长按隐藏具体金额 + 跨天刷新 + 纸本化）
+// MARK: - Finance · 收支节奏（默认「今日可用」，可一键切换「本月大盘」，精密直线游标尺）
 
 struct HoloFinanceWidget: Widget {
     let kind = HoloWidgetKind.finance.rawValue
@@ -293,8 +329,8 @@ struct HoloFinanceWidget: Widget {
         ) { entry in
             HoloFinanceView(entry: entry)
         }
-        .configurationDisplayName("本月收支")
-        .description("查看本月收入、支出和预算节奏；长按编辑可隐藏具体金额。")
+        .configurationDisplayName("收支节奏")
+        .description("默认展示今日花销与日均可用，支持一键切换本月大盘与隐私隐藏。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
@@ -303,21 +339,39 @@ struct HoloFinanceWidget: Widget {
 private struct HoloFinanceDisplayValue {
     let snapshot: HoloWidgetFinanceSnapshot
     let hideAmount: Bool
+    let viewMode: HoloWidgetFinanceViewMode
+    let defaultMode: HoloWidgetFinanceViewMode
+    let familyKey: String
 }
 
 private struct HoloFinanceProvider: AppIntentTimelineProvider {
     func placeholder(in context: Context) -> HoloWidgetEntry<HoloFinanceDisplayValue> {
         HoloWidgetEntry(
             date: Date(),
-            value: HoloFinanceDisplayValue(snapshot: sampleFinance, hideAmount: false),
+            value: HoloFinanceDisplayValue(
+                snapshot: sampleFinance,
+                hideAmount: false,
+                viewMode: .today,
+                defaultMode: .today,
+                familyKey: familyKey(for: context.family)
+            ),
             entitlement: .plusPreview()
         )
     }
 
     func snapshot(for configuration: HoloFinanceConfigIntent, in context: Context) async -> HoloWidgetEntry<HoloFinanceDisplayValue> {
-        HoloWidgetEntry(
+        let baseDefault: HoloWidgetFinanceViewMode = (configuration.defaultMode == .month ? .month : .today)
+        let fKey = familyKey(for: context.family)
+        let mode = HoloWidgetSnapshotStore().resolvedFinanceViewMode(family: fKey, defaultMode: baseDefault)
+        return HoloWidgetEntry(
             date: Date(),
-            value: HoloFinanceDisplayValue(snapshot: sampleFinance, hideAmount: configuration.hideSensitiveAmount),
+            value: HoloFinanceDisplayValue(
+                snapshot: sampleFinance,
+                hideAmount: configuration.hideSensitiveAmount,
+                viewMode: mode,
+                defaultMode: baseDefault,
+                familyKey: fKey
+            ),
             entitlement: widgetEntitlement(for: context)
         )
     }
@@ -327,12 +381,29 @@ private struct HoloFinanceProvider: AppIntentTimelineProvider {
         let store = HoloWidgetSnapshotStore()
         let entitlement = store.readEntitlement() ?? .free()
         let snapshot = entitlement.isPlusActive ? (store.readFinance() ?? .empty(date: now)) : .empty(date: now)
+        let baseDefault: HoloWidgetFinanceViewMode = (configuration.defaultMode == .month ? .month : .today)
+        let fKey = familyKey(for: context.family)
+        let mode = store.resolvedFinanceViewMode(family: fKey, defaultMode: baseDefault)
         let entry = HoloWidgetEntry(
             date: now,
-            value: HoloFinanceDisplayValue(snapshot: snapshot, hideAmount: configuration.hideSensitiveAmount),
+            value: HoloFinanceDisplayValue(
+                snapshot: snapshot,
+                hideAmount: configuration.hideSensitiveAmount,
+                viewMode: mode,
+                defaultMode: baseDefault,
+                familyKey: fKey
+            ),
             entitlement: entitlement
         )
         return Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30)))
+    }
+
+    private func familyKey(for family: WidgetFamily) -> String {
+        switch family {
+        case .systemSmall: return "small"
+        case .systemLarge: return "large"
+        default: return "medium"
+        }
     }
 
     private var sampleFinance: HoloWidgetFinanceSnapshot {
@@ -345,14 +416,14 @@ private struct HoloFinanceProvider: AppIntentTimelineProvider {
             weekExpense: (0..<7).map { offset in
                 HoloWidgetDailyExpense(
                     weekdayText: [String(localized: "一"), String(localized: "二"), String(localized: "三"), String(localized: "四"), String(localized: "五"), String(localized: "六"), String(localized: "今")][offset],
-                    amount: [120, 180, 68, 240, 145, 210, 165][offset],
+                    amount: [120, 180, 68, 240, 145, 210, 68][offset],
                     isToday: offset == 6
                 )
             },
             topCategories: [
-                HoloWidgetCategorySpend(name: String(localized: "餐饮"), amount: 1_120, colorHex: "#EA580C"),
-                HoloWidgetCategorySpend(name: String(localized: "日用"), amount: 640, colorHex: "#40546B"),
-                HoloWidgetCategorySpend(name: String(localized: "交通"), amount: 320, colorHex: "#3A6E4D")
+                HoloWidgetCategorySpend(name: String(localized: "餐饮"), amount: 1_120, colorHex: "#D94E1F"),
+                HoloWidgetCategorySpend(name: String(localized: "日用"), amount: 640, colorHex: "#41556C"),
+                HoloWidgetCategorySpend(name: String(localized: "交通"), amount: 320, colorHex: "#356B49")
             ],
             updatedAt: Date()
         )
@@ -366,19 +437,18 @@ private struct HoloFinanceView: View {
 
     private var finance: HoloWidgetFinanceSnapshot { entry.value.snapshot }
     private var hideAmount: Bool { entry.value.hideAmount }
+    private var isTodayMode: Bool { entry.value.viewMode == .today }
     private var budgetRatio: Double? { finance.budgetProgress }
 
     var body: some View {
         Group {
             if entry.entitlement.isPlusActive {
-                Link(destination: URL(string: "holo://finance/analysis")!) {
-                    if family == .systemSmall {
-                        financeSmall
-                    } else if family == .systemLarge {
-                        financeLarge
-                    } else {
-                        financeMedium
-                    }
+                if family == .systemSmall {
+                    Link(destination: URL(string: "holo://finance/analysis")!) { financeSmall }
+                } else if family == .systemLarge {
+                    financeLarge
+                } else {
+                    financeMedium
                 }
             } else {
                 HoloLockedWidgetView()
@@ -387,250 +457,307 @@ private struct HoloFinanceView: View {
         .holoWidgetBackground(colorScheme: colorScheme)
     }
 
-    // MARK: Small
+    // MARK: Small（默认今日花销 + 直线进度尺）
 
     private var financeSmall: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("\(monthLabel) · 支出")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
-            Text(displayAmount(finance.monthExpense))
-                .font(.system(size: 25, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(textPrimary)
-                .minimumScaleFactor(0.7)
-                .lineLimit(1)
-                .padding(.top, 4)
-
-            if let remaining = remainingBudgetText {
-                Text(remaining)
-                    .font(.system(size: 10, weight: .medium))
+        let primaryVal = isTodayMode ? finance.todayExpense : finance.monthExpense
+        let ratio = isTodayMode ? (finance.todayBudgetProgress ?? 0) : (budgetRatio ?? 0)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                HoloWidgetSignalDot(color: budgetTint)
+                Text(isTodayMode ? "今日支出" : "\(monthLabel) · 支出")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .padding(.top, 4)
-            } else if finance.monthExpense == 0 {
-                Text("本月尚未记账")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(textTertiary)
-                    .padding(.top, 4)
+                Spacer()
+                if (isTodayMode ? finance.todayBudgetProgress : budgetRatio) != nil {
+                    Text("\(Int((ratio * 100).rounded()))%")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(textTertiary)
+                }
             }
 
             Spacer(minLength: 0)
 
-            HStack(alignment: .bottom) {
-                Text(entry.date.widgetDateText)
-                    .font(.system(size: 10, weight: .medium))
+            Text(displayAmount(primaryVal))
+                .font(HoloWidgetTypography.serif(30, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(textPrimary)
+                .minimumScaleFactor(0.65)
+                .lineLimit(1)
+
+            if let sub = smallSubText {
+                Text(sub)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(textSecondary)
+                    .lineLimit(1)
+                    .padding(.top, 5)
+            }
+
+            Spacer(minLength: 0)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HoloWidgetPrecisionRuler(
+                    progress: ratio,
+                    markerFraction: isTodayMode
+                        ? (finance.dailyAvailableBudget == nil ? nil : currentDayFraction)
+                        : (budgetRatio == nil ? nil : finance.timeProgress),
+                    fillColor: budgetTint,
+                    markerLabel: nil,
+                    colorScheme: colorScheme,
+                    trackHeight: 5.5
+                )
+                .frame(height: 15)
+
+                Text(smallFooterText)
+                    .font(.system(size: 9.5, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(textTertiary)
-                Spacer(minLength: 0)
-                if let ratio = budgetRatio {
-                    ZStack {
-                        HoloWidgetRingGauge(
-                            progress: ratio,
-                            lineWidth: 6.5,
-                            trackColor: trackTint,
-                            progressColor: budgetTint,
-                            markerFraction: finance.timeProgress,
-                            markerFill: markerFill
-                        )
-                        Text("\(Int((ratio * 100).rounded()))%")
-                            .font(.system(size: 11, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(textPrimary)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .frame(width: 54, height: 54)
-                }
+                    .lineLimit(1)
             }
         }
         .padding(14)
     }
 
-    // MARK: Medium
+    // MARK: Medium（一键切换今日可用 ↔ 本月大盘 + 精密直线游标尺）
 
     private var financeMedium: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("\(monthLabel) · 本月支出")
-                    .font(.system(size: 11.5, weight: .semibold))
+        let primaryVal = isTodayMode ? finance.todayExpense : finance.monthExpense
+        let denomText: String = {
+            if isTodayMode {
+                return finance.dailyAvailableBudget.map { "/ 日均 \(displayAmount($0))" } ?? "· 未设预算"
+            }
+            return finance.monthBudget.map { "/ 预算 \(displayAmount($0))" } ?? "· 未设预算"
+        }()
+        let remTitle = isTodayMode ? "今日剩余" : "预算剩余"
+        let remValue: String = {
+            if isTodayMode {
+                return finance.todayRemainingBudget.map { displayAmount($0) } ?? "--"
+            }
+            return remainingBudgetAmountText ?? "--"
+        }()
+        let ratio = isTodayMode ? (finance.todayBudgetProgress ?? 0) : (budgetRatio ?? 0)
+        let cursor = isTodayMode ? currentDayFraction : finance.timeProgress
+        let cursorText = isTodayMode ? currentHourText : "\(finance.dayOfMonth)日 · \(Int((finance.timeProgress * 100).rounded()))%"
+        let nextMode = isTodayMode ? "month" : "today"
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5.5) {
+                HoloWidgetSignalDot(color: budgetTint)
+                Text(isTodayMode ? "今日花销与日均可用" : "本月收支与预算刻度")
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(textSecondary)
-                Text(displayAmount(finance.monthExpense))
-                    .font(.system(size: 28, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(textPrimary)
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-                    .padding(.top, 4)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 5) {
-                    Text("收入")
-                        .font(.system(size: 11.5, weight: .medium))
+                Spacer()
+                Button(intent: HoloFinanceToggleViewIntent(
+                    targetMode: nextMode,
+                    familyKey: entry.value.familyKey,
+                    defaultModeRaw: entry.value.defaultMode.rawValue
+                )) {
+                    Text(isTodayMode ? "切本月大盘" : "切今日可用")
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(textSecondary)
-                    Text("+\(displayAmount(finance.monthIncome))")
-                        .font(.system(size: 12, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(finance.monthIncome > 0 ? incomeTint : textTertiary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(HoloWidgetBrand.inset(for: colorScheme))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.6)
+                        )
                 }
-
-                Text(statusText)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(budgetRatio == nil ? textTertiary : statusTint)
-                    .padding(.top, 3)
+                .buttonStyle(.plain)
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
 
-            ZStack {
-                HoloWidgetRingGauge(
-                    progress: budgetRatio ?? 0,
-                    lineWidth: 7,
-                    trackColor: trackTint,
-                    progressColor: budgetTint,
-                    markerFraction: budgetRatio == nil ? nil : finance.timeProgress,
-                    markerFill: markerFill
-                )
-                if let ratio = budgetRatio {
-                    VStack(spacing: 1) {
-                        Text("\(Int((ratio * 100).rounded()))%")
-                            .font(.system(size: 16.5, weight: .bold))
+            Link(destination: URL(string: "holo://finance/analysis")!) {
+                HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(displayAmount(primaryVal))
+                            .font(HoloWidgetTypography.serif(34, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(textPrimary)
-                            .minimumScaleFactor(0.7)
-                        Text("预算已用")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(textSecondary)
+                            .minimumScaleFactor(0.65)
+                            .lineLimit(1)
+                        Text(denomText)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(textTertiary)
+                            .lineLimit(1)
                     }
-                } else {
-                    Text("无预算")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(textTertiary)
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(remTitle)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(textSecondary)
+                        Text(remValue)
+                            .font(.system(size: 13.5, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(incomeTint)
+                    }
                 }
             }
-            .frame(width: 92, height: 92)
+
+            Spacer(minLength: 4)
+
+            HoloWidgetPrecisionRuler(
+                progress: ratio,
+                markerFraction: cursor,
+                fillColor: budgetTint,
+                markerLabel: cursorText,
+                colorScheme: colorScheme,
+                trackHeight: 7
+            )
+            .frame(height: 30)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 
-    // MARK: Large
+    // MARK: Large（保留结构，换装精密直线标尺并支持一键切换）
 
     private var financeLarge: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(monthLabel) · 本月收支")
-                    .font(HoloWidgetTypography.serif(15.5, weight: .bold))
+        let nextMode = isTodayMode ? "month" : "today"
+        let rulerProgress = isTodayMode ? (finance.todayBudgetProgress ?? 0) : (budgetRatio ?? 0)
+        let rulerMarker: Double? = isTodayMode
+            ? (finance.dailyAvailableBudget == nil ? nil : currentDayFraction)
+            : (budgetRatio == nil ? nil : finance.timeProgress)
+        let rulerLabel = isTodayMode ? currentHourText : "月度进度 \(Int((finance.timeProgress * 100).rounded()))%"
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5.5) {
+                HoloWidgetSignalDot(color: budgetTint)
+                Text(isTodayMode ? "今日花销与日均可用" : "\(monthLabel) · 本月收支")
+                    .font(HoloWidgetTypography.serif(15, weight: .bold))
                     .foregroundStyle(textPrimary)
+                    .lineLimit(1)
                 Spacer()
-                Text(entry.date.widgetDateText)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(textTertiary)
+                Button(intent: HoloFinanceToggleViewIntent(
+                    targetMode: nextMode,
+                    familyKey: entry.value.familyKey,
+                    defaultModeRaw: entry.value.defaultMode.rawValue
+                )) {
+                    Text(isTodayMode ? "切本月大盘" : "切今日可用")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(HoloWidgetBrand.inset(for: colorScheme))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.6)
+                        )
+                }
+                .buttonStyle(.plain)
             }
             .padding(.bottom, 10)
 
-            HoloWidgetHairline(colorScheme: colorScheme)
+            Link(destination: URL(string: "holo://finance/analysis")!) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HoloWidgetHairline(colorScheme: colorScheme)
 
-            HStack(alignment: .center, spacing: 18) {
-                ZStack {
-                    HoloWidgetRingGauge(
-                        progress: budgetRatio ?? 0,
-                        lineWidth: 7.5,
-                        trackColor: trackTint,
-                        progressColor: budgetTint,
-                        markerFraction: budgetRatio == nil ? nil : finance.timeProgress,
-                        markerFill: markerFill
-                    )
-                    if let ratio = budgetRatio {
-                        VStack(spacing: 1) {
-                            Text("\(Int((ratio * 100).rounded()))%")
-                                .font(.system(size: 17, weight: .bold))
-                                .monospacedDigit()
-                                .foregroundStyle(textPrimary)
-                            Text("预算已用")
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(textSecondary)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(isTodayMode ? "今日支出" : "本月支出")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(textSecondary)
+                                Text(displayAmount(isTodayMode ? finance.todayExpense : finance.monthExpense))
+                                    .font(HoloWidgetTypography.serif(36, weight: .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(textPrimary)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                if isTodayMode, let daily = finance.dailyAvailableBudget {
+                                    financeKVRow(String(localized: "日均可用"), displayAmount(daily), tint: textPrimary)
+                                    if let remaining = finance.todayRemainingBudget {
+                                        financeKVRow(String(localized: "今日剩余"), displayAmount(remaining), tint: incomeTint)
+                                    }
+                                } else {
+                                    financeKVRow(String(localized: "收入"), "+\(displayAmount(finance.monthIncome))", tint: incomeTint)
+                                    if let remaining = remainingBudgetAmountText {
+                                        financeKVRow(String(localized: "预算剩余"), remaining, tint: budgetTint)
+                                    }
+                                }
+                            }
+                            .frame(width: 150)
                         }
-                    } else {
-                        Text("无预算")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(textTertiary)
+
+                        HoloWidgetPrecisionRuler(
+                            progress: rulerProgress,
+                            markerFraction: rulerMarker,
+                            fillColor: budgetTint,
+                            markerLabel: rulerLabel,
+                            colorScheme: colorScheme,
+                            trackHeight: 7
+                        )
+                        .frame(height: 30)
                     }
-                }
-                .frame(width: 100, height: 100)
+                    .padding(.vertical, 12)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    financeKVRow(String(localized: "支出"), displayAmount(finance.monthExpense), tint: textPrimary)
-                    financeKVRow(String(localized: "收入"), "+\(displayAmount(finance.monthIncome))", tint: incomeTint)
-                    if let remaining = remainingBudgetAmountText {
-                        financeKVRow(String(localized: "预算剩余"), remaining, tint: budgetTint)
-                    }
-                    financeKVRow(
-                        String(localized: "时间进度"),
-                        "\(Int((finance.timeProgress * 100).rounded()))%",
-                        tint: textSecondary
-                    )
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.vertical, 12)
+                    HoloWidgetHairline(colorScheme: colorScheme)
 
-            HoloWidgetHairline(colorScheme: colorScheme)
-
-            if let weekExpense = finance.weekExpense, !weekExpense.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("近 7 日支出节奏")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(textSecondary)
-                    HStack(alignment: .bottom, spacing: 6) {
-                        let maxAmount = max(weekExpense.map(\.amount).max() ?? 0, 1)
-                        ForEach(Array(weekExpense.enumerated()), id: \.offset) { _, day in
-                            VStack(spacing: 3) {
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                                    .fill(day.isToday ? budgetTint : trackTint)
-                                    .frame(height: max(4, CGFloat(day.amount / maxAmount) * 42))
-                                    .frame(maxWidth: .infinity)
-                                Text(day.weekdayText)
-                                    .font(.system(size: 9, weight: day.isToday ? .bold : .medium))
-                                    .foregroundStyle(day.isToday ? budgetTint : textTertiary)
+                    if let weekExpense = finance.weekExpense, !weekExpense.isEmpty {
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text("近 7 日支出节奏")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(textSecondary)
+                            HStack(alignment: .bottom, spacing: 6) {
+                                let maxAmount = max(weekExpense.map(\.amount).max() ?? 0, 1)
+                                ForEach(Array(weekExpense.enumerated()), id: \.offset) { _, day in
+                                    VStack(spacing: 3) {
+                                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                            .fill(day.isToday ? budgetTint : trackTint)
+                                            .frame(height: max(4, CGFloat(day.amount / maxAmount) * 48))
+                                            .frame(maxWidth: .infinity)
+                                        Text(day.weekdayText)
+                                            .font(.system(size: 9, weight: day.isToday ? .bold : .medium))
+                                            .foregroundStyle(day.isToday ? budgetTint : textTertiary)
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-                .padding(.top, 11)
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("本月尚未记账")
-                        .font(HoloWidgetTypography.serif(14, weight: .bold))
-                        .foregroundStyle(textPrimary)
-                    Text("记下第一笔花销后，这里会呈现你的近 7 日节奏与主要去向。")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(textSecondary)
-                }
-                .padding(.top, 14)
-            }
-
-            Spacer(minLength: 0)
-
-            if let categories = finance.topCategories, !categories.isEmpty {
-                HoloWidgetHairline(colorScheme: colorScheme)
-                    .padding(.bottom, 9)
-                HStack(spacing: 10) {
-                    ForEach(Array(categories.prefix(3).enumerated()), id: \.offset) { _, category in
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(HoloWidgetBrand.color(fromHex: category.colorHex, colorScheme: colorScheme))
-                                .frame(width: 6, height: 6)
-                            Text("\(category.name) \(displayAmount(category.amount))")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .monospacedDigit()
+                        .padding(.top, 12)
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("本月尚未记账")
+                                .font(HoloWidgetTypography.serif(14, weight: .bold))
+                                .foregroundStyle(textPrimary)
+                            Text("记下第一笔花销后，这里会呈现你的近 7 日节奏与主要去向。")
+                                .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(textSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
                         }
-                        if category.name != categories.prefix(3).last?.name {
-                            Spacer(minLength: 0)
+                        .padding(.top, 14)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if let categories = finance.topCategories, !categories.isEmpty {
+                        HoloWidgetHairline(colorScheme: colorScheme)
+                            .padding(.bottom, 9)
+                        HStack(spacing: 10) {
+                            ForEach(Array(categories.prefix(3).enumerated()), id: \.offset) { _, category in
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(HoloWidgetBrand.color(fromHex: category.colorHex, colorScheme: colorScheme))
+                                        .frame(width: 6, height: 6)
+                                    Text("\(category.name) \(displayAmount(category.amount))")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundStyle(textSecondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                }
+                                if category.name != categories.prefix(3).last?.name {
+                                    Spacer(minLength: 0)
+                                }
+                            }
                         }
                     }
                 }
@@ -642,12 +769,12 @@ private struct HoloFinanceView: View {
     private func financeKVRow(_ title: String, _ value: String, tint: Color) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(textSecondary)
                 .lineLimit(1)
             Spacer()
             Text(value)
-                .font(.system(size: 13.5, weight: .bold))
+                .font(.system(size: 12.5, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(tint)
                 .lineLimit(1)
@@ -656,6 +783,41 @@ private struct HoloFinanceView: View {
     }
 
     // MARK: Tints & 文案
+
+    private var smallFooterText: String {
+        if !isTodayMode {
+            return String(localized: "已过月度 \(Int((finance.timeProgress * 100).rounded()))%")
+        }
+        guard finance.dailyAvailableBudget != nil else {
+            return String(localized: "未设月度预算")
+        }
+        let ratio = finance.todayBudgetProgress ?? 0
+        if ratio > 1.0 {
+            return String(localized: "超出日均线 · 留意节奏")
+        }
+        if ratio >= 0.85 {
+            return String(localized: "接近日均线 · 节奏稳")
+        }
+        return String(localized: "低于日均线 · 节奏稳")
+    }
+
+    private var smallSubText: String? {
+        if hideAmount { return String(localized: "隐私模式已开启") }
+        if isTodayMode {
+            return finance.dailyAvailableBudget.map { String(localized: "日均可用 \($0.currencyText)") }
+        }
+        return remainingBudgetText
+    }
+
+    private var currentDayFraction: Double {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: entry.date)
+        return min(0.98, max(0.02, (Double(comps.hour ?? 12) + Double(comps.minute ?? 0) / 60.0) / 24.0))
+    }
+
+    private var currentHourText: String {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: entry.date)
+        return String(format: "此刻 %02d:%02d", comps.hour ?? 12, comps.minute ?? 0)
+    }
 
     private func displayAmount(_ value: Double) -> String {
         hideAmount ? "¥****" : value.currencyText
@@ -682,19 +844,10 @@ private struct HoloFinanceView: View {
         return hideAmount ? "¥****" : max(0, budget - finance.monthExpense).currencyText
     }
 
-    private var statusText: String {
-        if hideAmount, let ratio = budgetRatio {
-            return String(localized: "隐私模式 · 预算已用 \(Int((ratio * 100).rounded()))%")
-        }
-        switch finance.budgetStatus {
-        case .noBudget: return String(localized: "未设预算 · 随时记一笔")
-        case .onTrack: return String(localized: "节奏正常 · 预算已用 \(Int(((finance.budgetProgress ?? 0) * 100).rounded()))%")
-        case .aheadOfTime: return String(localized: "花得略快 · 预算已用 \(Int(((finance.budgetProgress ?? 0) * 100).rounded()))%")
-        case .overBudget: return String(localized: "已超预算")
-        }
-    }
-
     private var statusTint: Color {
+        if isTodayMode, (finance.todayBudgetProgress ?? 0) > 1.0 {
+            return HoloWidgetBrand.error(for: colorScheme)
+        }
         switch finance.budgetStatus {
         case .noBudget, .onTrack, .aheadOfTime:
             return HoloWidgetBrand.primary(for: colorScheme)
@@ -704,7 +857,6 @@ private struct HoloFinanceView: View {
     }
 
     private var budgetTint: Color { statusTint }
-    private var markerFill: Color { HoloWidgetBrand.background(for: colorScheme) }
     private var textPrimary: Color { HoloWidgetBrand.textPrimary(for: colorScheme) }
     private var textSecondary: Color { HoloWidgetBrand.textSecondary(for: colorScheme) }
     private var textTertiary: Color { HoloWidgetBrand.textTertiary(for: colorScheme) }
@@ -792,12 +944,13 @@ private struct HoloThoughtMemoryView: View {
 
     private func thoughtMedium(_ thought: HoloWidgetThoughtMemorySnapshot) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 5.5) {
+                HoloWidgetSignalDot(color: accentTint)
                 Text("过往想法")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(textSecondary)
                 Spacer()
-                shuffleButton(iconSize: 12.5, frameSize: CGSize(width: 30, height: 22))
+                shuffleButton
             }
 
             quoteMark(size: 22)
@@ -829,15 +982,13 @@ private struct HoloThoughtMemoryView: View {
         GeometryReader { geo in
             let metrics = ThoughtMemoryMetrics(size: geo.size)
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
+                HStack(spacing: 5.5) {
+                    HoloWidgetSignalDot(color: accentTint)
                     Text("过往想法")
                         .font(.system(size: metrics.titleFontSize, weight: .semibold))
                         .foregroundStyle(textSecondary)
                     Spacer()
-                    shuffleButton(
-                        iconSize: metrics.titleFontSize,
-                        frameSize: CGSize(width: 32, height: 24)
-                    )
+                    shuffleButton
                 }
 
                 quoteMark(size: metrics.quoteMarkSize)
@@ -896,9 +1047,12 @@ private struct HoloThoughtMemoryView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("过往想法")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
+            HStack(spacing: 5.5) {
+                HoloWidgetSignalDot(color: accentTint)
+                Text("过往想法")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(textSecondary)
+            }
             Spacer(minLength: 0)
             Text("把脑子里转的念头记下来，过些日子再在这里重逢。")
                 .font(HoloWidgetTypography.serif(15, weight: .bold))
@@ -938,13 +1092,18 @@ private struct HoloThoughtMemoryView: View {
         }
     }
 
-    private func shuffleButton(iconSize: CGFloat, frameSize: CGSize) -> some View {
+    private var shuffleButton: some View {
         Button(intent: HoloThoughtWalkShuffleIntent()) {
-            Image(systemName: "arrow.triangle.2.circlepath")
-                .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(textSecondary)
-                .frame(width: frameSize.width, height: frameSize.height)
-                .contentShape(Rectangle())
+            HoloWidgetTactileKey(style: .secondary, colorScheme: colorScheme) {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 9.5, weight: .semibold))
+                    Text("换一条")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+            }
         }
         .buttonStyle(.plain)
     }
@@ -966,8 +1125,14 @@ private struct HoloThoughtMemoryView: View {
                     .foregroundStyle(textSecondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(HoloWidgetBrand.inset(for: colorScheme))
-                    .clipShape(Capsule())
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(HoloWidgetBrand.inset(for: colorScheme))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(HoloWidgetBrand.hairline(for: colorScheme), lineWidth: 0.6)
+                    )
             }
         }
     }

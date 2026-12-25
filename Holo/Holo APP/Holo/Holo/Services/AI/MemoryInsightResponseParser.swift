@@ -60,7 +60,7 @@ enum MemoryInsightResponseParser {
             return .success(payload)
         }
 
-        logger.error("洞察 JSON 解析全部失败，原始响应前 200 字：\(raw.prefix(200))")
+        logger.error("洞察 JSON 解析失败")
         return .failure(.invalidJSON)
     }
 
@@ -83,7 +83,18 @@ enum MemoryInsightResponseParser {
             .data(using: .utf8) else {
             return nil
         }
-        return try? JSONDecoder().decode(MemoryInsightPayload.self, from: data)
+        let decoder = JSONDecoder()
+        if let payload = try? decoder.decode(MemoryInsightPayload.self, from: data) { return payload }
+        // 旧云任务可能省略空列表。仅补缺失的两个列表，字段类型错误和缺失正文仍拒绝。
+        guard var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var cards = object["cards"] as? [[String: Any]] else { return nil }
+        if object["suggestedQuestions"] == nil { object["suggestedQuestions"] = [String]() }
+        for index in cards.indices where cards[index]["evidence"] == nil {
+            cards[index]["evidence"] = [Any]()
+        }
+        object["cards"] = cards
+        guard let normalized = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+        return try? decoder.decode(MemoryInsightPayload.self, from: normalized)
     }
 
     // MARK: - Extract Code Block
@@ -129,6 +140,30 @@ enum MemoryInsightResponseParser {
         }
 
         return true
+    }
+
+    // MARK: - Health Data Guard（2026-12-22 二次复审：直连 / 流式回放路径不经云任务校验器）
+
+    /// 上下文是否有可用的健康数据。与后端 `healthDataAvailable` 同口径：只有完全可用 / 部分可用才算，
+    /// 未授权（notAvailable）、上下文没有 health 都不算。
+    static func healthDataAvailable(_ health: HealthInsightContext?) -> Bool {
+        switch health?.dataAvailability {
+        case .fullyAvailable, .partiallyAvailable: return true
+        default: return false
+        }
+    }
+
+    /// 载荷里是否出现健康内容：卡片归属为 health，或证据标为 healthSummary。
+    /// 保存前调用：素材不可用时模型仍写出健康内容只能是编造，按 Schema 不完整处理，不落库。
+    static func containsHealthContent(_ payload: MemoryInsightPayload) -> Bool {
+        payload.cards.contains { card in
+            card.moduleHint == "health"
+                || card.evidence.contains { $0.sourceType == "healthSummary" }
+        }
+    }
+
+    static func healthContentWithoutData(_ payload: MemoryInsightPayload, health: HealthInsightContext?) -> Bool {
+        containsHealthContent(payload) && !healthDataAvailable(health)
     }
 
     // MARK: - Post-Process

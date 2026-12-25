@@ -162,37 +162,190 @@ final class AnniversaryDaysCalculationTests: XCTestCase {
     }
 
     // MARK: - 农历重复推算
+    //
+    // 农历日期取值均按香港天文台《公历与农历日期对照表》口径核对过：
+    // 2026-09-25 与 2025-10-06 是中秋（八月十五），2027 年中秋是 9 月 15 日；2026-02-17 是正月初一。
 
-    func testLunarRepeatNextOccurrenceKeepsLunarMonthDay() {
-        // 农历重复：下一个农历发生日的农历月日应与原始日期一致，且不早于今天
-        let threeMonthsAgo = calendar.date(byAdding: .month, value: -3, to: Date())!
-        let item = makeAnniversary(date: threeMonthsAgo, repeatYearly: true)
+    func testLunarRepeatNextOccurrenceFollowsLunarMonthDay() {
+        let item = makeAnniversary(date: date(2026, 9, 25), repeatYearly: true)
         item.isLunar = true
 
-        let next = item.nextOccurrenceDate()
-        XCTAssertGreaterThanOrEqual(
-            calendar.startOfDay(for: next),
-            calendar.startOfDay(for: Date()),
-            "下一个农历发生日不应早于今天")
-        XCTAssertEqual(
-            ChineseLunarCalendar.lunarMonth(of: next), ChineseLunarCalendar.lunarMonth(of: item.date),
-            "下一个农历发生日的农历月应与原始日期一致")
-        XCTAssertEqual(
-            ChineseLunarCalendar.lunarDay(of: next), ChineseLunarCalendar.lunarDay(of: item.date),
-            "下一个农历发生日的农历日应与原始日期一致")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2027, 1, 1)), date(2027, 9, 15), "农历八月十五，2027 年应落在中秋当天")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2026, 9, 25)), date(2026, 9, 25), "当天：下一个发生日就是今天")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2026, 9, 26)), date(2027, 9, 15), "刚过完：应落到明年")
+        XCTAssertEqual(item.daysFromToday(reference: date(2027, 9, 1)), 14, "倒数天数应按农历发生日算")
     }
 
-    func testLunarRepeatDaysMatchNextOccurrence() {
-        // 每年农历重复的 daysFromToday 应等于距下一个农历发生日的天数
-        let oneMonthAgo = calendar.date(byAdding: .month, value: -1, to: Date())!
-        let item = makeAnniversary(date: oneMonthAgo, repeatYearly: true)
+    /// 农历三十遇小月（只有廿九天）按廿九过，不能整年消失。
+    /// 八月三十的原始日取 2029-10-07；2026–2028 三年的八月都只有廿九天。
+    func testLunarDay30FallsBackToMonthEndInShortMonth() {
+        let item = makeAnniversary(date: date(2029, 10, 7), repeatYearly: true)
         item.isLunar = true
 
-        let days = item.daysFromToday()
-        XCTAssertGreaterThanOrEqual(days, 0, "农历重复的纪念日距今应为非负（未来或今天）")
-        let next = item.nextOccurrenceDate()
-        let expected = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: next)).day ?? 0
-        XCTAssertEqual(days, expected, "天数应等于距下一个农历发生日的天数")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2026, 6, 1)), date(2026, 10, 9), "2026 年应过八月廿九")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2027, 6, 1)), date(2027, 9, 29), "2027 年应过八月廿九")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2028, 6, 1)), date(2028, 10, 17), "2028 年应过八月廿九")
+        XCTAssertEqual(item.nextOccurrenceDate(reference: date(2029, 6, 1)), date(2029, 10, 7), "2029 年八月有三十，过三十")
+        XCTAssertEqual(item.daysFromToday(reference: date(2026, 10, 9)), 0, "八月廿九当天倒数应归零")
+    }
+
+    /// 闰月年份不能一年过两次：2031 年闰三月，三月初一（3 月 23 日）过完后不能隔月再来一次（闰三月初一是 4 月 22 日）。
+    func testLunarRepeatNeverFallsIntoLeapMonth() {
+        let item = makeAnniversary(date: date(2031, 3, 23), repeatYearly: true)
+        item.isLunar = true
+
+        let next = item.nextOccurrenceDate(reference: date(2031, 4, 23))
+        XCTAssertEqual(next, date(2032, 4, 10), "闰三月过完后的下一次应落到 2032 年的三月初一")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDate(of: next), LunarDate(year: 2032, month: 3, day: 1, isLeapMonth: false))
+    }
+
+    /// 闰月出生按同号的正常月过：闰四月初一（2020-05-23）在平年过四月初一（2026 年是 5 月 17 日）。
+    func testLunarLeapMonthBirthdayObservedInRegularMonth() {
+        let item = makeAnniversary(date: date(2020, 5, 23), repeatYearly: true)
+        item.isLunar = true
+
+        let next = item.nextOccurrenceDate(reference: date(2026, 1, 1))
+        XCTAssertEqual(next, date(2026, 5, 17))
+        XCTAssertEqual(ChineseLunarCalendar.lunarDate(of: next), LunarDate(year: 2026, month: 4, day: 1, isLeapMonth: false))
+    }
+
+    /// 上一个发生日严格早于参照日：当天回看算上一年，次日回看才回到当天。
+    func testLunarPreviousOccurrenceIsStrictlyBeforeReference() {
+        let item = makeAnniversary(date: date(2026, 9, 25), repeatYearly: true)
+        item.isLunar = true
+
+        XCTAssertEqual(item.previousOccurrenceDate(reference: date(2026, 9, 26)), date(2026, 9, 25), "次日回看：上一个就是昨天")
+        XCTAssertEqual(item.previousOccurrenceDate(reference: date(2026, 9, 25)), date(2025, 10, 6), "当天回看：上一个应是 2025 年的中秋")
+    }
+
+    // MARK: - 农历 ↔ 公历换算
+
+    func testLunarDateRoundTrip() {
+        XCTAssertEqual(ChineseLunarCalendar.date(lunarYear: 2020, month: 4, day: 1, isLeapMonth: true), date(2020, 5, 23), "2020 年闰四月初一")
+        XCTAssertEqual(ChineseLunarCalendar.date(lunarYear: 2020, month: 4, day: 1, isLeapMonth: false), date(2020, 4, 23), "2020 年四月初一")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDate(of: date(2020, 5, 23)), LunarDate(year: 2020, month: 4, day: 1, isLeapMonth: true))
+        XCTAssertEqual(ChineseLunarCalendar.lunarDate(of: date(2020, 4, 23)), LunarDate(year: 2020, month: 4, day: 1, isLeapMonth: false))
+    }
+
+    func testLunarYearBoundaryFollowsSpringFestival() {
+        XCTAssertEqual(ChineseLunarCalendar.lunarYear(containing: date(2026, 2, 16)), 2025, "除夕仍属上一个农历年")
+        XCTAssertEqual(ChineseLunarCalendar.lunarYear(containing: date(2026, 2, 17)), 2026, "正月初一（2026-02-17）起属新年")
+        XCTAssertEqual(ChineseLunarCalendar.lunarYear(containing: date(2025, 12, 31)), 2025)
+    }
+
+    func testLeapMonthAndMonthLength() {
+        XCTAssertEqual(ChineseLunarCalendar.leapMonth(inLunarYear: 2020), 4)
+        XCTAssertEqual(ChineseLunarCalendar.leapMonth(inLunarYear: 2033), 11, "2033 年闰冬月")
+        XCTAssertNil(ChineseLunarCalendar.leapMonth(inLunarYear: 2026), "2026 年全年无闰月")
+        XCTAssertEqual(ChineseLunarCalendar.daysInLunarMonth(year: 2026, month: 8, isLeap: false), 29)
+        XCTAssertEqual(ChineseLunarCalendar.daysInLunarMonth(year: 2029, month: 8, isLeap: false), 30)
+        XCTAssertEqual(ChineseLunarCalendar.daysInLunarMonth(year: 2020, month: 4, isLeap: true), 29)
+        XCTAssertNil(ChineseLunarCalendar.daysInLunarMonth(year: 2026, month: 5, isLeap: true), "不存在的闰月没有月长")
+    }
+
+    /// 系统日历对不存在的日期会顺延到下一天而不是报错，所以必须由我们拦住。
+    func testNonexistentLeapMonthReturnsNilInsteadOfRollingForward() {
+        XCTAssertNil(ChineseLunarCalendar.date(lunarYear: 2026, month: 5, day: 1, isLeapMonth: true), "2026 年没有闰月")
+        XCTAssertNil(ChineseLunarCalendar.date(lunarYear: 2028, month: 4, day: 1, isLeapMonth: true), "2028 年只闰五月，没有闰四月")
+        XCTAssertEqual(ChineseLunarCalendar.date(lunarYear: 2028, month: 5, day: 1, isLeapMonth: true), date(2028, 6, 23), "2028 年闰五月初一")
+    }
+
+    func testLunarDayOutOfRangeClampsToMonthEnd() {
+        XCTAssertEqual(ChineseLunarCalendar.date(lunarYear: 2026, month: 8, day: 30, isLeapMonth: false), date(2026, 10, 9), "2026 年八月只有廿九天")
+    }
+
+    func testLunarDateTextStyles() {
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2026, month: 8, day: 5, isLeapMonth: false), style: .chinese), "八月初五")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2020, month: 4, day: 1, isLeapMonth: true), style: .chinese), "闰四月初一")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2026, month: 1, day: 20, isLeapMonth: false), style: .chinese), "正月二十")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2026, month: 11, day: 29, isLeapMonth: false), style: .chinese), "冬月廿九")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2026, month: 12, day: 30, isLeapMonth: false), style: .chinese), "腊月三十")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2026, month: 8, day: 5, isLeapMonth: false), style: .numeric), "8/5")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(LunarDate(year: 2020, month: 4, day: 1, isLeapMonth: true), style: .numeric), "Leap 4/1")
+        XCTAssertEqual(ChineseLunarCalendar.lunarDateText(of: date(2026, 9, 25), style: .chinese), "八月十五")
+    }
+
+    // MARK: - 从文字里认农历日期
+    //
+    // 参照日固定为 2026-12-17；2026 年中秋是 9 月 25 日，所以 2026 年八月初五是 9 月 15 日。
+
+    func testLunarDateFromChineseText() {
+        let reference = date(2026, 12, 17)
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "农历八月初五", reference: reference),
+            LunarDate(year: 2027, month: 8, day: 5, isLeapMonth: false),
+            "当年的八月初五已经过了，取下一个农历年")
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "阴历腊月廿三", reference: reference),
+            LunarDate(year: 2026, month: 12, day: 23, isLeapMonth: false),
+            "当年腊月落在次年 1 月，还没过")
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "农历1990年九月廿一", reference: reference),
+            LunarDate(year: 1990, month: 9, day: 21, isLeapMonth: false),
+            "写了年份就用那个年份")
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "闰四月初一", reference: reference),
+            LunarDate(year: 2020, month: 4, day: 1, isLeapMonth: true),
+            "离参照日最近的有闰四月的年份是 2020")
+    }
+
+    func testLunarDateFromArabicNotationWithMarker() {
+        let reference = date(2026, 12, 17)
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "农历8月5日", reference: reference),
+            LunarDate(year: 2027, month: 8, day: 5, isLeapMonth: false))
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "农历1990年8月5号", reference: reference),
+            LunarDate(year: 1990, month: 8, day: 5, isLeapMonth: false))
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "阴历闰6月5日", reference: reference),
+            LunarDate(year: 2025, month: 6, day: 5, isLeapMonth: true),
+            "2025 年闰六月")
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "农历八月十五号", reference: reference),
+            LunarDate(year: 2027, month: 8, day: 15, isLeapMonth: false),
+            "带农历字样时「号」后缀照常认")
+    }
+
+    func testGregorianTextIsNotMistakenForLunar() {
+        let reference = date(2026, 12, 17)
+        XCTAssertNil(ChineseLunarCalendar.lunarDate(fromText: "2026-10-03", reference: reference))
+        XCTAssertNil(ChineseLunarCalendar.lunarDate(fromText: "10月3号", reference: reference))
+        XCTAssertNil(ChineseLunarCalendar.lunarDate(fromText: "2026年10月3日", reference: reference))
+        XCTAssertNil(
+            ChineseLunarCalendar.lunarDate(fromText: "八月十五号出发", reference: reference),
+            "不带农历字样又带「号」是口语里的公历日期")
+        XCTAssertFalse(ChineseLunarCalendar.isLunarNotation("10月3号"))
+        XCTAssertTrue(ChineseLunarCalendar.isLunarNotation("农历8月5日"), "带农历字样的文本不许回落成公历解析")
+        XCTAssertTrue(ChineseLunarCalendar.isLunarNotation("闰4月1日"))
+    }
+
+    func testLunarDateBeforeReferenceKeepsThisLunarYear() {
+        XCTAssertEqual(
+            ChineseLunarCalendar.lunarDate(fromText: "农历八月初五", reference: date(2026, 1, 1)),
+            LunarDate(year: 2026, month: 8, day: 5, isLeapMonth: false))
+        XCTAssertNil(
+            ChineseLunarCalendar.lunarDate(fromText: "2026年闰四月初一", reference: date(2026, 1, 1)),
+            "2026 年没有闰四月")
+    }
+
+    // MARK: - 桌面小组件快照
+
+    /// 升级后、快照刷新前，桌面小组件读到的仍是旧快照文件（没有农历与短日期两个字段），必须照常解码
+    func testAnniversaryWidgetSnapshotWithoutLunarFieldsStillDecodes() throws {
+        let encoded = try JSONEncoder().encode(HoloWidgetAnniversarySnapshot.sample())
+        var legacy = try JSONSerialization.jsonObject(with: encoded) as! [String: Any]
+        var legacyItems: [[String: Any]] = []
+        for case var item as [String: Any] in legacy["items"] as? [[String: Any]] ?? [] {
+            item.removeValue(forKey: "lunarDateText")
+            item.removeValue(forKey: "shortDateText")
+            legacyItems.append(item)
+        }
+        legacy["items"] = legacyItems
+
+        let decoded = try JSONDecoder().decode(HoloWidgetAnniversarySnapshot.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(decoded.items.count, HoloWidgetAnniversarySnapshot.sample().items.count)
+        XCTAssertTrue(decoded.items.allSatisfy { $0.lunarDateText == nil && $0.shortDateText == nil })
     }
 
     // MARK: - 里程碑轨道

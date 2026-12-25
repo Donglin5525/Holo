@@ -60,8 +60,11 @@ struct HealthBodyLoadRulerView: View {
                     style: StrokeStyle(lineWidth: 1, dash: [3, 3])
                 )
 
-                // 2. 睡眠恢复底带
-                if let sleep = snapshot.sleepBand {
+                // 2. 睡眠恢复底带（支持主睡眠、回笼觉、午睡及当晚已入睡段）
+                let displaySleepBands: [BodyLoadSleepBand] = snapshot.sleepBands.isEmpty
+                    ? (snapshot.sleepBand.map { [$0] } ?? [])
+                    : snapshot.sleepBands
+                for sleep in displaySleepBands {
                     let sx = xPos(sleep.startHour)
                     let ex = max(xPos(sleep.endHour), sx + 6)
                     let bandTop = max(baseY - 22, 8)

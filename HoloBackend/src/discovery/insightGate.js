@@ -12,15 +12,16 @@ import { GatewayError } from "../errors.js";
  * 两次失败由调用方返回 gate_rejected（HTTP 200，不 5xx——沿用 v3 口径）。
  */
 
-// 数字纪律：裸字符集（阿拉伯/全角/中文数字，含「两」「半」数量词）+ 复合模式「几分之」。
-// 注意不含裸「之/几/分」——v3 字符集把它们并入单字符类，导致「之前/几乎/部分」整句误杀
-// （2026-11-20 实测「入睡时间比之前更晚」误报）；v4 判断句高频用「比之前」，必须拆开。
+// 定量数字纪律（2026-12-14 升级，告别单字符中文数字一刀切误杀）：
+// 只拦截阿拉伯/全角数字与明确带统计量词的中文定量表达（如「三周」「六小时」「五百元」「几分之」），
+// 放行「一个人」「一会儿」「周二」「一般」「一直」「一半」等自然中文日常表达。
 // iOS 侧同口径见 InsightNumberDiscipline，测试样例双端共用。
-export const CN_NUMERAL_RE = /[0-9０-９零一二两三四五六七八九十百千万亿半]/;
-export const CN_NUMERAL_PHRASE_RE = /几分之/;
+export const ARABIC_DIGIT_RE = /[0-9０-９]/;
+export const CN_QUANTITATIVE_RE = /[零一二两三四五六七八九十百千万亿半]+(?:小时|分钟|秒钟|周|天|日|次|个月|月|年|点|杯|笔|条|成|倍|元|块|斤|公斤|公里|步|%)/;
+export const CN_NUMERAL_PHRASE_RE = /几分之|百分之/;
 
 export function containsNumerals(text) {
-  return CN_NUMERAL_RE.test(text) || CN_NUMERAL_PHRASE_RE.test(text);
+  return ARABIC_DIGIT_RE.test(text) || CN_QUANTITATIVE_RE.test(text) || CN_NUMERAL_PHRASE_RE.test(text);
 }
 export const TEMPLATE_SLOT_RE = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
 const SLOT_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]{0,23}$/;
@@ -58,10 +59,8 @@ const SAFETY_PATTERNS = [
   { pattern: /懒惰|自律差|缺乏毅力|拖延症|社恐|孤僻|上瘾|成瘾|自制力差/, label: "道德或人格贬损" },
 ];
 
-// 复述启发式（B3 第 4 条，规则启发式不追求完美）：
-// insight 出现方向词、且无任何因果/对照连接词、且 criteria < 2 → 判纯复述。
-const DIRECTION_WORDS = ["涨", "跌", "增加", "减少", "变多", "变少", "更多", "更少", "高于", "低于", "上升", "下降", "频繁"];
-const CAUSAL_CONTRAST_WORDS = ["可能", "也许", "像是", "似乎", "因为", "由于", "相比", "同期", "同时", "跟着", "顺带", "反而", "却", "而", "但", "每当"];
+// （2026-12-14 移除机械关键词复述启发式 DIRECTION_WORDS/CAUSAL_CONTRAST_WORDS，
+//  由模型结构化 criteria 与语义审阅承担，不再用词表误杀自然中文。）
 
 function isNonEmptyString(value, max) {
   return typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
@@ -243,17 +242,8 @@ export function evaluateInsightDraft(selected, packet) {
     return { ok: false, reason: "focus_missed" };
   }
 
-  // 检查 4：复述启发式——方向词 + 无因果/对照连接词 + criteria 不足。
-  // （置于 criteria 数量检查之前：模式命中且 criteria<2 → 报 restatement；
-  //  模式命中但 criteria≥2 → 视作已声明对照/解释，放行交由后续检查。）
+  // 加分维度：至少两项且都在 D1~D4（结构化自检，替代旧版关键词复述启发式）。
   const criteriaList = Array.isArray(criteria) ? criteria : [];
-  if (criteriaList.length < INSIGHT_LIMITS.criteriaMin
-      && DIRECTION_WORDS.some((w) => insight.includes(w))
-      && !CAUSAL_CONTRAST_WORDS.some((w) => insight.includes(w))) {
-    return { ok: false, reason: "restatement" };
-  }
-
-  // 加分维度：至少两项且都在 D1~D4。
   if (criteriaList.length < INSIGHT_LIMITS.criteriaMin
       || criteriaList.some((c) => !CRITERIA_ENUM.has(c))) {
     return { ok: false, reason: "criteria" };

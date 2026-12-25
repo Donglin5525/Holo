@@ -389,6 +389,7 @@ final class GoalWorkshopCommitService {
         #endif
 
         try context.save()
+        NotificationCenter.default.post(name: .holoGoalCreated, object: nil, userInfo: ["manual": source == "manual"])
         return GoalWorkshopCommitReceipt(
             goalID: goal.id,
             createdTaskCount: taskCount,

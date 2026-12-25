@@ -13,6 +13,10 @@ import ImageIO
 struct MessageBubbleView: View {
     let message: ChatMessageViewData
     let streamingText: String?
+    /// 隔离的流式文本状态容器（非 nil 且消息处于流式态时，由叶子视图局部订阅刷新，避免整列表重绘）
+    var streamingTextStore: ChatStreamingTextStore? = nil
+    /// 流式期间的实时思考胶囊状态（方案 A）；非流式消息传 nil，自动读取持久化轨迹
+    var activeThinkingTrace: ChatThinkingTrace? = nil
     let goalDraftForReview: GoalDraft?
     /// 草案卡只允许落在最新一条 AI 规划消息上：否则草案就绪期间（含恢复场景）
     /// 历史追问消息会全部渲染成草案卡
@@ -29,19 +33,24 @@ struct MessageBubbleView: View {
     var onAgentDeepAnalysisTap: (() -> Void)? = nil
     var onAgentScopeChange: ((AgentScopeChangePreset) -> Void)? = nil
     var onAgentResumePaused: (() -> Void)? = nil
+    var onAgentStop: (() -> Void)? = nil
     var onPeriodReplayExpansionChanged: ((ChatMessageViewData, Bool) -> Void)? = nil
     var onGoalDraftCardTap: (() -> Void)? = nil
     var onOpenMatter: ((UUID) -> Void)? = nil
     /// 方案卡单项「查看」已加入任务（跳任务详情）。
     var onOpenTask: ((UUID) -> Void)? = nil
-    /// 通用任务查询卡：原地语音修改单条（非 nil）或整组调整（nil）
+    /// 通用任务查询卡：原地语音修改单条（非 nil）或锁定卡片内整组任务批量调整
     var onTaskQueryVoiceEdit: ((UUID?) -> Void)? = nil
+    var onTaskQueryBatchVoiceEdit: (([UUID], String) -> Void)? = nil
     /// 通用任务查询卡：跳转任务页查看
     var onOpenTasksTab: (() -> Void)? = nil
-    /// 开放式求助聊完后：把当前回复要点写回锁定任务
+    /// 开放式求助聊完后：仅最新一条 AI 回复展示「将要点写入对象」按钮
+    var isLatestAssistantMessage: Bool = false
     var onTaskConsultWriteBack: ((ChatMessageViewData) -> Void)? = nil
     var onSavedGoalCardTap: ((UUID) -> Void)? = nil
     var onRetry: (() -> Void)? = nil
+    /// 长按自己发出的用户气泡「重新编辑」（P0-3：回填输入框并聚焦，改完直接重发）
+    var onEditUserMessage: ((ChatMessageViewData) -> Void)? = nil
     /// 额度耗尽卡片「了解 Holo Plus」点击，由上层导航到会员中心
     var onLearnPlus: (() -> Void)? = nil
     var onCardDelete: ((ChatMessageViewData, UUID, EntityCategory, String) -> Void)? = nil
@@ -78,9 +87,38 @@ struct MessageBubbleView: View {
     var onLifePlanUndo: ((LifePlanSnapshot) -> Void)? = nil
     /// 规划运行卡停止按钮（实施方案 §6.3：取消具体 run，不是取消全局流式）。
     var onPlanningRunCancel: ((ChatMessageViewData) -> Void)? = nil
+    /// 同轮多动作合并容器：批量确认 / 批量取消 / 取消单项 / 重新打开已取消草稿
+    var onConfirmAllPending: ((ChatMessageViewData) -> Void)? = nil
+    var onCancelAllPending: ((ChatMessageViewData) -> Void)? = nil
+    var onReopenCancelled: ((ChatMessageViewData, String?) -> Void)? = nil
 
     private var displayText: String {
         streamingText ?? message.content
+    }
+
+    private var trimmedDisplayText: String {
+        displayText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 本条带卡片的 AI 消息是否具备自由对话自然语言正文（应保留在卡片上方）：
+    /// 自由对话通道（chatAgentV1）每条回复都会落库 thinkingTrace；
+    /// 纯本地极速秒记（如随手输「午饭 25」）无 thinkingTrace，保持单卡最简不硬凑文字。
+    private var hasConversationalLeadText: Bool {
+        guard !isUser else { return false }
+        guard !trimmedDisplayText.isEmpty else { return false }
+        return message.thinkingTrace != nil || activeThinkingTrace != nil
+    }
+
+    /// 本条 AI 消息应展示的方案 A 思考与调用胶囊轨迹（实时态优先，历史消息读持久化快照）
+    private var resolvedThinkingTrace: ChatThinkingTrace? {
+        guard !isUser else { return nil }
+        if let activeThinkingTrace {
+            return activeThinkingTrace
+        }
+        if !message.isStreaming, let persisted = message.thinkingTrace, persisted.shouldDisplayWhenFinished {
+            return persisted
+        }
+        return nil
     }
 
     /// 是否为目标计划草稿就绪消息（需要渲染为卡片而非气泡）
@@ -157,9 +195,10 @@ struct MessageBubbleView: View {
                             planningBadge
                         }
                         continuationBadge
-                        if let thumbURL = VisionImageStore.thumbnailURL(for: message.id) {
-                            VisionChatThumbnail(url: thumbURL)
-                            if !isImageOnlyCaption {
+                        let thumbURLs = VisionImageStore.thumbnailURLs(for: message.id)
+                        if !thumbURLs.isEmpty {
+                            ChatCompactVisionStrip(urls: thumbURLs)
+                            if !isImageOnlyCaption && message.content != String(localized: "[图片 ×\(thumbURLs.count)]") {
                                 messageContent
                             }
                         } else {
@@ -169,7 +208,7 @@ struct MessageBubbleView: View {
                     userAvatar
                 }
             } else {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
                     if showsAIHeader {
                         aiHeader
                     }
@@ -182,6 +221,17 @@ struct MessageBubbleView: View {
             }
         }
         .contextMenu {
+            // 长按用户气泡：重新编辑并重发（P0-3）
+            if isUser,
+               let onEditUserMessage,
+               !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    HapticManager.light()
+                    onEditUserMessage(message)
+                } label: {
+                    Label("重新编辑", systemImage: "pencil")
+                }
+            }
             // 复制全文（替代逐段 .textSelection(.enabled)，消除百余个文本手势与滑动争抢）
             if !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Button {
@@ -243,7 +293,25 @@ struct MessageBubbleView: View {
             // 用户已停止的消息统一走纯文本气泡（显示「已停止生成」），
             // 不再残留 Agent 分析卡 / loading 态。
             if message.messageType == .userCancelled {
-                bubbleContent
+                VStack(alignment: .leading, spacing: 6) {
+                    bubbleContent
+                    if let onRetry {
+                        Button {
+                            HapticManager.light()
+                            onRetry()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .font(.system(size: 12, weight: .medium))
+                                Text(String(localized: "重试"))
+                                    .font(.system(size: 13, weight: .medium))
+                            }
+                            .foregroundColor(.holoToolText)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "重试上一条消息"))
+                    }
+                }
             } else if message.isQuotaExhausted {
                 QuotaExhaustedChatCard(message: message.content, onLearnPlus: onLearnPlus)
             } else if let savedGoalCard = message.savedGoalCard {
@@ -396,6 +464,10 @@ struct MessageBubbleView: View {
                         onAgentScopeChange?(preset)
                     } onResumePaused: {
                         onAgentResumePaused?()
+                    } onStop: {
+                        onAgentStop?()
+                    } onRetry: {
+                        onRetry?()
                     }
                 } else if message.analysisContext != nil {
                     AnalysisCompactChatCard(message: message) {
@@ -406,30 +478,85 @@ struct MessageBubbleView: View {
                 }
             } else if hasAnalysisCards {
                 VStack(alignment: .leading, spacing: 12) {
+                    if !trimmedDisplayText.isEmpty {
+                        bubbleContent
+                    }
                     ForEach(Array(analysisCardsData.enumerated()), id: \.offset) { _, card in
                         cardView(for: card)
-                    }
-                    if !displayText.isEmpty {
-                        bubbleContent
+                            .transition(.opacity)
                     }
                 }
             } else if let flexibleQueryCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    cardView(for: flexibleQueryCard)
-                    if !displayText.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let trace = message.agentExecutionTrace, trace.kind == .quickQuery {
+                        AgentExecutionTrailView(trace: trace)
+                    }
+                    if !trimmedDisplayText.isEmpty {
                         bubbleContent
                     }
+                    cardView(for: flexibleQueryCard)
+                        .transition(.opacity)
                 }
             } else if hasCards {
                 if cards.count + message.executionTextItems.count > 1 {
-                    multiCardView(cards: cards, textItems: message.executionTextItems)
+                    if hasConversationalLeadText {
+                        VStack(alignment: .leading, spacing: 10) {
+                            bubbleContent
+                            multiCardView(
+                                cards: cards,
+                                textItems: message.executionTextItems,
+                                showSummaryHeader: false
+                            )
+                            .transition(.opacity)
+                        }
+                    } else {
+                        multiCardView(
+                            cards: cards,
+                            textItems: message.executionTextItems,
+                            showSummaryHeader: true
+                        )
+                    }
+                } else if hasConversationalLeadText {
+                    VStack(alignment: .leading, spacing: 10) {
+                        bubbleContent
+                        cardView(for: cards[0])
+                            .transition(.opacity)
+                    }
                 } else {
                     cardView(for: cards[0])
                 }
             } else if let card = singleCard {
-                cardView(for: card)
+                if case .taskQuery = card {
+                    // 自由对话 + V2 纸面查询卡并存：先说人话（顶部思考胶囊 + 自然总结），再递卡片，永不吞字/顶飞文字
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !trimmedDisplayText.isEmpty {
+                            bubbleContent
+                            cardView(for: card, showTaskQueryLeadCaption: false)
+                                .transition(.opacity)
+                        } else {
+                            if let trace = resolvedThinkingTrace {
+                                ChatThinkingCapsuleView(trace: trace)
+                            }
+                            cardView(for: card, showTaskQueryLeadCaption: true)
+                                .transition(.opacity)
+                        }
+                    }
+                } else if hasConversationalLeadText {
+                    VStack(alignment: .leading, spacing: 10) {
+                        bubbleContent
+                        cardView(for: card)
+                            .transition(.opacity)
+                    }
+                } else {
+                    cardView(for: card)
+                }
             } else {
                 bubbleContent
+            }
+
+            // HoloAI 第 1、2 批全模块交互卡片（专注控制卡 / 极简纸面回执条 / 红灯高危确认卡）
+            if !isUser && !message.isStreaming {
+                chatAgentInteractiveCardsSection
             }
 
             // 意图标签只服务于可跳转结果；普通对话、未知意图和草案卡消息不增加视觉噪声。
@@ -442,17 +569,23 @@ struct MessageBubbleView: View {
                singleCard == nil,
                flexibleQueryCard == nil,
                !hasAnalysisCards,
-               !message.isQueryAnalysis {
+               !message.isQueryAnalysis,
+               (message.executionBatch?.items.contains(where: \.didExecute) ?? true) {
                 intentTag(intent)
             }
         }
         // v2：AI 消息宽屏限宽（约 640pt），修复长段落一行拉满 720/通铺宽导致的阅读行长失控
         .frame(maxWidth: bubbleMaxWidth, alignment: isUser ? .trailing : .leading)
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.2),
+            value: hasCards || singleCard != nil || flexibleQueryCard != nil || hasAnalysisCards
+        )
     }
 
     /// 气泡最大宽度：用户气泡不设限（贴右）；AI 气泡手机保持原 .infinity 满行、
     /// 宽屏限 640pt 保护阅读行长
     @Environment(\.holoContentWidth) private var bubbleWindowWidth
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var bubbleMaxWidth: CGFloat? {
         if isUser { return nil }
         return HoloAdaptiveLayout.isExpandedWidth(bubbleWindowWidth) ? 640 : .infinity
@@ -498,25 +631,59 @@ struct MessageBubbleView: View {
     }
 
     private var aiHeader: some View {
-        HStack(spacing: 9) {
-            aiAvatar
+        HStack(spacing: 6) {
+            Circle()
+                .fill(Color.holoToolAI)
+                .frame(width: 6, height: 6)
 
             Text("Holo")
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.holoToolText)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolText)
 
             Text("AI")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(.holoToolAI)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.holoToolAI.opacity(0.12))
-                .clipShape(Capsule())
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolAI)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+                }
 
             Spacer(minLength: 0)
         }
+        .frame(height: 22)
+        .padding(.leading, 2)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(String(localized: "Holo，AI 生成"))
+    }
+
+    private var parsedFocusCardPayload: ChatAgentFocusCardPayload? {
+        ChatAgentFocusCardPayload.decode(from: message.extractedDataDictionary?[ChatAgentInteractiveCardKeys.focusCard])
+    }
+
+    private var parsedActionReceiptPayloads: [ChatAgentActionReceiptPayload] {
+        ChatAgentActionReceiptPayload.decodeList(from: message.extractedDataDictionary?[ChatAgentInteractiveCardKeys.actionReceipts])
+    }
+
+    private var parsedDangerConfirmPayload: ChatAgentDangerConfirmPayload? {
+        ChatAgentDangerConfirmPayload.decode(from: message.extractedDataDictionary?[ChatAgentInteractiveCardKeys.dangerConfirm])
+    }
+
+    @ViewBuilder
+    private var chatAgentInteractiveCardsSection: some View {
+        if let focusPayload = parsedFocusCardPayload {
+            FocusControlChatCard(payload: focusPayload)
+                .padding(.top, 4)
+        }
+        if !parsedActionReceiptPayloads.isEmpty {
+            ChatActionReceiptListView(receipts: parsedActionReceiptPayloads)
+                .padding(.top, 4)
+        }
+        if let dangerPayload = parsedDangerConfirmPayload {
+            ChatDangerConfirmCard(messageId: message.id, payload: dangerPayload)
+                .padding(.top, 4)
+        }
     }
 
     private var userAvatar: some View {
@@ -527,6 +694,11 @@ struct MessageBubbleView: View {
 
     @ViewBuilder
     private var bubbleContent: some View {
+        bubbleContentView(includeThinkingCapsule: true)
+    }
+
+    @ViewBuilder
+    private func bubbleContentView(includeThinkingCapsule: Bool) -> some View {
         if isUser {
             // 2026-11-07 东林拍板「舒展」：行距 +4 拉开、内边距加宽，治长问题字墙感（密密麻麻）
             StreamingTextView(
@@ -539,20 +711,35 @@ struct MessageBubbleView: View {
             .background(Color.holoDivider.opacity(0.5))
             .clipShape(BubbleShape(isUser: true))
         } else {
-            VStack(alignment: .leading, spacing: 6) {
-                AIReadableResponseView(
-                    text: displayText,
-                    isStreaming: message.isStreaming && streamingText != nil,
-                    isError: message.isError,
-                    onRetry: onRetry
-                )
-                // 记忆引用署名：流式结束后按持久化数据展示，不参与流式重绘
-                if !message.isStreaming, let memoryCount = message.memoryAttributionCount {
-                    MemoryAttributionBadge(count: memoryCount, memoryIDs: message.memoryAttributionIDs)
+            VStack(alignment: .leading, spacing: 8) {
+                // 方案 A 暖纸嵌槽思考与记忆/数据调用胶囊（替代纯文字状态提示与底部旧记忆署名行）
+                if includeThinkingCapsule, let trace = resolvedThinkingTrace {
+                    ChatThinkingCapsuleView(trace: trace)
                 }
 
-                // 开放式求助聊完后：轻轻浮出「将要点写入任务」按钮，零打扰形成闭环
-                if !message.isStreaming,
+                if message.isStreaming, let streamingTextStore {
+                    LiveStreamingAssistantTextView(
+                        store: streamingTextStore,
+                        isError: message.isError,
+                        hasThinkingTrace: resolvedThinkingTrace != nil,
+                        includeThinkingCapsule: includeThinkingCapsule,
+                        onRetry: onRetry
+                    )
+                } else {
+                    let hasVisibleText = !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    if hasVisibleText || !includeThinkingCapsule || resolvedThinkingTrace == nil {
+                        AIReadableResponseView(
+                            text: displayText,
+                            isStreaming: message.isStreaming && streamingText != nil,
+                            isError: message.isError,
+                            onRetry: onRetry
+                        )
+                    }
+                }
+
+                // 开放式求助聊完后：仅在最新一条 AI 回复下轻轻浮出「将要点写入对象」按钮，不污染历史气泡
+                if isLatestAssistantMessage,
+                   !message.isStreaming,
                    !message.isError,
                    !displayText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let onWriteBack = onTaskConsultWriteBack,
@@ -564,7 +751,7 @@ struct MessageBubbleView: View {
                         HStack(spacing: 5) {
                             Image(systemName: "square.and.pencil")
                                 .holoIconSize(.xs, weight: .medium)
-                            Text(String(localized: "将要点写入「\(consult.taskTitle)」"))
+                            Text(String(localized: "将要点写入「\(consult.entityTitle)」"))
                                 .font(.system(size: 12, weight: .medium))
                                 .lineLimit(1)
                         }
@@ -583,27 +770,31 @@ struct MessageBubbleView: View {
 
     // MARK: - Card View
 
-    /// 多卡片渲染（带汇总标题）
+    /// 多卡片渲染：已落纸项无卡紧贴上方，待确认/失败项合并进同一个焦点纸笺
     @ViewBuilder
-    private func multiCardView(cards: [ChatCardData], textItems: [AIExecutionItem]) -> some View {
-        let pendingCards = cards.filter(\.isPendingConfirmation).count
-        let pendingCount = pendingCards + textItems.filter { $0.status == .skipped }.count
-        let handledCount = cards.count - pendingCards + textItems.filter(\.didExecute).count
-        VStack(alignment: .leading, spacing: HoloSpacing.xs) {
-            Text(summaryHeaderText(handledCount: handledCount, pendingCount: pendingCount))
-                .holoText(.metadata)
-                .foregroundStyle(Color.holoToolTextSecondary)
-
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
-                    if isRecordReceipt(card) {
-                        if index > 0, isRecordReceipt(cards[index - 1]) {
-                            HoloHairlineDivider()
-                        }
-                        cardView(for: card)
-                    } else {
-                        cardView(for: card)
-                            .padding(.vertical, HoloSpacing.xs)
+    private func multiCardView(
+        cards: [ChatCardData],
+        textItems: [AIExecutionItem],
+        showSummaryHeader: Bool = true
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let hasGroupedActionable = cards.contains { ChatMultiActionGroupCard<EmptyView>.isGroupedPendingOrFailed($0) }
+            if hasGroupedActionable {
+                ChatMultiActionGroupCard(
+                    cards: cards,
+                    message: message,
+                    onTapCard: { card in handleGroupedCardTap(card) },
+                    onCancelCard: { card in handleGroupedCardCancel(card) },
+                    onConfirmAll: { onConfirmAllPending?(message) },
+                    onCancelAll: { onCancelAllPending?(message) },
+                    settledRowBuilder: { card, isFirst in
+                        cardView(for: card, showsTopDivider: isFirst)
+                    }
+                )
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
+                        cardView(for: card, showsTopDivider: index == 0)
                     }
                 }
             }
@@ -618,81 +809,136 @@ struct MessageBubbleView: View {
         }
     }
 
-    private func isRecordReceipt(_ card: ChatCardData) -> Bool {
+    private func handleGroupedCardTap(_ card: ChatCardData) {
         switch card {
-        case .habitCheckIn, .weight: return true
-        default: return false
+        case .transaction(let txData):
+            onTransactionModifyCategory?(message, txData)
+        case .task(let taskData):
+            onTaskEditContent?(message, taskData)
+        case .budget(let budgetData):
+            onBudgetConfirm?(message, budgetData)
+        case .anniversary(let annData):
+            onAnniversaryConfirm?(message, annData)
+        default:
+            onCardTap?(message, card)
         }
     }
 
-    /// 汇总话术与真实状态对齐：没执行完的不说「已处理」。
-    private func summaryHeaderText(handledCount: Int, pendingCount: Int) -> String {
-        if handledCount == 0 {
-            return String(localized: "识别到 \(pendingCount) 项，待你确认")
+    private func handleGroupedCardCancel(_ card: ChatCardData) {
+        switch card {
+        case .transaction(let txData):
+            onTransactionCancel?(message, txData)
+        case .task(let taskData):
+            onTaskCancel?(message, taskData)
+        case .budget(let budgetData):
+            onBudgetCancel?(message, budgetData)
+        case .anniversary(let annData):
+            onAnniversaryCancel?(message, annData)
+        default:
+            break
         }
-        if pendingCount > 0 {
-            return String(localized: "已处理 \(handledCount) 项，\(pendingCount) 项待确认")
-        }
-        return String(localized: "已为你处理 \(handledCount) 件事")
     }
 
     /// 根据卡片数据渲染对应领域的卡片视图
     @ViewBuilder
-    private func cardView(for data: ChatCardData) -> some View {
+    private func cardView(for data: ChatCardData, showTaskQueryLeadCaption: Bool = true, showsTopDivider: Bool = true) -> some View {
         switch data {
         case .transaction(let txData):
-            TransactionChatCard(data: txData, isDeleted: message.isEntityDeleted(for: .finance)) {
-                onCardTap?(message, data)
-            } onConfirm: {
-                onTransactionConfirm?(message, txData)
-            } onCancel: {
-                onTransactionCancel?(message, txData)
-            } onModifyCategory: {
-                onTransactionModifyCategory?(message, txData)
-            }
+            TransactionChatCard(
+                data: txData,
+                messageID: message.id,
+                isDeleted: message.isEntityDeleted(for: .finance),
+                showsTopDivider: showsTopDivider,
+                onTap: {
+                    onCardTap?(message, data)
+                },
+                onConfirm: {
+                    onTransactionConfirm?(message, txData)
+                },
+                onCancel: {
+                    onTransactionCancel?(message, txData)
+                },
+                onModifyCategory: {
+                    onTransactionModifyCategory?(message, txData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, txData.itemID)
+                }
+            )
         case .task(let taskData):
-            TaskChatCard(data: taskData, isDeleted: message.isEntityDeleted(for: .task)) {
-                onCardTap?(message, data)
-            } onConfirm: {
-                onTaskConfirm?(message, taskData)
-            } onCancel: {
-                onTaskCancel?(message, taskData)
-            } onFollowUp: {
-                onTaskFollowUp?(message, taskData)
-            } onEditDueDate: {
-                onTaskEditDueDate?(message, taskData)
-            } onEditReminders: {
-                onTaskEditReminders?(message, taskData)
-            } onEditList: {
-                onTaskEditList?(message, taskData)
-            } onEditContent: {
-                onTaskEditContent?(message, taskData)
-            } onConflictPatch: { patch in
-                onTaskConflictPatch?(message, taskData, patch)
-            }
+            TaskChatCard(
+                data: taskData,
+                isDeleted: message.isEntityDeleted(for: .task),
+                showsTopDivider: showsTopDivider,
+                onTap: {
+                    onCardTap?(message, data)
+                },
+                onConfirm: {
+                    onTaskConfirm?(message, taskData)
+                },
+                onCancel: {
+                    onTaskCancel?(message, taskData)
+                },
+                onFollowUp: {
+                    onTaskFollowUp?(message, taskData)
+                },
+                onEditDueDate: {
+                    onTaskEditDueDate?(message, taskData)
+                },
+                onEditReminders: {
+                    onTaskEditReminders?(message, taskData)
+                },
+                onEditList: {
+                    onTaskEditList?(message, taskData)
+                },
+                onEditContent: {
+                    onTaskEditContent?(message, taskData)
+                },
+                onConflictPatch: { patch in
+                    onTaskConflictPatch?(message, taskData, patch)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, taskData.itemID)
+                }
+            )
         case .budget(let budgetData):
-            BudgetChatCard(data: budgetData) {
-                onBudgetConfirm?(message, budgetData)
-            } onCancel: {
-                onBudgetCancel?(message, budgetData)
-            }
+            BudgetChatCard(
+                data: budgetData,
+                showsTopDivider: showsTopDivider,
+                onConfirm: {
+                    onBudgetConfirm?(message, budgetData)
+                },
+                onCancel: {
+                    onBudgetCancel?(message, budgetData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, budgetData.itemID)
+                }
+            )
         case .anniversary(let anniversaryData):
-            AnniversaryChatCard(data: anniversaryData, isDeleted: message.isEntityDeleted(for: .anniversary)) {
-                onCardTap?(message, data)
-            } onConfirm: {
-                onAnniversaryConfirm?(message, anniversaryData)
-            } onCancel: {
-                onAnniversaryCancel?(message, anniversaryData)
-            }
+            AnniversaryChatCard(
+                data: anniversaryData,
+                isDeleted: message.isEntityDeleted(for: .anniversary),
+                showsTopDivider: showsTopDivider,
+                onTap: {
+                    onCardTap?(message, data)
+                },
+                onConfirm: {
+                    onAnniversaryConfirm?(message, anniversaryData)
+                },
+                onCancel: {
+                    onAnniversaryCancel?(message, anniversaryData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, anniversaryData.itemID)
+                }
+            )
         case .habitCheckIn(let habitData):
-            // 当前习惯打卡卡片没有详情跳转入口，保持展示态，避免出现可点击但无动作的假交互。
-            HabitCheckInChatCard(data: habitData)
+            HabitCheckInChatCard(data: habitData, showsTopDivider: showsTopDivider)
         case .mood(let moodData):
-            // 心情卡片当前只展示记录结果，暂未提供想法详情跳转。
             MoodChatCard(data: moodData)
         case .weight(let weightData):
-            // 体重记录当前只展示结果，暂未提供习惯详情跳转。
-            WeightChatCard(data: weightData)
+            WeightChatCard(data: weightData, showsTopDivider: showsTopDivider)
         case .analysisSummary(let summaryData):
             AnalysisSummaryChatCard(data: summaryData)
         case .analysisTrend(let trendData):
@@ -717,11 +963,15 @@ struct MessageBubbleView: View {
                 },
                 onCancel: {
                     onGoalChoiceCancel?(message, choiceData)
+                },
+                onReopen: {
+                    onReopenCancelled?(message, choiceData.itemID)
                 }
             )
         case .taskQuery(let payload):
             TaskQueryChatCard(
                 payload: payload,
+                showLeadCaption: showTaskQueryLeadCaption,
                 onToggleTask: { taskID in
                     if let task = TodoRepository.shared.findTask(by: taskID) {
                         _ = try? TodoRepository.shared.toggleTaskCompletion(task)
@@ -733,8 +983,12 @@ struct MessageBubbleView: View {
                 onVoiceEditTask: { taskID in
                     onTaskQueryVoiceEdit?(taskID)
                 },
-                onVoiceEditGroup: { _ in
-                    onTaskQueryVoiceEdit?(nil)
+                onVoiceEditGroup: { taskIDs, label in
+                    if !taskIDs.isEmpty, let batchHandler = onTaskQueryBatchVoiceEdit {
+                        batchHandler(taskIDs, label)
+                    } else {
+                        onTaskQueryVoiceEdit?(nil)
+                    }
                 },
                 onOpenTasksTab: {
                     onOpenTasksTab?()
@@ -821,8 +1075,11 @@ extension MessageBubbleView: Equatable {
     static func == (lhs: MessageBubbleView, rhs: MessageBubbleView) -> Bool {
         lhs.message == rhs.message
             && lhs.streamingText == rhs.streamingText
+            && lhs.streamingTextStore === rhs.streamingTextStore
+            && lhs.activeThinkingTrace == rhs.activeThinkingTrace
             && lhs.goalDraftForReview == rhs.goalDraftForReview
             && lhs.showsAIHeader == rhs.showsAIHeader
+            && lhs.isLatestAssistantMessage == rhs.isLatestAssistantMessage
     }
 }
 

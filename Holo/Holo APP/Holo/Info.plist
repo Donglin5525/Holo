@@ -46,6 +46,8 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Holo 需要系统闹钟权限，用于在重要任务和习惯到点时触发全屏强提醒并穿透静音模式</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIAppFonts</key>

@@ -237,11 +237,47 @@ final class ThoughtEditorCommitTests: XCTestCase {
         )
     }
 
-    // MARK: - 已删除想法不复活（createIfMissing=false）
+    // MARK: - 已删除想法不复活（createIfMissing=false 与软删 ID + createIfMissing=true 均拒绝）
 
     func test_missingThoughtWithoutCreate_throwsNotFound() throws {
         XCTAssertThrowsError(
             try repository.commitEditorContent(thoughtId: UUID(), content: "x", createIfMissing: false)
         )
+    }
+
+    func test_softDeletedThought_doesNotResurrectEvenWithCreateIfMissingTrue() throws {
+        let id = UUID()
+        let first = try repository.commitEditorContent(thoughtId: id, content: "会话创建", createIfMissing: true)
+        XCTAssertTrue(first.createdNewRecord)
+
+        let second = try repository.commitEditorContent(thoughtId: id, content: "后续更新", createIfMissing: true)
+        XCTAssertFalse(second.createdNewRecord)
+
+        try repository.delete(id)
+        XCTAssertNil(try repository.fetchById(id), "软删后常规读取不得返回")
+
+        XCTAssertThrowsError(
+            try repository.commitEditorContent(thoughtId: id, content: "迟到回调内容", createIfMissing: true),
+            "已软删的 ID 绝不允许被迟到回调复活"
+        )
+        let allActive = try repository.fetchAll()
+        XCTAssertFalse(allActive.contains(where: { $0.id == id }), "重进列表不得复活")
+        let deleted = try repository.fetchByIdInternal(id)
+        XCTAssertNotNil(deleted?.deletedAt)
+        XCTAssertEqual(deleted?.content, "后续更新", "已保存内容保留供回收站恢复")
+    }
+
+    func test_softDeletedThought_canRestoreWithSavedContent() throws {
+        let id = UUID()
+        _ = try repository.commitEditorContent(thoughtId: id, content: "可恢复的内容", createIfMissing: true)
+        try repository.delete(id)
+
+        let trashed = try XCTUnwrap(try repository.fetchByIdInternal(id))
+        trashed.deletedAt = nil
+        trashed.isSoftDeleted = false
+        try context.save()
+
+        let restored = try XCTUnwrap(try repository.fetchById(id))
+        XCTAssertEqual(restored.content, "可恢复的内容")
     }
 }

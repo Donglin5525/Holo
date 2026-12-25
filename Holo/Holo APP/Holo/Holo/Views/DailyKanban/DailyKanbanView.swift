@@ -33,6 +33,8 @@ struct DailyKanbanView: View {
     var onOpenChatWithMatter: ((UUID) -> Void)? = nil
     var onOpenAI: (() -> Void)? = nil
     var onOpenFinance: (() -> Void)? = nil
+    /// 睡眠行直达出口（HomeView 提供：关 Today → 健康模块该结束日睡眠详情）
+    var onOpenSleepNight: ((Date) -> Void)? = nil
     var onAddTask: (() -> Void)? = nil
     /// 「对 Holo 说」快速记录出口（原「记录今天」误指想法编辑器，已按激活方案改指向 AI + 预填）
     var onQuickRecord: (() -> Void)? = nil
@@ -45,6 +47,7 @@ struct DailyKanbanView: View {
         onOpenChatWithMatter: ((UUID) -> Void)? = nil,
         onOpenAI: (() -> Void)? = nil,
         onOpenFinance: (() -> Void)? = nil,
+        onOpenSleepNight: ((Date) -> Void)? = nil,
         onAddTask: (() -> Void)? = nil,
         onQuickRecord: (() -> Void)? = nil
     ) {
@@ -53,6 +56,7 @@ struct DailyKanbanView: View {
         self.onOpenChatWithMatter = onOpenChatWithMatter
         self.onOpenAI = onOpenAI
         self.onOpenFinance = onOpenFinance
+        self.onOpenSleepNight = onOpenSleepNight
         self.onAddTask = onAddTask
         self.onQuickRecord = onQuickRecord
         _dispatcher = StateObject(wrappedValue: TodayActionDispatcher(
@@ -78,6 +82,7 @@ struct DailyKanbanView: View {
     @State private var showCaptureSheet = false
     @State private var captureReceipt: String? = nil
     @State private var pendingCaptureNavigation: PendingCaptureNavigation? = nil
+    @State private var autoExpandStarterTaskID: UUID? = nil
     @FocusState private var isInputFocused: Bool
 
     /// 键盘高度：数值输入弹窗是手写 overlay（非系统 sheet），系统键盘避让管不到，
@@ -111,9 +116,19 @@ struct DailyKanbanView: View {
 
                 VStack(spacing: 0) {
                     if useNewToday {
-                        // macOS：「今天」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
-                        // 日期在侧边栏品牌区，页内不再占一行
-                        #if !os(macOS)
+                        #if os(macOS)
+                        HoloMacWorkspaceHeader {
+                            HoloMacHeaderTitle(title: String(localized: "今天"))
+                        } trailing: {
+                            HoloMacHeaderActionButton(
+                                title: String(localized: "记一句 / 问 Holo"),
+                                systemName: "square.and.pencil",
+                                accessibilityId: "today.quickCapture"
+                            ) {
+                                showCaptureSheet = true
+                            }
+                        }
+                        #else
                         HStack(alignment: .center, spacing: 8) {
                             Button { dismiss() } label: {
                                 Image(systemName: "chevron.left")
@@ -159,9 +174,16 @@ struct DailyKanbanView: View {
                             Spacer().frame(height: 88)
                             #endif
                         }
+                        #if os(macOS)
+                        // Mac：与其它模块同一条内容栏，左缘对齐顶栏标题（原 1120 居中 + 32 内边距多缩进一截）
+                        .padding(.horizontal, HoloSpacing.page)
+                        .padding(.top, 6)
+                        .holoDashboardColumn()
+                        #else
                         .padding(.horizontal, isExpandedWidth ? 32 : 18)
                         .padding(.top, 6)
                         .holoContentColumn(maxWidth: 1120, paintsBackground: false)
+                        #endif
                     }
                     .sheet(item: $numericEditingRow) { row in
                         TodayNumericInputSheet(row: row) { value in
@@ -171,24 +193,13 @@ struct DailyKanbanView: View {
                     }
                 }
 
-                // 底部渐隐遮罩 + 撤回/回执轻提示 + 悬浮快记圆钮（macOS 走顶部工具栏，不放悬浮丸子）
+                // 底部渐隐遮罩 + 撤回/回执轻提示 + 悬浮快记圆钮（macOS 走顶部纸本栏，不放悬浮丸子）
                 bottomFloatingOverlay
             }
-            #if os(macOS)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showCaptureSheet = true
-                    } label: {
-                        Label("记一句 / 问 Holo", systemImage: "square.and.pencil")
-                    }
-                    .help("快速记录或向 Holo 提问")
-                }
-            }
-            #endif
             #if canImport(UIKit)
             .toolbar(.hidden, for: .navigationBar)
             #endif
+            .swipeBackToDismiss { dismiss() }
             .navigationDestination(for: HoloTodayRoute.self) { route in
                 // 目的地直挂栈内容（不经 .background 隐藏挂载）；真正的闪退根因是
                 // MatterDetailView 自带内嵌 NavigationStack（栈中栈，iOS 26 卡死转场 +
@@ -208,11 +219,18 @@ struct DailyKanbanView: View {
                 ScheduleDetailSheet(item: item)
                     .holoSheetWidth(.form)
             }
-            .sheet(item: $dispatcher.taskDetailSelection, onDismiss: refreshToday) { taskID in
+            .sheet(item: $dispatcher.taskDetailSelection, onDismiss: {
+                autoExpandStarterTaskID = nil
+                refreshToday()
+            }) { taskID in
                 // TaskDetailView 全 App 统一弹窗呈现（TasksView/KanbanTaskSection 同款）；
                 // 不传 onBack，内部 dismiss 即关闭，sheet(item:) 自动置空 selection
                 if let task = TodoRepository.shared.findTask(by: taskID) {
-                    TaskDetailView(task: task, repository: TodoRepository.shared)
+                    TaskDetailView(
+                        task: task,
+                        repository: TodoRepository.shared,
+                        autoExpandStarter: autoExpandStarterTaskID == taskID
+                    )
                         .holoSheetWidth(.wide)
                 }
             }
@@ -252,7 +270,6 @@ struct DailyKanbanView: View {
             }
             #endif
         }
-        .swipeBackToDismiss { dismiss() }
         .task {
             await todayViewModel?.loadIfNeeded()
             await todayViewModel?.loadDailyBriefIfNeeded()
@@ -320,7 +337,11 @@ struct DailyKanbanView: View {
                 .holoMacSheetContainer()
         case .taskDetail(let taskID):
             if let task = TodoRepository.shared.findTask(by: taskID) {
-                TaskDetailView(task: task, repository: TodoRepository.shared)
+                TaskDetailView(
+                    task: task,
+                    repository: TodoRepository.shared,
+                    autoExpandStarter: autoExpandStarterTaskID == taskID
+                )
                     .holoMacSheetContainer(minWidth: 520, idealWidth: 580, minHeight: 540, idealHeight: 640)
             }
         case .habitSource(let route):
@@ -492,6 +513,7 @@ struct DailyKanbanView: View {
                 HStack(alignment: .top, spacing: 28) {
                     VStack(alignment: .leading, spacing: 20) {
                         judgmentSection(liveFacts: agenda.liveFacts)
+                        staleTaskStripSection
                         doSection(snapshot: snapshot, agenda: agenda)
                     }
                     .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -529,6 +551,7 @@ struct DailyKanbanView: View {
                 let agenda = resolveAgenda(snapshot: snapshot)
                 VStack(alignment: .leading, spacing: 20) {
                     judgmentSection(liveFacts: agenda.liveFacts)
+                    staleTaskStripSection
                     doSection(snapshot: snapshot, agenda: agenda)
                     habitMatrixSection(snapshot: snapshot, isWide: isExpandedWidth)
                     pulseCardsSection(snapshot, isEmptyAbove: agenda.isEmptyAbove)
@@ -544,6 +567,18 @@ struct DailyKanbanView: View {
             }
         }
         .animation(HoloAnimation.resolved(HoloAnimation.standard, reduceMotion: reduceMotion), value: isTodaySnapshotReady)
+    }
+
+    private var staleTaskStripSection: some View {
+        TodayStaleTaskStrip(
+            onOpenStarter: { taskID in
+                autoExpandStarterTaskID = taskID
+                dispatcher.taskDetailSelection = taskID
+            },
+            onTasksMutated: {
+                refreshToday()
+            }
+        )
     }
 
     private func judgmentSection(liveFacts: HoloTodayBriefFactBook) -> some View {
@@ -653,6 +688,12 @@ struct DailyKanbanView: View {
         } else {
             DeepLinkState.shared.navigate(to: .finance)
         }
+    }
+
+    /// 与财务入口同一通道：关看板后由 HomeView 切到健康模块并直达该结束日的睡眠详情
+    private func openSleepNight(_ endDay: Date) {
+        dismiss()
+        onOpenSleepNight?(endDay)
     }
 
     private func toggleHabitFromBrief(_ row: HoloTodayHabitRow) {
@@ -867,7 +908,7 @@ struct DailyKanbanView: View {
                             VStack(spacing: 16) {
                                 ScheduleSectionWithDetail()
                                 KanbanTaskSection(todoRepo: todoRepo)
-                                KanbanHealthSection(healthRepo: healthRepo)
+                                KanbanHealthSection(healthRepo: healthRepo, onOpenSleepNight: openSleepNight)
                             }
                         }
                     } else {
@@ -880,7 +921,7 @@ struct DailyKanbanView: View {
                         ScheduleSectionWithDetail()
                         KanbanTaskSection(todoRepo: todoRepo)
                         KanbanMoodSection()
-                        KanbanHealthSection(healthRepo: healthRepo)
+                        KanbanHealthSection(healthRepo: healthRepo, onOpenSleepNight: openSleepNight)
                     }
                     Spacer().frame(height: 80)
                 }

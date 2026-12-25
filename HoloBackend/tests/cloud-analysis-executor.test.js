@@ -97,7 +97,8 @@ const RESOLVER = { resolve: () => ({ usageSubjectId: "subj-1", tier: "free" }) }
 const VALID_INSIGHT = JSON.stringify({
   title: "平稳的一周",
   summary: "这一周节奏平稳，记账和打卡都保持得不错。",
-  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。" }],
+  cards: [{ id: "c1", type: "overview", title: "概览", body: "本周整体平稳。", evidence: [] }],
+  suggestedQuestions: [],
 });
 
 test("period_replay：素材→单轮生成→complete+推送「回放已生成」+额度提交", async () => {
@@ -2641,4 +2642,20 @@ test("额度释放自身抛错：任务仍须落 failed，不能卡在 running",
 
   assert.equal(await executor.run(task.id), "failed");
   assert.equal(store.get(task.id).status, "failed");
+});
+
+test("period_replay 卡片不可落库时不扣费，省略空列表时首次即可交付", async () => {
+  const legacy = JSON.parse(VALID_INSIGHT);
+  delete legacy.cards[0].evidence;
+  delete legacy.suggestedQuestions;
+  const good = await runReplayWith([JSON.stringify(legacy)]);
+  assert.equal(good.provider.calls.length, 1);
+  assert.equal(good.quota.calls.commit, 1);
+  assert.equal(JSON.parse(good.store.getDecrypted(good.task.id, ["result"]).result).output, VALID_INSIGHT);
+  legacy.cards[0].type = "unsupported";
+  const bad = await runReplayWith(Array(2).fill(JSON.stringify(legacy)));
+  assert.equal(bad.status, "failed");
+  assert.equal(bad.quota.calls.commit, 0);
+  assert.equal(bad.quota.calls.release, 1);
+  assert.equal(bad.pushes.length, 0);
 });

@@ -72,7 +72,7 @@
       "ids": [
         "update_task"
       ],
-      "summary": "改已有任务，必填 taskKeyword；改什么填什么——改时间填 dueDate（同 create_task），改标题填 title，改优先级填 priority；未提及字段不填。",
+      "summary": "改任务，必填 taskKeyword；按需填 dueDate/title/priority/quadrant/enableReminder。",
       "requiredFields": [
         "taskKeyword"
       ],
@@ -160,20 +160,21 @@
       "ids": [
         "create_anniversary"
       ],
-      "summary": "新建纪念日/生日/倒数日。填 anniversaryTitle、anniversaryDate（YYYY-MM-DD）；类型明显时填 typeCandidate（birthday/anniversary/countdown/milestone）。",
+      "summary": "新建纪念日/生日/倒数日。填 anniversaryTitle、anniversaryDate；类型明显时填 typeCandidate（birthday/anniversary/countdown/milestone）。anniversaryDate：公历日期填 YYYY-MM-DD；用户说的是农历日期（带「农历」「阴历」，或「八月初五」「腊月廿三」「闰四月初一」这类写法）时原样填入用户说的农历日期，不要换算成公历。",
       "requiredFields": [
         "anniversaryTitle",
         "anniversaryDate"
       ],
       "examples": [
-        "\"10月3号是爸妈结婚纪念日\" → intent: \"create_anniversary\", extractedData: { anniversaryTitle: \"爸妈结婚纪念日\", anniversaryDate: \"2026-10-03\" }"
+        "\"10月3号是爸妈结婚纪念日\" → intent: \"create_anniversary\", extractedData: { anniversaryTitle: \"爸妈结婚纪念日\", anniversaryDate: \"2026-10-03\" }",
+        "\"妈妈生日是农历八月初五，帮我记一下\" → intent: \"create_anniversary\", extractedData: { anniversaryTitle: \"妈妈生日\", anniversaryDate: \"农历八月初五\", typeCandidate: \"birthday\" }"
       ]
     },
     {
       "ids": [
         "update_anniversary"
       ],
-      "summary": "改已有纪念日/生日的日期或名称。必填 anniversaryKeyword；改日期填 anniversaryDate，改名称填 anniversaryTitle。",
+      "summary": "改已有纪念日/生日的日期或名称。必填 anniversaryKeyword；改日期填 anniversaryDate（公历填 YYYY-MM-DD；农历日期同样原样填入、不换算），改名称填 anniversaryTitle。",
       "requiredFields": [
         "anniversaryKeyword"
       ],
@@ -214,7 +215,7 @@
         "query_tasks",
         "query_habits"
       ],
-      "summary": "查询任务或习惯状态。",
+      "summary": "查待办/日程/进度（如明天忙不忙）；按需填 timeScope/queryMode/keyword。",
       "examples": []
     },
     {

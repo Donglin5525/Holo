@@ -265,6 +265,12 @@ extension Anniversary {
         ChineseLunarCalendar.lunarDateText(of: date)
     }
 
+    /// 农历纪念日的主显文案「农历八月初五」；非农历为 nil（各展示位共用）
+    var lunarPrimaryText: String? {
+        guard isLunar else { return nil }
+        return String(localized: "农历\(lunarDateText)")
+    }
+
     /// 是否临近（7天内）
     var isApproaching: Bool {
         let days = daysFromToday()

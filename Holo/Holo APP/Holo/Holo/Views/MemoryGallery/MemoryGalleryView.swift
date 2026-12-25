@@ -74,10 +74,12 @@ struct MemoryGalleryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .holoContentColumn(maxWidth: contentColumnWidth, paintsBackground: false)
             }
+            #if !os(macOS)
             // iPad 限宽必须挂在内容层自身：外层包裹（HomeView 常驻出口）会被上面
             // ignoresSafeArea 的背景层撑回全屏宽（背景理想宽度=安全区，不吃 720 提议），
             // 内容跟着通铺。背景通铺 + 内容限宽分离后， iPad 列宽恢复正常。
             .holoContentColumn(maxWidth: contentColumnWidth, paintsBackground: false)
+            #endif
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .swipeBackToDismiss(isResidentScreenRoot: true) { close() }
@@ -221,37 +223,30 @@ struct MemoryGalleryView: View {
 
     private var navigationBar: some View {
         #if os(macOS)
-        // macOS：「记忆长廊」是侧边栏一级页面，没有「返回」；标题在窗口标题栏，
-        // 随机漫步与找日期进窗口工具栏，页内不占一行
-        Color.clear
-            .frame(width: 0, height: 0)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if selectedTab == .insight {
-                        MemoryViewToggleSwitch(selectedTab: $selectedTab)
-                    } else {
-                        Button {
-                            findDateModel.openWalkDirectly()
-                        } label: {
-                            Label(String(localized: "随机漫步"), systemImage: "smallcircle.filled.circle")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .help(String(localized: "随机漫步"))
-                        .accessibilityLabel(String(localized: "随机漫步"))
-                        .accessibilityIdentifier("memoryGallery.randomWalkEntry")
-                        .padding(.trailing, 12)
-
-                        Button {
-                            findDateModel.open()
-                        } label: {
-                            Label(String(localized: "找日期"), systemImage: "calendar")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .help(String(localized: "找日期"))
-                        .accessibilityIdentifier("memoryGallery.findDate")
+        HoloMacWorkspaceHeader {
+            HoloMacHeaderTitle(title: String(localized: "记忆长廊"))
+        } trailing: {
+            if selectedTab == .insight {
+                MemoryViewToggleSwitch(selectedTab: $selectedTab)
+            } else {
+                HStack(spacing: 4) {
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "随机漫步"),
+                        systemName: "smallcircle.filled.circle",
+                        accessibilityId: "memoryGallery.randomWalkEntry"
+                    ) {
+                        findDateModel.openWalkDirectly()
+                    }
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "找日期"),
+                        systemName: "calendar",
+                        accessibilityId: "memoryGallery.findDate"
+                    ) {
+                        findDateModel.open()
                     }
                 }
             }
+        }
         #else
         // 统一页面头（compact）：返回｜居中「记忆长廊」｜随机漫步 + 找日期；
         // 洞察 Tab 只经旧深链可达：落进来后给拨动开关作出口，此态下「找日期」对洞察无意义故不显示。

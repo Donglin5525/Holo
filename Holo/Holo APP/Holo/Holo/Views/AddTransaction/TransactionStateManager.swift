@@ -22,6 +22,7 @@ extension AddTransactionSheet {
         selectedProject = transaction.financeProjectId.flatMap {
             FinanceProjectRepository.shared.findProject(by: $0)
         }
+        selectedTags = transaction.tags ?? []
         note = InstallmentNoteSanitizer.clean(transaction.note) ?? ""
         remark = transaction.remark ?? ""
         selectedDate = transaction.date

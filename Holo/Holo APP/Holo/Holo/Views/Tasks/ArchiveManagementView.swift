@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import CoreData
 import OSLog
 
 // MARK: - Archive Tab
@@ -63,10 +64,16 @@ struct ArchiveManagementView: View {
         case task(TodoTask)
         case list(TodoList)
 
-        var id: UUID {
+        var id: NSManagedObjectID {
             switch self {
-            case .task(let task): return task.id
-            case .list(let list): return list.id
+            case .task(let task): return task.objectID
+            case .list(let list): return list.objectID
+            }
+        }
+        var isRenderable: Bool {
+            switch self {
+            case .task(let task): return task.isRenderable
+            case .list(let list): return list.isRenderable
             }
         }
     }
@@ -80,7 +87,7 @@ struct ArchiveManagementView: View {
             tabSelectorView
 
             ScrollView {
-                VStack(spacing: 16) {
+                LazyVStack(spacing: 16) {
                     switch selectedTab {
                     case .tasks:
                         tasksContentView
@@ -191,7 +198,7 @@ struct ArchiveManagementView: View {
     // MARK: - 任务内容视图
 
     private var tasksContentView: some View {
-        VStack(spacing: 16) {
+        LazyVStack(spacing: 16) {
             statsHeaderView(
                 activeCount: repository.activeTasks.count,
                 archivedCount: archivedTasks.count,

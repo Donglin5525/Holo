@@ -2,7 +2,7 @@
 //  AnniversaryChatCard.swift
 //  Holo
 //
-//  纪念日创建卡片视图（名称/日期经确认后创建，点击已创建卡跳纪念日详情）
+//  纪念日创建卡片视图 —— 2026-12-20 A+C 融合三态自动伸缩
 //
 
 import SwiftUI
@@ -11,134 +11,127 @@ struct AnniversaryChatCard: View {
 
     let data: AnniversaryChatCardData
     var isDeleted: Bool = false
+    var showsTopDivider: Bool = true
     var onTap: (() -> Void)?
     var onConfirm: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onReopen: (() -> Void)? = nil
 
     var body: some View {
-        ChatCardView(isDeleted: isDeleted, onTap: data.requiresConfirmation || data.isCancelled ? nil : onTap) {
-            CardHeaderView(
-                icon: data.icon,
-                title: headerTitle,
-                badge: badge,
-                subtitle: data.requiresConfirmation ? "\(data.title) · \(data.typeDisplayName)" : data.typeDisplayName,
-                isDeleted: isDeleted
-            )
-
-            // 日期
-            if let date = data.displayDate {
-                HStack(spacing: 4) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 11))
-                    Text(date)
-                        .font(.system(size: 15, weight: .medium))
-                }
-                .foregroundColor(.holoTextPrimary)
-                .strikethrough(isDeleted)
-            }
-
-            if data.requiresConfirmation {
-                pendingActions
+        Group {
+            if isDeleted {
+                ChatFoldedStatusRow(text: String(localized: "已删除 · \(data.title)"))
             } else if data.isCancelled {
-                cancelledInfo
-            } else if data.isFailed {
-                failedInfo
+                ChatFoldedStatusRow(
+                    text: String(localized: "已取消 · \(data.title)"),
+                    onReopen: onReopen
+                )
+            } else if data.requiresConfirmation || data.isFailed {
+                ChatFocusCardShell(
+                    headerTitle: data.isFailed ? String(localized: "纪念日创建失败") : String(localized: "纪念日待确认"),
+                    headerTint: data.isFailed ? .holoToolError : .holoToolInfo,
+                    borderColor: data.isFailed ? .holoToolError.opacity(0.65) : .holoToolBorder,
+                    headerBackground: data.isFailed ? .holoErrorLight : .holoToolInset,
+                    headerTrailing: {
+                        ChatFocusMetaLabel(text: data.typeDisplayName)
+                    }
+                ) {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(data.title)
+                                .font(.system(size: 15.5, weight: .semibold))
+                                .foregroundStyle(Color.holoToolText)
+                                .lineLimit(1)
+
+                            if let date = data.displayDate {
+                                Text(date)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.holoToolTextSecondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if data.isFailed, let error = data.confirmationError, !error.isEmpty {
+                        Text(error)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoToolError)
+                    }
+
+                    ChatFocusActionBar(
+                        cancelTitle: data.isFailed ? nil : String(localized: "取消"),
+                        confirmTitle: data.isConfirming ? String(localized: "正在创建…") : (data.isFailed ? String(localized: "重试") : String(localized: "确认")),
+                        isDisabled: data.isConfirming,
+                        onCancel: onCancel,
+                        onConfirm: { onConfirm?() }
+                    )
+                }
             } else {
-                CardFooterView(timeText: String(localized: "查看纪念日"), isDeleted: isDeleted)
+                ChatSlimReceiptRow(
+                    dotColor: .holoToolInfo,
+                    title: data.title,
+                    subtitle: [data.typeDisplayName, data.displayDate].compactMap { $0 }.joined(separator: " · "),
+                    signals: confirmedSignals,
+                    trailingText: String(localized: "已创建"),
+                    trailingColor: .holoToolSuccess,
+                    trailingIsMonospaced: false,
+                    showsCheckmark: true,
+                    showsTopDivider: showsTopDivider,
+                    showsBottomDivider: true,
+                    onTap: onTap
+                )
             }
         }
         .accessibilityLabel(String(localized: "纪念日卡片：\(data.title)，\(data.displayDate ?? "")"))
     }
 
-    // MARK: - Header
+    private var confirmedSignals: [HoloStatusSignal] {
+        var list: [HoloStatusSignal] = []
+        let liveItem = data.anniversaryId
+            .flatMap(UUID.init(uuidString:))
+            .flatMap { AnniversaryRepository.shared.anniversary(by: $0) }
 
-    private var headerTitle: String {
-        if data.requiresConfirmation {
-            return String(localized: "纪念日待确认")
+        let isLunar = liveItem?.isLunar ?? data.isLunar
+        if isLunar {
+            list.append(
+                HoloStatusSignal(
+                    id: "lunar",
+                    priority: .p1Active,
+                    tone: .info,
+                    text: String(localized: "农历")
+                )
+            )
         }
-        return data.title
-    }
 
-    private var badge: CardBadge? {
-        if data.requiresConfirmation {
-            return CardBadge(text: String(localized: "待确认"), color: .holoPrimary)
+        let reminderEnabled = liveItem?.reminderEnabled ?? data.reminderEnabled
+        if reminderEnabled {
+            let days = Int(liveItem?.reminderDaysBefore ?? Int16(data.reminderDaysBefore ?? 0))
+            let label = days == 0
+                ? String(localized: "当天提醒")
+                : String(localized: "提前\(days)天")
+            list.append(
+                HoloStatusSignal(
+                    id: "reminder",
+                    priority: .p1Active,
+                    tone: .info,
+                    iconName: "bell",
+                    text: label
+                )
+            )
         }
-        if data.isCancelled {
-            return CardBadge(text: String(localized: "已取消"), color: .holoTextSecondary)
+
+        let generateTask = liveItem?.generateTask ?? data.generateTask
+        if generateTask {
+            list.append(
+                HoloStatusSignal(
+                    id: "generateTask",
+                    priority: .p1Active,
+                    tone: .neutral,
+                    text: String(localized: "自动建待办")
+                )
+            )
         }
-        return nil
-    }
 
-    // MARK: - Pending Actions
-
-    private var pendingActions: some View {
-        HStack(spacing: 12) {
-            Button {
-                onCancel?()
-            } label: {
-                Text("取消")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.holoTextSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Color.holoTextSecondary.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(data.isConfirming)
-
-            Button {
-                onConfirm?()
-            } label: {
-                Text(data.isConfirming ? String(localized: "正在创建…") : String(localized: "确认"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(data.isConfirming ? Color.holoPrimary.opacity(0.5) : Color.holoPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(data.isConfirming)
-        }
-    }
-
-    // MARK: - Cancelled State
-
-    private var cancelledInfo: some View {
-        HStack {
-            Text("已取消，未创建")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.holoTextSecondary)
-            Spacer()
-        }
-    }
-
-    // MARK: - Failed State
-
-    private var failedInfo: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let error = data.confirmationError, !error.isEmpty {
-                Text(error)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundColor(.holoToolError)
-            }
-
-            HStack {
-                Spacer()
-                Button {
-                    onConfirm?()
-                } label: {
-                    Text("重试")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                        .background(Color.holoPrimary)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        return list
     }
 }

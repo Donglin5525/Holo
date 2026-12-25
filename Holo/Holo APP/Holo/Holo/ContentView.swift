@@ -102,10 +102,10 @@ struct ContentView: View {
                     .transition(.opacity)
                 }
 
-                // 新手引导 V6「选一扇门」：根层全屏覆盖（同时盖住 iPhone 底栏与 iPad 侧边栏），
+                // 新手引导 V7：根层全屏覆盖（同时盖住 iPhone 底栏与 iPad 侧边栏），
                 // 不用 fullScreenCover 承载，避免叠放四个真实 sheet/cover 时出现系统 presentation 卡死。
                 if onboardingCoordinator.isPresented {
-                    OnboardingDoorHostOverlay(coordinator: onboardingCoordinator)
+                    OnboardingJourney(coordinator: onboardingCoordinator)
                         .zIndex(600)
                         .transition(.opacity)
                 }
@@ -132,18 +132,25 @@ struct ContentView: View {
             case .money:
                 AddTransactionSheet(editingTransaction: nil) { saved in
                     NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
-                    guard saved != nil else { return }
+                    guard let saved else { return }
+                    onboardingCoordinator.excerpt = saved.formattedAmountWithSign
+                    onboardingCoordinator.finishEditorSave()
                     Task {
                         await onboardingCoordinator.handleDoorSaved(door: .money)
                     }
                 }
+                .environment(\.onboardingTrace, onboardingCoordinator.editorTrace)
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             case .task:
-                TaskCreationSheet(repository: TodoRepository.shared) {
+                TaskCreationSheet(repository: TodoRepository.shared, onCreatedTask: { task in
+                    onboardingCoordinator.createdTaskID = task.id
+                }, onSave: {
+                    onboardingCoordinator.finishEditorSave()
                     Task {
                         await onboardingCoordinator.handleDoorSaved(door: .task)
                     }
-                }
+                })
+                .environment(\.onboardingTrace, onboardingCoordinator.editorTrace)
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             case .habit:
                 AddHabitSheet(
@@ -158,22 +165,27 @@ struct ContentView: View {
                             hour: soloTime.hour,
                             minute: soloTime.minute
                         )
+                        onboardingCoordinator.finishEditorSave()
                         Task {
                             await onboardingCoordinator.handleDoorSaved(door: .habit, habitReminder: snapshot)
                         }
-                    }
+                    },
+                    prefill: onboardingCoordinator.readingExample ? HabitPrefillDraft(name: String(localized: "阅读 10 分钟")) : nil
                 )
+                .environment(\.onboardingTrace, onboardingCoordinator.editorTrace)
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             case .goal:
                 GoalManualCreateSheet(
                     initialDraft: nil,
                     onSaved: { _ in
+                        onboardingCoordinator.finishEditorSave()
                         Task {
                             await onboardingCoordinator.handleDoorSaved(door: .goal)
                         }
                     },
                     onCancel: {},
                     onPlan: { seedTitle in
+                        onboardingCoordinator.editorTrace?.record(.plan)
                         onboardingCoordinator.chooseBrowseFirst(showsNameStep: false)
                         let trimmed = seedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         deepLinkState.pendingTarget = .chat(
@@ -183,6 +195,7 @@ struct ContentView: View {
                         )
                     }
                 )
+                .environment(\.onboardingTrace, onboardingCoordinator.editorTrace)
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             }
         }
@@ -199,13 +212,16 @@ struct ContentView: View {
                         NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
                     },
                     onThoughtCreated: {
+                        onboardingCoordinator.finishEditorSave()
                         Task {
                             await onboardingCoordinator.handleDoorSaved(door: .thought)
                         }
                     },
+                    onCreatedExcerpt: { onboardingCoordinator.excerpt = $0 },
                     suppressCreatedToast: true
                 )
                 .holoContentColumn()
+                .environment(\.onboardingTrace, onboardingCoordinator.editorTrace)
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             }
         }
@@ -222,6 +238,7 @@ struct ContentView: View {
                         NotificationCenter.default.post(name: .thoughtDataDidChange, object: nil)
                     },
                     onThoughtCreated: {
+                        onboardingCoordinator.finishEditorSave()
                         Task {
                             await onboardingCoordinator.handleDoorSaved(door: .thought)
                         }
@@ -229,6 +246,7 @@ struct ContentView: View {
                     suppressCreatedToast: true
                 )
                 .holoContentColumn()
+                .environment(\.onboardingTrace, onboardingCoordinator.editorTrace)
                 .preferredColorScheme(DarkModeManager.shared.colorScheme)
             }
         }

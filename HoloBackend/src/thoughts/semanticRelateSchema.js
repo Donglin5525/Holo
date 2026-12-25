@@ -1,5 +1,6 @@
 import { GatewayError } from "../errors.js";
 import { alignQuoteToSource } from "./quoteAlignment.js";
+import { THOUGHT_REJECT_REASONS as R, rejectRequest, cleanIdViolation, boundedTextViolation, titleViolation } from "./requestRules.js";
 
 /**
  * 想法语义关联 V3 /v1/thoughts/semantic-relate 输入/输出契约
@@ -7,6 +8,7 @@ import { alignQuoteToSource } from "./quoteAlignment.js";
  *
  * 校验器是纯函数：只做结构、长度、枚举与逐字证据校验，不触碰网络与存储。
  * JS 字符串下标即 UTF-16 单位，与协议的 rangeUTF16 语义天然一致。
+ * 请求校验的拒绝原因走 requestRules 的受控枚举（2026-12-19 B2），错误消息不再拼接 ref 值。
  */
 
 export const RELATE_LIMITS = Object.freeze({
@@ -33,18 +35,29 @@ const RELATION_VALUES_V4 = Object.freeze(new Set(["same_thread", "fits_category"
 const CANDIDATE_KINDS = Object.freeze(new Set(["category", "thread"]));
 const DEFINITION_SOURCES = Object.freeze(new Set(["user", "none"]));
 
-/** 短标识串：拒绝空串、控制字符与换行（防协议/路径注入）。 */
+/** 可缺省的正文类字段：出现且非 null 时才校验（长度、控制字符、非空白）。 */
+function optionalTextViolation(value, maxLength, lengthReason) {
+  if (value === undefined || value === null) return null;
+  return boundedTextViolation(value, maxLength, lengthReason);
+}
+
+/** 短标识串的布尔形态：供模型输出校验（sharedSubject）使用，口径与请求侧一致。 */
 function isCleanShortString(value, maxLength) {
   if (typeof value !== "string" || value.length === 0 || value.length > maxLength) return false;
   // eslint-disable-next-line no-control-regex
   return !/[\u0000-\u001f\u007f]/.test(value);
 }
 
-/** 正文类字符串：允许换行，拒绝其他控制字符，长度受限。 */
+/** 正文类字符串的布尔形态：供 schema 4「definitionSource=user 必带 definition」使用，口径与请求侧一致。 */
 function isBoundedText(value, maxLength) {
   if (typeof value !== "string" || value.length === 0 || value.length > maxLength) return false;
   // eslint-disable-next-line no-control-regex
   return !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value);
+}
+
+/** 把共享规则得出的违规原因落成带字段路径的 400（只含枚举与固定文案）。 */
+function fail(violation, field, message) {
+  throw rejectRequest(violation.reason, field, message);
 }
 
 /**
@@ -53,99 +66,110 @@ function isBoundedText(value, maxLength) {
  * 非法请求抛 4xx GatewayError。
  */
 export function validateRelateRequest(body) {
-  if (!body || typeof body !== "object") {
-    throw new GatewayError("INVALID_REQUEST", "Request body must be an object", 400);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw rejectRequest(R.envelope, "body", "Request body must be an object");
   }
   if (![1, 2, 3, 4].includes(body.schemaVersion)) {
-    throw new GatewayError("INVALID_REQUEST", "schemaVersion must be 1, 2, 3 or 4", 400);
+    throw rejectRequest(R.envelope, "schemaVersion", "schemaVersion must be 1, 2, 3 or 4");
   }
   const isV3 = body.schemaVersion >= 3;
-  if (!isCleanShortString(body.operationId, RELATE_LIMITS.idMaxUTF16)) {
-    throw new GatewayError("INVALID_REQUEST", "operationId must be 1-64 clean chars", 400);
-  }
-  for (const field of ["textRevision", "engineVersion"]) {
-    if (!isCleanShortString(body[field], RELATE_LIMITS.idMaxUTF16)) {
-      throw new GatewayError("INVALID_REQUEST", `${field} must be 1-64 clean chars`, 400);
-    }
+  for (const [field, reason] of [["operationId", R.operationId], ["textRevision", R.revision], ["engineVersion", R.engineVersion]]) {
+    const violation = cleanIdViolation(body[field], RELATE_LIMITS.idMaxUTF16, reason);
+    if (violation) fail(violation, field, `${field} must be 1-64 clean chars`);
   }
   const target = body.target;
-  if (!target || typeof target !== "object" || !isCleanShortString(target.ref, RELATE_LIMITS.idMaxUTF16)) {
-    throw new GatewayError("INVALID_REQUEST", "target.ref must be 1-64 clean chars", 400);
+  if (!target || typeof target !== "object") {
+    throw rejectRequest(R.fieldType, "target", "target must be an object");
   }
-  if (!isBoundedText(target.text, RELATE_LIMITS.targetTextMaxUTF16)) {
-    throw new GatewayError("INVALID_REQUEST", `target.text must be 1-${RELATE_LIMITS.targetTextMaxUTF16} UTF-16 units`, 400);
+  const targetRefProblem = cleanIdViolation(target.ref, RELATE_LIMITS.idMaxUTF16, R.refInvalid);
+  if (targetRefProblem) fail(targetRefProblem, "target.ref", "target.ref must be 1-64 clean chars");
+  const targetTextProblem = boundedTextViolation(target.text, RELATE_LIMITS.targetTextMaxUTF16, R.targetTextLength);
+  if (targetTextProblem) {
+    fail(targetTextProblem, "target.text", `target.text must be 1-${RELATE_LIMITS.targetTextMaxUTF16} UTF-16 units`);
   }
 
-  if (!Array.isArray(body.candidates) || body.candidates.length === 0) {
-    throw new GatewayError("INVALID_REQUEST", "candidates must be a non-empty array", 400);
+  if (!Array.isArray(body.candidates)) {
+    throw rejectRequest(R.fieldType, "candidates", "candidates must be a non-empty array");
+  }
+  if (body.candidates.length === 0) {
+    throw rejectRequest(R.countOutOfRange, "candidates", "candidates must be a non-empty array");
   }
   const candidateCap = isV3 ? RELATE_LIMITS.candidateMaxCountV3 : RELATE_LIMITS.candidateMaxCount;
   if (body.candidates.length > candidateCap) {
-    throw new GatewayError("INVALID_REQUEST", `candidates exceed ${candidateCap}`, 400);
+    throw rejectRequest(R.countOutOfRange, "candidates", `candidates exceed ${candidateCap}`);
   }
   const allowedRefs = new Set([target.ref]);
   const candidates = body.candidates.map((candidate, index) => {
     if (!candidate || typeof candidate !== "object") {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}] must be an object`, 400);
+      throw rejectRequest(R.fieldType, "candidates[]", `candidates[${index}] must be an object`);
     }
-    if (!isCleanShortString(candidate.ref, RELATE_LIMITS.idMaxUTF16)) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].ref must be 1-64 clean chars`, 400);
-    }
+    const refProblem = cleanIdViolation(candidate.ref, RELATE_LIMITS.idMaxUTF16, R.refInvalid);
+    if (refProblem) fail(refProblem, "candidates[].ref", `candidates[${index}].ref must be 1-64 clean chars`);
     if (allowedRefs.has(candidate.ref)) {
-      throw new GatewayError("INVALID_REQUEST", `duplicate candidate ref ${candidate.ref}`, 400);
+      // 不把 ref 值写进消息：ref 是想法/主题标识，属于用户内容标识
+      throw rejectRequest(R.refDuplicate, "candidates[].ref", `candidates[${index}].ref duplicates the target or an earlier candidate`);
     }
     allowedRefs.add(candidate.ref);
-    if (!isBoundedText(candidate.title, RELATE_LIMITS.titleMaxUTF16)) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].title must be 1-${RELATE_LIMITS.titleMaxUTF16} UTF-16 units`, 400);
+    const titleProblem = titleViolation(candidate.title, RELATE_LIMITS.titleMaxUTF16);
+    if (titleProblem) {
+      fail(titleProblem, "candidates[].title", `candidates[${index}].title must be 1-${RELATE_LIMITS.titleMaxUTF16} UTF-16 units`);
     }
-    if (candidate.summary !== undefined && candidate.summary !== null
-        && !isBoundedText(candidate.summary, RELATE_LIMITS.summaryMaxUTF16)) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].summary exceeds ${RELATE_LIMITS.summaryMaxUTF16} UTF-16 units`, 400);
-    }
+    const summaryProblem = optionalTextViolation(candidate.summary, RELATE_LIMITS.summaryMaxUTF16, R.summaryLength);
+    if (summaryProblem) fail(summaryProblem, "candidates[].summary", `candidates[${index}].summary must be 1-${RELATE_LIMITS.summaryMaxUTF16} UTF-16 units`);
     // schema 3：kind 标通道（category=用户类别 / thread=内容脉络）；definition 只随类别候选
     if (candidate.kind !== undefined && candidate.kind !== null && !CANDIDATE_KINDS.has(candidate.kind)) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].kind must be category or thread`, 400);
+      throw rejectRequest(R.kindInvalid, "candidates[].kind", `candidates[${index}].kind must be category or thread`);
     }
-    if (candidate.definition !== undefined && candidate.definition !== null
-        && !isBoundedText(candidate.definition, RELATE_LIMITS.definitionMaxUTF16)) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].definition exceeds ${RELATE_LIMITS.definitionMaxUTF16} UTF-16 units`, 400);
+    const definitionProblem = optionalTextViolation(candidate.definition, RELATE_LIMITS.definitionMaxUTF16, R.definitionLength);
+    if (definitionProblem) {
+      fail(definitionProblem, "candidates[].definition", `candidates[${index}].definition must be 1-${RELATE_LIMITS.definitionMaxUTF16} UTF-16 units`);
     }
     // schema 4（2026-11-16 类别规则层）：kind 与 definitionSource 必填，definition 只随用户规则。
     // 缺字段/类型错位一律按协议错误拒绝（方案 §4 A2：不生成空结果回执）。
     if (body.schemaVersion === 4) {
       if (candidate.kind === undefined || candidate.kind === null || !CANDIDATE_KINDS.has(candidate.kind)) {
-        throw new GatewayError("INVALID_REQUEST", `candidates[${index}].kind must be category or thread`, 400);
+        throw rejectRequest(R.kindInvalid, "candidates[].kind", `candidates[${index}].kind must be category or thread`);
       }
       if (!DEFINITION_SOURCES.has(candidate.definitionSource)) {
-        throw new GatewayError("INVALID_REQUEST", `candidates[${index}].definitionSource must be user or none`, 400);
+        throw rejectRequest(R.definitionSourceInvalid, "candidates[].definitionSource",
+          `candidates[${index}].definitionSource must be user or none`);
       }
       if (candidate.kind === "thread" && candidate.definitionSource !== "none") {
-        throw new GatewayError("INVALID_REQUEST", `candidates[${index}].definitionSource must be none for thread candidates`, 400);
+        throw rejectRequest(R.relationCrossField, "candidates[].definitionSource",
+          `candidates[${index}].definitionSource must be none for thread candidates`);
       }
       if (candidate.definitionSource === "user") {
         if (!isBoundedText(candidate.definition, RELATE_LIMITS.definitionMaxUTF16)) {
-          throw new GatewayError(
-            "INVALID_REQUEST",
-            `candidates[${index}].definition must be 1-${RELATE_LIMITS.definitionMaxUTF16} UTF-16 units when definitionSource is user`,
-            400,
-          );
+          throw rejectRequest(R.relationCrossField, "candidates[].definition",
+            `candidates[${index}].definition must be 1-${RELATE_LIMITS.definitionMaxUTF16} UTF-16 units when definitionSource is user`);
         }
       } else if (candidate.definition !== undefined && candidate.definition !== null) {
-        throw new GatewayError("INVALID_REQUEST", `candidates[${index}].definition must be null when definitionSource is none`, 400);
+        throw rejectRequest(R.relationCrossField, "candidates[].definition",
+          `candidates[${index}].definition must be null when definitionSource is none`);
       }
     }
-    if (!Array.isArray(candidate.representatives) || (candidate.representatives.length === 0 && body.schemaVersion === 1)) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].representatives must be non-empty`, 400);
+    if (!Array.isArray(candidate.representatives)) {
+      throw rejectRequest(R.fieldType, "candidates[].representatives", `candidates[${index}].representatives must be non-empty`);
+    }
+    if (candidate.representatives.length === 0 && body.schemaVersion === 1) {
+      throw rejectRequest(R.countOutOfRange, "candidates[].representatives", `candidates[${index}].representatives must be non-empty`);
     }
     if (candidate.representatives.length > RELATE_LIMITS.representativeMaxCount) {
-      throw new GatewayError("INVALID_REQUEST", `candidates[${index}].representatives exceed ${RELATE_LIMITS.representativeMaxCount}`, 400);
+      throw rejectRequest(R.countOutOfRange, "candidates[].representatives",
+        `candidates[${index}].representatives exceed ${RELATE_LIMITS.representativeMaxCount}`);
     }
     const representatives = candidate.representatives.map((rep, rIndex) => {
-      if (!rep || typeof rep !== "object" || !isCleanShortString(rep.ref, RELATE_LIMITS.idMaxUTF16)) {
-        throw new GatewayError("INVALID_REQUEST", `candidates[${index}].representatives[${rIndex}].ref invalid`, 400);
+      if (!rep || typeof rep !== "object") {
+        throw rejectRequest(R.fieldType, "candidates[].representatives[]", `candidates[${index}].representatives[${rIndex}] must be an object`);
       }
-      if (!isBoundedText(rep.text, RELATE_LIMITS.representativeTextMaxUTF16)) {
-        throw new GatewayError("INVALID_REQUEST", `candidates[${index}].representatives[${rIndex}].text exceeds ${RELATE_LIMITS.representativeTextMaxUTF16} UTF-16 units`, 400);
+      const repRefProblem = cleanIdViolation(rep.ref, RELATE_LIMITS.idMaxUTF16, R.refInvalid);
+      if (repRefProblem) {
+        fail(repRefProblem, "candidates[].representatives[].ref", `candidates[${index}].representatives[${rIndex}].ref invalid`);
+      }
+      const repTextProblem = boundedTextViolation(rep.text, RELATE_LIMITS.representativeTextMaxUTF16, R.representativeTextLength);
+      if (repTextProblem) {
+        fail(repTextProblem, "candidates[].representatives[].text",
+          `candidates[${index}].representatives[${rIndex}].text must be 1-${RELATE_LIMITS.representativeTextMaxUTF16} UTF-16 units`);
       }
       return { ref: rep.ref, text: rep.text };
     });
@@ -242,7 +266,16 @@ export function validateRelateModelOutput(output, parsedRequest) {
       decisions.push({ candidateRef: item.candidateRef, relation: item.relation, quote: null, rangeUTF16: null });
       continue;
     }
-    // 正式归属（same_thread / fits_category）必须携带可核对证据；V1 的 related 保留原契约。
+    // schema ≥ 2 的正向归属（same_thread / fits_category）若模型未给出 quote（undefined / null / ""）：
+    // 与主题侧依据缺失同口径，仅将该候选降为 insufficient，不写归属、不连累同批其余候选整批 502。
+    // schema 4 的 excludes_category 与 schema 1 维持严格整批拒绝契约。
+    if (parsedRequest.schemaVersion >= 2
+        && (item.relation === "same_thread" || item.relation === "fits_category")
+        && (item.quote === undefined || item.quote === null || item.quote === "")) {
+      decisions.push({ candidateRef: item.candidateRef, relation: "insufficient", quote: null, rangeUTF16: null });
+      continue;
+    }
+    // 正式归属（same_thread / fits_category / excludes_category）必须携带可核对证据；V1 的 related 保留原契约。
     if (typeof item.quote !== "string" || item.quote.length === 0
         || (parsedRequest.schemaVersion === 1 && item.quote.length > RELATE_LIMITS.quoteMaxUTF16)) {
       return { malformed: true, reason: "quote_shape" };

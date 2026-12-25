@@ -146,7 +146,9 @@ enum LocalIntentFastPath {
     private static let blockedGlobalTokens: [String] = [
         "？", "?", "吗", "呢", "怎么", "为什么", "为何", "多少", "有没有", "能不能", "是不是",
         "帮我分析", "分析一下", "帮我规划", "规划一下", "帮我整理", "总结", "回顾", "回放", "减负",
-        "不要", "不用", "别", "取消", "删除", "删掉", "删了", "修改", "改一下", "改成", "改到", "改为", "改期", "改时间", "调整到", "换到", "推迟", "挪到", "延后",
+        "不要", "不用", "别", "取消", "删除", "删掉", "删了", "修改", "改一下", "改成", "改到", "改为", "改在", "改至", "改期", "改时间",
+        "调整到", "调整", "调到", "调至", "换到", "推迟", "推后", "推到", "挪到", "延后", "延期", "延到", "顺延",
+        "排到", "排在", "排期", "移到", "移至", "放到", "放至", "往后", "提前", "提早", "重新安排", "把",
         "好累", "不想", "其实", "感觉", "觉得", "但是", "不过", "如果", "要是", "假设", "好像", "可能", "大概", "或者"
     ]
 
@@ -523,6 +525,9 @@ enum LocalIntentFastPath {
     // MARK: - P1-C 简单建任务
 
     private static let repeatTaskTokens = ["每天", "每日", "每周", "每月", "每年", "工作日", "每隔", "重复"]
+    private static let strongReminderTokens = [
+        "强提醒", "闹钟提醒", "设个闹钟", "定个闹钟", "响铃提醒", "全屏提醒", "叫醒我", "闹钟"
+    ]
     private static let blockedCreateTaskTokens = [
         "安排一下", "帮我安排", "规划", "计划一下", "有什么", "有哪些", "看看", "查一下",
         "昨天", "前天", "刚才", "刚刚", "已经", "花了", "买了", "消费", "付了", "收入", "报销", "退款", "¥", "￥", "块钱"
@@ -532,8 +537,15 @@ enum LocalIntentFastPath {
         "记得", "待办：", "待办:", "待办 ", "建个任务", "加个待办", "新建任务"
     ]
 
+    private static let existingTaskReferenceTokens = ["任务", "待办", "日程", "事项"]
+    private static let incompleteActionSuffixes = ["排到", "排在", "改到", "改在", "调到", "放到", "移到", "挪到", "延到", "推到", "顺延到", "到", "至", "在"]
+    /// 无显式建任务前缀时，含完成态/过去式助词（如「今天给猫换水了」「今天去健身了」）绝不是新建未来任务
+    private static let completedOrPastStateTokens = ["了", "过", "完了", "好了", "做完", "打完"]
+    private static let todayAmbiguousDayTokens = ["今天", "今日", "今早", "今晚"]
+
     private static func matchCreateTask(_ text: String, snapshot: LocalIntentFastPathSnapshot) -> AIParseItem? {
         guard !repeatTaskTokens.contains(where: { text.contains($0) }) else { return nil }
+        guard !strongReminderTokens.contains(where: { text.contains($0) }) else { return nil }
         guard !blockedCreateTaskTokens.contains(where: { text.contains($0) }) else { return nil }
 
         // 1. 检查是否有显式提醒/待办前缀
@@ -549,20 +561,41 @@ enum LocalIntentFastPath {
             }
         }
 
-        // 2. 解析时间表达与模糊时段
-        let parsedDate = NLDateParser.parse(body, referenceDate: snapshot.referenceDate)
-        let timeWindow = TaskTimeWindow.detect(in: body)
-        let hasExplicitClock = NLDateParser.hasExplicitClock(body)
-
-        // 若没有显式前缀，必须同时有明确的未来/今日日期或时段，避免把普通陈述句误建成任务
+        // 无显式建任务前缀时，过去式/完成态陈述（如「今天给猫换水了」「明天要降温了」）绝不本地抢答建任务
         if !hasExplicitPrefix {
-            guard parsedDate != nil || timeWindow != .unspecified else { return nil }
+            if completedOrPastStateTokens.contains(where: { body.contains($0) }) { return nil }
         }
 
-        // 若解析出了日期，必须不早于今天 00:00（防过去时间陈述句）
+        // 2. 解析时间表达与模糊时段
+        var parsedDate = NLDateParser.parse(body, referenceDate: snapshot.referenceDate)
+        let timeWindow = TaskTimeWindow.detect(in: body)
+        let hasExplicitClock = NLDateParser.hasExplicitClock(body)
+        if hasExplicitClock, let date = parsedDate {
+            parsedDate = NLDateParser.adjustEarlyMorningFutureRollover(
+                date: date,
+                originalInput: body,
+                referenceDate: snapshot.referenceDate
+            )
+        }
+
+        // 若没有显式前缀，必须同时有明确的未来/今日日期或时段，避免把普通陈述句误建成任务；
+        // 且「今天/今日/今早/今晚」无具体钟点时多为打卡/心情/陈述，必须回退云端 AI 结合习惯目录判断。
+        if !hasExplicitPrefix {
+            guard parsedDate != nil || timeWindow != .unspecified else { return nil }
+            if !hasExplicitClock && todayAmbiguousDayTokens.contains(where: { body.contains($0) }) {
+                return nil
+            }
+        }
+
+        // 日期校验：具体钟点必须严格晚于当前时刻（绝不在本地快通道静默建出已过期提醒）；
+        // 全天日期保持不早于今天 00:00。
         if let date = parsedDate {
-            let startOfToday = Calendar.current.startOfDay(for: snapshot.referenceDate)
-            guard date >= startOfToday else { return nil }
+            if hasExplicitClock {
+                guard date > snapshot.referenceDate else { return nil }
+            } else {
+                let startOfToday = Calendar.current.startOfDay(for: snapshot.referenceDate)
+                guard date >= startOfToday else { return nil }
+            }
         }
 
         // 3. 剥离时间表达，提取干净的任务标题
@@ -579,6 +612,16 @@ enum LocalIntentFastPath {
         // 有多个钟点时交给完整解析区分截止时间和提醒时间。
         if hasExplicitClock, NLDateParser.hasExplicitClock(title) { return nil }
         guard title.count >= 2, title.count <= 20 else { return nil }
+
+        // 无显式建任务前缀时，严防把「修改/排期已有任务」或「习惯打卡」误判成新建任务：
+        // 1) 标题含「任务/待办/日程/事项」等指代词；2) 剥离时间后以介词/动补残缺结尾；
+        // 3) 与已有未完成任务标题重叠；4) 与已有活跃习惯名称重叠（如「给猫换水」↔「猫咪换水」）。
+        if !hasExplicitPrefix {
+            if existingTaskReferenceTokens.contains(where: { title.contains($0) }) { return nil }
+            if incompleteActionSuffixes.contains(where: { title.hasSuffix($0) }) { return nil }
+            if overlapsExistingTask(title, activeTasks: snapshot.activeTasks) { return nil }
+            if overlapsExistingHabit(title, activeHabits: snapshot.activeHabits) { return nil }
+        }
 
         // 防止残留纯数字或金额词（如「明天 30元」）
         if title.contains("元") && countNumberRuns(in: title) > 0 { return nil }
@@ -610,9 +653,9 @@ enum LocalIntentFastPath {
     private static func stripTimeExpression(from text: String) -> String {
         var result = text
         let patterns = [
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])\s*(?:早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
-            #"(?:今早|明早|今晚|明晚|早上|上午|中午|下午|傍晚|晚上|夜里)"#
+            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
+            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])\s*(?:凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
+            #"(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)"#
         ]
 
         for pattern in patterns {
@@ -628,6 +671,63 @@ enum LocalIntentFastPath {
 
         return result
             .trimmingCharacters(in: CharacterSet(charactersIn: " ：:，,"))
+    }
+
+    /// 检查候选标题是否与已有未完成任务重叠（如「客户投诉报表」匹配已有「客户投诉报表-数字人需求撰写」），
+    /// 命中时回退云端 AI 判断是改期/修改已有任务还是新建，绝不盲目新建重复任务。
+    private static func overlapsExistingTask(
+        _ candidate: String,
+        activeTasks: [LocalIntentFastPathSnapshot.TaskCandidate]
+    ) -> Bool {
+        let normalizedCandidate = candidate
+            .lowercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalizedCandidate.count >= 2 else { return false }
+
+        for task in activeTasks {
+            let existing = task.title
+                .lowercased()
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard existing.count >= 2 else { continue }
+            if existing.contains(normalizedCandidate) || normalizedCandidate.contains(existing) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// 检查候选标题是否与已有活跃习惯存在语义/子串重叠（如「给猫换水」与「猫咪换水」共享「换水」），
+    /// 命中时回退云端 AI 判断是否为习惯打卡，绝不盲目新建成任务。
+    private static func overlapsExistingHabit(
+        _ candidate: String,
+        activeHabits: [LocalIntentFastPathSnapshot.HabitCandidate]
+    ) -> Bool {
+        let normalizedCandidate = candidate
+            .lowercased()
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard normalizedCandidate.count >= 2 else { return false }
+
+        // 若带明确数量词（如「50个俯卧撑」），说明可能是单次未来量化待办，不按无前缀习惯重叠拦截
+        if countNumberRuns(in: normalizedCandidate) > 0 { return false }
+
+        let candidateChars = Array(normalizedCandidate)
+        for habit in activeHabits {
+            let name = habit.name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard name.count >= 2 else { continue }
+            if name.contains(normalizedCandidate) || normalizedCandidate.contains(name) {
+                return true
+            }
+            // 共享任意连续 2 个字符（如「给猫换水」与「猫咪换水」共享「换水」）
+            if candidateChars.count >= 2 {
+                for i in 0..<(candidateChars.count - 1) {
+                    let bigram = String(candidateChars[i...(i + 1)])
+                    if name.contains(bigram) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
     }
 
     // MARK: - Regex Helper

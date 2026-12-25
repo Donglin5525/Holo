@@ -48,24 +48,13 @@ function Brand() {
   )
 }
 
-// 官网埋点（后端 /v1/web/hit）：下载点击记 'download'，页面加载记 'view'。
-// sendBeacon 用 text/plain 免预检，失败静默——统计不能影响浏览。
-function sendWebHit(kind) {
-  try {
-    navigator.sendBeacon(
-      'https://api.holoapp.cn/v1/web/hit',
-      new Blob([JSON.stringify({ kind, path: window.location.pathname, referrer: document.referrer.slice(0, 300) })], { type: 'text/plain' }),
-    )
-  } catch { /* 统计失败不影响页面 */ }
-}
-
 function isAndroidDevice() {
   return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')
 }
 
 function DownloadLink({ compact = false, onAndroidTap }) {
   function handleClick(event) {
-    sendWebHit('download')
+    window.holoSendWebHit?.('download')
     if (isAndroidDevice() && onAndroidTap) {
       event.preventDefault()
       onAndroidTap()
@@ -387,8 +376,6 @@ export default function App() {
   useEffect(() => {
     // 首次打开带锚点的链接时，等页面渲染后再定位。
     document.getElementById(window.location.hash.slice(1))?.scrollIntoView()
-    // 官网页面访问统计（beacon 失败静默，不影响浏览）。
-    sendWebHit('view')
   }, [])
 
   const path = window.location.pathname.replace(/\/+$/, '')

@@ -60,6 +60,10 @@ struct MacAppRootView: View {
                             await AppleSignInAuthService.shared.refreshCredentialState()
                             await HoloSubscriptionService.shared.refreshStatus()
                         }
+                        // 与 iOS 回前台同链：继续领取未签收的云端分析报告
+                        if HoloAIFeatureFlags.agentRuntimeEnabled {
+                            HoloCloudAnalysisService.shared.resumePolling()
+                        }
                     }
             }
         }

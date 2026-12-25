@@ -185,19 +185,22 @@ nonisolated enum InsightDraftParser {
 
 // MARK: - 数字纪律（双端共享口径）
 
-/// 判断句数字禁令：headline / insight / prompt 中不得出现任何数字——阿拉伯数字、
-/// 全角数字、中文数字都算（总纲 §2 硬规则；与后端 insightGate 同一字符集+复合模式，
-/// 测试样例双端共用）。
-/// 字符集不含「之/几/分」三个裸字（v3 字符集的坑：「之前/几乎/部分」被整句误杀，
-/// 2026-11-20 实测「入睡时间比之前更晚」误报定谳）；分数表达用复合模式「几分之」，
-/// 另补「半」数量词（半个月/半杯）。
+/// 定量数字纪律（2026-12-14 升级，与后端 insightGate 保持 100% 同口径）：
+/// 只拦截阿拉伯/全角数字与明确带统计量词的中文定量表达（如「三周」「六小时」「五百元」「几分之」），
+/// 放行「一个人」「一会儿」「周二」「一般」「一直」「一半」等自然中文日常表达。
 nonisolated enum InsightNumberDiscipline {
     static let numeralCharacters = "0123456789０１２３４５６７８９零一二两三四五六七八九十百千万亿半"
-    static let numeralPhrases = ["几分之"]
+    static let numeralPhrases = ["几分之", "百分之"]
+
+    private static let arabicDigitRegex = try? NSRegularExpression(pattern: "[0-9０-９]")
+    private static let cnQuantitativeRegex = try? NSRegularExpression(
+        pattern: "[零一二两三四五六七八九十百千万亿半]+(?:小时|分钟|秒钟|周|天|日|次|个月|月|年|点|杯|笔|条|成|倍|元|块|斤|公斤|公里|步|%)"
+    )
 
     nonisolated static func containsNumerals(in text: String) -> Bool {
-        let banned = CharacterSet(charactersIn: numeralCharacters)
-        if text.unicodeScalars.contains(where: { banned.contains($0) }) { return true }
+        let range = NSRange(text.startIndex..., in: text)
+        if arabicDigitRegex?.firstMatch(in: text, range: range) != nil { return true }
+        if cnQuantitativeRegex?.firstMatch(in: text, range: range) != nil { return true }
         return numeralPhrases.contains { text.contains($0) }
     }
 

@@ -172,20 +172,24 @@ struct MacThoughtsWorkspaceView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            if shouldShowScopeTree {
-                MacThoughtsSidebar(model: model)
-                    .frame(width: 220)
-                    .frame(maxHeight: .infinity)
+        VStack(spacing: 0) {
+            streamHeader
 
-                Rectangle()
-                    .fill(Color.holoToolBorder.opacity(0.6))
-                    .frame(width: 0.5)
-                    .ignoresSafeArea()
+            HStack(spacing: 0) {
+                if shouldShowScopeTree {
+                    MacThoughtsSidebar(model: model)
+                        .frame(width: 220)
+                        .frame(maxHeight: .infinity)
+
+                    Rectangle()
+                        .fill(Color.holoToolBorder.opacity(0.6))
+                        .frame(width: 0.5)
+                        .ignoresSafeArea()
+                }
+
+                streamColumn
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-
-            streamColumn
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.holoToolBackground)
         .sheet(item: unifiedSheetBinding, onDismiss: handleUnifiedSheetDismiss) { sheet in
@@ -387,9 +391,6 @@ struct MacThoughtsWorkspaceView: View {
 
     private var streamColumn: some View {
         VStack(spacing: 0) {
-            streamHeader
-            HoloHairlineDivider()
-
             ScrollViewReader { scrollProxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -499,150 +500,139 @@ struct MacThoughtsWorkspaceView: View {
     }
 
     private var streamHeader: some View {
-        HStack(spacing: 12) {
-            if effectiveContentWidth >= 760 {
-                Button {
-                    withAnimation(HoloAnimation.snappy) {
-                        isScopeTreeVisible.toggle()
-                    }
-                } label: {
-                    Image(systemName: "sidebar.leading")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(shouldShowScopeTree ? .holoToolText : .holoToolTextSecondary)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .holoHover()
-                .help(shouldShowScopeTree ? String(localized: "隐藏目录栏") : String(localized: "显示目录栏"))
-            } else {
-                Button {
-                    showNarrowScopePopover.toggle()
-                } label: {
-                    Image(systemName: "sidebar.leading")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(showNarrowScopePopover ? .holoToolText : .holoToolTextSecondary)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .holoHover()
-                .help(String(localized: "切换想法目录"))
-                .popover(isPresented: $showNarrowScopePopover, arrowEdge: .bottom) {
-                    MacThoughtsSidebar(model: model)
-                        .frame(width: 240, height: 420)
-                        .background(Color.holoToolBackground)
-                }
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(scopeTitle)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.holoToolText)
-                    .lineLimit(1)
-                Text(String(localized: "\(model.thoughts.count) 条"))
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundColor(.holoTextPlaceholder)
-            }
-
-            Spacer(minLength: 12)
-
-            // 搜索框
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
-                    .foregroundColor(.holoTextPlaceholder)
-
-                TextField(String(localized: "搜索想法 ⌘F"), text: $model.searchText)
-                    .focused($searchFieldFocused)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
-                    .foregroundColor(.holoToolText)
-                    .accessibilityIdentifier("mac.thought.searchField")
-
-                if !model.searchText.isEmpty {
-                    Button {
-                        model.searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(.holoTextPlaceholder)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.holoToolInset)
-            )
-            .frame(width: 200)
-
-            // 排序
-            Menu {
-                ForEach([ThoughtSortOption.createdAtDescending, .createdAtAscending, .updatedAtDescending], id: \.self) { option in
-                    Button {
-                        model.sortOption = option
-                    } label: {
-                        if model.sortOption == option {
-                            Label(Self.sortTitle(option), systemImage: "checkmark")
-                        } else {
-                            Text(Self.sortTitle(option))
+        HoloMacWorkspaceHeader {
+            HStack(spacing: 10) {
+                if effectiveContentWidth >= 760 {
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "目录"),
+                        systemName: "list.bullet.indent",
+                        foregroundColor: shouldShowScopeTree ? .holoToolText : .holoToolTextSecondary
+                    ) {
+                        withAnimation(HoloAnimation.snappy) {
+                            isScopeTreeVisible.toggle()
                         }
                     }
-                }
-            } label: {
-                Image(systemName: "arrow.up.arrow.down")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .holoHover()
-            .help(String(localized: "排序方式"))
-
-            // AI 整理
-            Menu {
-                Button(action: startTopicConvergence) {
-                    Label(String(localized: "发现新主题"), systemImage: "smallcircle.filled.circle")
-                }
-                .accessibilityIdentifier("mac.thought.discoverTopicsButton")
-
-                if pendingConfirmationCount > 0 {
-                    Button {
-                        showConfirmationQueue = true
-                    } label: {
-                        Label(String(localized: "查看待确认的主题归属"), systemImage: "checklist")
+                    .help(shouldShowScopeTree ? String(localized: "隐藏想法目录") : String(localized: "显示想法目录"))
+                } else {
+                    HoloMacHeaderGhostButton(
+                        title: String(localized: "目录"),
+                        systemName: "list.bullet.indent",
+                        foregroundColor: showNarrowScopePopover ? .holoToolText : .holoToolTextSecondary
+                    ) {
+                        showNarrowScopePopover.toggle()
+                    }
+                    .help(String(localized: "切换想法目录"))
+                    .popover(isPresented: $showNarrowScopePopover, arrowEdge: .bottom) {
+                        MacThoughtsSidebar(model: model)
+                            .frame(width: 240, height: 420)
+                            .background(Color.holoToolBackground)
                     }
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .frame(width: 26, height: 26)
-                    .overlay(alignment: .topTrailing) {
-                        if pendingConfirmationCount > 0 {
-                            Circle()
-                                .fill(Color.holoToolAction)
-                                .frame(width: 6, height: 6)
-                                .offset(x: 1, y: 1)
+
+                Rectangle()
+                    .fill(Color.holoToolBorder)
+                    .frame(width: 0.5, height: 14)
+
+                HoloMacHeaderTitle(
+                    title: scopeTitle,
+                    subtitle: String(localized: "\(model.thoughts.count) 条")
+                )
+            }
+        } trailing: {
+            HStack(spacing: 8) {
+                // 搜索框
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11))
+                        .foregroundColor(.holoTextPlaceholder)
+
+                    TextField(String(localized: "搜索想法 ⌘F"), text: $model.searchText)
+                        .focused($searchFieldFocused)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.holoToolText)
+                        .accessibilityIdentifier("mac.thought.searchField")
+
+                    if !model.searchText.isEmpty {
+                        Button {
+                            model.searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(.holoTextPlaceholder)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.holoToolInset)
+                )
+                .frame(width: 200)
+
+                // 排序
+                Menu {
+                    ForEach([ThoughtSortOption.createdAtDescending, .createdAtAscending, .updatedAtDescending], id: \.self) { option in
+                        Button {
+                            model.sortOption = option
+                        } label: {
+                            if model.sortOption == option {
+                                Label(Self.sortTitle(option), systemImage: "checkmark")
+                            } else {
+                                Text(Self.sortTitle(option))
+                            }
                         }
                     }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .holoHover()
+                .help(String(localized: "排序方式"))
+
+                // AI 整理
+                Menu {
+                    Button(action: startTopicConvergence) {
+                        Label(String(localized: "发现新主题"), systemImage: "smallcircle.filled.circle")
+                    }
+                    .accessibilityIdentifier("mac.thought.discoverTopicsButton")
+
+                    if pendingConfirmationCount > 0 {
+                        Button {
+                            showConfirmationQueue = true
+                        } label: {
+                            Label(String(localized: "查看待确认的主题归属"), systemImage: "checklist")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 28, height: 28)
+                        .overlay(alignment: .topTrailing) {
+                            if pendingConfirmationCount > 0 {
+                                Circle()
+                                    .fill(Color.holoToolAction)
+                                    .frame(width: 6, height: 6)
+                                    .offset(x: 1, y: 1)
+                            }
+                        }
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .holoHover()
+                .help(String(localized: "AI 整理"))
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .holoHover()
-            .help(String(localized: "AI 整理"))
         }
-        .padding(.horizontal, 22)
-        .frame(height: 46)
-        .background(Color.holoToolBackground)
     }
 
     private var pendingConfirmationBanner: some View {
@@ -1374,40 +1364,42 @@ private struct MacThoughtFeedCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            cardHeader
-            tagAndTopicRow
-            bodyContent
-            photoGrid
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if thought.appearanceStyle == .plain {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.holoToolSurface)
-            } else {
-                ThoughtStationeryBackground(style: thought.appearanceStyle)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        if thought.isRenderable {
+            VStack(alignment: .leading, spacing: 10) {
+                cardHeader
+                tagAndTopicRow
+                bodyContent
+                photoGrid
             }
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(
-                    isHovering ? Color.holoToolText.opacity(0.18) : Color.holoToolBorder,
-                    lineWidth: 0.5
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture {
-            onBeginEdit()
-        }
-        .onHover { hovering in
-            isHovering = hovering
-        }
-        .contextMenu {
-            cardMenuItems
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if thought.appearanceStyle == .plain {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.holoToolSurface)
+                } else {
+                    ThoughtStationeryBackground(style: thought.appearanceStyle)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(
+                        isHovering ? Color.holoToolText.opacity(0.18) : Color.holoToolBorder,
+                        lineWidth: 0.5
+                    )
+            )
+            .contentShape(Rectangle())
+            .onTapGesture {
+                onBeginEdit()
+            }
+            .onHover { hovering in
+                isHovering = hovering
+            }
+            .contextMenu {
+                cardMenuItems
+            }
         }
     }
 

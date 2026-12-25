@@ -138,4 +138,50 @@ final class PersonalEdgeSwipeUITests: XCTestCase {
         settingsBack.tap()
         XCTAssertTrue(app.buttons["personal.settings"].waitForExistence(timeout: 8), "返回应回到个人页")
     }
+
+    // MARK: - 三级页返回不直跳首页（2026-12-18 全链路排查）
+
+    func test_settings_appearance_edgeSwipeBack_popsToSettingsRoot() throws {
+        // 跳过新手引导并从首页直接进入设置（sheet 根）→ 推入「外观」二级页
+        let skipOnboarding = app.buttons["跳过引导"].firstMatch
+        if skipOnboarding.waitForExistence(timeout: 4) { skipOnboarding.tap() }
+        let skipTour = app.buttons["跳过导览"].firstMatch
+        if skipTour.waitForExistence(timeout: 4) { skipTour.tap() }
+        let bubble = app.buttons.matching(
+            NSPredicate(format: "identifier == 'firstStepBubble.dismiss' OR label == '关闭新手引导'")
+        ).firstMatch
+        if bubble.exists, bubble.isHittable { bubble.tap() }
+
+        let settingsButton = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settingsButton.waitForExistence(timeout: 12), "首页应有设置入口")
+        settingsButton.tap()
+
+        let appearanceEntry = app.buttons["settings.appearance"].firstMatch
+        XCTAssertTrue(appearanceEntry.waitForExistence(timeout: 8), "设置页应有外观入口")
+        appearanceEntry.tap()
+
+        let appearanceMarker = anyElement(labelContains: ["随时间变换纸色", "隨時間變換紙色"])
+        XCTAssertTrue(appearanceMarker.waitForExistence(timeout: 8), "应已推入外观子页面")
+
+        edgeSwipeRight()
+
+        XCTAssertTrue(appearanceEntry.waitForExistence(timeout: 8), "外观页右滑应回到设置页，而不是直跳首页")
+        XCTAssertTrue(appearanceEntry.isHittable, "设置页应在屏幕内可交互")
+    }
+
+    func test_personal_memoryCenter_edgeSwipeBack_popsToPersonalRoot() throws {
+        openPersonalRoot()
+        let memoryEntry = app.buttons["personal.memory"].firstMatch
+        XCTAssertTrue(memoryEntry.waitForExistence(timeout: 8), "个人页应有 Holo 记住的你入口")
+        memoryEntry.tap()
+
+        let memoryCenterTitle = anyElement(labelContains: ["Holo 记忆", "Holo 記憶"])
+        XCTAssertTrue(memoryCenterTitle.waitForExistence(timeout: 8), "应已推入 Holo 记忆中心")
+
+        edgeSwipeRight()
+
+        let rootMarker = anyElement(labelContains: ["个人档案", "個人檔案"])
+        XCTAssertTrue(rootMarker.waitForExistence(timeout: 8), "Holo 记忆中心右滑应回到个人页根层")
+        XCTAssertTrue(rootMarker.isHittable, "个人页根层应在屏幕内可交互")
+    }
 }

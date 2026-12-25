@@ -64,6 +64,9 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
     let checkItems: [CheckItemSnapshot]
     /// 已链接事项（entityID=本任务、linked 且未删；同一事项多行链接由读取端去重）
     var matterLinks: [TaskMatterLinkFact] = []
+    /// 外层轻标注纯值字段（2026-12-20：重复短词与计划时段；不引用 Services/）
+    var repeatShortSummary: String? = nil
+    var plannedRangeText: String? = nil
 
     static func make(
         from task: TodoTask,
@@ -76,6 +79,17 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
         let orderedCheckItems = (task.checkItems?.allObjects as? [CheckItem] ?? [])
             .sorted { $0.order < $1.order }
             .map { CheckItemSnapshot(id: $0.id, title: $0.title, isChecked: $0.isChecked, order: $0.order) }
+        let validPlanned: Bool = {
+            guard let start = task.plannedStart, let end = task.plannedEnd else { return false }
+            return TodoTask.isValidPlannedRange(start, end)
+        }()
+        let plannedRange: String? = {
+            guard validPlanned, let start = task.plannedStart, let end = task.plannedEnd else { return nil }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "zh_CN")
+            formatter.dateFormat = "HH:mm"
+            return "\(formatter.string(from: start))–\(formatter.string(from: end))"
+        }()
         return TaskRecordSnapshot(
             id: task.id,
             title: task.title,
@@ -95,15 +109,14 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
             listAvailable: listAvailable,
             listIsArchived: listAvailable && (list?.archived ?? false),
             listColorHex: listAvailable ? list?.color : nil,
-            hasValidPlannedRange: {
-                guard let start = task.plannedStart, let end = task.plannedEnd else { return false }
-                return TodoTask.isValidPlannedRange(start, end)
-            }(),
+            hasValidPlannedRange: validPlanned,
             plannedStart: task.plannedStart,
             plannedEnd: task.plannedEnd,
             priorityRaw: task.priority,
             checkItems: orderedCheckItems,
-            matterLinks: matterLinks
+            matterLinks: matterLinks,
+            repeatShortSummary: task.repeatRule?.shortSignalLabel,
+            plannedRangeText: plannedRange
         )
     }
 }

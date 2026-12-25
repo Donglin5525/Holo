@@ -45,6 +45,15 @@ struct TaskDueDateTimeSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头
+            .holoMacSheetHeader(String(localized: "日期与时间")) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确定")) {
+                    onDone(date, isAllDay)
+                    dismiss()
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -62,6 +71,7 @@ struct TaskDueDateTimeSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            #endif
         }
         .presentationDragIndicator(.visible)
     }
@@ -110,7 +120,7 @@ struct TaskDueDateTimeSheet: View {
                 displayedComponents: .date
             )
             .datePickerStyle(.graphical)
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
             .labelsHidden()
             .frame(minHeight: 320)
         }
@@ -158,7 +168,7 @@ struct TaskDueDateTimeSheet: View {
 
                     DatePicker("", selection: $date, displayedComponents: .hourAndMinute)
                         .datePickerStyle(.compact)
-                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                        .environment(\.locale, SeedLanguage.current.displayLocale)
                         .labelsHidden()
                         .tint(.holoPrimary)
                 }

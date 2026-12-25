@@ -398,6 +398,9 @@ class FinanceRepository {
         transaction.date = date
         transaction.note = note
         transaction.remark = remark
+        if let tags, !tags.isEmpty {
+            transaction.tags = tags
+        }
         transaction.tags = tags
         transaction.financeProjectId = financeProject?.id
         if let aiSourceMessageId {
@@ -463,7 +466,16 @@ class FinanceRepository {
             transaction.note = newNote
         }
         if let remark = updates.remark { transaction.remark = remark.isEmpty ? nil : remark }
-        if let tags = updates.tags { transaction.tags = tags }
+        if let tags = updates.tags {
+            let normalizedTags = tags.isEmpty ? nil : tags
+            transaction.tags = normalizedTags
+            if !transaction.isRefund {
+                for refund in try await getRefunds(for: transaction) {
+                    refund.tags = normalizedTags
+                    refund.updatedAt = Date()
+                }
+            }
+        }
         // 项目挂靠三态：外层 nil=不修改；内层 nil=解除挂靠；非 nil=改挂该项目。
         // 原交易改挂/解除时联动名下退款笔（挂靠恒等于原交易，项目负冲才不脱钩）
         if let financeProjectId = updates.financeProjectId {
@@ -639,6 +651,7 @@ class FinanceRepository {
         startDate: Date,
         note: String?,
         remark: String? = nil,
+        tags: [String]? = nil,
         financeProject: FinanceProject? = nil
     ) async throws -> [Transaction] {
         try validateTransactionCategory(category)
@@ -669,6 +682,7 @@ class FinanceRepository {
             tx.date = periodDate
             tx.note = cleanedNote
             tx.remark = remark
+            tx.tags = (tags?.isEmpty ?? true) ? nil : tags
             tx.createdAt = Date()
             tx.updatedAt = Date()
             tx.installmentGroupId = groupId
@@ -696,7 +710,8 @@ class FinanceRepository {
         account: Account,
         startDate: Date,
         note: String?,
-        remark: String? = nil
+        remark: String? = nil,
+        tags: [String]? = nil
     ) async throws -> [Transaction] {
         try validateTransactionCategory(category)
         guard periods >= 2 else { throw FinanceError.invalidData }
@@ -732,6 +747,9 @@ class FinanceRepository {
             transaction.date = periodDate
             transaction.note = cleanedNote
             transaction.remark = remark
+            if let tags {
+                transaction.tags = tags.isEmpty ? nil : tags
+            }
             transaction.updatedAt = Date()
             transaction.installmentGroupId = groupId
             transaction.installmentIndex = Int16(i + 1)
@@ -924,6 +942,7 @@ class FinanceRepository {
         date: Date,
         note: String?,
         remark: String?,
+        tags: [String]? = nil,
         financeProjectId: UUID?,
         aiCandidate: String?,
         aiSourceMessageId: String,
@@ -953,6 +972,9 @@ class FinanceRepository {
         transaction.date = date
         transaction.note = note
         transaction.remark = remark
+        if let tags, !tags.isEmpty {
+            transaction.tags = tags
+        }
         transaction.financeProjectId = financeProjectId
         transaction.isAICreated = true
         transaction.aiCandidate = aiCandidate
@@ -1034,8 +1056,9 @@ class FinanceRepository {
         transaction.note = original.note
         if let remark { transaction.remark = remark }
         transaction.refundOfTransactionId = original.id
-        // 退款挂靠继承原交易：「退款挂靠恒等于原交易」不变式——项目支出侧负冲与全局对账
+        // 退款挂靠与标签均继承原交易：项目与标签的支出侧负冲与全局对账一致
         transaction.financeProjectId = original.financeProjectId
+        transaction.tags = original.tags
         if let aiSourceMessageId {
             transaction.isAICreated = true
             transaction.aiCandidate = aiCandidate
@@ -1204,7 +1227,9 @@ class FinanceRepository {
         ])
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
         request.fetchLimit = limit
+        // 总账本口径：一笔转账只展示转出腿，避免搜索结果里同一笔转账重复出现两行
         return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+            .filter { !$0.isTransferIn }
     }
 
     // MARK: - 票根（交易照片附件）

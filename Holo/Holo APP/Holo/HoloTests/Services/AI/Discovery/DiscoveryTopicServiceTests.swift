@@ -1,217 +1,201 @@
 import XCTest
 @testable import Holo
 
-/// v3「一个发现」选题客户端测试（2026-11-08 方案 §5.2/§5.3）：
-/// 空位回填终审（残留/长度/外来数字）、槽位真值解析、形状组装过滤、
-/// 展示队列（每日一张/否定/冷却/时效）、本机降级规则。
-@MainActor
+// 2026-12-14：旧版 DiscoveryTopicService / HoloRecordedPatternMiner / DiscoveryMemoryReviewService
+// 已全面退役，本套件升级为统一理解底座与新版发现契约的核心回归测试。
 final class DiscoveryTopicServiceTests: XCTestCase {
 
-    private var store: DiscoveryTopicStore!
-
-    override func setUp() async throws {
-        // 独立 defaults suite，测试间互不污染。
-        let name = "discovery-topic-tests-\(UUID().uuidString)"
-        UserDefaults().removePersistentDomain(forName: name)
-        store = DiscoveryTopicStore(defaults: UserDefaults(suiteName: name)!)
-    }
-
-    // MARK: - 测试数据（真实挖掘器提案）
-
-    private func financeProposals(dayOffsets: [Int]) -> [HoloKnowledgeRevision] {
-        let cal = Calendar(identifier: .gregorian)
-        let now = Date()
-        // 挖掘器取数窗为 8 周（前 4 周做变化对照基线），测试窗须与之一致。
-        let window = DateInterval(start: cal.date(byAdding: .day, value: -56, to: now)!, end: now)
-        let input = dayOffsets.enumerated().map { idx, off in
-            FinanceMemoryTransactionInput(
-                id: "tx-\(idx)", amount: 25, isExpense: true,
-                categoryID: "cat-dinner", categoryName: "晚餐",
-                merchant: nil,
-                occurredAt: cal.date(bySettingHour: 12, minute: 0, second: 0, of: cal.date(byAdding: .day, value: -off, to: now)!)!,
-                revisionDigest: "rev-\(idx)"
+    func testQuantitativeNumeralDisciplineAllowsNaturalChinese() {
+        let natural = [
+            "一个人待着反而更专注",
+            "一会儿就忘了打卡",
+            "周二和周三晚间常断签",
+            "一般都在饭后买咖啡",
+            "一直想早睡但总推迟",
+            "一半心思还在工作上",
+        ]
+        for sentence in natural {
+            XCTAssertFalse(
+                InsightNumberDiscipline.containsNumerals(in: sentence),
+                "不应误杀自然中文：\(sentence)"
             )
         }
-        return HoloRecordedPatternMiner.finance(input, window: window, calendar: cal)
-    }
 
-    // MARK: - 形状组装
-
-    func test_candidatesAssembleFromMinerProposals() {
-        let proposals = financeProposals(dayOffsets: [1, 2, 3, 5, 8, 12, 20, 26, 31, 35])
-        let pool = DiscoveryTopicService.candidates(from: proposals)
-        guard let c = pool.first else {
-            return XCTFail("挖掘器合格提案应组装出候选")
-        }
-        XCTAssertEqual(c.domain, "finance")
-        XCTAssertEqual(c.kind, "windowChange")
-        XCTAssertEqual(c.label, "晚餐")
-        XCTAssertTrue(c.slots.contains("weeks"))
-        XCTAssertTrue(c.slots.contains("recentCount"))
-        XCTAssertFalse(c.id.contains("|"), "形状摘要不得携带 measured 真值")
-    }
-
-    // MARK: - 回填终审
-
-    private func makeSelection(title: String, body: String, pool: [DiscoveryTopicCandidate]) -> DiscoveryTopicSelection {
-        DiscoveryTopicSelection(
-            observationId: pool.first!.id,
-            angle: "contrast", reasonCode: "recent_change",
-            titleTemplate: title, bodyTemplate: body
-        )
-    }
-
-    func test_buildCardFillsSlotsWithRealValues() throws {
-        let proposals = financeProposals(dayOffsets: [1, 2, 3, 5, 8, 12, 20, 26, 31, 35])
-        let pool = DiscoveryTopicService.candidates(from: proposals)
-        // 8 周窗数据命中 windowChange（变化类优先于频次），槽位按该类型可用集合写。
-        let selection = makeSelection(
-            title: "你的{label}，变多了",
-            body: "最近{weeks}周记了{recentCount}笔，比上一个{weeks}周多了{absDelta}笔。",
-            pool: pool
-        )
-        let card = try DiscoveryTopicService.buildCard(selection: selection, pool: pool, proposals: proposals)
-        XCTAssertFalse(card.title.contains("{"))
-        XCTAssertFalse(card.body.contains("{"))
-        XCTAssertTrue(card.body.contains("8"), "回填真实 recentCount")
-        XCTAssertTrue(card.isModelCopy)
-    }
-
-    func test_buildCardRejectsResidualSlot() {
-        let proposals = financeProposals(dayOffsets: [1, 2, 3, 5, 8, 12, 20, 26, 31, 35])
-        let pool = DiscoveryTopicService.candidates(from: proposals)
-        let selection = makeSelection(title: "未知值{nonexistent}", body: "最近{weeks}周有记录。", pool: pool)
-        XCTAssertThrowsError(try DiscoveryTopicService.buildCard(selection: selection, pool: pool, proposals: proposals))
-    }
-
-    func test_buildCardRejectsForeignNumber() {
-        let proposals = financeProposals(dayOffsets: [1, 2, 3, 5, 8, 12, 20, 26, 31, 35])
-        let pool = DiscoveryTopicService.candidates(from: proposals)
-        // 「2倍」是模型自己估的比例——槽位值里没有，必须拒（阿拉伯数字严格校验）。
-        let selection = makeSelection(title: "晚餐开销变多", body: "最近{weeks}周里这类支出差不多翻了3倍。", pool: pool)
-        XCTAssertThrowsError(try DiscoveryTopicService.buildCard(selection: selection, pool: pool, proposals: proposals)) { error in
-            XCTAssertEqual(error as? DiscoveryTopicService.TopicError, .foreignNumber)
+        let quantitative = [
+            "最近三周都在晚睡",
+            "昨晚只睡了六小时",
+            "多喝了两杯咖啡",
+            "本月多花了500元",
+            "占了几分之几",
+        ]
+        for sentence in quantitative {
+            XCTAssertTrue(
+                InsightNumberDiscipline.containsNumerals(in: sentence),
+                "应拦截统计数字：\(sentence)"
+            )
         }
     }
 
-    // MARK: - 数字纪律提取
-
-    func test_extractNumbersCatchesArabicOnly() {
-        // 中文数字豁免（「一个」误杀真机实证）：只抓阿拉伯数字。
-        let nums = DiscoveryTopicService.extractNumbers(from: "最近4周里 共十一天 两次翻2倍")
-        XCTAssertTrue(nums.contains("4"))
-        XCTAssertTrue(nums.contains("2"))
-        XCTAssertFalse(nums.contains { $0.contains("十") || $0.contains("两") || $0.contains("一") })
-    }
-
-    // MARK: - 本机降级
-
-    func test_localFallbackUsesMinerTextWithoutModelBadge() {
-        let proposals = financeProposals(dayOffsets: [1, 2, 3, 5, 8, 12, 20, 26, 31, 35])
-        let pool = DiscoveryTopicService.candidates(from: proposals)
-        let card = DiscoveryTopicService.localFallback(pool: pool, proposals: proposals, now: Date())
-        XCTAssertNotNil(card)
-        XCTAssertEqual(card?.isModelCopy, false, "降级卡不带 AI 精选标识")
-        XCTAssertFalse(card!.body.isEmpty)
-    }
-
-    // MARK: - 展示队列（每日一张）
-
-    private func card(_ topicKey: String, windowEnd: Date? = nil) -> DiscoveryTopicStore.QueuedCard {
-        DiscoveryTopicStore.QueuedCard(
-            observationId: "obs-\(topicKey)", topicKey: topicKey,
-            title: "t", body: "b", isModelCopy: true,
-            selectedAt: Date(), windowEnd: windowEnd ?? Date().addingTimeInterval(86_400), version: 4
+    func testDistillerPreservesFullDatedThoughtsWithoutKeywordDeletion() {
+        let now = Date()
+        let thoughts = [
+            ThoughtFeatureInput(id: "t1", text: "今天加班好累", createdAt: now.addingTimeInterval(-3600)),
+            ThoughtFeatureInput(id: "t2", text: "又熬夜了，头疼", createdAt: now.addingTimeInterval(-2 * 86_400)),
+            ThoughtFeatureInput(id: "t3", text: "没睡好，有点烦躁", createdAt: now.addingTimeInterval(-4 * 86_400)),
+        ]
+        let packet = HoloLifeFeatureDistiller.distill(
+            now: now,
+            finance: [],
+            sleep: [],
+            steps: [],
+            activeMinutes: [],
+            habits: [],
+            thoughts: thoughts,
+            tasks: [],
+            goals: [],
+            profileMarkdown: nil
         )
+        XCTAssertEqual(packet.thoughts.count, 3)
+        XCTAssertEqual(packet.thoughts.map(\.excerpt), ["今天加班好累", "又熬夜了，头疼", "没睡好，有点烦躁"])
     }
 
-    func test_queueDailyConsumeAndReveal() {
-        let first = card("k1")
-        store.enqueue(first)
-        store.enqueue(card("k2"))
-        XCTAssertTrue(store.shouldRevealToday())
-        XCTAssertNotNil(store.todayCard())
-        XCTAssertTrue(store.consumeToday(first))
-        XCTAssertFalse(store.shouldRevealToday(), "每天一张：消费后当日不再出")
-        XCTAssertTrue(store.consumedToday())
-        XCTAssertFalse(store.queue.isEmpty, "存起来的卡留给后面几天")
-        XCTAssertTrue(store.shownTopics.contains("k1"))
+    func testDistillerUsesAuthoritativeSleepRoutineReviewWithoutHardcodedThresholds() {
+        let now = Date()
+        // 即使平时 00:30 睡、6.5h，只要相对个人常态无显著偏移，就不误报睡眠异常。
+        let stableReview = SleepRoutineReviewInput(
+            recentNightsTotal: 12,
+            durationMedianHours: 6.5,
+            typicalOnsetHHMM: "00:30",
+            typicalWakeHHMM: "07:00",
+            changes: []
+        )
+        let stablePacket = HoloLifeFeatureDistiller.distill(
+            now: now,
+            finance: [],
+            sleep: [],
+            steps: [],
+            activeMinutes: [],
+            habits: [],
+            thoughts: [],
+            tasks: [],
+            goals: [],
+            profileMarkdown: nil,
+            sleepRoutineReview: stableReview
+        )
+        XCTAssertTrue(stablePacket.anomalies.filter { $0.domain == "health" }.isEmpty)
+
+        // 当作息回顾检测到相对个人基线推迟 42 分钟时，精准输出 sleep_onset_later。
+        let shiftedReview = SleepRoutineReviewInput(
+            recentNightsTotal: 12,
+            durationMedianHours: 6.8,
+            typicalOnsetHHMM: "00:35",
+            typicalWakeHHMM: "07:20",
+            changes: [
+                .init(metric: "onset", deltaMinutes: 42, recentMedian: 35, referenceMedian: 1433, sustained: true)
+            ]
+        )
+        let shiftedPacket = HoloLifeFeatureDistiller.distill(
+            now: now,
+            finance: [],
+            sleep: [],
+            steps: [],
+            activeMinutes: [],
+            habits: [],
+            thoughts: [],
+            tasks: [],
+            goals: [],
+            profileMarkdown: nil,
+            sleepRoutineReview: shiftedReview
+        )
+        XCTAssertTrue(shiftedPacket.anomalies.contains { $0.code == "sleep_onset_later" })
     }
 
-    func test_todayCardGatedPerNaturalDay() {
-        // 东林拍板「每天最多一张」：队列有存量时，当天消费后 todayCard 必须为 nil
-        //（胶囊不再亮、评审页不再换下一张），次日自然日才放行下一张。
-        let cal = Calendar(identifier: .gregorian)
-        let day1 = cal.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
-        let first = card("k1", windowEnd: day1.addingTimeInterval(2 * 86_400))
-        store.enqueue(first)
-        store.enqueue(card("k2", windowEnd: day1.addingTimeInterval(2 * 86_400)))
-        XCTAssertEqual(store.todayCard(now: day1, calendar: cal)?.topicKey, "k1")
-        XCTAssertTrue(store.consumeToday(first, now: day1, calendar: cal))
-        XCTAssertNil(store.todayCard(now: day1.addingTimeInterval(3600), calendar: cal),
-                     "当天消费过：即使队列还有下一张也不出")
-        let day2 = day1.addingTimeInterval(86_400)
-        XCTAssertEqual(store.todayCard(now: day2, calendar: cal)?.topicKey, "k2",
-                       "次日放行下一张")
+    func testDistillerIngestsFinanceTagsAndTaskOverdueBacklog() {
+        let now = Date()
+        let finance = [
+            FinanceFeatureInput(id: "f1", note: "下午提神", categoryName: "餐饮", occurredAt: now.addingTimeInterval(-86_400), isMidnightDefault: false, amount: 28, tags: ["瑞幸咖啡"]),
+            FinanceFeatureInput(id: "f2", note: "开会前买的", categoryName: "餐饮", occurredAt: now.addingTimeInterval(-3 * 86_400), isMidnightDefault: false, amount: 29, tags: ["瑞幸咖啡"]),
+            FinanceFeatureInput(id: "f3", note: "加班", categoryName: "餐饮", occurredAt: now.addingTimeInterval(-5 * 86_400), isMidnightDefault: false, amount: 32, tags: ["瑞幸咖啡"]),
+        ]
+        let tasks = [
+            TaskFeatureInput(title: "整理季度复盘", isCompleted: false, updatedAt: now, dueDate: now.addingTimeInterval(-86_400), postponedCount: 3, listName: "工作"),
+            TaskFeatureInput(title: "核对报销单", isCompleted: false, updatedAt: now, dueDate: now.addingTimeInterval(-2 * 86_400), postponedCount: 1, listName: "工作"),
+            TaskFeatureInput(title: "预约体检", isCompleted: false, updatedAt: now, dueDate: now.addingTimeInterval(-3 * 86_400), postponedCount: 2, listName: "生活"),
+        ]
+        let packet = HoloLifeFeatureDistiller.distill(
+            now: now,
+            finance: finance,
+            sleep: [],
+            steps: [],
+            activeMinutes: [],
+            habits: [],
+            thoughts: [],
+            tasks: tasks,
+            goals: [],
+            profileMarkdown: nil
+        )
+        XCTAssertTrue(packet.finance.recurringConcepts.contains { $0.concept == "瑞幸咖啡" && $0.count == 3 })
+        XCTAssertEqual(packet.taskSummary?.openOverdueCount, 3)
+        XCTAssertEqual(packet.taskSummary?.topOverdueList, "工作")
+        XCTAssertTrue(packet.anomalies.contains { $0.code == "task_overdue_backlog" })
     }
 
-    func test_retiredLegacyQueueCardDoesNotShowOrBlockNewInsight() {
-        var legacy = card("legacy")
-        legacy.version = nil
-        store.enqueue(legacy)
-        XCTAssertNil(store.todayCard())
-        XCTAssertTrue(store.canRequestInsight())
-        XCTAssertEqual(store.queue, [legacy])
+    func testStripNumeralsPreservesNaturalChineseGoalsAndThoughts() {
+        XCTAssertEqual(DiscoveryInsightCandidateBuilder.stripNumerals("每周二去健身"), "每周二去健身")
+        XCTAssertEqual(DiscoveryInsightCandidateBuilder.stripNumerals("一个人学会做饭"), "一个人学会做饭")
+        XCTAssertEqual(DiscoveryInsightCandidateBuilder.stripNumerals("最近三周多花了500元"), "最近多花了")
     }
 
-    func test_retiresDiscoveryProposalsBySource() throws {
-        let proposals = financeProposals(dayOffsets: [1, 2, 3, 5, 8, 12, 20, 26, 31, 35])
-        var revision = try XCTUnwrap(proposals.first)
-        XCTAssertTrue(DiscoveryMemoryReviewService.isRetiredDiscovery(revision))
-        revision.origin = nil
-        revision.semantic.relation = "discovery:boundedPattern"
-        XCTAssertTrue(DiscoveryMemoryReviewService.isRetiredDiscovery(revision))
-        revision.semantic.relation = "independentMemory"
-        XCTAssertFalse(DiscoveryMemoryReviewService.isRetiredDiscovery(revision))
-    }
+    func testAllowedDomainsFiltersFeaturesPortraitAndUserIntents() throws {
+        let now = Date()
+        var store = PortraitStore()
+        store.entries["p_fin"] = PortraitEntry(
+            key: "p_fin", dimension: .preference, confidence: .confirmed,
+            statement: "偏好手冲咖啡", evidenceSummary: "高频买咖啡",
+            sourceDomains: ["finance"], usageHint: "", updatedAt: now, isUserConfirmed: true
+        )
+        store.entries["p_hab"] = PortraitEntry(
+            key: "p_hab", dimension: .longTermPattern, confidence: .confirmed,
+            statement: "习惯晚间阅读", evidenceSummary: "晚间打卡",
+            sourceDomains: ["habit"], usageHint: "", updatedAt: now, isUserConfirmed: true
+        )
+        let packet = CrossDomainFeaturePacket(
+            schemaVersion: 1,
+            generatedAtISO: "2026-12-14T00:00:00Z",
+            finance: FinanceFeatureSummary(
+                windowDays: 180, totalTransactions: 10, excludedProxyOrOrgCount: 0,
+                recurringConcepts: [FinanceConceptFeature(concept: "咖啡", count: 5, spanDays: 20, recent30dCount: 5, timeOfDay: nil, dominantBand: "下午")]
+            ),
+            health: HealthFeatureSummary(
+                sleep: SleepFeatureSummary(coverage: .none, recentDaysWithData: 0, recentWindowDays: 14, recentAvgHours: nil, baselineAvgHours: nil, durationDeltaMinutes: nil, recentAvgBedtimeHHMM: nil, baselineAvgBedtimeHHMM: nil, bedtimeShiftMinutes: nil, lateSleepRatio: nil, shortSleepRatio: nil),
+                activity: ActivityFeatureSummary(coverage: .none, recentDaysWithData: 0, recentWindowDays: 14, recentAvgSteps: nil, baselineAvgSteps: nil, stepsChangePercent: nil, recentAvgActiveMinutes: nil, baselineAvgActiveMinutes: nil, activeMinutesChangePercent: nil)
+            ),
+            habits: HabitFeatureSummary(
+                checkins: [
+                    CheckinHabitTrend(name: "阅读", recent21dCount: 2, baseline21dCount: 10, total90dCount: 30, direction: "down"),
+                    CheckinHabitTrend(name: "拉伸", recent21dCount: 3, baseline21dCount: 10, total90dCount: 30, direction: "down"),
+                ],
+                numerics: []
+            ),
+            thoughts: [ThoughtExcerptFeature(daysAgo: 1, excerpt: "想坚持早睡")],
+            recentTasks: [],
+            activeGoals: [GoalFeatureItem(title: "年底存钱", status: "active", desiredOutcome: "控制开销")],
+            profileSummary: nil,
+            confirmedLegacyMemories: [],
+            anomalies: []
+        )
 
-    func test_queueSkipsRejectedAndExpired() {
-        store.enqueue(card("rejected-key"))
-        store.markRejected("rejected-key")
-        XCTAssertNil(store.todayCard(), "否定命题的卡即时撤下")
-        store.enqueue(card("expired-key", windowEnd: Date().addingTimeInterval(-1)))
-        XCTAssertNil(store.todayCard(), "过期卡跳过")
-        store.enqueue(card("live-key"))
-        XCTAssertEqual(store.todayCard()?.topicKey, "live-key")
-    }
-
-    func test_deferredCooldownExpires() {
-        store.markDeferred("cool-key", now: Date().addingTimeInterval(-8 * 86_400))
-        XCTAssertTrue(store.deferredActiveKeys().isEmpty, "超过冷却期回池")
-        store.markDeferred("cooling-key")
-        XCTAssertTrue(store.deferredActiveKeys().contains("cooling-key"))
-    }
-
-    // MARK: - 契约形状（与服务端响应逐字段对拍）
-
-    func test_responseDecodesServerShape() throws {
-        let json = """
-        {"protocolVersion":1,"status":"completed","selection":{"observationId":"obs-7","angle":"contrast","reasonCode":"recent_change","titleTemplate":"工作日的{label}，悄悄变贵了","bodyTemplate":"最近{weeks}周里，有{matchWeeks}周你工作日的{label}日均花销高于同周周末。"},"noneReason":null,"promptVersion":1,"requestId":"req-1"}
-        """.data(using: .utf8)!
-        let response = try JSONDecoder().decode(DiscoveryTopicResponse.self, from: json)
-        XCTAssertEqual(response.protocolVersion, 1)
-        XCTAssertEqual(response.selection?.observationId, "obs-7")
-        XCTAssertEqual(response.selection?.titleTemplate, "工作日的{label}，悄悄变贵了")
-        XCTAssertNil(response.noneReason)
-    }
-
-    func test_responseDecodesNoneShape() throws {
-        let json = """
-        {"protocolVersion":1,"status":"completed","selection":null,"noneReason":"none_worthwhile","degraded":true,"promptVersion":1}
-        """.data(using: .utf8)!
-        let response = try JSONDecoder().decode(DiscoveryTopicResponse.self, from: json)
-        XCTAssertNil(response.selection)
-        XCTAssertEqual(response.noneReason, "none_worthwhile")
-        XCTAssertEqual(response.degraded, true)
+        // 只授权 habit 域：finance 特征与画像、thought/goal 意图都必须被严格过滤
+        let built = try XCTUnwrap(DiscoveryInsightCandidateBuilder.build(
+            portraitStore: store,
+            featurePacket: packet,
+            recentTopics: [],
+            rejectedAngles: [],
+            now: now,
+            allowedDomains: ["habit"]
+        ))
+        XCTAssertTrue(built.packet.features.allSatisfy { $0.domain == "habit" })
+        XCTAssertEqual(built.packet.portrait.map(\.id), ["p_hab"])
+        XCTAssertTrue(built.packet.userIntents.allSatisfy { $0.source == "habit" })
     }
 }

@@ -193,7 +193,24 @@ struct PersonalView: View {
     /// iPad 宽屏与竖屏 834pt 双栏纸本个人页：左栏菜单 + 右栏直出子页
     private var paperSplitRoot: some View {
         let masterWidth = HoloLayoutPolicy.masterColumnWidth(forSplitWidth: personalContentWidth ?? 834)
-        return HStack(spacing: 0) {
+        #if os(macOS)
+        return HoloMacWorkspaceHeaderContainer(
+            leading: {
+                HoloMacHeaderTitle(title: String(localized: "个人"))
+            },
+            fallbackTrailing: { EmptyView() }
+        ) {
+            paperSplitColumns(masterWidth: masterWidth)
+        }
+        .background(Color.holoToolBackground.ignoresSafeArea())
+        #else
+        return paperSplitColumns(masterWidth: masterWidth)
+            .background(Color.holoToolBackground.ignoresSafeArea())
+        #endif
+    }
+
+    private func paperSplitColumns(masterWidth: CGFloat) -> some View {
+        HStack(spacing: 0) {
             VStack(spacing: 0) {
                 // macOS：「个人」在窗口标题栏；设置在侧边栏（⌘,），左栏直接从内容开始，
                 // 不再与右栏的子页刊头叠两个大标题
@@ -215,6 +232,7 @@ struct PersonalView: View {
                     PersonalPaperPage(
                         memoryInboxSummary: memoryInboxSnapshot.summaryText,
                         activeGoalCount: activeGoalCount,
+                        selectedSplitPaneId: selectedSplitPaneId,
                         onClose: close,
                         onOpenProfileEditor: { selectedSplitPane = .aiProfile },
                         onOpenUserProfileEditor: { selectedSplitPane = .userProfile },
@@ -247,7 +265,18 @@ struct PersonalView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
-        .background(Color.holoToolBackground.ignoresSafeArea())
+    }
+
+    private var selectedSplitPaneId: String {
+        switch selectedSplitPane {
+        case .goals: return "goals"
+        case .membership: return "membership"
+        case .memory: return "memory"
+        case .growth: return "growth"
+        case .weeklyReview: return "weeklyReview"
+        case .aiProfile: return "aiProfile"
+        case .userProfile: return "userProfile"
+        }
     }
 
     @ViewBuilder

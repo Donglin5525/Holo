@@ -10,12 +10,33 @@ import Foundation
 import CoreData
 import os.log
 
-/// 延期撤回快照：还原 dueDate / isAllDay / postponedCount 三元组
+/// 延期撤回快照：还原 dueDate / isAllDay / postponedCount / reminders / plannedRange
 struct TaskPostponeSnapshot {
     let taskId: UUID
     let dueDate: Date
     let isAllDay: Bool
     let postponedCount: Int16
+    let reminders: Set<TaskReminder>
+    let plannedStart: Date?
+    let plannedEnd: Date?
+
+    init(
+        taskId: UUID,
+        dueDate: Date,
+        isAllDay: Bool,
+        postponedCount: Int16,
+        reminders: Set<TaskReminder> = [],
+        plannedStart: Date? = nil,
+        plannedEnd: Date? = nil
+    ) {
+        self.taskId = taskId
+        self.dueDate = dueDate
+        self.isAllDay = isAllDay
+        self.postponedCount = postponedCount
+        self.reminders = reminders
+        self.plannedStart = plannedStart
+        self.plannedEnd = plannedEnd
+    }
 }
 
 extension TodoRepository {
@@ -41,15 +62,52 @@ extension TodoRepository {
         toDate newDate: Date,
         isAllDay newIsAllDay: Bool
     ) throws -> TaskPostponeSnapshot {
+        let oldDueDate = task.dueDate
         let snapshot = TaskPostponeSnapshot(
             taskId: task.id,
             dueDate: task.dueDate ?? newDate,
             isAllDay: task.isAllDay,
-            postponedCount: task.postponedCount
+            postponedCount: task.postponedCount,
+            reminders: task.remindersSet,
+            plannedStart: task.plannedStart,
+            plannedEnd: task.plannedEnd
         )
 
-        task.dueDate = newDate
-        task.isAllDay = newIsAllDay
+        // 绝对提醒与计划时间段随任务改期自动平移，杜绝旧日期闹钟残留
+        if let oldDueDate {
+            let shiftedReminders = TaskReminderDateSync.shiftAbsoluteReminders(
+                task.remindersSet,
+                from: oldDueDate,
+                to: newDate
+            )
+            if shiftedReminders != task.remindersSet {
+                task.remindersSet = shiftedReminders
+            }
+
+            if let oldStart = task.plannedStart, let oldEnd = task.plannedEnd {
+                let shiftedRange = TaskReminderDateSync.shiftPlannedRange(
+                    start: oldStart,
+                    end: oldEnd,
+                    from: oldDueDate,
+                    to: newDate
+                )
+                task.plannedStart = shiftedRange.start
+                task.plannedEnd = shiftedRange.end
+                if newIsAllDay {
+                    task.dueDate = newDate
+                    task.isAllDay = true
+                } else {
+                    task.dueDate = shiftedRange.start
+                    task.isAllDay = false
+                }
+            } else {
+                task.dueDate = newDate
+                task.isAllDay = newIsAllDay
+            }
+        } else {
+            task.dueDate = newDate
+            task.isAllDay = newIsAllDay
+        }
         task.postponedCount += 1
         task.updatedAt = Date()
 
@@ -96,6 +154,9 @@ extension TodoRepository {
             task.dueDate = snapshot.dueDate
             task.isAllDay = snapshot.isAllDay
             task.postponedCount = snapshot.postponedCount
+            task.remindersSet = snapshot.reminders
+            task.plannedStart = snapshot.plannedStart
+            task.plannedEnd = snapshot.plannedEnd
             task.updatedAt = Date()
             restoredTasks.append(task)
         }

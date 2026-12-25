@@ -50,6 +50,16 @@ struct LifePlanReviewView: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ 走原「取消」回调）
+            .holoMacSheetHeader(String(localized: "确认本周重点"), onClose: onCancel) {
+                HoloMacSheetPrimaryButton(
+                    title: String(localized: "确认安排"),
+                    isEnabled: !(selectedPriorityIDs.isEmpty && selectedActionIDs.isEmpty && rejections.isEmpty),
+                    action: confirm
+                )
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: onCancel)
@@ -60,6 +70,7 @@ struct LifePlanReviewView: View {
                         .disabled(selectedPriorityIDs.isEmpty && selectedActionIDs.isEmpty && rejections.isEmpty)
                 }
             }
+            #endif
             .sheet(item: $rejectingAction) { action in
                 rejectionSheet(action)
                     // 弹层高度跟内容走：内容多时不再卡在半屏被切掉

@@ -2,51 +2,146 @@
 //  HoloWidgetChrome.swift
 //  HoloWidgets
 //
-//  纸本高审美设计语言（对齐 2026-11-24 反 AI 味减法红线）：
-//  米白纸底 / 炭黑深色、0.5pt 暖灰细线、一卡一橙、双轨排印（衬线 + 等宽无衬线）。
+//  纸匣仪轨设计语言（75% 物候纸匣 + 25% 暗曜仪轨，2026-12-22 东林拍板）：
+//  严格跟随系统浅/深模式——浅色精装暖纸匣 / 深色暖暗曜磨砂表盘；
+//  6pt 语义信号点、物理阻尼微立体按键、精密直线游标标尺、双轨排印（衬线主角 + 等宽无衬线）。
 //
 
 import SwiftUI
 import WidgetKit
 
-// MARK: - Brand Tokens（对齐 Holo Tool 纸本色板）
+// MARK: - Brand Tokens（对齐 direction-approved.md 纸匣仪轨色板）
 
 enum HoloWidgetBrand {
-    // 壳层纸底
+    // 壳层纸底 / 暖暗曜表盘
     static let backgroundLight = Color(red: 253 / 255, green: 252 / 255, blue: 248 / 255) // #FDFCF8
-    static let backgroundDark = Color(red: 14 / 255, green: 14 / 255, blue: 16 / 255)    // #0E0E10
+    static let backgroundDark = Color(red: 21 / 255, green: 21 / 255, blue: 23 / 255)     // #151517
 
-    // 轻底色（仅用于可点击操作药丸/快捷按钮，不套常规列表卡）
-    static let insetLight = Color(red: 247 / 255, green: 241 / 255, blue: 234 / 255)     // #F7F1EA
-    static let insetDark = Color(red: 38 / 255, green: 38 / 255, blue: 41 / 255)         // #262629
+    // 轻凹槽表面
+    static let insetLight = Color(red: 243 / 255, green: 237 / 255, blue: 228 / 255)     // #F3EDE4
+    static let insetDark = Color(red: 30 / 255, green: 31 / 255, blue: 35 / 255)         // #1E1F23
 
-    // 品牌朱砂橙（一卡一橙点睛）
-    static let actionLight = Color(red: 234 / 255, green: 88 / 255, blue: 12 / 255)      // #EA580C
-    static let actionDark = Color(red: 255 / 255, green: 138 / 255, blue: 92 / 255)      // #FF8A5C
+    // 朱砂行动色
+    static let actionLight = Color(red: 217 / 255, green: 78 / 255, blue: 31 / 255)      // #D94E1F
+    static let actionDark = Color(red: 242 / 255, green: 108 / 255, blue: 61 / 255)      // #F26C3D
 
-    // 降饱和纸本语义色（2026-11-21 统一色板）
-    static let successLight = Color(red: 58 / 255, green: 110 / 255, blue: 77 / 255)     // #3A6E4D
-    static let successDark = Color(red: 134 / 255, green: 195 / 255, blue: 153 / 255)    // #86C399
-    static let errorLight = Color(red: 168 / 255, green: 67 / 255, blue: 47 / 255)       // #A8432F
-    static let errorDark = Color(red: 237 / 255, green: 164 / 255, blue: 155 / 255)      // #EDA49B
-    static let infoLight = Color(red: 64 / 255, green: 84 / 255, blue: 107 / 255)        // #40546B
-    static let infoDark = Color(red: 165 / 255, green: 185 / 255, blue: 207 / 255)       // #A5B9CF
+    // 纸本语义色（苔绿 / 琥珀 / 印泥红 / 墨蓝 / 靛灰）
+    static let successLight = Color(red: 53 / 255, green: 107 / 255, blue: 73 / 255)     // #356B49
+    static let successDark = Color(red: 107 / 255, green: 193 / 255, blue: 141 / 255)    // #6BC18D
+    static let warningLight = Color(red: 179 / 255, green: 112 / 255, blue: 20 / 255)    // #B37014
+    static let warningDark = Color(red: 228 / 255, green: 168 / 255, blue: 78 / 255)     // #E4A84E
+    static let errorLight = Color(red: 178 / 255, green: 62 / 255, blue: 51 / 255)       // #B23E33
+    static let errorDark = Color(red: 229 / 255, green: 122 / 255, blue: 110 / 255)      // #E57A6E
+    static let infoLight = Color(red: 65 / 255, green: 85 / 255, blue: 108 / 255)        // #41556C
+    static let infoDark = Color(red: 152 / 255, green: 178 / 255, blue: 207 / 255)       // #98B2CF
     static let aiLight = Color(red: 90 / 255, green: 99 / 255, blue: 134 / 255)          // #5A6386
     static let aiDark = Color(red: 175 / 255, green: 182 / 255, blue: 207 / 255)         // #AFB6CF
 
     // 暖墨与暖灰文字
-    static let textPrimaryLight = Color(red: 51 / 255, green: 51 / 255, blue: 51 / 255)  // #333333
-    static let textPrimaryDark = Color(red: 245 / 255, green: 245 / 255, blue: 245 / 255) // #F5F5F5
-    static let textSecondaryLight = Color(red: 110 / 255, green: 110 / 255, blue: 110 / 255) // #6E6E6E
-    static let textSecondaryDark = Color(red: 168 / 255, green: 168 / 255, blue: 168 / 255)  // #A8A8A8
-    static let textTertiaryLight = Color(red: 154 / 255, green: 149 / 255, blue: 142 / 255)  // #9A958E
-    static let textTertiaryDark = Color(red: 118 / 255, green: 118 / 255, blue: 122 / 255)   // #76767A
+    static let textPrimaryLight = Color(red: 36 / 255, green: 33 / 255, blue: 29 / 255)  // #24211D
+    static let textPrimaryDark = Color(red: 244 / 255, green: 241 / 255, blue: 236 / 255) // #F4F1EC
+    static let textSecondaryLight = Color(red: 107 / 255, green: 101 / 255, blue: 93 / 255) // #6B655D
+    static let textSecondaryDark = Color(red: 158 / 255, green: 153 / 255, blue: 144 / 255)  // #9E9990
+    static let textTertiaryLight = Color(red: 154 / 255, green: 147 / 255, blue: 137 / 255)  // #9A9389
+    static let textTertiaryDark = Color(red: 104 / 255, green: 100 / 255, blue: 94 / 255)    // #68645E
 
     // 细线与轨道
-    static let hairlineLight = Color(red: 233 / 255, green: 228 / 255, blue: 218 / 255)  // #E9E4DA
-    static let hairlineDark = Color(red: 48 / 255, green: 48 / 255, blue: 52 / 255)      // #303034
-    static let trackLight = Color(red: 236 / 255, green: 230 / 255, blue: 220 / 255)     // #ECE6DC
-    static let trackDark = Color(red: 44 / 255, green: 44 / 255, blue: 48 / 255)         // #2C2C30
+    static let hairlineLight = Color(red: 231 / 255, green: 224 / 255, blue: 212 / 255)  // #E7E0D4
+    static let hairlineDark = Color.white.opacity(0.09)
+    static let trackLight = Color(red: 234 / 255, green: 227 / 255, blue: 216 / 255)     // #EAE3D8
+    static let trackDark = Color(red: 38 / 255, green: 40 / 255, blue: 46 / 255)         // #26282E
+
+    // 睡眠分期双模校准色板（浅色暖纸底高对比，深色低刺眼夜光）
+    static func sleepDeep(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 76 / 255, green: 117 / 255, blue: 196 / 255)   // #4C75C4
+            : Color(red: 41 / 255, green: 74 / 255, blue: 138 / 255)    // #294A8A
+    }
+
+    static func sleepCore(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 125 / 255, green: 166 / 255, blue: 232 / 255)  // #7DA6E8
+            : Color(red: 91 / 255, green: 136 / 255, blue: 201 / 255)   // #5B88C9
+    }
+
+    static func sleepREM(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 181 / 255, green: 211 / 255, blue: 240 / 255)  // #B5D3F0
+            : Color(red: 153 / 255, green: 188 / 255, blue: 224 / 255)  // #99BCE0
+    }
+
+    static func sleepAwake(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark
+            ? Color(red: 227 / 255, green: 138 / 255, blue: 110 / 255)  // #E38A6E
+            : Color(red: 217 / 255, green: 120 / 255, blue: 91 / 255)   // #D9785B
+    }
+
+    static func sleepBar(for colorScheme: ColorScheme, isToday: Bool) -> Color {
+        if colorScheme == .dark {
+            return isToday
+                ? Color(red: 141 / 255, green: 182 / 255, blue: 240 / 255)
+                : Color(red: 83 / 255, green: 124 / 255, blue: 199 / 255)
+        }
+        return isToday
+            ? Color(red: 34 / 255, green: 68 / 255, blue: 130 / 255)
+            : Color(red: 58 / 255, green: 100 / 255, blue: 171 / 255)
+    }
+
+    static func heatmap(level: Int, colorScheme: ColorScheme) -> Color {
+        let clamped = min(4, max(0, level))
+        if colorScheme == .dark {
+            switch clamped {
+            case 0: return Color(red: 36 / 255, green: 38 / 255, blue: 43 / 255)
+            case 1: return Color(red: 43 / 255, green: 66 / 255, blue: 91 / 255)
+            case 2: return Color(red: 58 / 255, green: 99 / 255, blue: 138 / 255)
+            case 3: return Color(red: 82 / 255, green: 134 / 255, blue: 181 / 255)
+            default: return Color(red: 137 / 255, green: 184 / 255, blue: 227 / 255)
+            }
+        }
+        switch clamped {
+        case 0: return Color(red: 239 / 255, green: 236 / 255, blue: 230 / 255)
+        case 1: return Color(red: 212 / 255, green: 226 / 255, blue: 240 / 255)
+        case 2: return Color(red: 164 / 255, green: 194 / 255, blue: 220 / 255)
+        case 3: return Color(red: 107 / 255, green: 152 / 255, blue: 189 / 255)
+        default: return Color(red: 55 / 255, green: 97 / 255, blue: 132 / 255)
+        }
+    }
+
+    static func bodyLoadColor(tierRaw: String, colorScheme: ColorScheme) -> Color {
+        switch tierRaw {
+        case "relax", "relaxed": return success(for: colorScheme)
+        case "tense": return warning(for: colorScheme)
+        case "high": return error(for: colorScheme)
+        default:
+            return colorScheme == .dark
+                ? Color(red: 144 / 255, green: 164 / 255, blue: 184 / 255)
+                : Color(red: 91 / 255, green: 112 / 255, blue: 135 / 255)
+        }
+    }
+
+    static func warning(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? warningDark : warningLight
+    }
+
+    static func successSubtle(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? successDark.opacity(0.16) : successLight.opacity(0.11)
+    }
+
+    static func warningSubtle(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? warningDark.opacity(0.16) : warningLight.opacity(0.12)
+    }
+
+    static func innerHighlight(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.95)
+    }
+
+    static func keyBorder(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.white.opacity(0.12) : Color(red: 36 / 255, green: 31 / 255, blue: 24 / 255).opacity(0.14)
+    }
+
+    static func tickColor(for colorScheme: ColorScheme) -> Color {
+        colorScheme == .dark ? Color.white.opacity(0.16) : Color(red: 36 / 255, green: 31 / 255, blue: 24 / 255).opacity(0.15)
+    }
 
     static func background(for colorScheme: ColorScheme) -> Color {
         colorScheme == .dark ? backgroundDark : backgroundLight
@@ -162,7 +257,18 @@ func nextWidgetRefreshDate(from now: Date = Date(), interval: TimeInterval) -> D
 extension View {
     func holoWidgetBackground(colorScheme: ColorScheme) -> some View {
         containerBackground(for: .widget) {
-            HoloWidgetBrand.background(for: colorScheme)
+            ZStack {
+                HoloWidgetBrand.background(for: colorScheme)
+                VStack {
+                    LinearGradient(
+                        colors: [HoloWidgetBrand.innerHighlight(for: colorScheme), Color.clear],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 1.5)
+                    Spacer()
+                }
+            }
         }
     }
 
@@ -189,6 +295,204 @@ struct HoloWidgetHairline: View {
         Rectangle()
             .fill(HoloWidgetBrand.hairline(for: colorScheme))
             .frame(width: vertical ? 0.5 : nil, height: vertical ? nil : 0.5)
+    }
+}
+
+// MARK: - 纸匣仪轨共享原语（信号点 / 物理按键 / 精密游标尺 / 睡眠分期色带）
+
+/// 6pt 语义信号点（替代大面积铺底色块）
+struct HoloWidgetSignalDot: View {
+    let color: Color
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 6, height: 6)
+    }
+}
+
+enum HoloWidgetKeyStyle {
+    case secondary
+    case primary
+    case success
+    case danger
+}
+
+/// 物理阻尼按键容器（来自方向 A 精密仪表点睛：微立体渐变 + 顶部 1pt 高光 + 细边框）
+struct HoloWidgetTactileKey<Content: View>: View {
+    let style: HoloWidgetKeyStyle
+    let colorScheme: ColorScheme
+    var cornerRadius: CGFloat = 9
+    var isDisabled: Bool = false
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        content()
+            .foregroundStyle(foregroundColor)
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(backgroundGradient)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 0.8)
+            )
+            .overlay(alignment: .top) {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(LinearGradient(colors: [topSheenColor, .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                    .padding(.horizontal, 1.5)
+                    .padding(.top, 0.5)
+                    .allowsHitTesting(false)
+            }
+            .opacity(isDisabled ? 0.34 : 1.0)
+    }
+
+    private var foregroundColor: Color {
+        switch style {
+        case .secondary: return HoloWidgetBrand.textPrimary(for: colorScheme)
+        case .primary, .success, .danger: return .white
+        }
+    }
+
+    private var backgroundGradient: LinearGradient {
+        switch style {
+        case .secondary:
+            let top = colorScheme == .dark ? Color(red: 42 / 255, green: 44 / 255, blue: 51 / 255) : Color.white
+            let bottom = colorScheme == .dark ? Color(red: 31 / 255, green: 33 / 255, blue: 39 / 255) : Color(red: 239 / 255, green: 232 / 255, blue: 221 / 255)
+            return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+        case .primary:
+            let top = colorScheme == .dark ? Color(red: 245 / 255, green: 115 / 255, blue: 67 / 255) : Color(red: 232 / 255, green: 94 / 255, blue: 43 / 255)
+            let bottom = colorScheme == .dark ? Color(red: 218 / 255, green: 82 / 255, blue: 32 / 255) : Color(red: 206 / 255, green: 70 / 255, blue: 24 / 255)
+            return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+        case .success:
+            let top = colorScheme == .dark ? Color(red: 77 / 255, green: 152 / 255, blue: 106 / 255) : Color(red: 63 / 255, green: 125 / 255, blue: 86 / 255)
+            let bottom = colorScheme == .dark ? Color(red: 56 / 255, green: 117 / 255, blue: 80 / 255) : Color(red: 47 / 255, green: 98 / 255, blue: 66 / 255)
+            return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+        case .danger:
+            let top = colorScheme == .dark ? Color(red: 217 / 255, green: 95 / 255, blue: 83 / 255) : Color(red: 201 / 255, green: 77 / 255, blue: 65 / 255)
+            let bottom = colorScheme == .dark ? Color(red: 183 / 255, green: 69 / 255, blue: 58 / 255) : Color(red: 169 / 255, green: 56 / 255, blue: 46 / 255)
+            return LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private var borderColor: Color {
+        switch style {
+        case .secondary: return HoloWidgetBrand.keyBorder(for: colorScheme)
+        case .primary, .success, .danger: return Color.black.opacity(colorScheme == .dark ? 0.16 : 0.12)
+        }
+    }
+
+    private var topSheenColor: Color {
+        switch style {
+        case .secondary: return colorScheme == .dark ? Color.white.opacity(0.10) : Color.white.opacity(0.95)
+        case .primary, .success, .danger: return Color.white.opacity(0.28)
+        }
+    }
+}
+
+/// 精密直线游标标尺（带细竖刻度与实体时间游标，替代占位大圆环）
+struct HoloWidgetPrecisionRuler: View {
+    let progress: Double
+    let markerFraction: Double?
+    let fillColor: Color
+    let markerLabel: String?
+    let colorScheme: ColorScheme
+    var trackHeight: CGFloat = 7
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            GeometryReader { geo in
+                let width = max(1, geo.size.width)
+                let clampedProgress = min(1, max(0, progress))
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: trackHeight / 2, style: .continuous)
+                        .fill(HoloWidgetBrand.progressTrack(for: colorScheme))
+                        .frame(height: trackHeight)
+
+                    if clampedProgress > 0.005 {
+                        RoundedRectangle(cornerRadius: trackHeight / 2, style: .continuous)
+                            .fill(fillColor)
+                            .frame(width: max(trackHeight, width * clampedProgress), height: trackHeight)
+                    }
+
+                    // 11 条精密等距竖刻度
+                    HStack(spacing: 0) {
+                        ForEach(0..<11, id: \.self) { idx in
+                            Rectangle()
+                                .fill(HoloWidgetBrand.tickColor(for: colorScheme))
+                                .frame(width: 0.75, height: trackHeight)
+                            if idx < 10 { Spacer(minLength: 0) }
+                        }
+                    }
+                    .frame(height: trackHeight)
+
+                    if let markerFraction {
+                        let clampedMarker = min(0.98, max(0.02, markerFraction))
+                        RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            .fill(HoloWidgetBrand.textPrimary(for: colorScheme))
+                            .frame(width: 2, height: trackHeight + 10)
+                            .offset(x: width * clampedMarker - 1)
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .center)
+            }
+            .frame(height: trackHeight + 10)
+
+            if let markerLabel, let markerFraction {
+                GeometryReader { geo in
+                    let width = max(1, geo.size.width)
+                    let clamped = min(0.86, max(0.14, markerFraction))
+                    Text(markerLabel)
+                        .font(.system(size: 9, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(HoloWidgetBrand.textSecondary(for: colorScheme))
+                        .lineLimit(1)
+                        .position(x: width * clamped, y: 6)
+                }
+                .frame(height: 12)
+            }
+        }
+    }
+}
+
+/// 睡眠分期微色带（按真实时长比例切分深睡/核心/REM/清醒）
+struct HoloWidgetSleepStageRibbon: View {
+    let segments: [HoloWidgetSleepStageSegment]
+    let colorScheme: ColorScheme
+    var height: CGFloat = 13
+    var lockScreenStyle: Bool = false
+
+    var body: some View {
+        let total = max(0.001, segments.reduce(0.0) { $0 + max(0.01, $1.fraction) })
+        GeometryReader { geo in
+            let spacing: CGFloat = 1.5
+            let usableWidth = max(1, geo.size.width - CGFloat(max(0, segments.count - 1)) * spacing - 3)
+            HStack(spacing: spacing) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                    RoundedRectangle(cornerRadius: lockScreenStyle ? 2 : 2.5, style: .continuous)
+                        .fill(stageColor(seg.stage))
+                        .frame(width: max(2.5, usableWidth * CGFloat(max(0.01, seg.fraction) / total)), height: max(2, height - 3))
+                }
+            }
+            .padding(1.5)
+            .frame(width: geo.size.width, height: height, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: lockScreenStyle ? 3 : 3.5, style: .continuous)
+                    .fill(lockScreenStyle ? Color.white.opacity(0.16) : HoloWidgetBrand.progressTrack(for: colorScheme))
+            )
+        }
+        .frame(height: height)
+    }
+
+    private func stageColor(_ stage: String) -> Color {
+        let scheme: ColorScheme = lockScreenStyle ? .dark : colorScheme
+        switch stage {
+        case "deep": return HoloWidgetBrand.sleepDeep(for: scheme)
+        case "rem": return HoloWidgetBrand.sleepREM(for: scheme)
+        case "awake": return HoloWidgetBrand.sleepAwake(for: scheme)
+        default: return HoloWidgetBrand.sleepCore(for: scheme)
+        }
     }
 }
 

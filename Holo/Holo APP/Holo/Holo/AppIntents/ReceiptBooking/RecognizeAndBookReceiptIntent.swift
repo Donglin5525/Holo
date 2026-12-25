@@ -76,13 +76,11 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
     @MainActor
     // 默认模式在后台完成；用户明确选“始终先确认”时，才打开 Holo 的复核页。
     func perform() async throws -> IntentResultContainer<String, OpenReviewIntent, Never, Never> {
-        // 1. 运行资格
-        if let notReady = ReceiptBookingFeaturePolicy.readinessReason() {
+        // 1. 运行资格（先等异步数据库加载就绪并幂等初始化账本，避免后台冷启动误判为未设置）
+        if let failure = await ReceiptBookingFeaturePolicy.ensureReady() {
             // 修复（模拟器崩溃二分 2026-09-15）：IntentDialog(stringLiteral:) 传运行时字符串
             // 会在系统 snippet 渲染时触发断言崩溃——dialog 一律用编译期字面量
-            return Self.backgroundResult(Self.text(for: .failed(ReceiptBookingFailure(
-                reason: notReady, retryable: false, userMessage: ""
-            ))))
+            return Self.backgroundResult(Self.text(for: .failed(failure)))
         }
 
         // 2. 图片（IntentFile 系统显式传入；不读取照片库；空 data 时对文件型 fileURL 做安全作用域读取兜底）
@@ -156,7 +154,13 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         // 一并省去，避免 toast+横幅双响。后台完成则通知仍是主通道，回前台的
         // scenePhase 钩子再由 toast 兜底（拉起/手动打开 Holo 都命中）。
         if appInForeground {
-            ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            if ScreenshotQuotaPaywallSurfacer.presentPaywallIfNeeded() {
+                if let latest = ReceiptBookingResultStore.shared.loadResults().first {
+                    ReceiptBookingResultSurfacer.acknowledge(resultID: latest.id)
+                }
+            } else {
+                ReceiptBookingResultSurfacer.surfaceIfNeeded()
+            }
         } else {
             await ReceiptBookingNotificationService.shared.notifyIfNeeded(for: outcome)
         }
@@ -254,14 +258,20 @@ struct RecognizeAndBookReceiptIntent: AppIntent {
         switch failure.reason {
         case .failureNetwork:
             return String(localized: "网络不可用，未入账。截图仍在照片里，可稍后重试。")
+        case .failureQuotaExceeded:
+            return failure.userMessage.isEmpty
+                ? HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
+                : failure.userMessage
         case .failureRateLimited:
-            return String(localized: "本月 AI 积分已用完或请求过于频繁，请稍后再试。")
+            return String(localized: "识别请求过于频繁，请稍后再试。")
         case .failureServer:
             return String(localized: "服务暂时不可用，未入账。截图仍在照片里，可稍后重试。")
         case .failureCancelled:
             return String(localized: "已取消，未入账。")
         case .failureNotConfigured:
-            return String(localized: "请先打开 Holo 完成设置。")
+            return failure.userMessage.isEmpty
+                ? String(localized: "请先打开 Holo 完成设置。")
+                : failure.userMessage
         default:
             return String(localized: "没有入账，请稍后重试。")
         }

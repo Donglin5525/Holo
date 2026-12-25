@@ -67,12 +67,17 @@ struct TaskQuadrantMoveSheet: View {
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（只有关闭）
+            .holoMacSheetHeader(String(localized: "移动到象限"))
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .medium)).foregroundColor(.holoToolTextSecondary) }
                     .accessibilityLabel(Text("关闭"))
                 }
             }
+            #endif
         }
     }
 
@@ -120,10 +125,10 @@ struct TaskQuadrantMoveSheet: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Text(TaskQuadrant.unclassified.displayTitle)
+                Text(String(localized: "移出象限"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(TaskQuadrantPalette.handleText)
-                Text(TaskQuadrant.unclassified.subtitleText)
+                Text(String(localized: "重置重要性和紧急性，移回未分象限"))
                     .font(.system(size: 11))
                     .foregroundColor(TaskQuadrantPalette.handleText.opacity(0.85))
                 Spacer(minLength: 0)
@@ -138,7 +143,7 @@ struct TaskQuadrantMoveSheet: View {
             .contentShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "移动到待确认"))
+        .accessibilityLabel(String(localized: "移出象限"))
     }
 
     private func commit(to quadrant: TaskQuadrant) {

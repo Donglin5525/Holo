@@ -119,14 +119,13 @@ struct AddAnniversarySheet: View {
                         .foregroundColor(.holoTextSecondary)
                 }
             }
+            // 右滑返回与其他表单 sheet（AddTaskSheet/AddHabitSheet）保持一致；
+            // 挂在 NavigationStack 内部以保证将来推入子页时自动让位。
+            .swipeBackToDismiss {
+                requestDismiss()
+            }
         }
         .onAppear { populateIfEditing() }
-        // 右滑返回与其他表单 sheet（AddTaskSheet/AddHabitSheet）保持一致；
-        // ignoreNavigationStack：本 sheet 无 push 层级，避免被窗口内其他 push 的
-        // NavigationStack 让位导致手势失效（同 AddTaskSheet）
-        .swipeBackToDismiss(ignoreNavigationStack: true) {
-            requestDismiss()
-        }
         .unsavedChangesAlert(isPresented: $showDismissAlert) {
             dismiss()
         }
@@ -460,7 +459,7 @@ struct AddAnniversarySheet: View {
         VStack(alignment: .leading, spacing: HoloSpacing.lg) {
             // 大日期标签
             VStack(spacing: 6) {
-                Text(dateMainText)
+                Text(dateHeadlineText)
                     .font(.system(size: 21, weight: .heavy))
                     .foregroundColor(.holoTextPrimary)
                 Text(dateSubText)
@@ -473,35 +472,40 @@ struct AddAnniversarySheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.holoBorder, lineWidth: 1))
 
-            // 公历/农历
-            if repeatYearly || !hasUserTouchedRepeat {
-                HStack(spacing: 10) {
-                    calendarSegmentButton(title: String(localized: "公历"), isActive: !isLunar) {
-                        isLunar = false
-                    }
-                    calendarSegmentButton(title: String(localized: "农历"), isActive: isLunar) {
-                        isLunar = true
-                    }
-                    Spacer()
-                    Text(isLunar
-                         ? String(localized: "按农历年年重复 · 适合生日与传统节日")
-                         : String(localized: "按公历年年重复"))
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.holoTextSecondary)
+            // 公历/农历：四种类型恒显示——农历只是「日期按农历记」，与是否每年重复相互独立
+            HStack(spacing: 10) {
+                calendarSegmentButton(title: String(localized: "公历"), isActive: !isLunar) {
+                    isLunar = false
                 }
+                calendarSegmentButton(title: String(localized: "农历"), isActive: isLunar) {
+                    isLunar = true
+                }
+                Spacer()
+                Text(isLunar
+                     ? String(localized: "生日、春节、中秋这类日子")
+                     : String(localized: "元旦、国庆这类日子"))
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.holoTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
             }
 
-            DatePicker(
-                String(localized: "日期"),
-                selection: $date,
-                displayedComponents: .date)
-            .datePickerStyle(.graphical)
-            .tint(Color(hex: effectiveColor))
-            .padding(.horizontal, 4)
-            .padding(.vertical, 6)
-            .background(Color.holoCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-            .overlay(RoundedRectangle(cornerRadius: HoloRadius.lg).stroke(Color.holoBorder, lineWidth: 1))
+            if isLunar {
+                AnniversaryLunarDatePicker(date: $date, tint: Color(hex: effectiveColor))
+            } else {
+                DatePicker(
+                    String(localized: "日期"),
+                    selection: $date,
+                    displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .tint(Color(hex: effectiveColor))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 6)
+                .background(Color.holoCardBackground)
+                .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
+                .overlay(RoundedRectangle(cornerRadius: HoloRadius.lg).stroke(Color.holoBorder, lineWidth: 1))
+            }
         }
     }
 
@@ -529,11 +533,18 @@ struct AddAnniversarySheet: View {
         return formatter.string(from: date)
     }
 
+    /// 大字区主行：农历模式主显农历日期，公历模式原样
+    private var dateHeadlineText: String {
+        isLunar ? ChineseLunarCalendar.lunarDateText(of: date) : dateMainText
+    }
+
     private var dateSubText: AttributedString {
         var parts: [String] = []
         let weekday = DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: date) - 1]
+        // 农历模式主行已是农历日期：副行换成「对应公历 …」，且不再出现「农历」字样
+        if isLunar { parts.append(String(localized: "对应公历 \(dateMainText)")) }
         parts.append(weekday)
-        parts.append(String(localized: "农历\(ChineseLunarCalendar.lunarDateText(of: date))"))
+        if !isLunar { parts.append(String(localized: "农历\(ChineseLunarCalendar.lunarDateText(of: date))")) }
         let days = previewDaysFromSelection
         if days > 0 {
             parts.append(String(localized: "距今天还有 \(days) 天"))
@@ -631,11 +642,14 @@ struct AddAnniversarySheet: View {
         }
     }
 
-    /// 农历重复时副标题换文案
+    /// 「每年重复」开关的副标题：农历模式下开着显示所选农历日，关着提示开启后按农历重复
     private var isLunarRepeatHint: String {
-        isLunar
-            ? String(localized: "按农历年年重复（农历\(ChineseLunarCalendar.lunarDateText(of: date))）")
-            : String(localized: "开启后自动计算下一个周年")
+        if isLunar {
+            return repeatYearly
+                ? String(localized: "按农历年年重复（农历\(ChineseLunarCalendar.lunarDateText(of: date))）")
+                : String(localized: "开启后按农历年年重复")
+        }
+        return String(localized: "开启后自动计算下一个周年")
     }
 
     private func reminderChip(_ preset: AnniversaryReminderPreset) -> some View {
@@ -896,7 +910,7 @@ struct AddAnniversarySheet: View {
                         note: note.isEmpty ? nil : note,
                         isPinned: isPinned,
                         repeatYearly: repeatYearly,
-                        isLunar: repeatYearly && isLunar,
+                        isLunar: isLunar,
                         reminderEnabled: reminderEnabled,
                         reminderDaysBefore: reminderDaysBefore,
                         generateTask: reminderEnabled && generateTask

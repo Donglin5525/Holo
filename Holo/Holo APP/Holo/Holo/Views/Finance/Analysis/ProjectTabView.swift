@@ -43,9 +43,19 @@ struct ProjectTabView: View {
             }
         }
         .background(Color.holoToolBackground)
+        .onChange(of: state.globalFilter) { _, newFilter in
+            if let current = selectedProject,
+               !newFilter.projectFilter.matches(projectId: current.id) {
+                selectedProject = nil
+            }
+        }
     }
 
     // MARK: - 列表层
+
+    private var visibleProjects: [FinanceProject] {
+        state.filteredFinanceProjects.renderable
+    }
 
     private var listView: some View {
         ScrollView(showsIndicators: false) {
@@ -69,16 +79,18 @@ struct ProjectTabView: View {
                         value: "\(spentProjectCount) 个",
                         // 主值已说「0 个」时副标题再报「共 0 个」是双零复读（11-05 挑刺专项E），
                         // 只在有项目可数时补基数
-                        subtitle: state.availableFinanceProjects.isEmpty
+                        subtitle: visibleProjects.isEmpty
                             ? nil
-                            : String(localized: "共 \(state.availableFinanceProjects.count) 个项目")
+                            : String(localized: "共 \(visibleProjects.count) 个项目")
                     )
                 }
 
-                if state.availableFinanceProjects.isEmpty {
+                if visibleProjects.isEmpty {
                     ScopeEmptyHintView(
                         systemIcon: "flag",
-                        text: String(localized: "还没有项目，记账时可以把交易挂到项目上（如旅行、装修）")
+                        text: state.globalFilter.isActive
+                            ? String(localized: "当前筛选条件下没有匹配的项目")
+                            : String(localized: "还没有项目，记账时可以把交易挂到项目上（如旅行、装修）")
                     )
                 } else {
                     VStack(alignment: .leading, spacing: HoloSpacing.md) {
@@ -96,7 +108,7 @@ struct ProjectTabView: View {
                             uniquingKeysWith: { $0 + $1 }
                         )
 
-                        ForEach(state.availableFinanceProjects, id: \.id) { project in
+                        ForEach(visibleProjects.renderable, id: \.id) { project in
                             projectRow(project, spent: spentById[project.id], income: incomeById[project.id])
                         }
                     }
@@ -253,14 +265,18 @@ private struct ProjectInsightView: View {
     @State private var totalIncome: Decimal = 0
     @State private var spanDays: Int?
 
+    /// 项目自身限定 + 全局对象 / 标签条件（不带全局项目条件：单项目视图与之无关，沿用现状）
     private var scope: StatisticsScope {
-        StatisticsScope(accountId: nil, financeProjectId: project.id)
+        state.applyingGlobalTagFilters(to: StatisticsScope(accountId: nil, financeProjectId: project.id))
     }
 
-    /// 重载键：项目 + 当前时间范围（含排他上界），任一变化即重取
+    /// 重载键：项目 + 当前时间范围（含排他上界）+ 全局对象 / 标签条件，任一变化即重取。
+    /// 两个哈希值分开拼进字符串：全范围整数相加会溢出，一进项目子视图就崩（2026-12-20 走查实锤）
     private var reloadKey: String {
         let (start, end) = state.currentDateRange
-        return "\(project.id.uuidString)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)"
+        let objectFilter = state.globalFilter.objectFilter.hashValue
+        let tagFilter = state.globalFilter.tagFilter.hashValue
+        return "\(project.id.uuidString)|\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)|\(objectFilter)|\(tagFilter)"
     }
 
     var body: some View {

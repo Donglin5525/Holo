@@ -18,6 +18,12 @@ struct HoloModuleTabItem<TabTag: Hashable>: Identifiable {
     var accessibilityId: String? = nil
 }
 
+/// 模块底部页签栏的尺寸。导航栈里的推入页看不到模块级 safeAreaInset，
+/// 贴底的主按钮 / 底部卡要自己让出这一段（如财务「标签与对象」编辑页）
+enum HoloModuleTabBarMetrics {
+    static let height: CGFloat = 84
+}
+
 /// 模块底部页签栏
 struct HoloModuleTabBar<TabTag: Hashable>: View {
     let items: [HoloModuleTabItem<TabTag>]
@@ -38,7 +44,7 @@ struct HoloModuleTabBar<TabTag: Hashable>: View {
             .background(Color.holoToolBackground.ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .top) { HoloHairlineDivider() }
         }
-        .frame(height: 84)
+        .frame(height: HoloModuleTabBarMetrics.height)
         .frame(maxWidth: .infinity)
         .background(Color.holoToolBackground.ignoresSafeArea(edges: .bottom))
         .zIndex(40)

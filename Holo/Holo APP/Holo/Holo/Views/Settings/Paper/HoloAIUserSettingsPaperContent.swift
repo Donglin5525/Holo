@@ -2,8 +2,9 @@
 //  HoloAIUserSettingsPaperContent.swift
 //  Holo
 //
-//  HoloAI 设置页纸本版（2026-12-02 R2 B6）：引导句 + 主条目 + 关于你 / 自动处理 / 数据与隐私 三组属性行。
-//  从聊天弹层和系统设置共用同一套子页导航。
+//  HoloAI 设置页纸本版（2026-12-20 方案 B · 形态二：底部纸本演示卡）：
+//  总开关「开启 HoloAI」 + 核心理解与对话（2 项） + 各界面 AI 服务（6 项） + 隐私与边界（2 项）。
+//  点击任意模块行左半区弹出底部纸本演示卡（微缩界面动效 + 开/关实时对比）；右侧暖墨开关直接切换。
 //
 
 import SwiftUI
@@ -16,28 +17,50 @@ struct HoloAIUserSettingsPaperContent: View {
     let memoryDestination: () -> AnyView
     let thoughtOrganizationSheet: () -> AnyView
     let thoughtAIScopeSheet: () -> AnyView
+    var categoryLearnedMappingSheet: () -> AnyView = { AnyView(EmptyView()) }
+    var receiptBookingSettingsSheet: () -> AnyView = { AnyView(EmptyView()) }
+    var loadExcludedTagCount: () -> Int = { 0 }
     var isPushed: Bool = false
     var showsBackButton: Bool = true
 
-    private enum Destination: Hashable {
-        case discovery
+    private enum HoloAISettingsRoute: Hashable {
         case profile
-        case memory
-        case replay
-        case consent
     }
 
-    @ObservedObject private var consent = HoloAIDataProcessingConsent.shared
-    @ObservedObject private var insightSettings = MemoryInsightScheduleSettings.shared
-    @AppStorage(ThoughtSemanticFeatureFlags.automaticKey) private var thoughtOrganizeAutomatic = ThoughtSemanticFeatureFlags.automaticEnabled
+    private enum HoloAISettingsSheet: Identifiable {
+        case demo(HoloAIModuleID)
+        case thoughtOrganization
+        case thoughtAIScope
+        case categoryMappings
+        case captureSettings
+        case privacyPolicy
+        #if DEBUG
+        case developerAISettings
+        #endif
 
-    @State private var destination: Destination?
-    @State private var showsThoughtOrganization = false
+        var id: String {
+            switch self {
+            case .demo(let module): return "demo.\(module.rawValue)"
+            case .thoughtOrganization: return "thoughtOrganization"
+            case .thoughtAIScope: return "thoughtAIScope"
+            case .categoryMappings: return "categoryMappings"
+            case .captureSettings: return "captureSettings"
+            case .privacyPolicy: return "privacyPolicy"
+            #if DEBUG
+            case .developerAISettings: return "developerAISettings"
+            #endif
+            }
+        }
+    }
+
+    @ObservedObject private var coordinator = HoloAIModuleCoordinator.shared
+    @ObservedObject private var consent = HoloAIDataProcessingConsent.shared
+
+    @State private var destination: HoloAISettingsRoute?
+    @State private var activeSheet: HoloAISettingsSheet?
     @State private var showsCloudProcessingDetails = false
-    @State private var showsThoughtAIScope = false
-    #if DEBUG
-    @State private var showsDeveloperAISettings = false
-    #endif
+    @State private var showsResetDiscoveryConfirm = false
+    @State private var excludedTagCount: Int = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -55,93 +78,69 @@ struct HoloAIUserSettingsPaperContent: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("让 Holo 以你选择的方式理解你。")
                         .font(.holoEditorialSerifFixed(size: 15))
-                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .foregroundStyle(Color.holoInkSoft)
                         .lineSpacing(8)
 
-                    HoloPropertyList {
-                        HoloPropertyRow(
-                            title: "一个发现",
-                            subtitle: DiscoverySettingsCopy.summaryText(for: discoveryState),
-                            action: { destination = .discovery }
-                        )
-                        .accessibilityIdentifier("settings.holoai.main.discovery")
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.holoToolAction)
+                            .frame(width: 4.5, height: 4.5)
+                            .accessibilityHidden(true)
+                        Text("点击任意一行可弹出演示卡，直观查看开启与关闭的实际差异")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Color.holoInkSoft.opacity(0.9))
                     }
-                    .padding(.top, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
 
-                    HoloSectionLabel(text: "关于你")
-                        .padding(.top, 26)
+                    masterToggleSection
+
+                    sectionHeader(
+                        title: String(localized: "核心理解与对话"),
+                        trailing: coordinator.isMasterEnabled
+                            ? String(localized: "已开 \(coordinator.enabledModuleCount)/\(HoloAIModuleID.allCases.count)")
+                            : String(localized: "已暂停"),
+                        topPadding: 24
+                    )
                     HoloPropertyList {
-                        HoloPropertyRow(
-                            title: "个人档案", subtitle: "你的角色与偏好",
-                            action: { destination = .profile }
-                        )
-                        .accessibilityIdentifier("settings.holoai.about.profile")
-
-                        HoloPropertyRow(
-                            title: "长期记忆", subtitle: "记忆开关与内容管理",
-                            action: { destination = .memory }
-                        )
-                        .accessibilityIdentifier("settings.holoai.about.memory")
-                    }
-
-                    HoloSectionLabel(text: "自动处理")
-                        .padding(.top, 26)
-                    HoloPropertyList {
-                        Button {
-                            showsThoughtOrganization = true
-                        } label: {
-                            HoloPropertyRow(
-                                title: "想法设置",
-                                subtitle: thoughtOrganizeAutomatic ? "已开启 · 主题归类与相关笔记" : "已关闭"
-                            )
+                        ForEach(HoloAIModuleID.coreModules) { module in
+                            moduleRow(module)
                         }
-                        .buttonStyle(HoloPressStyle())
-                        .accessibilityIdentifier("settings.holoai.auto.organize")
-
-                        HoloPropertyRow(
-                            title: "周期回放", subtitle: replaySummary,
-                            action: { destination = .replay }
-                        )
-                        .accessibilityIdentifier("settings.holoai.auto.replay")
-                    }
-                    if !consent.isGranted {
-                        HoloFootnote(text: "未授予数据处理授权：自动处理处于暂停状态，不会在后台运行。")
-                            .padding(.top, 10)
                     }
 
-                    HoloSectionLabel(text: "数据与隐私")
+                    HoloSectionLabel(text: String(localized: "各界面 AI 服务"))
+                        .padding(.top, 24)
+                    HoloPropertyList {
+                        ForEach(HoloAIModuleID.featureModules) { module in
+                            moduleRow(module)
+                        }
+                    }
+
+                    HoloFootnote(text: String(localized: "周/月回放提醒统一在「通知设置」管理，不在此重复占位。"))
+                        .padding(.top, 10)
+
+                    HoloSectionLabel(text: String(localized: "隐私与边界"))
                         .padding(.top, 26)
                     HoloPropertyList {
                         HoloPropertyRow(
-                            title: "数据处理授权",
-                            subtitle: consent.isGranted ? "已授权，可随时撤回" : "未授权，AI 功能暂停",
-                            action: { destination = .consent }
+                            title: String(localized: "不参与 AI 的想法"),
+                            value: excludedTagCount > 0
+                                ? String(localized: "\(excludedTagCount) 个标签")
+                                : String(localized: "未排除"),
+                            subtitle: String(localized: "按标签排除私密内容，适用于全部 AI 处理"),
+                            action: { activeSheet = .thoughtAIScope }
                         )
-                        .accessibilityIdentifier("settings.holoai.privacy.consent")
-
-                        Button {
-                            showsThoughtAIScope = true
-                        } label: {
-                            HoloPropertyRow(title: "不参与 AI 的想法", subtitle: "按标签排除，适用于全部 AI 处理")
-                        }
-                        .buttonStyle(HoloPressStyle())
                         .accessibilityIdentifier("settings.holoai.privacy.aiScope")
 
                         cloudProcessingRow
 
                         #if DEBUG
-                        Button {
-                            showsDeveloperAISettings = true
-                        } label: {
-                            HoloPropertyRow(title: "开发者 AI 设置", tone: .dimmed)
-                        }
-                        .buttonStyle(HoloPressStyle())
+                        HoloPropertyRow(
+                            title: "开发者 AI 设置",
+                            tone: .dimmed,
+                            action: { activeSheet = .developerAISettings }
+                        )
                         .accessibilityIdentifier("settings.holoai.debug.aiSettings")
-                        .sheet(isPresented: $showsDeveloperAISettings) {
-                            NavigationStack {
-                                AISettingsView()
-                            }
-                        }
                         #endif
                     }
                 }
@@ -156,76 +155,218 @@ struct HoloAIUserSettingsPaperContent: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
-        .swipeBackToDismiss(isEnabled: showsBackButton, ignoreNavigationStack: isPushed) { dismiss() }
-        // 本页也会由设置通过绑定推入。子页沿用绑定式导航，避免在已推入的视图上追加路径值。
+        .swipeBackToDismiss(isEnabled: showsBackButton && destination == nil, ignoreNavigationStack: isPushed) { dismiss() }
         .navigationDestination(item: $destination) { destination in
             switch destination {
-            case .discovery:
-                DiscoverySettingsView(state: discoveryState, service: discoveryService)
             case .profile:
                 HoloProfileEditorView(isPushed: true)
-            case .memory:
-                memoryDestination()
-            case .replay:
-                HoloAIReplayPaperPage(consent: consent, insightSettings: insightSettings)
-            case .consent:
-                AIDataProcessingConsentView(isPushed: true)
             }
         }
-        #if os(macOS)
-        .sheet(item: macUnifiedSheetBinding) { sheet in
-            Group {
-                switch sheet {
-                case .thoughtOrganization:
-                    thoughtOrganizationSheet()
-                case .thoughtAIScope:
-                    thoughtAIScopeSheet()
+        .sheet(item: $activeSheet, onDismiss: {
+            excludedTagCount = loadExcludedTagCount()
+        }) { sheet in
+            sheetContent(for: sheet)
+        }
+        .holoBottomConfirm(
+            isPresented: $showsResetDiscoveryConfirm,
+            title: String(localized: "重置不感兴趣偏好？"),
+            message: String(localized: "清除你标记过的「不太准确」和「不想看这类」。不影响你的任何记录。"),
+            confirmTitle: String(localized: "重置")
+        ) {
+            Task {
+                await discoveryService.resetFeedbackSuppression()
+                HoloToastCenter.shared.show(String(localized: "已重置不感兴趣偏好"), type: .success)
+            }
+        }
+        .onAppear {
+            excludedTagCount = loadExcludedTagCount()
+            if consent.isGranted {
+                coordinator.applyDefaultEnablementOnConsentIfNeeded(discoveryService: discoveryService)
+            }
+        }
+    }
+
+    // MARK: - 总开关
+
+    private var masterToggleSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HoloHairlineDivider(isStrong: true)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("开启 HoloAI")
+                        .font(.system(size: 16.5, weight: .medium))
+                        .foregroundStyle(Color.holoInkDeep)
+                    Text("总开关；关闭后全部 AI 服务暂停，不影响本地记录。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 8)
+                Toggle("", isOn: Binding(
+                    get: { consent.isGranted },
+                    set: { enabled in
+                        coordinator.setMasterEnabled(enabled, discoveryService: discoveryService)
+                    }
+                ))
+                .labelsHidden()
+                .toggleStyle(.holoPaper)
+                .accessibilityLabel(Text("开启 HoloAI"))
+                .accessibilityIdentifier("settings.holoai.master.toggle")
             }
-            .holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+            .padding(.vertical, 12)
+            HoloHairlineDivider(isStrong: true)
+
+            if !consent.isGranted {
+                Text("已关闭 HoloAI 总开关，下方全部 \(HoloAIModuleID.allCases.count) 个模块的 AI 服务均已暂停；你的原始记录不会被删除。")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolAction)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
         }
-        #else
-        .sheet(isPresented: $showsThoughtOrganization) {
+    }
+
+    // MARK: - 分组标题（带右侧计数）
+
+    private func sectionHeader(title: String, trailing: String, topPadding: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.8)
+                .foregroundStyle(Color.holoInkSoft)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Text(trailing)
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(Color.holoInkSoft)
+        }
+        .padding(.top, topPadding)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: - 模块开关行
+
+    private func moduleRow(_ module: HoloAIModuleID) -> some View {
+        let masterOn = coordinator.isMasterEnabled
+        let isOn = coordinator.isModuleEnabled(module)
+
+        return HStack(spacing: 10) {
+            Button {
+                activeSheet = .demo(module)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(module.title)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color.holoInkDeep)
+                            .lineLimit(1)
+                        if let stamp = module.moduleStamp {
+                            HoloInlineStamp(text: stamp, tone: .neutral, fontSize: 10)
+                        }
+                    }
+                    Text(module.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoInkSoft)
+                        .lineSpacing(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("点此看演示 ›")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.holoInkSoft.opacity(0.85))
+                        .padding(.top, 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HoloPressStyle())
+            .opacity(masterOn ? 1 : 0.5)
+            .accessibilityIdentifier("settings.holoai.module.demo.\(module.rawValue)")
+
+            Toggle("", isOn: Binding(
+                get: { isOn },
+                set: { newValue in
+                    coordinator.setModule(module, enabled: newValue, discoveryService: discoveryService)
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.holoPaper)
+            .disabled(!masterOn)
+            .accessibilityLabel(Text(module.title))
+            .accessibilityIdentifier("settings.holoai.module.toggle.\(module.rawValue)")
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: 62)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Color.holoRule).frame(height: HoloPaperMetrics.hairline)
+        }
+    }
+
+    // MARK: - 弹层内容
+
+    @ViewBuilder
+    private func sheetContent(for sheet: HoloAISettingsSheet) -> some View {
+        switch sheet {
+        case .demo(let module):
+            HoloAIModuleDemoSheet(
+                module: module,
+                isMasterEnabled: coordinator.isMasterEnabled,
+                isModuleEnabled: coordinator.isModuleEnabled(module),
+                onToggle: { newValue in
+                    coordinator.setModule(module, enabled: newValue, discoveryService: discoveryService)
+                },
+                onClose: { activeSheet = nil },
+                onOpenProfile: {
+                    runAfterClosingSheet { destination = .profile }
+                },
+                onOpenMemoryGallery: {
+                    runAfterClosingSheet { onOpenMemoryGallery() }
+                },
+                onResetDiscoveryFeedback: {
+                    runAfterClosingSheet { showsResetDiscoveryConfirm = true }
+                },
+                onOpenThoughtManagement: {
+                    runAfterClosingSheet { activeSheet = .thoughtOrganization }
+                },
+                onOpenCategoryMappings: {
+                    runAfterClosingSheet { activeSheet = .categoryMappings }
+                },
+                onOpenCaptureSettings: {
+                    runAfterClosingSheet { activeSheet = .captureSettings }
+                }
+            )
+        case .thoughtOrganization:
             thoughtOrganizationSheet()
-        }
-        .sheet(isPresented: $showsThoughtAIScope) {
+                .holoMacSheetIfNeeded()
+        case .thoughtAIScope:
             thoughtAIScopeSheet()
-        }
-        #endif
-    }
-
-    #if os(macOS)
-    private enum MacPaperAISheet: String, Identifiable {
-        case thoughtOrganization
-        case thoughtAIScope
-        var id: String { rawValue }
-    }
-
-    private var macUnifiedSheetBinding: Binding<MacPaperAISheet?> {
-        Binding(
-            get: {
-                if showsThoughtOrganization { return .thoughtOrganization }
-                if showsThoughtAIScope { return .thoughtAIScope }
-                return nil
-            },
-            set: { newValue in
-                guard newValue == nil else { return }
-                if showsThoughtOrganization { showsThoughtOrganization = false; return }
-                if showsThoughtAIScope { showsThoughtAIScope = false; return }
+                .holoMacSheetIfNeeded()
+        case .categoryMappings:
+            categoryLearnedMappingSheet()
+                .holoMacSheetIfNeeded()
+        case .captureSettings:
+            receiptBookingSettingsSheet()
+                .holoMacSheetIfNeeded()
+        case .privacyPolicy:
+            LegalDocumentSheet(documentType: .privacyPolicy)
+        #if DEBUG
+        case .developerAISettings:
+            NavigationStack {
+                AISettingsView()
             }
-        )
-    }
-    #endif
-
-    private var replaySummary: String {
-        var parts: [String] = []
-        if insightSettings.weeklyAutoGenerationEnabled { parts.append("每周观察") }
-        if insightSettings.backgroundAutoGenerationEnabled { parts.append("日/月回放") }
-        if insightSettings.weeklyReminderEnabled || insightSettings.monthlyReminderEnabled { parts.append("提醒") }
-        return parts.isEmpty ? "未开启自动生成" : parts.joined(separator: " · ")
+        #endif
+        }
     }
 
-    // MARK: - 云端处理说明
+    private func runAfterClosingSheet(_ action: @escaping () -> Void) {
+        activeSheet = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            action()
+        }
+    }
+
+    // MARK: - AI 如何处理我的数据
 
     private var cloudProcessingRow: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -235,8 +376,8 @@ struct HoloAIUserSettingsPaperContent: View {
                 }
             } label: {
                 HoloPropertyRow(
-                    title: "云端处理说明",
-                    subtitle: "查看 AI 会处理哪些内容",
+                    title: String(localized: "AI 如何处理我的数据"),
+                    subtitle: String(localized: "用白话看清哪些内容会经云端处理"),
                     showsChevron: false
                 ) {
                     Image(systemName: "chevron.right")
@@ -250,19 +391,23 @@ struct HoloAIUserSettingsPaperContent: View {
             .accessibilityIdentifier("settings.holoai.privacy.cloudNote")
 
             if showsCloudProcessingDetails {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 11) {
                     cloudBullet(
-                        title: "主动分析（你发起）",
-                        detail: "对话、深度分析和周期回放会将你的问题及本次回答所需的必要记录片段，经 Holo 后端交给第三方 AI 或语音服务处理。"
+                        title: String(localized: "你主动发起时"),
+                        detail: String(localized: "对话、深度分析、识图与语音转文字，会把必要片段经 Holo 后端交给第三方 AI 或语音服务处理。")
                     )
                     cloudBullet(
-                        title: "自动处理（按你的设置）",
-                        detail: "想法智能整理、一个发现与周期回放按各自开关运行，只处理所需的必要内容；一个发现还受你选择的数据范围约束。"
+                        title: String(localized: "自动整理开启时"),
+                        detail: String(localized: "只处理你打开的模块所需的内容，被排除标签的想法全程不可见。")
                     )
                     cloudBullet(
-                        title: "共同的边界",
-                        detail: "撤回数据处理授权后，停止新的外部处理，一个发现随之关闭。你的原始记录不会被删除。"
+                        title: String(localized: "随时可停"),
+                        detail: String(localized: "关闭总开关或单项开关后立即停止新的外部处理，你的原始记录不会被删除。")
                     )
+                    Button(String(localized: "查看隐私政策")) {
+                        activeSheet = .privacyPolicy
+                    }
+                    .buttonStyle(.holoTextLink)
                 }
                 .padding(.vertical, 12)
                 .padding(.leading, 2)
@@ -273,96 +418,24 @@ struct HoloAIUserSettingsPaperContent: View {
     private func cloudBullet(title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.holoInkDeep)
             Text(detail)
-                .font(.system(size: 12))
-                .foregroundStyle(Color.holoToolTextSecondary)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.holoInkSoft)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-/// 周期回放子页（带统一紧凑页头 HoloPageHeader 与边缘右滑返回）
-private struct HoloAIReplayPaperPage: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject var consent: HoloAIDataProcessingConsent
-    @ObservedObject var insightSettings: MemoryInsightScheduleSettings
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HoloPageHeader(title: String(localized: "周期回放"), style: .compact, onBack: { dismiss() }, topInset: 8)
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HoloSectionLabel(text: "自动生成")
-                        .padding(.top, 8)
-                    HoloPropertyList {
-                        replayToggleRow(
-                            title: "自动生成每周观察",
-                            subtitle: "整理上周记录中的变化与联系",
-                            isOn: $insightSettings.weeklyAutoGenerationEnabled,
-                            axID: "settings.holoai.replay.weeklyObservation"
-                        )
-                        replayToggleRow(
-                            title: "自动生成日/月回放",
-                            subtitle: "后台整理日/月回放，未完成时在打开 Holo 后补充",
-                            isOn: $insightSettings.backgroundAutoGenerationEnabled,
-                            axID: "settings.holoai.replay.autoGeneration"
-                        )
-                    }
-
-                    HoloSectionLabel(text: "提醒")
-                        .padding(.top, 26)
-                    HoloPropertyList {
-                        replayToggleRow(
-                            title: "每周提醒我生成周回放",
-                            subtitle: insightSettings.weeklyReminderEnabled
-                                ? "每周\(insightSettings.weeklyReminderWeekdayName) \(String(format: "%02d", insightSettings.weeklyReminderHour)):00"
-                                : "默认关闭",
-                            isOn: $insightSettings.weeklyReminderEnabled,
-                            axID: "settings.holoai.replay.weeklyReminder"
-                        )
-                        replayToggleRow(
-                            title: "每月提醒我生成月回放",
-                            subtitle: insightSettings.monthlyReminderEnabled
-                                ? "每月\(insightSettings.monthlyReminderDay)日 \(String(format: "%02d", insightSettings.monthlyReminderHour)):00"
-                                : "默认关闭",
-                            isOn: $insightSettings.monthlyReminderEnabled,
-                            axID: "settings.holoai.replay.monthlyReminder"
-                        )
-                    }
-
-                    if !consent.isGranted {
-                        HoloFootnote(text: "AI 数据授权已关闭，自动生成暂停。可在「设置 → 隐私与安全 → AI 数据授权」中开启。")
-                            .padding(.top, 10)
-                    }
-                    HoloFootnote(text: "提醒与自动生成分别控制。提醒时间可在「通知设置」中调整。")
-                        .padding(.top, 10)
-                }
-                .padding(.horizontal, HoloSpacing.page)
-                .padding(.top, 12)
-                .padding(.bottom, 34)
-                .holoContentColumn(paintsBackground: false)
-            }
-            .clipped()
-        }
-        .background(Color.holoToolBackground.ignoresSafeArea())
-        #if canImport(UIKit)
-        .toolbar(.hidden, for: .navigationBar)
+private extension View {
+    @ViewBuilder
+    func holoMacSheetIfNeeded() -> some View {
+        #if os(macOS)
+        self.holoMacSheetContainer(minWidth: 480, idealWidth: 540, minHeight: 480, idealHeight: 560)
+        #else
+        self
         #endif
-        .swipeBackToDismiss(ignoreNavigationStack: true) { dismiss() }
-    }
-
-    private func replayToggleRow(title: String, subtitle: String, isOn: Binding<Bool>, axID: String) -> some View {
-        HoloPropertyRow(title: title, subtitle: subtitle, showsChevron: false) {
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.holoPaper)
-                .disabled(!consent.isGranted)
-                .opacity(consent.isGranted ? 1 : 0.5)
-                .accessibilityLabel(Text(title))
-        }
-        .accessibilityIdentifier(axID)
     }
 }

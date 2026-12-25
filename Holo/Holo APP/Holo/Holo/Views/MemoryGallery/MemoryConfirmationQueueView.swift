@@ -72,6 +72,15 @@ struct MemoryConfirmationQueueView: View {
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if os(macOS)
+        // Mac：推入模式画纸本子页头，弹层模式画纸本弹层头（原「返回」由 ✕ / Esc 承担）；「稍后再说」留在右侧
+        .modifier(MemoryConfirmationQueueMacHeader(
+            title: !hasLoaded ? String(localized: "待确认") : records.isEmpty ? String(localized: "都确认完了") : String(localized: "待确认 \(records.count) 条"),
+            isPushed: isPushed,
+            showsLater: !records.isEmpty,
+            onLater: { dismiss() }
+        ))
+        #else
         .toolbar {
             if !isPushed {
                 ToolbarItem(placement: HoloToolbarPlacement.navLeading) {
@@ -86,6 +95,7 @@ struct MemoryConfirmationQueueView: View {
                 }
             }
         }
+        #endif
         .overlay(alignment: .top) {
             if let notice {
                 MemoryNoticeToast(text: notice) { self.notice = nil }
@@ -295,3 +305,28 @@ struct MemoryNoticeToast: View {
             }
     }
 }
+
+#if os(macOS)
+/// 待确认队列的 Mac 头部：推入 → 子页头，弹层 → 弹层头；右侧「稍后再说」
+private struct MemoryConfirmationQueueMacHeader: ViewModifier {
+    let title: String
+    let isPushed: Bool
+    let showsLater: Bool
+    let onLater: () -> Void
+
+    func body(content: Content) -> some View {
+        if isPushed {
+            content.holoMacSubpage(title) { laterButton }
+        } else {
+            content.holoMacSheetHeader(title) { laterButton }
+        }
+    }
+
+    @ViewBuilder
+    private var laterButton: some View {
+        if showsLater {
+            HoloMacHeaderGhostButton(title: String(localized: "稍后再说"), action: onLater)
+        }
+    }
+}
+#endif

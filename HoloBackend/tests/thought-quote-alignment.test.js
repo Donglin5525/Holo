@@ -35,6 +35,22 @@ test("alignQuoteToSource 弯引号/中文引号形态差异对齐", () => {
   assert.equal(aligned, "他说「今天不加班」就走了");
 });
 
+test("alignQuoteToSource 全角/半角标点差异对齐回原文精确子串", () => {
+  const source = "今天跑了五公里，配速不错？他说：（稳住）。明天：继续！";
+  assert.equal(alignQuoteToSource("今天跑了五公里,配速不错?他说:(稳住).明天:继续!", source), source);
+  assert.equal(alignQuoteToSource("今天跑了五公里,配速不错", source), "今天跑了五公里，配速不错");
+});
+
+test("alignQuoteToSource 首尾包裹引号与首尾省略号剥离对齐；原文自带引号优先；中间省略号拒绝", () => {
+  const source = "今天整理了票据。明天去报销。";
+  for (const quote of ["“明天去报销。”", "\"明天去报销。\"", "『明天去报销。』", "「明天去报销。」", "…明天去报销。", "明天去报销。…", "  …“明天去报销。”…  "]) {
+    assert.equal(alignQuoteToSource(quote, source), "明天去报销。", quote);
+  }
+  const withQuotes = "他说：“明天去报销。”明天再说。";
+  assert.equal(alignQuoteToSource("“明天去报销。”", withQuotes), "“明天去报销。”", "原文自带引号时原样保留");
+  assert.equal(alignQuoteToSource("今天整理了票据。…明天去报销。", source), null, "跨句拼接中间省略号仍严格拒绝");
+});
+
 test("alignQuoteToSource 内容性改写返回 null（不模糊匹配）", () => {
   const source = "食堂两个肉菜 53 块，这定价是认真的吗。";
   assert.equal(alignQuoteToSource("食堂两个肉菜五十三块", source), null);

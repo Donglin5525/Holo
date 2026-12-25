@@ -13,11 +13,15 @@ struct HoloHabitWidget: Widget {
     let kind = HoloWidgetKind.habit.rawValue
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: HoloHabitProvider()) { entry in
+        AppIntentConfiguration(
+            kind: kind,
+            intent: HoloHabitListConfigIntent.self,
+            provider: HoloHabitProvider()
+        ) { entry in
             HoloHabitWidgetView(entry: entry)
         }
         .configurationDisplayName("今日习惯")
-        .description("今天的习惯完成度，一眼看完一周的坚持形状。")
+        .description("今天的习惯完成度；长按「编辑小组件」可自选要展示的习惯。")
         #if os(iOS)
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
         #else
@@ -27,42 +31,71 @@ struct HoloHabitWidget: Widget {
     }
 }
 
-private struct HoloHabitProvider: TimelineProvider {
-    func placeholder(in context: Context) -> HoloWidgetEntry<HoloWidgetHabitSnapshot> {
-        HoloWidgetEntry(date: Date(), value: .sample(), entitlement: .plusPreview())
+private struct HoloHabitDisplayValue {
+    let snapshot: HoloWidgetHabitSnapshot
+    let displayHabits: [HoloWidgetHabitItem]
+
+    static func resolve(snapshot: HoloWidgetHabitSnapshot, selected: [HoloHabitEntity]?) -> HoloHabitDisplayValue {
+        guard let selected, !selected.isEmpty else {
+            return HoloHabitDisplayValue(snapshot: snapshot, displayHabits: snapshot.habits)
+        }
+        let pool = snapshot.availableHabits
+        let picked = selected.compactMap { entity in
+            pool.first(where: { $0.id.uuidString == entity.id })
+        }
+        return HoloHabitDisplayValue(
+            snapshot: snapshot,
+            displayHabits: picked.isEmpty ? snapshot.habits : picked
+        )
+    }
+}
+
+private struct HoloHabitProvider: AppIntentTimelineProvider {
+    func placeholder(in context: Context) -> HoloWidgetEntry<HoloHabitDisplayValue> {
+        HoloWidgetEntry(date: Date(), value: .resolve(snapshot: .sample(), selected: nil), entitlement: .plusPreview())
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (HoloWidgetEntry<HoloWidgetHabitSnapshot>) -> Void) {
-        completion(HoloWidgetEntry(
+    func snapshot(for configuration: HoloHabitListConfigIntent, in context: Context) async -> HoloWidgetEntry<HoloHabitDisplayValue> {
+        let store = HoloWidgetSnapshotStore()
+        let snapshot = context.isPreview ? .sample() : (store.readHabit() ?? .sample())
+        return HoloWidgetEntry(
             date: Date(),
-            value: .sample(),
+            value: .resolve(snapshot: snapshot, selected: configuration.selectedHabits),
             entitlement: widgetEntitlement(for: context)
-        ))
+        )
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<HoloWidgetEntry<HoloWidgetHabitSnapshot>>) -> Void) {
+    func timeline(for configuration: HoloHabitListConfigIntent, in context: Context) async -> Timeline<HoloWidgetEntry<HoloHabitDisplayValue>> {
         let now = Date()
         let store = HoloWidgetSnapshotStore()
         let entitlement = store.readEntitlement() ?? .free()
         guard entitlement.isPlusActive else {
-            let entry = HoloWidgetEntry(date: now, value: HoloWidgetHabitSnapshot.empty(date: now), entitlement: entitlement)
-            completion(Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30))))
-            return
+            let entry = HoloWidgetEntry(
+                date: now,
+                value: HoloHabitDisplayValue.resolve(snapshot: HoloWidgetHabitSnapshot.empty(date: now), selected: nil),
+                entitlement: entitlement
+            )
+            return Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30)))
         }
-        Task { @MainActor in
-            let snapshot = HoloWidgetDataStore.shared.freshHabitSnapshot(now: now, store: store)
-            let entry = HoloWidgetEntry(date: now, value: snapshot, entitlement: entitlement)
-            completion(Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30))))
+        let snapshot = await MainActor.run {
+            HoloWidgetDataStore.shared.freshHabitSnapshot(now: now, store: store)
         }
+        let entry = HoloWidgetEntry(
+            date: now,
+            value: HoloHabitDisplayValue.resolve(snapshot: snapshot, selected: configuration.selectedHabits),
+            entitlement: entitlement
+        )
+        return Timeline(entries: [entry], policy: .after(nextWidgetRefreshDate(from: now, interval: 60 * 30)))
     }
 }
 
 private struct HoloHabitWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var colorScheme
-    let entry: HoloWidgetEntry<HoloWidgetHabitSnapshot>
+    let entry: HoloWidgetEntry<HoloHabitDisplayValue>
 
-    private var value: HoloWidgetHabitSnapshot { entry.value }
+    private var value: HoloWidgetHabitSnapshot { entry.value.snapshot }
+    private var displayHabitsList: [HoloWidgetHabitItem] { entry.value.displayHabits }
 
     var body: some View {
         Group {
@@ -102,32 +135,54 @@ private struct HoloHabitWidgetView: View {
     // MARK: Small
 
     private var habitSmall: some View {
-        VStack(spacing: 8) {
-            Text("今日习惯")
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(textSecondary)
+        let ratio = totalToday > 0 ? Double(completedToday) / Double(totalToday) : 0
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                HoloWidgetSignalDot(color: value.remainingCount == 0 && totalToday > 0 ? successTint : primaryTint)
+                Text("今日习惯")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(textSecondary)
+                Spacer()
+                Text("\(Int((ratio * 100).rounded()))%")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textTertiary)
+            }
 
-            ZStack {
-                HoloWidgetRingGauge(
-                    progress: totalToday > 0 ? Double(completedToday) / Double(totalToday) : 0,
-                    lineWidth: 6.5,
-                    trackColor: trackTint,
-                    progressColor: primaryTint
-                )
-                Text("\(completedToday)/\(totalToday)")
-                    .font(.system(size: 16, weight: .bold))
+            Spacer(minLength: 0)
+
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text("\(completedToday)")
+                    .font(HoloWidgetTypography.serif(44, weight: .bold))
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(completedToday)))
-                    .foregroundStyle(textPrimary)
+                    .foregroundStyle(value.remainingCount == 0 && totalToday > 0 ? successTint : textPrimary)
                     .minimumScaleFactor(0.65)
+                Text("/ \(totalToday) 项")
+                    .font(.system(size: 12.5, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(textTertiary)
             }
-            .frame(width: 68, height: 68)
 
-            Text(remainingText)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(value.remainingCount == 0 ? successTint : primaryTint)
+            Spacer(minLength: 0)
+
+            VStack(alignment: .leading, spacing: 5) {
+                HoloWidgetPrecisionRuler(
+                    progress: ratio,
+                    markerFraction: nil,
+                    fillColor: value.remainingCount == 0 ? successTint : primaryTint,
+                    markerLabel: nil,
+                    colorScheme: colorScheme,
+                    trackHeight: 5.5
+                )
+                .frame(height: 15)
+
+                Text(remainingText)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(value.remainingCount == 0 ? successTint : primaryTint)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(14)
     }
 
@@ -168,7 +223,7 @@ private struct HoloHabitWidgetView: View {
             HoloWidgetHairline(colorScheme: colorScheme, vertical: true)
 
             VStack(spacing: 0) {
-                let displayHabits = Array(value.habits.prefix(3))
+                let displayHabits = Array(displayHabitsList.prefix(3))
                 ForEach(Array(displayHabits.enumerated()), id: \.element.id) { idx, habit in
                     habitRow(habit, showStreak: false, dotCount: 5)
                     if idx < displayHabits.count - 1 {
@@ -212,7 +267,7 @@ private struct HoloHabitWidgetView: View {
             HoloWidgetHairline(colorScheme: colorScheme)
 
             VStack(spacing: 0) {
-                let displayHabits = Array(value.habits.prefix(5))
+                let displayHabits = Array(displayHabitsList.prefix(5))
                 ForEach(Array(displayHabits.enumerated()), id: \.element.id) { idx, habit in
                     habitRow(habit, showStreak: true, dotCount: 7)
                         .frame(maxHeight: .infinity)
@@ -226,11 +281,11 @@ private struct HoloHabitWidgetView: View {
         .padding(16)
     }
 
-    // MARK: 行零件（34pt 大热区打卡按钮）
+    // MARK: 行零件（按习惯类型匹配动作：打卡 / 直接 +1 / 输数量）
 
     private func habitRow(_ habit: HoloWidgetHabitItem, showStreak: Bool, dotCount: Int) -> some View {
         HStack(spacing: 6) {
-            Link(destination: habitsURL) {
+            Link(destination: habit.detailDeepLink) {
                 HStack(spacing: 8) {
                     Text(habit.name)
                         .font(.system(size: family == .systemLarge ? 13.5 : 12.5, weight: .medium))
@@ -267,6 +322,46 @@ private struct HoloHabitWidgetView: View {
                 .contentShape(Rectangle())
             }
 
+            habitRowAction(habit)
+        }
+    }
+
+    @ViewBuilder
+    private func habitRowAction(_ habit: HoloWidgetHabitItem) -> some View {
+        if habit.supportsQuickIncrement {
+            Button(intent: HoloHabitIncrementIntent(habitID: habit.id.uuidString)) {
+                HoloWidgetTactileKey(style: .secondary, colorScheme: colorScheme, cornerRadius: 7) {
+                    Text("+1")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else if habit.prefersNumericSheet {
+            let valueLabel: String = {
+                guard let v = habit.todayValue, v > 0 else { return String(localized: "记数") }
+                let formatted = v.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(format: "%.0f", v)
+                    : String(format: "%.1f", v)
+                return formatted
+            }()
+            Link(destination: habit.recordDeepLink) {
+                HoloWidgetTactileKey(style: .secondary, colorScheme: colorScheme, cornerRadius: 7) {
+                    Text(valueLabel)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+        } else {
             // 34×34pt 隐形点击热区，视觉圆圈 20pt，防误触跳进 App
             Button(intent: HoloHabitToggleIntent(habitID: habit.id.uuidString)) {
                 ZStack {
@@ -347,7 +442,7 @@ private struct HoloHabitWidgetView: View {
     }
 
     private var accessoryRectangular: some View {
-        let nextHabit = value.habits.first(where: { !$0.isCompletedToday })
+        let nextHabit = displayHabitsList.first(where: { !$0.isCompletedToday })
         return VStack(alignment: .leading, spacing: 2) {
             Text(String(localized: "习惯 · \(completedToday)/\(totalToday)"))
                 .font(.system(size: 11.5, weight: .bold))

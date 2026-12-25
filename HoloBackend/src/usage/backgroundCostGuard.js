@@ -59,6 +59,9 @@ export function backgroundPathPurpose(path) {
 }
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
+// 同证据「正在处理」的判定窗口：覆盖服务端 deadline（默认 30 秒）并留余量；
+// 超过它的占位视为进程崩溃残留，按 retry_at 进入冷却（与拆分前的行为一致）。
+const BRIEF_INFLIGHT_WINDOW_MS = 90 * 1000;
 const micro = (cny) => Math.ceil(cny * 1_000_000);
 const validTokens = (value) => Number.isSafeInteger(value) && value >= 0;
 
@@ -138,6 +141,13 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
   if (!ledgerColumns.has("pool")) {
     db.exec("ALTER TABLE background_cost_calls ADD COLUMN pool TEXT NOT NULL DEFAULT 'prod'");
   }
+  // 2026-12-19 B2：冷却表补 acquired_at（占位时刻），用来区分「同证据正在处理」与「失败后冷却」。
+  // 此前两种状态都表达成 retry_at = now + 24h，并发到达的第二个请求会被误报为 24 小时冷却；
+  // 客户端一旦按 resetAt 退避，就会把一个马上能完成的任务推迟一整天。自建表就地升级，不动 db/migrations.js。
+  const attemptColumns = new Set(db.prepare("PRAGMA table_info(background_brief_attempts)").all().map((column) => column.name));
+  if (!attemptColumns.has("acquired_at")) {
+    db.exec("ALTER TABLE background_brief_attempts ADD COLUMN acquired_at INTEGER");
+  }
   // 只保留核账所需的近 90 天元数据；当前月预算与在途预留不会被清理。
   db.prepare("DELETE FROM background_cost_calls WHERE created_at < ?").run(now() - 90 * 86400_000);
   db.prepare("DELETE FROM background_brief_attempts WHERE retry_at <= ?").run(now());
@@ -178,8 +188,12 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
     for (const [owner, period, cny, reset, discoveryOnly] of limits(subject, isDiscovery, pool)) {
       const spent = sum.get({ subject: owner, period, discoveryOnly, pool: devPoolEnabled ? pool : null }).spent;
       if (spent + amount > micro(cny)) {
+        // scope 说明撞的是哪一档：主体日/主体月/全站日/全站月。
+        // 日额度 ≠ 月积分——客户端据此决定等到次日还是下月，不能把四种 429 混成「额度用尽」。
+        const isMonth = period.length === 7;
         throw new GatewayError("BACKGROUND_BUDGET_EXCEEDED", "Background budget exceeded", 429, {
           resetAt: new Date(reset).toISOString(),
+          scope: owner === null ? (isMonth ? "global_month" : "global_day") : (isMonth ? "subject_month" : "subject_day"),
         });
       }
     }
@@ -256,16 +270,123 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
     return wrapped;
   }
 
-  const acquireBrief = db.transaction((fingerprint) => {
-    const row = db.prepare("SELECT retry_at FROM background_brief_attempts WHERE fingerprint = ?").get(fingerprint);
+  const upsertAttempt = db.prepare(`INSERT OR REPLACE INTO background_brief_attempts (fingerprint, retry_at, acquired_at)
+    VALUES (?, ?, ?)`);
+  const markAttemptCooling = db.prepare(`UPDATE background_brief_attempts SET retry_at = ?, acquired_at = NULL
+    WHERE fingerprint = ?`);
+  const releaseAttempt = db.prepare("DELETE FROM background_brief_attempts WHERE fingerprint = ?");
+  const acquireAttempt = db.transaction((fingerprint, pausedUntil, kind) => {
+    const row = db.prepare("SELECT retry_at, acquired_at FROM background_brief_attempts WHERE fingerprint = ?").get(fingerprint);
     if (row?.retry_at > now()) {
-      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Unchanged brief is cooling down", 429, {
+      // 占位仍在有效期内 = 同一证据已有一次执行在跑：这是「处理中」不是「冷却」。
+      // 返回 409 让客户端短暂退避后重试（届时命中重放缓存，不再付费），而不是按 24 小时去睡。
+      if (row.acquired_at != null && now() - row.acquired_at < BRIEF_INFLIGHT_WINDOW_MS) {
+        throw new GatewayError("OPERATION_IN_PROGRESS", "Unchanged evidence is already being processed", 409);
+      }
+      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Unchanged evidence is cooling down", 429, {
         resetAt: new Date(row.retry_at).toISOString(),
       });
     }
-    // 进程崩溃也保持冷却，避免启动后立即重放。
-    db.prepare("INSERT OR REPLACE INTO background_brief_attempts VALUES (?, ?)").run(fingerprint, now() + 86400_000);
+    if (pausedUntil > now()) {
+      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Repeated invalid thought outputs", 429, {
+        scope: kind, resetAt: new Date(pausedUntil).toISOString(),
+      });
+    }
+    // 进程崩溃也保持冷却，避免启动后立即重放：占位先按上界写，成功即删、失败改写为真实冷却。
+    upsertAttempt.run(fingerprint, now() + 86400_000, now());
   });
+
+  // 单份证据的冷却持久化。跨不同输入的短暂停顿只记近期时间，不保留请求正文。
+  // 同主体、同用途 5 分钟内连续 3 次无效才暂停，放过单个坏主题和其他后台任务。
+  const invalidStreaks = new Map();
+  const windowMs = 5 * 60_000;
+  const pauseMs = 15 * 60_000;
+  function noteInvalid(key) {
+    const time = now();
+    const prior = invalidStreaks.get(key);
+    // 第三次失败时可能还有请求在途，迟到的失败不能把暂停覆盖回计数状态。
+    if (prior?.pausedUntil > time) return;
+    const recent = (prior?.times ?? []).filter(t => time - t < windowMs);
+    recent.push(time);
+    invalidStreaks.delete(key);
+    if (invalidStreaks.size >= 4096) invalidStreaks.delete(invalidStreaks.keys().next().value);
+    invalidStreaks.set(key, recent.length >= 3
+      ? { times: [], pausedUntil: time + pauseMs }
+      : { times: recent, pausedUntil: 0 });
+  }
+
+  // 想法语义关联的滚动失败观测（2026-12-21 执行包 A · 3.3）。上面的「5 分钟连续 3 次」
+  // 会被中间一次成功清空，失败-成功-失败-成功…的设备可以无限花钱；这里按时间窗累计，
+  // 成功只滑出旧记录、不清空累计。默认 shadow：只计数、只出统计，不改变任何用户的行为。
+  // 键 = 主体 × 池（dev/prod）× 用途，开发池与生产池互不影响；缓存重放、被拒、取消不计入。
+  const rolling = new Map();
+  const rollingStats = { shadowPauses: 0, enforcedPauses: 0 };
+  const rollingGuard = config.relateRollingGuard ?? { mode: "off" };
+  const rollingEnabled = rollingGuard.mode === "shadow" || rollingGuard.mode === "enforce";
+
+  function noteRolling(group, invalid) {
+    const time = now();
+    const prior = rolling.get(group);
+    const items = (prior?.items ?? []).filter((item) => time - item.at < rollingGuard.windowMs);
+    items.push({ at: time, invalid });
+    rolling.delete(group);
+    if (rolling.size >= 4096) rolling.delete(rolling.keys().next().value);
+    const entry = { items, pausedUntil: prior?.pausedUntil ?? 0, shadowUntil: prior?.shadowUntil ?? 0 };
+    {
+      // 每次真实调用后都评估（成功也可能恰好凑满「最少调用数」）；同一轮暂停/建议期内不重复计数
+      const invalidCount = items.filter((item) => item.invalid).length;
+      const triggered = items.length >= rollingGuard.minCalls && invalidCount >= rollingGuard.minInvalid
+        && invalidCount / items.length >= rollingGuard.minInvalidRatio;
+      if (triggered && !(entry.pausedUntil > time) && !(entry.shadowUntil > time)) {
+        if (rollingGuard.mode === "enforce") {
+          entry.pausedUntil = time + rollingGuard.pauseMs;
+          rollingStats.enforcedPauses += 1;
+        } else {
+          entry.shadowUntil = time + rollingGuard.pauseMs;
+          rollingStats.shadowPauses += 1;
+        }
+      }
+    }
+    rolling.set(group, entry);
+  }
+
+  async function thoughtAttempt(kind, key, action) {
+    const subject = scope.getStore() ?? key[0];
+    const rollingGroup = kind === "semantic_relate" && rollingEnabled
+      ? hash(JSON.stringify([subject, poolOf(subject), kind])) : null;
+    if (rollingGroup && rolling.get(rollingGroup)?.pausedUntil > now()) {
+      throw new GatewayError("BACKGROUND_RETRY_DEFERRED", "Repeated invalid thought outputs", 429, {
+        scope: kind, resetAt: new Date(rolling.get(rollingGroup).pausedUntil).toISOString(),
+      });
+    }
+    // 保留已部署的简报指纹，关联独立命名。两者都只将摘要写进原有冷却表。
+    const parts = kind === "category_brief" ? key.slice(1) : [kind, ...key.slice(1)];
+    const fingerprint = hash(JSON.stringify([subject, ...parts]));
+    const group = hash(JSON.stringify([subject, kind]));
+    acquireAttempt.immediate(fingerprint, invalidStreaks.get(group)?.pausedUntil, kind);
+    try {
+      const result = await action();
+      releaseAttempt.run(fingerprint);
+      // 缓存重放和审核推迟均不能证明模型已恢复。
+      if (result?.usage?.inputTokens > 0 && !(invalidStreaks.get(group)?.pausedUntil > now())) {
+        invalidStreaks.delete(group);
+      }
+      if (rollingGroup && result?.usage?.inputTokens > 0) noteRolling(rollingGroup, false);
+      return result;
+    } catch (error) {
+      if (error.code === "MODEL_OUTPUT_INVALID" || error.code === "EMPTY_MODEL_RESPONSE") {
+        markAttemptCooling.run(now() + 86400_000, fingerprint);
+        noteInvalid(group);
+        if (rollingGroup) noteRolling(rollingGroup, true);
+      } else if (kind === "category_brief" && error.status !== 409 && error.status !== 429) {
+        // 保留简报既有的上游故障等待。预算、并发冲突等拒绝不得转为证据冷却。
+        markAttemptCooling.run(now() + 3600_000, fingerprint);
+      } else {
+        releaseAttempt.run(fingerprint);
+      }
+      throw error;
+    }
+  }
 
   return {
     run: (subject, action) => scope.run(subject, action),
@@ -286,21 +407,9 @@ export function createBackgroundCostGuard(db, config, now = Date.now, { isDevSub
       }
       checkBudget(subject, 1, false, poolOf(subject));
     },
-    async briefAttempt(key, action) {
-      const fingerprint = hash(JSON.stringify([scope.getStore() ?? key[0], ...key.slice(1)]));
-      acquireBrief.immediate(fingerprint);
-      try {
-        const result = await action();
-        db.prepare("DELETE FROM background_brief_attempts WHERE fingerprint = ?").run(fingerprint);
-        return result;
-      } catch (error) {
-        // 无效输出需等内容变化或 24 小时；上游暂时故障至少间隔 1 小时。
-        const delay = error.code === "MODEL_OUTPUT_INVALID" || error.code === "EMPTY_MODEL_RESPONSE"
-          ? 86400_000 : 3600_000;
-        db.prepare("UPDATE background_brief_attempts SET retry_at = ? WHERE fingerprint = ?")
-          .run(now() + delay, fingerprint);
-        throw error;
-      }
-    },
+    briefAttempt: (key, action) => thoughtAttempt("category_brief", key, action),
+    relateAttempt: (key, action) => thoughtAttempt("semantic_relate", key, action),
+    // 滚动失败观测的状态（无主体、无标识）：groupCount = 当前在观测的主体×池×用途数量
+    relateRollingStats: () => ({ ...rollingStats, mode: rollingGuard.mode ?? "off", groupCount: rolling.size }),
   };
 }

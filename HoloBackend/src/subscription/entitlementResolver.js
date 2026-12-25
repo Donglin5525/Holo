@@ -4,7 +4,7 @@ export function createEntitlementResolver({
   appleDeviceLinkStore = null,
 }) {
   return {
-    resolve(deviceId) {
+    resolve(deviceId, sharingGeneration = null) {
       const acceptance = acceptanceStore.get(deviceId);
       if (acceptance) {
         return {
@@ -29,7 +29,7 @@ export function createEntitlementResolver({
       }
 
       if (appleDeviceLinkStore && typeof entitlementStore.getBestActiveByDeviceIds === "function") {
-        const appleSub = appleDeviceLinkStore.getAppleSub(deviceId);
+        const appleSub = appleDeviceLinkStore.getAppleSub(deviceId, sharingGeneration);
         if (appleSub) {
           const linkedDeviceIds = appleDeviceLinkStore.listDeviceIdsByAppleSub(appleSub);
           const shared = entitlementStore.getBestActiveByDeviceIds(linkedDeviceIds);

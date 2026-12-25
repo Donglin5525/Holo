@@ -139,8 +139,22 @@ final class ReceiptBookingNotificationService {
             content.categoryIdentifier = categoryIdentifier
         case .failed(let failure):
             guard failure.reason != .failureCancelled else { return nil }
-            content.title = String(localized: "记账没有成功")
-            content.body = String(localized: "截图仍在照片里，可稍后重试。")
+            switch failure.reason {
+            case .failureQuotaExceeded:
+                content.title = String(localized: "本月 AI 积分已用完")
+                content.body = failure.userMessage.isEmpty
+                    ? HoloQuotaError.monthlyCreditsExhaustedMessage(isPlusActive: false)
+                    : failure.userMessage
+                if failure.upgradeAvailable {
+                    userInfo["action"] = "openQuotaPaywall"
+                }
+            case .failureRateLimited:
+                content.title = String(localized: "记账没有成功")
+                content.body = String(localized: "识别请求过于频繁，请稍后再试。")
+            default:
+                content.title = String(localized: "记账没有成功")
+                content.body = String(localized: "截图仍在照片里，可稍后重试。")
+            }
             content.categoryIdentifier = categoryIdentifier
         }
 

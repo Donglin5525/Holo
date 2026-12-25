@@ -47,8 +47,8 @@ nonisolated struct ChatMessageListSignature: Equatable, Sendable {
 /// 页面转场期间，历史消息可能刚好完成异步读取，复杂卡片也会分多帧确定高度。
 /// 先在不可见状态完成布局和回底，再等页面转场结束后统一展示，避免卡片像从底部二次滑入。
 nonisolated enum ChatInitialPresentationPolicy {
-    /// 给首轮 LazyVStack 布局留出数帧稳定窗口。
-    static let layoutSettlingNanoseconds: UInt64 = 120_000_000
+    /// 给首轮布局留出少量稳定窗口（已配合首帧排版预热与进程缓存，无需硬等 120ms）。
+    static let layoutSettlingNanoseconds: UInt64 = 30_000_000
     /// 页面转场结束后再留少量余量，避免最后一帧仍与内容呈现重叠。
     static let transitionSafetyMargin: TimeInterval = 0.08
 

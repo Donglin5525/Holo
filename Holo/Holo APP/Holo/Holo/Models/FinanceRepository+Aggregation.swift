@@ -10,16 +10,175 @@ import CoreData
 
 // MARK: - 统计维度筛选
 
-/// 统计维度筛选：账户/项目切片（统计分析页下钻用）。
-/// nil = 该维度不筛选取全部；两维度同时设置时取交集。
+/// 项目筛选模式（正向包含 / 反向排除）
+nonisolated enum ProjectFilterMode: String, Equatable, Hashable, Sendable, CaseIterable {
+    case include
+    case exclude
+}
+
+/// 项目维度筛选条件（支持多选 + 包含/排除）
+/// - `.include`：只包含 projectIds 内的交易（不含未挂项目的日常交易）
+/// - `.exclude`：排除 projectIds 内的交易（保留未挂项目的日常交易 + 其他未被排除的项目）
+/// - `projectIds` 为空时等价于不筛选
+nonisolated struct ProjectScopeFilter: Equatable, Hashable, Sendable {
+    var mode: ProjectFilterMode = .exclude
+    var projectIds: Set<UUID> = []
+
+    var isEmpty: Bool { projectIds.isEmpty }
+
+    /// 内存级判断（标签统计、项目列表过滤等共用同一口径）
+    func matches(projectId: UUID?) -> Bool {
+        guard !projectIds.isEmpty else { return true }
+        switch mode {
+        case .include:
+            guard let projectId else { return false }
+            return projectIds.contains(projectId)
+        case .exclude:
+            guard let projectId else { return true }
+            return !projectIds.contains(projectId)
+        }
+    }
+
+    /// CoreData 谓词：排除模式下必须显式放行 `financeProjectId == nil`，
+    /// 因为 SQLite 中 `NOT (col IN (...))` 对 NULL 求值为 UNKNOWN（会被误滤掉）。
+    var predicate: NSPredicate? {
+        guard !projectIds.isEmpty else { return nil }
+        let ids = Array(projectIds)
+        switch mode {
+        case .include:
+            return NSPredicate(format: "financeProjectId IN %@", ids)
+        case .exclude:
+            return NSPredicate(format: "financeProjectId == nil OR NOT (financeProjectId IN %@)", ids)
+        }
+    }
+}
+
+/// 标签维度筛选条件（「对象」「标签」两个条件共用；支持多选 + 包含/排除）
+/// - `.include`：只保留 tags 与 names 有交集的交易
+/// - `.exclude`：排除 tags 与 names 有交集的交易
+/// - `names` 为空时等价于不筛选
+/// Transaction.tags 是 Transformable，进不了 CoreData 谓词，只能在取数后内存过滤（见 StatisticsScope.matches）
+nonisolated struct TagScopeFilter: Equatable, Hashable, Sendable {
+    var mode: ProjectFilterMode = .include
+    var names: Set<String> = []
+
+    var isEmpty: Bool { names.isEmpty }
+
+    func matches(tags: [String]) -> Bool {
+        guard !names.isEmpty else { return true }
+        let hit = !names.isDisjoint(with: tags)
+        return mode == .include ? hit : !hit
+    }
+}
+
+/// 统计页全局筛选条件容器（可扩展：后续新增账户/分类/金额区间等维度直接在此追加字段）
+nonisolated struct FinanceAnalysisFilter: Equatable, Hashable, Sendable {
+    var projectFilter: ProjectScopeFilter = ProjectScopeFilter(mode: .exclude, projectIds: [])
+    /// 「对象」条件：筛选弹层里选中的对象组标签名
+    var objectFilter: TagScopeFilter = TagScopeFilter()
+    /// 「标签」条件：筛选弹层里选中的普通标签名。
+    /// 两个条件各是一组标签名，彼此之间、与项目条件之间都是「且」
+    var tagFilter: TagScopeFilter = TagScopeFilter()
+
+    static let empty = FinanceAnalysisFilter()
+
+    var isActive: Bool {
+        !projectFilter.isEmpty || !objectFilter.isEmpty || !tagFilter.isEmpty
+    }
+
+    /// 当前生效的维度数量（用于右上角筛选按钮角标）
+    var activeConditionCount: Int {
+        var count = 0
+        if !projectFilter.isEmpty { count += 1 }
+        if !objectFilter.isEmpty { count += 1 }
+        if !tagFilter.isEmpty { count += 1 }
+        return count
+    }
+
+    /// 转为仓储层查询范围（空条件由 StatisticsScope 归一成 nil）
+    var statisticsScope: StatisticsScope {
+        StatisticsScope(
+            accountId: nil,
+            projectFilter: projectFilter,
+            objectFilter: objectFilter,
+            tagFilter: tagFilter
+        )
+    }
+
+    mutating func reset() {
+        projectFilter.projectIds = []
+        objectFilter.names = []
+        tagFilter.names = []
+    }
+}
+
+/// 统计维度筛选：账户/项目/对象/标签切片（统计分析页全局筛选与下钻共用）。
+/// nil = 该维度不筛选取全部；多维度同时设置时取交集。
 /// 所有取数函数默认 .all，既有消费点（日历/看板/Widget/AI）行为不变。
-nonisolated struct StatisticsScope: Equatable, Sendable {
+nonisolated struct StatisticsScope: Equatable, Hashable, Sendable {
     var accountId: UUID?
-    var financeProjectId: UUID?
+    var projectFilter: ProjectScopeFilter?
+    /// 对象 / 标签条件： CoreData 谓词表达不了，取数后在内存里过滤
+    var objectFilter: TagScopeFilter?
+    var tagFilter: TagScopeFilter?
 
     static let all = StatisticsScope()
 
-    var isUnfiltered: Bool { accountId == nil && financeProjectId == nil }
+    init(
+        accountId: UUID? = nil,
+        projectFilter: ProjectScopeFilter? = nil,
+        objectFilter: TagScopeFilter? = nil,
+        tagFilter: TagScopeFilter? = nil
+    ) {
+        self.accountId = accountId
+        self.projectFilter = (projectFilter?.isEmpty == true) ? nil : projectFilter
+        self.objectFilter = (objectFilter?.isEmpty == true) ? nil : objectFilter
+        self.tagFilter = (tagFilter?.isEmpty == true) ? nil : tagFilter
+    }
+
+    /// 兼容既有单项目切片调用形态
+    init(accountId: UUID?, financeProjectId: UUID?) {
+        self.accountId = accountId
+        if let financeProjectId {
+            self.projectFilter = ProjectScopeFilter(mode: .include, projectIds: [financeProjectId])
+        } else {
+            self.projectFilter = nil
+        }
+    }
+
+    var isUnfiltered: Bool {
+        accountId == nil && (projectFilter?.isEmpty ?? true) && !hasTagFilters
+    }
+
+    /// 是否带对象 / 标签条件（带了对应用路径必须在取数后内存过滤）
+    var hasTagFilters: Bool {
+        !(objectFilter?.isEmpty ?? true) || !(tagFilter?.isEmpty ?? true)
+    }
+
+    /// 内存级判断（标签统计等非 CoreData 谓词路径共用同一口径）。
+    /// tags 传 nil 表示该调用方不按标签过滤（只看账户 / 项目维度）。
+    func matches(accountId txAccountId: UUID?, projectId txProjectId: UUID?, tags: [String]?) -> Bool {
+        if let accountId, txAccountId != accountId {
+            return false
+        }
+        if let projectFilter, !projectFilter.matches(projectId: txProjectId) {
+            return false
+        }
+        if let tags {
+            if let objectFilter, !objectFilter.matches(tags: tags) {
+                return false
+            }
+            if let tagFilter, !tagFilter.matches(tags: tags) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /// 只按账户 / 项目维度判断（不带标签维度的调用方沿用）
+    func matches(accountId txAccountId: UUID?, projectId txProjectId: UUID?) -> Bool {
+        matches(accountId: txAccountId, projectId: txProjectId, tags: nil)
+    }
 
     /// 维度谓词：叠加在统一统计口径（已发生 + 排对账 + 排软删）之上
     var predicates: [NSPredicate] {
@@ -27,8 +186,8 @@ nonisolated struct StatisticsScope: Equatable, Sendable {
         if let accountId {
             result.append(NSPredicate(format: "account.id == %@", accountId as CVarArg))
         }
-        if let financeProjectId {
-            result.append(NSPredicate(format: "financeProjectId == %@", financeProjectId as CVarArg))
+        if let projectPredicate = projectFilter?.predicate {
+            result.append(projectPredicate)
         }
         return result
     }
@@ -95,7 +254,16 @@ extension FinanceRepository {
         // 调用方逐笔读分类与账户；不预取会触发每笔一次的关系惰性加载（N+1 查询），
         // 百余笔交易的区间查询会在主线程额外多出几百次小查询。
         request.relationshipKeyPathsForPrefetching = ["category", "account"]
-        return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+        return Self.applyingTagFilters(DuplicateRowFilter.deduplicatingCopies(try context.fetch(request)), scope: scope)
+    }
+
+    /// 标签条件进不了 CoreData 谓词（Transaction.tags 是 Transformable）：
+    /// 带标签条件的取数在 fetch 去重后统一走这一处内存过滤
+    private static func applyingTagFilters(_ transactions: [Transaction], scope: StatisticsScope) -> [Transaction] {
+        guard scope.hasTagFilters else { return transactions }
+        return transactions.filter {
+            scope.matches(accountId: $0.account?.id, projectId: $0.financeProjectId, tags: $0.tags ?? [])
+        }
     }
 
     /// 统计口径基础谓词（半开区间 + 已发生 + 排对账调整 + 排软删）：
@@ -122,7 +290,7 @@ extension FinanceRepository {
             Self.statisticsBasePredicate(from: startDate, to: endDate) + scope.predicates)
         request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true)]
         request.relationshipKeyPathsForPrefetching = ["category", "account"]
-        return DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
+        return Self.applyingTagFilters(DuplicateRowFilter.deduplicatingCopies(try context.fetch(request)), scope: scope)
     }
 
     /// 统计口径交易计数（同步轻量版，与 getStatisticsTransactions 同谓词同去重）：
@@ -188,12 +356,100 @@ extension FinanceRepository {
         return aggregations
     }
 
+    /// 指定时间范围内是否有挂购物小账明细的活支出交易（供统计页按需露出「按明细 / 按整单」切换）
+    func hasLineItemTransactions(
+        from startDate: Date,
+        to endDate: Date,
+        scope: StatisticsScope = .all
+    ) async -> Bool {
+        guard let transactions = try? await getStatisticsTransactions(from: startDate, to: endDate, scope: scope) else {
+            return false
+        }
+        let expenseIds = transactions.filter { $0.statisticsType == .expense && !$0.isRefund }.map(\.id)
+        guard !expenseIds.isEmpty else { return false }
+        let grouped = TransactionLineItemRepository.shared.fetchItemsByTransaction(for: expenseIds)
+        return !grouped.isEmpty
+    }
+
+    /// 分类下钻时获取来自带小账主账单的拆分贡献条目
+    func fetchLineItemContributions(
+        forCategoryId categoryId: UUID,
+        isTopLevel: Bool,
+        from startDate: Date,
+        to endDate: Date,
+        scope: StatisticsScope = .all
+    ) async -> [LineItemCategoryContribution] {
+        guard let transactions = try? await getStatisticsTransactions(from: startDate, to: endDate, scope: scope) else {
+            return []
+        }
+        let expenseTxs = transactions.filter { $0.transactionType == .expense && !$0.isRefund }
+        guard !expenseTxs.isEmpty else { return [] }
+        let refundedMap = (try? await refundedTotalsByOriginal()) ?? [:]
+        let txIds = expenseTxs.map(\.id)
+        let lineItemsMap = TransactionLineItemRepository.shared.fetchItemsByTransaction(for: txIds)
+        guard !lineItemsMap.isEmpty else { return [] }
+
+        let allLiveCats = (try? await getCategories(by: .expense)) ?? []
+        let validCatIDs = Set(allLiveCats.map(\.id))
+        var catParentMap: [UUID: UUID?] = [:]
+        for cat in allLiveCats { catParentMap[cat.id] = cat.parentId }
+
+        let slices = expenseTxs.map { tx in
+            FinanceLineItemLedgerAllocator.TransactionSlice(
+                transactionId: tx.id,
+                grossAmount: tx.amount.decimalValue,
+                refundedAmount: refundedMap[tx.id] ?? 0,
+                primaryOrSubCategoryId: tx.category?.id
+            )
+        }
+        let itemSlices = lineItemsMap.mapValues { items in
+            items.map { FinanceLineItemLedgerAllocator.ItemSlice(categoryId: $0.categoryId, paidAmount: $0.paidAmount) }
+        }
+        let buckets = FinanceLineItemLedgerAllocator.allocate(
+            transactions: slices,
+            lineItemsByTransaction: itemSlices,
+            validCategoryIDs: validCatIDs
+        )
+        let txById = Dictionary(expenseTxs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        var byTx: [UUID: (amount: Decimal, count: Int)] = [:]
+        for bucket in buckets where bucket.isFromLineItem {
+            guard let cid = bucket.categoryId else { continue }
+            let matches: Bool
+            if isTopLevel {
+                let parentId = catParentMap[cid] ?? nil
+                matches = (cid == categoryId) || (parentId == categoryId)
+            } else {
+                matches = (cid == categoryId)
+            }
+            guard matches else { continue }
+            var entry = byTx[bucket.transactionId] ?? (0, 0)
+            entry.amount += bucket.amount
+            entry.count += bucket.itemCount
+            byTx[bucket.transactionId] = entry
+        }
+
+        return byTx.compactMap { txId, val in
+            guard let tx = txById[txId], !tx.isInvalidated else { return nil }
+            let merchant = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return LineItemCategoryContribution(
+                transactionId: txId,
+                merchantName: (merchant?.isEmpty == false) ? merchant! : (tx.category?.name ?? "购物"),
+                date: tx.date,
+                itemCount: val.count,
+                allocatedAmount: val.amount
+            )
+        }
+        .sorted { $0.date > $1.date }
+    }
+
     /// 获取指定时间范围内按一级分类聚合的数据（收支统计口径，排除对账调整流水）
     func getTopLevelCategoryAggregations(
         from startDate: Date,
         to endDate: Date,
         type: TransactionType,
-        scope: StatisticsScope = .all
+        scope: StatisticsScope = .all,
+        useLineItems: Bool = true
     ) async throws -> [CategoryAggregation] {
         let transactions = try await getStatisticsTransactions(from: startDate, to: endDate, scope: scope)
         // 统计口径：退款笔按负支出进支出侧，冲减所属一级分类
@@ -203,11 +459,79 @@ extension FinanceRepository {
 
         let totalAmount = filtered.reduce(Decimal(0)) { $0 + $1.statisticsAmount }
 
-        // 预加载一级分类
+        // 预加载一级分类与全量活分类（用于小账拆类与归属防孤儿校验）
         let topLevelCategories = try await getTopLevelCategories(by: type)
         var categoryCache: [UUID: Category] = [:]
         for cat in topLevelCategories {
             categoryCache[cat.id] = cat
+        }
+
+        // 支出侧且开启明细拆类时，检查本期是否存在小账；若无小账则走零开销原路径
+        let expenseTxs = (type == .expense && useLineItems) ? filtered.filter { !$0.isRefund } : []
+        let lineItemsMap = expenseTxs.isEmpty
+            ? [:]
+            : TransactionLineItemRepository.shared.fetchItemsByTransaction(for: expenseTxs.map(\.id))
+
+        if type == .expense && useLineItems && !lineItemsMap.isEmpty {
+            let allLiveCats = (try? await getCategories(by: .expense)) ?? []
+            var allCatById: [UUID: Category] = [:]
+            for cat in allLiveCats { allCatById[cat.id] = cat }
+            let validCatIDs = Set(allCatById.keys)
+
+            let refundedMap = (try? await refundedTotalsByOriginal()) ?? [:]
+            let slices = expenseTxs.map { tx in
+                FinanceLineItemLedgerAllocator.TransactionSlice(
+                    transactionId: tx.id,
+                    grossAmount: tx.amount.decimalValue,
+                    refundedAmount: refundedMap[tx.id] ?? 0,
+                    primaryOrSubCategoryId: tx.category?.id
+                )
+            }
+            let itemSlices = lineItemsMap.mapValues { items in
+                items.map { FinanceLineItemLedgerAllocator.ItemSlice(categoryId: $0.categoryId, paidAmount: $0.paidAmount) }
+            }
+            let buckets = FinanceLineItemLedgerAllocator.allocate(
+                transactions: slices,
+                lineItemsByTransaction: itemSlices,
+                validCategoryIDs: validCatIDs
+            )
+
+            var categoryMap: [UUID: (category: Category, amount: Decimal, txIds: Set<UUID>)] = [:]
+            var unresolvedCategoryIDs = Set<UUID>()
+            for bucket in buckets {
+                guard let cid = bucket.categoryId,
+                      let cat = allCatById[cid],
+                      !cat.isInvalidated else { continue }
+                guard let topCategory = FinanceCategoryIntegrity.topLevelCategory(for: cat, roots: categoryCache) else {
+                    unresolvedCategoryIDs.insert(cat.id)
+                    continue
+                }
+                let topId = topCategory.id
+                if var entry = categoryMap[topId] {
+                    entry.amount += bucket.amount
+                    entry.txIds.insert(bucket.transactionId)
+                    categoryMap[topId] = entry
+                } else {
+                    categoryMap[topId] = (category: topCategory, amount: bucket.amount, txIds: [bucket.transactionId])
+                }
+            }
+
+            let netTotal = buckets.reduce(Decimal(0)) { $0 + $1.amount }
+            let denom = netTotal > 0 ? netTotal : totalAmount
+            let aggregations = categoryMap.map { (_, value) -> CategoryAggregation in
+                let percentage = denom > 0 ? (value.amount / denom) * 100 : 0
+                return CategoryAggregation(
+                    category: value.category,
+                    amount: value.amount,
+                    percentage: Double(truncating: percentage as NSDecimalNumber),
+                    transactionCount: value.txIds.count
+                )
+            }.sorted { $0.amount > $1.amount }
+
+            if !unresolvedCategoryIDs.isEmpty {
+                NSLog("统计分析：%d 个分类归属待修复，已保留总收支，暂不进入一级分类明细", unresolvedCategoryIDs.count)
+            }
+            return aggregations
         }
 
         // 按一级分类聚合（如果是二级分类则归入父分类）
@@ -255,9 +579,68 @@ extension FinanceRepository {
         parentId: UUID,
         from startDate: Date,
         to endDate: Date,
-        scope: StatisticsScope = .all
+        scope: StatisticsScope = .all,
+        useLineItems: Bool = true
     ) async throws -> [CategoryAggregation] {
         let transactions = try await getStatisticsTransactions(from: startDate, to: endDate, scope: scope)
+
+        let expenseTxs = useLineItems ? transactions.filter { $0.transactionType == .expense && !$0.isRefund } : []
+        let lineItemsMap = expenseTxs.isEmpty
+            ? [:]
+            : TransactionLineItemRepository.shared.fetchItemsByTransaction(for: expenseTxs.map(\.id))
+
+        if useLineItems && !lineItemsMap.isEmpty {
+            let allLiveCats = (try? await getCategories(by: .expense)) ?? []
+            var allCatById: [UUID: Category] = [:]
+            for cat in allLiveCats { allCatById[cat.id] = cat }
+            let validCatIDs = Set(allCatById.keys)
+
+            let refundedMap = (try? await refundedTotalsByOriginal()) ?? [:]
+            let slices = expenseTxs.map { tx in
+                FinanceLineItemLedgerAllocator.TransactionSlice(
+                    transactionId: tx.id,
+                    grossAmount: tx.amount.decimalValue,
+                    refundedAmount: refundedMap[tx.id] ?? 0,
+                    primaryOrSubCategoryId: tx.category?.id
+                )
+            }
+            let itemSlices = lineItemsMap.mapValues { items in
+                items.map { FinanceLineItemLedgerAllocator.ItemSlice(categoryId: $0.categoryId, paidAmount: $0.paidAmount) }
+            }
+            let buckets = FinanceLineItemLedgerAllocator.allocate(
+                transactions: slices,
+                lineItemsByTransaction: itemSlices,
+                validCategoryIDs: validCatIDs
+            )
+
+            var categoryMap: [UUID: (category: Category, amount: Decimal, txIds: Set<UUID>)] = [:]
+            var totalAmount: Decimal = 0
+            for bucket in buckets {
+                guard let cid = bucket.categoryId,
+                      let cat = allCatById[cid],
+                      !cat.isInvalidated else { continue }
+                let belongs = cat.isTopLevel ? (cat.id == parentId) : (cat.parentId == parentId)
+                guard belongs else { continue }
+                totalAmount += bucket.amount
+                if var entry = categoryMap[cid] {
+                    entry.amount += bucket.amount
+                    entry.txIds.insert(bucket.transactionId)
+                    categoryMap[cid] = entry
+                } else {
+                    categoryMap[cid] = (category: cat, amount: bucket.amount, txIds: [bucket.transactionId])
+                }
+            }
+            guard !categoryMap.isEmpty else { return [] }
+            return categoryMap.map { (_, value) -> CategoryAggregation in
+                let percentage = totalAmount > 0 ? (value.amount / totalAmount) * 100 : 0
+                return CategoryAggregation(
+                    category: value.category,
+                    amount: value.amount,
+                    percentage: Double(truncating: percentage as NSDecimalNumber),
+                    transactionCount: value.txIds.count
+                )
+            }.sorted { $0.amount > $1.amount }
+        }
 
         // 筛选属于该一级分类的交易
         let filtered = transactions.filter { tx in

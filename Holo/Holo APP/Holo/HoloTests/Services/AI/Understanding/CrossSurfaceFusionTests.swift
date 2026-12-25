@@ -70,7 +70,8 @@ final class CrossSurfaceFusionTests: XCTestCase {
         XCTAssertEqual(packet.finance.excludedProxyOrOrgCount, 1)
         XCTAssertFalse(packet.finance.recurringConcepts.contains { $0.concept == "房租" })
         XCTAssertTrue(packet.finance.recurringConcepts.contains { $0.concept == "咖啡" })
-        XCTAssertFalse(packet.thoughts.contains { $0.excerpt.contains("堵车好累") })
+        // 2026-12-14 取消关键词硬删想法：保留完整带日期时间轴交给 AI 语义区分偶发吐槽与反复模式
+        XCTAssertTrue(packet.thoughts.contains { $0.excerpt.contains("堵车好累") })
         XCTAssertTrue(packet.thoughts.contains { $0.excerpt.contains("桌面整理") })
     }
 

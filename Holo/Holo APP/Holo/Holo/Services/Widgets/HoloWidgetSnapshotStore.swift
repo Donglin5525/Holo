@@ -70,6 +70,28 @@ nonisolated struct HoloWidgetSnapshotStore {
         try write(snapshot, fileName: HoloWidgetSharedContainer.memoryFileName)
     }
 
+    func writeSleep(_ snapshot: HoloWidgetSleepSnapshot) throws {
+        try write(snapshot, fileName: HoloWidgetSharedContainer.sleepFileName)
+    }
+
+    func writeFocus(_ snapshot: HoloWidgetFocusSnapshot) throws {
+        try write(snapshot, fileName: HoloWidgetSharedContainer.focusFileName)
+    }
+
+    func writeFinanceViewModeState(_ state: HoloWidgetFinanceViewModeState) throws {
+        try write(state, fileName: HoloWidgetSharedContainer.financeViewModeFileName)
+    }
+
+    func setFinanceViewModeOverride(_ mode: HoloWidgetFinanceViewMode, family: String, defaultMode: HoloWidgetFinanceViewMode) throws {
+        var state = readFinanceViewModeState()
+        state.setOverride(mode, family: family, defaultMode: defaultMode)
+        try writeFinanceViewModeState(state)
+    }
+
+    func writeFreeHabitSlot(_ state: HoloWidgetFreeHabitSlotState) throws {
+        try write(state, fileName: HoloWidgetSharedContainer.freeHabitSlotFileName)
+    }
+
     func readQuickActions() -> HoloWidgetQuickActionsSnapshot? {
         read(HoloWidgetQuickActionsSnapshot.self, fileName: HoloWidgetSharedContainer.quickActionsFileName)
     }
@@ -124,6 +146,27 @@ nonisolated struct HoloWidgetSnapshotStore {
 
     func readMemory() -> HoloWidgetMemorySnapshot? {
         read(HoloWidgetMemorySnapshot.self, fileName: HoloWidgetSharedContainer.memoryFileName)
+    }
+
+    func readSleep() -> HoloWidgetSleepSnapshot? {
+        read(HoloWidgetSleepSnapshot.self, fileName: HoloWidgetSharedContainer.sleepFileName)
+    }
+
+    func readFocus() -> HoloWidgetFocusSnapshot? {
+        read(HoloWidgetFocusSnapshot.self, fileName: HoloWidgetSharedContainer.focusFileName)
+    }
+
+    func readFinanceViewModeState() -> HoloWidgetFinanceViewModeState {
+        read(HoloWidgetFinanceViewModeState.self, fileName: HoloWidgetSharedContainer.financeViewModeFileName)
+            ?? HoloWidgetFinanceViewModeState()
+    }
+
+    func resolvedFinanceViewMode(family: String, defaultMode: HoloWidgetFinanceViewMode) -> HoloWidgetFinanceViewMode {
+        readFinanceViewModeState().resolvedMode(family: family, defaultMode: defaultMode)
+    }
+
+    func readFreeHabitSlot() -> HoloWidgetFreeHabitSlotState? {
+        read(HoloWidgetFreeHabitSlotState.self, fileName: HoloWidgetSharedContainer.freeHabitSlotFileName)
     }
 
     private func write<T: Encodable>(_ value: T, fileName: String) throws {

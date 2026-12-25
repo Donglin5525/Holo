@@ -85,7 +85,8 @@ struct CaptureScreenshotIntent: AppIntent {
     }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+    // 默认模式在后台完成；用户明确选“始终先确认”且结果待复核时，才拉起 Holo 确认页。
+    func perform() async throws -> IntentResultContainer<String, OpenCaptureReviewIntent, Never, Never> {
         let trimmedCaption = (caption ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let request = ScreenshotCaptureRequest(
             rawImageData: image.holoReadImageData(),
@@ -105,15 +106,47 @@ struct CaptureScreenshotIntent: AppIntent {
         let appInForeground = false
         #endif
 
-        if case .needsReview(let snapshot) = outcome, appInForeground {
-            ScreenshotCaptureForegroundPresenter.present(draftID: snapshot.draftID)
-        } else if appInForeground {
-            ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
+        if case .needsReview(let snapshot) = outcome {
+            if appInForeground {
+                ScreenshotCaptureForegroundPresenter.present(draftID: snapshot.draftID)
+            } else {
+                await ScreenshotCaptureNotificationService.shared.notifyIfNeeded(for: outcome)
+            }
+            if mode == .alwaysReview {
+                return .result(
+                    value: Self.resultText(for: outcome),
+                    opensIntent: OpenCaptureReviewIntent(draftIDRaw: snapshot.draftID.uuidString)
+                )
+            }
+            return Self.backgroundResult(Self.resultText(for: outcome))
+        }
+
+        if appInForeground {
+            if ScreenshotQuotaPaywallSurfacer.presentPaywallIfNeeded() {
+                if let latest = ScreenshotCaptureResultStore.shared.loadResultsSync().first {
+                    ScreenshotCaptureResultSurfacer.acknowledge(resultID: latest.id)
+                }
+            } else {
+                ScreenshotCaptureResultSurfacer.surfaceIfNeeded()
+            }
         } else {
             await ScreenshotCaptureNotificationService.shared.notifyIfNeeded(for: outcome)
         }
 
-        return .result(value: Self.resultText(for: outcome))
+        return Self.backgroundResult(Self.resultText(for: outcome))
+    }
+
+    /// iOS 17 的结果容器以可选 opensIntent 表达条件打开 App。先构造同一返回类型，
+    /// 再清空打开动作，避免自动保存/拒识/失败时也把 Holo 拉到前台。
+    private static func backgroundResult(
+        _ value: String
+    ) -> IntentResultContainer<String, OpenCaptureReviewIntent, Never, Never> {
+        var result: IntentResultContainer<String, OpenCaptureReviewIntent, Never, Never> = .result(
+            value: value,
+            opensIntent: OpenCaptureReviewIntent(draftIDRaw: nil)
+        )
+        result.opensIntent = nil
+        return result
     }
 
     nonisolated static func resultText(for outcome: ScreenshotCaptureOutcome) -> String {

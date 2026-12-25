@@ -41,25 +41,81 @@ final class ReceiptBookingCoordinator {
     /// 拒识/防重提示的展示仍由聊天层既有文案渲染；本方法不写任何账。
     func prepareVisionExtraction(
         rawImageData: Data,
-        caption: String?
+        caption: String?,
+        operationID: UUID = UUID()
+    ) async throws -> VisionPreparation {
+        try await prepareVisionExtraction(
+            rawImages: [rawImageData],
+            caption: caption,
+            operationID: operationID
+        )
+    }
+
+    /// 聊天图片入口（支持 1~4 张连续小票或超长图自动切片合单，仅算 1 次识图）。
+    func prepareVisionExtraction(
+        rawImages: [Data],
+        caption: String?,
+        operationID: UUID = UUID()
+    ) async throws -> VisionPreparation {
+        let jpegs = await HoloVisionImagePipeline.preparedVisionJPEGPayloadsInBackground(from: rawImages)
+        return try await prepareVisionExtractionInternal(
+            rawImages: rawImages,
+            precompressedJPEGs: jpegs,
+            caption: caption,
+            operationID: operationID,
+            fastAsyncMode: false,
+            usageActionId: nil
+        )
+    }
+
+    /// 方案 A 一阶段快速抽取（仅返回主账单 + hasLineItems 探针，供二阶段异步拆解复用同批 JPEG 与 usageActionId）。
+    func prepareFastVisionExtraction(
+        rawImages: [Data],
+        precompressedJPEGs: [Data],
+        caption: String?,
+        operationID: UUID = UUID(),
+        usageActionId: String
+    ) async throws -> VisionPreparation {
+        try await prepareVisionExtractionInternal(
+            rawImages: rawImages,
+            precompressedJPEGs: precompressedJPEGs,
+            caption: caption,
+            operationID: operationID,
+            fastAsyncMode: true,
+            usageActionId: usageActionId
+        )
+    }
+
+    private func prepareVisionExtractionInternal(
+        rawImages: [Data],
+        precompressedJPEGs jpegs: [Data],
+        caption: String?,
+        operationID: UUID,
+        fastAsyncMode: Bool,
+        usageActionId: String?
     ) async throws -> VisionPreparation {
         // 产品埋点：识图记账漏斗上游（聊天图片入口；成功侧由 bill_created source=ai 承接）
-        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": ReceiptBookingSource.chat.rawValue])
-        // 压缩+摘要先行（后台线程）：规范化 JPEG 同时作为上传与幂等基准，
-        // 上传复用同一产物（聊天路径原来 extract 内部再压一遍，同图压两次全占主线程）
-        let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: rawImageData)
-        let sourceKey = jpeg.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
+        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": ReceiptBookingSource.chat.rawValue, "operation": HoloProductAnalytics.operationKey(operationID)])
+        let sourceKey = jpegs.first.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
         let outcome: HoloVisionExtractionService.ExtractionOutcome
         do {
-            outcome = try await HoloVisionExtractionService.shared.extract(
-                rawImageData: rawImageData,
-                caption: caption,
-                precompressedJPEG: jpeg
-            )
+            if fastAsyncMode, let usageActionId {
+                outcome = try await HoloVisionExtractionService.shared.extractFastMainBill(
+                    rawImages: rawImages,
+                    caption: caption,
+                    precompressedJPEGs: jpegs.isEmpty ? nil : jpegs,
+                    usageActionId: usageActionId
+                )
+            } else {
+                outcome = try await HoloVisionExtractionService.shared.extract(
+                    rawImages: rawImages,
+                    caption: caption,
+                    precompressedJPEGs: jpegs.isEmpty ? nil : jpegs,
+                    usageActionId: usageActionId
+                )
+            }
         } catch {
-            // 产品埋点：聊天入口识图漏斗终点（成功侧由 bill_created 承接）；
-            // 取消（用户停止/任务被杀）与失败按既有错误分类器区分
-            Self.trackBookingOutcome(step: "extract", error: error)
+            Self.trackBookingOutcome(id: operationID, step: "extract", error: error)
             throw error
         }
 
@@ -94,21 +150,32 @@ final class ReceiptBookingCoordinator {
     /// 聊天入口固定 alwaysReview（铁律 10）。所有结果写本地结果存储（§22.1 第 5 步）。
     func book(_ request: ReceiptBookingRequest) async -> ReceiptBookingOutcome {
         // 产品埋点：识图记账漏斗上游（快捷指令/分享/锁屏相机入口，entry 取请求来源）
-        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": request.source.rawValue])
+        HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": request.source.rawValue, "operation": HoloProductAnalytics.operationKey(request.invocationID)])
         // 压缩 + 摘要先行（后台线程：快捷指令跑完 App 被拉到前台的那一刻，
         // 原图解码+多轮 JPEG 编码占主线程会直接顶掉回前台转场动画帧）。
         // 幂等基准 = 实际上传的规范化 JPEG（同一原图同参数压缩结果确定一致）
         let jpeg = await HoloVisionImagePipeline.compressedJPEGInBackground(from: request.rawImageData)
         let sourceKey = jpeg.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
         let outcome = await runBooking(request, jpeg: jpeg, sourceKey: sourceKey)
-        if case .failed(let failure) = outcome {
-            // 产品埋点：快捷指令/分享/锁屏相机入口的漏斗失败终点（成功侧由 bill_created 承接）。
-            // 复核页的放弃与失败在 ReceiptReviewDetailView 单独上报
-            let result = failure.reason == .failureCancelled ? "cancelled" : "failed"
-            HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "extract", "result": result])
-        } else if case .rejected(.rejectImageUnreadable) = outcome {
-            // 快捷指令未传入有效图片（如传了文本或空字节）：记 capture 阶段失败，避免漏斗黑盒
-            HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": "capture", "result": "failed"])
+        let analytics = HoloProductAnalytics.shared
+        let id = request.invocationID
+        switch outcome {
+        case .failed(let failure):
+            analytics.receiptOutcome(id, step: "extract", result: failure.reason == .failureCancelled ? "cancelled" : "failed", reason: failure.reason.rawValue)
+        case .rejected(let reason):
+            analytics.receiptOutcome(id, step: reason == .rejectImageUnreadable ? "capture" : "extract",
+                                     result: reason == .rejectImageUnreadable ? "failed" : "rejected", reason: reason.rawValue)
+        case .needsReview(let snapshot):
+            analytics.track(.receiptBookingOutcome, [
+                "step": "extract", "result": "needs_review",
+                "operation": HoloProductAnalytics.operationKey(id),
+                "reviewOperation": HoloProductAnalytics.operationKey(snapshot.draftID),
+                "reason": snapshot.reasons.first?.rawValue ?? "policy"
+            ])
+        case .duplicate:
+            analytics.receiptOutcome(id, step: "book", result: "duplicate")
+        case .booked:
+            analytics.receiptOutcome(id, step: "book", result: "saved")
         }
         await persist(outcome, request: request, sourceKey: sourceKey, evidenceJPEG: jpeg)
         return outcome
@@ -116,9 +183,9 @@ final class ReceiptBookingCoordinator {
 
     /// 识图漏斗终点埋点的错误侧入口（聊天抽取阶段抛错时 track 后由调用方 rethrow）；
     /// 取消与失败按既有 ReceiptBookingFailureClassifier 分类
-    private static func trackBookingOutcome(step: String, error: Error) {
+    private static func trackBookingOutcome(id: UUID, step: String, error: Error) {
         let result = ReceiptBookingFailureClassifier.reason(for: error) == .failureCancelled ? "cancelled" : "failed"
-        HoloProductAnalytics.shared.track(.receiptBookingOutcome, ["step": step, "result": result])
+        HoloProductAnalytics.shared.receiptOutcome(id, step: step, result: result, reason: ReceiptBookingFailureClassifier.reason(for: error).rawValue)
     }
 
     /// 结果落盘：booked/duplicate/review/rejected/failed 全记 results；
@@ -172,7 +239,8 @@ final class ReceiptBookingCoordinator {
         case .failed(let failure):
             await store.append(result: .init(
                 id: UUID(), createdAt: Date(), kind: .failed, reasonCode: failure.reason.rawValue,
-                summaryText: nil, transactionID: nil,
+                summaryText: failure.reason == .failureQuotaExceeded && !failure.userMessage.isEmpty ? failure.userMessage : nil,
+                transactionID: nil,
                 draftID: nil, undoToken: nil, usedDefaultAccount: false, undoneAt: nil
             ))
         }
@@ -198,13 +266,9 @@ final class ReceiptBookingCoordinator {
         jpeg: Data?,
         sourceKey: String
     ) async -> ReceiptBookingOutcome {
-        // 1. 运行资格（授权/账本初始化）
-        if let notReady = ReceiptBookingFeaturePolicy.readinessReason() {
-            return .failed(ReceiptBookingFailure(
-                reason: notReady,
-                retryable: false,
-                userMessage: String(localized: "请先打开 Holo 完成设置")
-            ))
+        // 1. 运行资格（授权/数据库加载就绪/账本初始化）
+        if let failure = await ReceiptBookingFeaturePolicy.ensureReady() {
+            return .failed(failure)
         }
 
         // 2. 图片不可解码（未收到图片 / 非图片数据，如快捷指令误传文本）
@@ -323,10 +387,22 @@ final class ReceiptBookingCoordinator {
                 retryable: false,
                 userMessage: error.userMessage
             ))
-        } catch {
+        } catch let quotaError as HoloQuotaError {
+            if quotaError.upgradeAvailable {
+                ScreenshotQuotaPaywallSurfacer.recordQuotaExhausted()
+            }
+            Task { await HoloSubscriptionService.shared.refreshStatus() }
             return .failed(ReceiptBookingFailure(
-                reason: ReceiptBookingFailureClassifier.reason(for: error),
-                retryable: true,
+                reason: .failureQuotaExceeded,
+                retryable: false,
+                userMessage: quotaError.userMessage,
+                upgradeAvailable: quotaError.upgradeAvailable
+            ))
+        } catch {
+            let reason = ReceiptBookingFailureClassifier.reason(for: error)
+            return .failed(ReceiptBookingFailure(
+                reason: reason,
+                retryable: reason != .failureCancelled && reason != .failureNotConfigured,
                 userMessage: HoloAIUserErrorMapper.message(for: error)
             ))
         }
@@ -405,6 +481,8 @@ final class ReceiptBookingCoordinator {
         let dateInferred = tx.date == nil
 
         let names = repo.resolveCategoryNames(from: finalCategory)
+        // 自动落账不带标签（2026-12-19 东林口径）：无人确认就自动带上的标签最容易误伤；
+        // 识别结果只在复核页以虚线胶囊提示，由用户点了才带上
         let draft = ResolvedTransactionDraft(
             itemKey: itemKey,
             amount: Self.decimal(from: tx.amount),
@@ -432,14 +510,16 @@ final class ReceiptBookingCoordinator {
             imageDigest: sourceKey,
             sourceKey: sourceKey,
             schemaVersion: understanding.schemaVersion ?? 1,
-            aiCandidate: tx.categoryCandidate ?? note
+            aiCandidate: note ?? tx.categoryCandidate,
+            tags: [],
+            receiptDetail: tx.receiptDetail
         )
 
         do {
             let result = try FinanceTransactionCommandService.shared.commit(draft: draft, postNotification: true)
             if result.created {
                 // 产品埋点：识图自动写入账成功（自动提交灰度常关，M3 开闸后生效；与复核确认页同口径）
-                HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt"])
+                HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt", "operation": HoloProductAnalytics.operationKey(request.invocationID)])
                 return .booked(Self.makeReceipt(
                     amountText: Self.formatAmount(draft.amount),
                     categoryPath: [names.primary, names.sub].compactMap { $0 }.joined(separator: "/"),
@@ -529,8 +609,8 @@ final class ReceiptBookingCoordinator {
     /// 确认页用户显式改选科目后写回学习映射。
     /// 口径与 ChatViewModel.recordCategoryLearningIfNeeded 一致：只有用户改过才学，
     /// AI 建议被直接确认不学——防止模型猜测经确认反复自我强化。
-    /// candidate 锚点：AI 候选词优先，为空时用商户名（商户在小票上稳定复现，等价于
-    /// 聊天侧 candidate ?? note 的文本锚点）；两者皆空无锚点，跳过。
+    /// candidate 锚点：商户名/交易名称优先于 AI 泛品类词（商户在小票上稳定复现，
+    /// 避免 AI 猜的「超市」盖过具体商户「兴悦超市」）；商户名为空时回退 AI 候选词；两者皆空跳过。
     /// - Returns: 是否记录了学习（守卫/锚点任一不满足返回 false）
     @discardableResult
     static func recordCategoryLearningIfNeeded(
@@ -543,7 +623,7 @@ final class ReceiptBookingCoordinator {
     ) -> Bool {
         guard userSelectedCategoryID != nil,
               !targetPrimary.isEmpty, !targetSub.isEmpty else { return false }
-        let anchor = [categoryCandidate, merchant]
+        let anchor = [merchant, categoryCandidate]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
         guard let anchor else { return false }

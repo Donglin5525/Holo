@@ -204,6 +204,55 @@ final class TaskQuadrantDragUITests: XCTestCase {
         XCTAssertTrue(inLeft.waitForExistence(timeout: 8), "侧栏开着也应能落左列（收窄后露出）")
     }
 
+    // MARK: 7. B 验收：列表无常驻印记、标题下拉可打开未分象限弹层并原地关闭
+
+    func testListScopeMenuOpensUnclassifiedSheetWithoutStamp() throws {
+        try enterTaskModule()
+
+        // 切换到列表视图
+        let listTab = app.buttons["tasks.viewMode.list"]
+        XCTAssertTrue(listTab.waitForExistence(timeout: 8), "列表视图切换按钮应存在")
+        listTab.tap()
+        sleep(1)
+
+        // 新建仅填标题的任务「买牛奶」
+        try createTask(title: "买牛奶", pickImportance: false, pickNotUrgent: false)
+        sleep(1)
+
+        // 列表视图不应出现常驻「待确认」或「未分象限」印记按钮
+        XCTAssertFalse(app.buttons["tasks.unclassified.stamp"].exists, "列表视图不应常驻显示未分象限印记")
+        XCTAssertFalse(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '待确认'")).firstMatch.exists,
+            "列表视图不应出现旧「待确认」文案"
+        )
+
+        // 打开范围下拉菜单，点击「未分象限（N）」打开就地处理弹层
+        let scopeMenu = app.buttons["tasks.scope"]
+        XCTAssertTrue(scopeMenu.waitForExistence(timeout: 8), "列表范围下拉标题应存在")
+        scopeMenu.tap()
+
+        let unclassifiedItem = app.buttons["tasks.scopeMenu.unclassified"].firstMatch
+        let fallbackItem = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '未分象限'")).firstMatch
+        let targetItem = unclassifiedItem.waitForExistence(timeout: 4) ? unclassifiedItem : fallbackItem
+        XCTAssertTrue(targetItem.waitForExistence(timeout: 4), "范围下拉菜单应包含未分象限入口")
+        targetItem.tap()
+
+        let explanation = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS '这些任务已保存'")
+        ).firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 6), "未分象限处理弹层应说明任务已保存")
+
+        // 关闭弹层后仍停留在列表视图
+        let close = app.buttons["关闭"].firstMatch
+        if close.exists {
+            close.tap()
+        } else {
+            app.swipeDown()
+        }
+        sleep(1)
+        XCTAssertTrue(listTab.isSelected || app.buttons["tasks.scope"].exists, "关闭弹层后应停留在原列表视图")
+    }
+
     // MARK: - Helpers
 
     private func pendingRow(title: String) -> XCUIElement {
@@ -217,8 +266,8 @@ final class TaskQuadrantDragUITests: XCTestCase {
         start.press(forDuration: 1.2, thenDragTo: destination)
     }
 
-    /// 进任务模块（默认四象限视图），处理引导与系统弹窗
-    private func enterTaskModule() throws {
+    /// 进任务模块并显式切到四象限视图（偏好键会跨用例记住上次视图，不能假定默认落在四象限）
+    private func enterTaskModule(preferMatrix: Bool = true) throws {
         skipOnboardingIfNeeded()
         dismissSystemAlertsIfNeeded()
         let entry = app.buttons["任务"].firstMatch
@@ -226,6 +275,13 @@ final class TaskQuadrantDragUITests: XCTestCase {
         entry.tap()
         sleep(2)
         dismissSystemAlertsIfNeeded()
+        if preferMatrix {
+            let matrixTab = app.buttons["tasks.viewMode.matrix"]
+            if matrixTab.waitForExistence(timeout: 5), !matrixTab.isSelected {
+                matrixTab.tap()
+                sleep(1)
+            }
+        }
     }
 
     /// FAB 新建：填标题 + 可选分段（重要/不紧急），回车提交（onSubmit=保存）

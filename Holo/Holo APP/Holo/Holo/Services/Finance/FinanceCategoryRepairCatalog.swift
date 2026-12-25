@@ -6,12 +6,12 @@ enum FinanceCategoryRepairCatalog {
         func snapshot(_ groups: [Category.LocalizedCategoryGroupDef], type: String) -> [FinanceCategoryRepairHierarchy] {
             groups.map { group in
                 FinanceCategoryRepairHierarchy(type: type,
-                    parentNames: Set([group.term.hans, group.term.hant, group.term.english].map(normalized)),
+                    parentNames: Set(group.term.allValues.map(normalized)),
                     childNames: Set(group.children.flatMap {
-                        [$0.term.hans, $0.term.hant, $0.term.english].map(normalized)
+                        $0.term.allValues.map(normalized)
                     }),
                     childIcons: Dictionary(group.children.flatMap { child in
-                        [child.term.hans, child.term.hant, child.term.english].map { (normalized($0), Set([child.icon])) }
+                        child.term.allValues.map { (normalized($0), Set([child.icon])) }
                     }, uniquingKeysWith: { $0.union($1) }), color: group.color)
             }
         }

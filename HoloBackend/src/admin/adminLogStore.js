@@ -1,14 +1,28 @@
 import { randomUUID } from "node:crypto";
 
+import { deleteExpiredRows } from "../db/logRetention.js";
+import { describeError } from "../errors.js";
+import {
+  LEGACY_ERROR_UNREADABLE,
+  normalizeUsage,
+  projectErrorMeta,
+  projectRequestMeta,
+  projectResponseMeta,
+} from "./aiCallLogProjection.js";
+
 const DEFAULT_MAX_ENTRIES = 200;
 const DEFAULT_MAX_DETAIL_CHARS = 20_000;
 const LOG_RETENTION_DAYS = 30;
 const HOT_CACHE_SIZE = 50;
-// agent_loop 等模型正文可达数 KB，2000 会截断关键的 claims/toolRequests 部分。
-// 调大到 50000 以支持 agent 调试；脱敏后仍受 logDetailMaxChars 兜底。
+// 未完成调用索引的软上限与最长保留时长（正常调用的收尾会把记录移除，这里只防泄漏）
+const PENDING_INDEX_SOFT_LIMIT = 256;
+const PENDING_MAX_AGE_MS = 3600_000;
+// 仅本地合成调试的正文采集模式使用：模型正文可达数 KB，调大到 50000 以免截断关键部分。
 const CONTENT_CAPTURE_MAX_CHARS = 50000;
+// 阶段耗时的固定键（与 aiCallLogProjection 的 STAGE_MS_RULES 一致）
+const STAGE_MS_KEYS = ["receive", "preprocess", "moderate", "model", "validate"];
 
-// 基础脱敏规则（低误伤）
+// 仅本地合成调试模式使用的脱敏规则（低误伤）；默认的元数据路径不保留正文，无需脱敏。
 const REDACTION_PATTERNS = [
   { regex: /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, replace: '[email]' },
   { regex: /1[3-9]\d{9}/g, replace: '[phone]' },
@@ -27,10 +41,11 @@ function redactText(text) {
 }
 
 /**
- * metadata_only 强制清单（想法自动整理 V2 隐私方案 §2.5）。
- * 服务器代码决定，客户端与管理员内容采集开关都不能解除：这些 purpose 的
- * 请求/响应承载用户想法正文与标签语义，日志只允许保留白名单元数据，
- * 在任何序列化、截断、缓存之前完成——禁止把正文传进来再指望后续正则抹掉。
+ * 即使在本地合成调试模式下也不允许采集正文的 purpose（第二道锁）。
+ *
+ * 2026-12-19 后端优化 A1 起，日志默认只保留 aiCallLogProjection 白名单里的元数据，
+ * 不再依赖本清单拦正文——清单外的用途同样不采集。保留它是为了把既有口径锁死：
+ * 这些 purpose 承载想法正文、健康摘要、图片与任务原话，任何开关都不能放开。
  */
 const DEFAULT_METADATA_ONLY_PURPOSES = [
   'thought_organization',
@@ -41,108 +56,73 @@ const DEFAULT_METADATA_ONLY_PURPOSES = [
   'thought_organize_r',
   'thought_organize_b',
   // 通用个人情境（2026-09-06 方案 §12）：萃取/核验/请求准备承载原始记录正文，
-  // planning 的输入含已筛选情境——一律 metadata_only，管理员开启抓取也不能放开正文。
+  // planning 的输入含已筛选情境——一律不落正文。
   'personal_context_extraction',
   'personal_context_verification',
   'personal_context_request',
   'personal_context_planning',
-  // Matter 对账（2026-09-11 方案 §12.3）：请求含 Matter 快照与用户消息，
-  // 响应含状态变更建议——一律 metadata_only，标题/问题原文不落任何日志。
+  // Matter 对账（2026-09-11 方案 §12.3）：请求含 Matter 快照与用户消息。
   'matter_reconciliation',
-  // 任务分步推进（2026-09-25 实施规格 §11.4）：请求含任务正文/清单/障碍原话，
-  // 响应含结果条件与步骤建议——一律 metadata_only，任务内容不落任何日志。
+  // 任务分步推进（2026-09-25 实施规格 §11.4）：请求含任务正文/清单/障碍原话。
   'matter_execution_plan',
   // 截图识别（2026-09-09 方案 §5.1）与全能截图捕捉（2026-11-30）：请求含用户图片本体，
-  // 识别完即弃，日志只留元数据（图片字节数/图型/置信度），任何情况下不落图片与聊天/想法正文。
+  // 识别完即弃，日志只留元数据（图片字节数/图型/置信度）。
   'vision_extraction',
   'vision_capture',
-  // 目标共创（2026-09-17 完整开发计划任务 3）：请求含用户愿望原话与会话快照，
-  // 响应含目标定义与行动建议——一律 metadata_only，原话/标题/草案不落任何日志。
+  'vision_line_items',
+  // 目标共创（2026-09-17 完整开发计划任务 3）：请求含用户愿望原话与会话快照。
   'goal_workshop',
-  // 「今天减负」当日安排整理（2026-10-03 方案 §11.6）：请求含任务标题/日程/用户表达，
-  // 响应含安排建议——一律 metadata_only，表达与任务正文不落任何日志。
+  // 「今天减负」当日安排整理（2026-10-03 方案 §11.6）：请求含任务标题/日程/用户表达。
   'today_relief_plan',
-  // 想法语义关联 V3（2026-09-10 方案 §16.2）：请求含用户想法正文与主题代表片段，
-  // 响应含逐字证据——一律 metadata_only，正文与证据不落任何日志/缓存/错误。
+  // 想法语义关联（2026-09-10 方案 §16.2）：请求含用户想法正文与主题代表片段，响应含逐字证据。
   'thought_semantic_relate_v1',
-  // v2 双通道（2026-10-12）：请求额外携带类别定义与代表笔记，口径同 v1 一律 metadata_only。
-  // 当前日志 purpose 仍记 v1（路由/预算挂靠未变），此处登记是把口径锁死为服务器级约束。
   'thought_semantic_relate_v2',
-  // 归档类别理解器（2026-10-12 主题双通道·零打扰）：请求携带成员笔记片段与移出反证——
-  // 一律 metadata_only，正文与证据不落任何日志。
+  // 归档类别理解器（2026-10-12 主题双通道·零打扰）：请求携带成员笔记片段与移出反证。
   'thought_category_brief_v1',
-  // 想法脉络核对（2026-11-16 想法方案 §6 C2）：请求含送审窗口正文，响应含双侧逐字证据
-  // 与脉络卡标题/问题——一律 metadata_only，正文/证据/模型输出不落任何日志/缓存/错误。
+  // 想法脉络核对（2026-11-16 想法方案 §6 C2）：请求含送审窗口正文，响应含双侧逐字证据。
   'thought_followup_v1',
   'thought_topic_name_v1',
   'thought_topic_summary_v1',
-  // 想法按需洞察（2026-09-24 方案 §5.1）：请求含笔记原文，响应含观察/推测——
-  // 一律 metadata_only，正文与回答不落任何日志。
+  // 想法按需洞察（2026-09-24 方案 §5.1）：请求含笔记原文，响应含观察/推测。
   'thought_insight_v1',
-  // 云端分析四通道（2026-09-10 健康域入快照拍板）：快照/回放素材含健康摘要等
-  // 敏感数据，日志只允许 taskId/轮次/消息数等元数据；现状 request 本就不带内容，
-  // 入清单是把口径锁死为服务器级约束——后续改代码也绕不开，健康数据不落日志。
+  // 云端分析四通道（2026-09-10 健康域入快照拍板）：快照/回放素材含健康摘要等敏感数据。
   'cloud_deep_analysis',
   'cloud_period_replay',
   'cloud_context_plan',
   'cloud_replay_digest',
-  // HoloAI「一个发现」两阶段（2026-10-23 实施包 03 §3.3）：请求含用户记录匿名材料，
-  // 响应含候选/核验正文——一律 metadata_only，正文与 quote 不落任何日志/缓存/错误。
+  // 深度报告各子阶段专用路由（2026-12-19 A2）：writer / 修复 / 核验 / 档案指令化 / 领域路由，
+  // 请求含报告问题与用户档案材料，响应含报告正文——同样不落正文。
+  'cloud_deep_report_writer',
+  'cloud_deep_report_repair',
+  'cloud_deep_report_checker',
+  'cloud_deep_report_profile',
+  'cloud_deep_report_domain_router',
+  // HoloAI「一个发现」两阶段（2026-10-23 实施包 03 §3.3）：请求含用户记录匿名材料。
   'discovery_candidate_v1',
   'discovery_verify_v1',
   'today_daily_brief',
 ];
 
-/** request 侧白名单：只有这些键允许进入 entry（metadata_only purpose）。 */
-const METADATA_REQUEST_KEYS = new Set([
-  'stage', 'messageCount', 'messageRoles', 'contentLength', 'responseFormat',
-  'temperature', 'maxTokens', 'runId', 'stepId', 'catalogSize', 'anchorCount',
-]);
-
-/** response 侧白名单：状态性摘要键，无用户内容。 */
-const METADATA_RESPONSE_KEYS = new Set([
-  'stage', 'outcome', 'anchorCount', 'assignmentCount', 'catalogSize',
-  'finishReason', 'idempotencyHit', 'status', 'runId', 'stepId',
-  'labels', 'riskLevel',
-  // 截图识别理解单的观测元数据（图型/置信度/交易笔数/任务数/想法存在性，无用户内容）
-  'imageType', 'confidence', 'transactionCount', 'captureIntent', 'taskCount', 'hasThought',
-  // 「一个发现」阶段结果计数（候选条数/核验条数，纯数字无内容）
-  'resultCount',
-]);
-
-function pickWhitelist(value, allowedKeys) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const picked = {};
-  let found = false;
-  for (const [key, nested] of Object.entries(value)) {
-    if (!allowedKeys.has(key)) continue;
-    picked[key] = typeof nested === 'object' && nested !== null ? null : nested;
-    found = true;
-  }
-  return found ? picked : null;
-}
-
-/** metadata_only purpose 的错误摘要：只留 code/status，message 可能携带上游 echo 的内容片段。 */
-function metadataErrorSummary(error) {
-  if (!error || typeof error !== 'object') return null;
-  return {
-    code: typeof error.code === 'string' ? error.code : 'UNKNOWN',
-    ...(Number.isFinite(error.status) ? { status: error.status } : {}),
-  };
-}
-
 export function createAdminLogStore(options = {}) {
   const maxEntries = positiveNumber(options.maxEntries, DEFAULT_MAX_ENTRIES);
   const maxDetailChars = positiveNumber(options.maxDetailChars, DEFAULT_MAX_DETAIL_CHARS);
+  const retentionDays = positiveNumber(options.retentionDays, LOG_RETENTION_DAYS);
   const db = options.db ?? null;
-  const contentCaptureEnabled = options.contentCaptureEnabled ?? false;
+  const runtimeEnvironment = options.runtimeEnvironment ?? process.env.NODE_ENV ?? "development";
+  // 正文采集只服务于离线合成调试：必须「显式开启」且「非生产运行环境」同时成立。
+  // 其余一切情况（缺省、false、生产误配）都走 aiCallLogProjection 的元数据路径。
+  const captureContent = options.contentCaptureEnabled === true && runtimeEnvironment !== "production";
   const metadataOnlyPurposes = new Set(
     options.forceMetadataOnlyPurposes ?? DEFAULT_METADATA_ONLY_PURPOSES,
   );
-  const isMetadataOnly = (purpose) => metadataOnlyPurposes.has(purpose);
+  const now = options.now ?? (() => new Date());
+  const counters = { dbWriteFailures: 0 };
 
-  // 内存热缓存（最近 50 条完整记录，用于快速访问）
+  // 内存热缓存（最近 HOT_CACHE_SIZE 条，供管理后台与内部诊断快速读取）
   const hotCache = [];
+  // 未完成调用的落库索引：长流式或高并发下条目可能先被挤出热缓存，
+  // 完成时凭这里记的行号继续回写用量与结果，账目不丢。完成后即移除。
+  const pending = new Map();
 
   // SQLite prepared statements（延迟初始化）
   let stmts = null;
@@ -152,8 +132,9 @@ export function createAdminLogStore(options = {}) {
       insertLog: db.prepare(`
         INSERT INTO ai_call_logs (device_id, call_type, purpose, provider, model, is_stream,
           prompt_type, prompt_version, request_summary, response_summary,
-          redaction_applied, content_capture_enabled, asr_file_type, asr_result_length, session_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          redaction_applied, content_capture_enabled, asr_file_type, asr_result_length, session_id,
+          candidate_count, schema_version)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `),
       updateLog: db.prepare(`
         UPDATE ai_call_logs SET
@@ -165,7 +146,9 @@ export function createAdminLogStore(options = {}) {
           completion_tokens = COALESCE(?, completion_tokens),
           cached_tokens = COALESCE(?, cached_tokens),
           reasoning_tokens = COALESCE(?, reasoning_tokens),
-          replay_source = COALESCE(?, replay_source)
+          replay_source = COALESCE(?, replay_source),
+          stage_ms = ?,
+          image_bytes = ?
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -176,46 +159,55 @@ export function createAdminLogStore(options = {}) {
       getLog: db.prepare(`
         SELECT * FROM ai_call_logs WHERE id = ?
       `),
-      cleanup: db.prepare(`
-        DELETE FROM ai_call_logs WHERE created_at < datetime('now', '-${LOG_RETENTION_DAYS} days')
-      `),
     };
     return stmts;
   }
 
+  /** 响应里的阶段耗时（如截图识别的 stageMs）：只收固定键的非负整数毫秒，存成 JSON 文本。 */
+  function stageMsJson(response) {
+    const stageMs = response?.stageMs;
+    if (!stageMs || typeof stageMs !== "object") return null;
+    const cleaned = {};
+    for (const name of STAGE_MS_KEYS) {
+      const value = stageMs[name];
+      if (Number.isSafeInteger(value) && value >= 0) cleaned[name] = value;
+    }
+    return Object.keys(cleaned).length > 0 ? JSON.stringify(cleaned) : null;
+  }
+
+  /** 本地合成调试模式下才保留正文；默认路径一律返回 false。 */
+  function captureFor(purpose) {
+    return captureContent && !metadataOnlyPurposes.has(purpose);
+  }
+
   function startAiCall(input) {
-    const now = new Date();
     const callType = input.request?.asr ? 'asr' : 'chat';
     const id = randomUUID();
-    const forceMeta = isMetadataOnly(input.purpose);
-
-    // 构建请求/响应摘要
-    let requestSummary = null;
-    if (!forceMeta && contentCaptureEnabled && input.request && !input.request?.asr) {
-      requestSummary = truncateText(
-        redactText(JSON.stringify(input.request)),
-        CONTENT_CAPTURE_MAX_CHARS
-      );
-    }
+    // 语音不采集正文；其余用途在本地合成调试模式下才保留请求体。
+    const capture = callType !== 'asr' && captureFor(input.purpose);
+    const startedAt = now();
+    // 任何缓存、序列化、写库之前先生成安全记录
+    const request = capture ? truncateDeep(input.request, maxDetailChars) : projectRequestMeta(input.request);
 
     const entry = {
       id,
       type: callType === 'asr' ? 'asr.transcriptions' : 'ai.chat.completions',
       status: 'pending',
-      startedAt: now.toISOString(),
+      startedAt: startedAt.toISOString(),
       finishedAt: null,
       durationMs: null,
       deviceId: input.deviceId,
-      purpose: input.purpose,
-      provider: input.provider,
-      model: input.model,
-      stream: input.stream,
-      // metadata_only purpose：白名单在 truncate/缓存之前执行，正文不进入 entry
-      request: forceMeta
-        ? pickWhitelist(input.request, METADATA_REQUEST_KEYS)
-        : truncateDeep(input.request, maxDetailChars),
+      purpose: input.purpose ?? null,
+      provider: input.provider ?? null,
+      model: input.model ?? null,
+      promptType: input.promptType ?? null,
+      promptVersion: input.promptVersion ?? null,
+      stream: input.stream === true,
+      request,
       response: null,
       error: null,
+      usage: null,
+      replaySource: null,
       asrFileType: input.asrFileType ?? null,
       asrResultLength: null,
     };
@@ -223,32 +215,54 @@ export function createAdminLogStore(options = {}) {
     // 内存缓存
     hotCache.unshift(entry);
     if (hotCache.length > HOT_CACHE_SIZE) hotCache.length = HOT_CACHE_SIZE;
+    // 未完成索引只服务于在途调用：长时间没有收尾的记录（进程内已不可能再完成）定期剔除，防止无限增长
+    if (pending.size > PENDING_INDEX_SOFT_LIMIT) {
+      const staleBefore = startedAt.getTime() - PENDING_MAX_AGE_MS;
+      for (const [key, value] of pending) {
+        if (value.startedAtMs < staleBefore) pending.delete(key);
+      }
+    }
 
     // SQLite 持久化
     const s = getStmts();
     if (s) {
       try {
+        // 摘要列只在本机合成调试模式下写原文；其余情况留空——安全元数据只进热缓存，
+        // 数据库里保留的是结构化列（用途、通道、耗时、用量、错误码、Prompt 版本）
+        const requestSummary = capture
+          ? truncateText(redactText(JSON.stringify(input.request)), CONTENT_CAPTURE_MAX_CHARS)
+          : null;
+        // 想法语义关联的候选规模与协议版本（迁移 #39）：白名单内的整数元数据，落独立列供聚合定位
+        const safeMeta = capture ? null : projectRequestMeta(input.request);
         const result = s.insertLog.run(
           input.deviceId,
           callType,
-          input.purpose ?? null,
-          input.provider ?? null,
-          input.model ?? null,
-          input.stream ? 1 : 0,
-          input.promptType ?? null,
-          input.promptVersion ?? null,
+          entry.purpose,
+          entry.provider,
+          entry.model,
+          entry.stream ? 1 : 0,
+          entry.promptType,
+          entry.promptVersion,
           requestSummary,
           null, // response_summary — 调用完成后填充
-          forceMeta ? 0 : (contentCaptureEnabled ? 1 : 0),
-          forceMeta ? 0 : (contentCaptureEnabled ? 1 : 0),
-          input.asrFileType ?? null,
+          capture ? 1 : 0,
+          capture ? 1 : 0,
+          entry.asrFileType,
           null, // asr_result_length — 调用完成后填充
           // 会话关联键（2026-10-19 前后端链路打通）：与 product_events / request_logs 同列对齐
-          input.sessionId ?? null
+          input.sessionId ?? null,
+          Number.isSafeInteger(safeMeta?.candidateCount) ? safeMeta.candidateCount : null,
+          Number.isSafeInteger(safeMeta?.schemaVersion) ? safeMeta.schemaVersion : null,
         );
         entry._rowId = result.lastInsertRowid;
+        pending.set(id, {
+          rowId: result.lastInsertRowid,
+          startedAtMs: startedAt.getTime(),
+          purpose: entry.purpose,
+        });
       } catch (err) {
-        console.error('[AdminLogStore] SQLite insert 失败:', err.message);
+        counters.dbWriteFailures += 1;
+        console.error('[AdminLogStore] SQLite insert 失败:', describeError(err));
       }
     }
 
@@ -257,78 +271,163 @@ export function createAdminLogStore(options = {}) {
 
   function finishAiCall(id, result) {
     const entry = hotCache.find((item) => item.id === id);
-    if (!entry) return;
-    const forceMeta = isMetadataOnly(entry.purpose);
+    const record = pending.get(id);
+    // 既不在热缓存也没有未完成记录：迟到的重复完成，忽略
+    if (!entry && !record) return;
+    const rowId = entry ? entry._rowId : record.rowId;
+    const purpose = entry ? entry.purpose : record.purpose;
+    const startedAtMs = entry ? Date.parse(entry.startedAt) : record.startedAtMs;
+    const capture = captureFor(purpose);
+    const endedAt = now();
+    const durationMs = endedAt.getTime() - startedAtMs;
 
-    const now = new Date();
-    entry.status = result.status;
-    entry.finishedAt = now.toISOString();
-    entry.durationMs = now.getTime() - Date.parse(entry.startedAt);
-    entry.response = forceMeta
-      ? pickWhitelist(result.response, METADATA_RESPONSE_KEYS)
-      : (result.response == null ? null : truncateDeep(result.response, maxDetailChars));
-    entry.error = forceMeta
-      ? metadataErrorSummary(result.error)
-      : (result.error == null ? null : truncateDeep(result.error, maxDetailChars));
-
-    if (result.asrResultLength != null) {
-      entry.asrResultLength = result.asrResultLength;
-    }
-
+    // 与 startAiCall 同一道闸门：先投影，再进缓存与数据库
+    const response = capture
+      ? truncateDeep(result.response, maxDetailChars)
+      : projectResponseMeta(result.response);
+    const error = capture
+      ? truncateDeep(result.error, maxDetailChars)
+      : projectErrorMeta(result.error);
     // token 用量独立落列（成本计量）：上游 usage 形状
     // { prompt_tokens, completion_tokens, prompt_tokens_details:{cached_tokens}, completion_tokens_details:{reasoning_tokens} }
-    // 截断的响应摘要拿不到 usage，这里必须在流结束时从内存里传进来才不丢。
     const usage = normalizeUsage(result.usage);
-    if (usage) entry.usage = {
-      ...usage, ...entry.usage,
-      ...Object.fromEntries(Object.entries(usage).filter(([, value]) => value != null)),
-    };
+    const asrResultLength = result.asrResultLength ?? null;
+    const replaySource = result.replaySource ?? null;
+    pending.delete(id);
+
+    if (entry) {
+      entry.status = result.status;
+      entry.finishedAt = endedAt.toISOString();
+      entry.durationMs = durationMs;
+      entry.response = response;
+      entry.error = error;
+      entry.replaySource = replaySource;
+      if (asrResultLength != null) {
+        entry.asrResultLength = asrResultLength;
+      }
+      // 多次完成（如校验失败后再次收尾）时沿用已落下的用量，不覆盖、不重复累加
+      if (usage) entry.usage = {
+        ...usage, ...entry.usage,
+        ...Object.fromEntries(Object.entries(usage).filter(([, value]) => value != null)),
+      };
+    }
 
     // SQLite 更新
     const s = getStmts();
-    if (s && entry._rowId) {
+    if (s && rowId != null) {
       try {
-        let responseSummary = null;
-        if (!forceMeta && contentCaptureEnabled && result.response) {
-          responseSummary = truncateText(
-            redactText(JSON.stringify(result.response)),
-            CONTENT_CAPTURE_MAX_CHARS
-          );
-        }
+        const responseSummary = capture && result.response
+          ? truncateText(redactText(JSON.stringify(result.response)), CONTENT_CAPTURE_MAX_CHARS)
+          : null;
         s.updateLog.run(
-          entry.durationMs,
-          entry.error ? JSON.stringify(entry.error) : null,
+          durationMs,
+          error ? JSON.stringify(error) : null,
           responseSummary,
-          entry.asrResultLength ?? null,
+          entry ? entry.asrResultLength : asrResultLength,
           usage?.promptTokens ?? null,
           usage?.completionTokens ?? null,
           usage?.cachedTokens ?? null,
           usage?.reasoningTokens ?? null,
-          result.replaySource ?? null,
-          entry._rowId
+          replaySource,
+          stageMsJson(result.response),
+          Number.isSafeInteger(result.response?.imageBytes) && result.response.imageBytes >= 0
+            ? result.response.imageBytes
+            : null,
+          rowId
         );
       } catch (err) {
-        console.error('[AdminLogStore] SQLite update 失败:', err.message);
+        counters.dbWriteFailures += 1;
+        console.error('[AdminLogStore] SQLite update 失败:', describeError(err));
       }
     }
   }
 
-  /** 上游 usage → 落库形状；非对象或全空返回 null */
-  function normalizeUsage(usage) {
-    if (!usage || typeof usage !== 'object') return null;
-    const promptTokens = positiveInt(usage.prompt_tokens);
-    const completionTokens = positiveInt(usage.completion_tokens);
-    if (promptTokens == null && completionTokens == null) return null;
+  /** 历史摘要列的安全读取：解析失败（如旧行为截断后拼接说明）视为不可用，不抛出、不打印原文。 */
+  function parseStored(text) {
+    if (typeof text !== 'string') return { ok: true, value: null };
+    try {
+      return { ok: true, value: JSON.parse(text) };
+    } catch {
+      return { ok: false, value: null };
+    }
+  }
+
+  function storedErrorCode(error) {
+    if (error == null) return null;
+    if (typeof error !== 'object' || Array.isArray(error)) return LEGACY_ERROR_UNREADABLE;
+    return projectErrorMeta(error).code;
+  }
+
+  /** 数据库行 → 详情。新旧记录都经同一份安全投影读出。 */
+  function rowToDetail(row) {
+    const request = parseStored(row.request_summary);
+    const response = parseStored(row.response_summary);
+    const error = parseStored(row.error_message);
+    const detailUnavailable = !request.ok || !response.ok || !error.ok;
+    const tokenUsage = normalizeUsage({
+      prompt_tokens: row.prompt_tokens,
+      completion_tokens: row.completion_tokens,
+      prompt_tokens_details: { cached_tokens: row.cached_tokens },
+      completion_tokens_details: { reasoning_tokens: row.reasoning_tokens },
+    });
     return {
-      promptTokens,
-      completionTokens,
-      cachedTokens: positiveInt(usage.prompt_tokens_details?.cached_tokens),
-      reasoningTokens: positiveInt(usage.completion_tokens_details?.reasoning_tokens),
+      id: String(row.id),
+      type: row.call_type === 'asr' ? 'asr.transcriptions' : 'ai.chat.completions',
+      status: row.error_message ? 'error' : (row.duration_ms != null ? 'success' : 'pending'),
+      startedAt: row.created_at,
+      finishedAt: row.created_at,
+      durationMs: row.duration_ms,
+      deviceId: row.device_id,
+      purpose: row.purpose,
+      provider: row.provider,
+      model: row.model,
+      promptType: row.prompt_type ?? null,
+      promptVersion: row.prompt_version ?? null,
+      stream: row.is_stream === 1,
+      request: captureContent ? request.value : projectRequestMeta(request.value),
+      response: captureContent ? response.value : projectResponseMeta(response.value),
+      error: !error.ok
+        ? { code: LEGACY_ERROR_UNREADABLE }
+        : (error.value == null
+          ? null
+          : (captureContent ? error.value : projectErrorMeta(error.value, { legacy: true }))),
+      usage: tokenUsage
+        // 迁移 19 之前的旧行没有 token 列，用量只藏在响应摘要里
+        ?? (response.ok ? normalizeUsage(response.value?.usage) : null),
+      replaySource: row.replay_source ?? null,
+      asrFileType: row.asr_file_type ?? null,
+      asrResultLength: row.asr_result_length ?? null,
+      // 阶段耗时与图片字节数（迁移 #42 起有值；旧行为 null）
+      stageMs: parseStored(row.stage_ms).value,
+      imageBytes: row.image_bytes ?? null,
+      // 历史详情不可用：旧行为把超长正文截断后存成了不完整的 JSON，只保留时间/类型/耗时/用量
+      ...(detailUnavailable ? { detailUnavailable: true } : {}),
     };
   }
 
-  function positiveInt(value) {
-    return Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
+  function toDetail(entry) {
+    return {
+      id: entry.id,
+      type: entry.type,
+      status: entry.status,
+      startedAt: entry.startedAt,
+      finishedAt: entry.finishedAt,
+      durationMs: entry.durationMs,
+      deviceId: entry.deviceId,
+      purpose: entry.purpose,
+      provider: entry.provider,
+      model: entry.model,
+      promptType: entry.promptType,
+      promptVersion: entry.promptVersion,
+      stream: entry.stream,
+      request: entry.request,
+      response: entry.response,
+      error: entry.error,
+      usage: entry.usage ?? null,
+      replaySource: entry.replaySource,
+      asrFileType: entry.asrFileType,
+      asrResultLength: entry.asrResultLength,
+    };
   }
 
   function list() {
@@ -367,10 +466,12 @@ export function createAdminLogStore(options = {}) {
         for (const row of rows) {
           const id = String(row.id);
           if (!seenIds.has(id)) {
+            const error = parseStored(row.error_message);
             results.push({
               id,
               type: row.call_type === 'asr' ? 'asr.transcriptions' : 'ai.chat.completions',
-              status: row.error_message ? 'error' : 'success',
+              // 没有结果也没有错误且缺耗时：调用开始后进程中断，如实显示 pending
+              status: row.error_message ? 'error' : (row.duration_ms != null ? 'success' : 'pending'),
               startedAt: row.created_at,
               finishedAt: row.created_at,
               durationMs: row.duration_ms,
@@ -379,14 +480,17 @@ export function createAdminLogStore(options = {}) {
               provider: row.provider,
               model: row.model,
               stream: row.is_stream === 1,
-              errorCode: row.error_message ?? null,
+              errorCode: !error.ok
+                ? LEGACY_ERROR_UNREADABLE
+                : storedErrorCode(error.value),
               asrFileType: row.asr_file_type ?? null,
               asrResultLength: row.asr_result_length ?? null,
             });
           }
         }
       } catch (err) {
-        console.error('[AdminLogStore] SQLite list 失败:', err.message);
+        counters.dbWriteFailures += 1;
+        console.error('[AdminLogStore] SQLite list 失败:', describeError(err));
       }
     }
 
@@ -396,7 +500,7 @@ export function createAdminLogStore(options = {}) {
   function get(id) {
     // 先查热缓存
     const cached = hotCache.find((entry) => entry.id === id);
-    if (cached) return cached;
+    if (cached) return toDetail(cached);
 
     // 再查 SQLite
     const s = getStmts();
@@ -404,63 +508,44 @@ export function createAdminLogStore(options = {}) {
       try {
         const row = s.getLog.get(Number(id) || 0);
         if (!row) return null;
-        return {
-          id: String(row.id),
-          type: row.call_type === 'asr' ? 'asr.transcriptions' : 'ai.chat.completions',
-          status: row.error_message ? 'error' : (row.duration_ms != null ? 'success' : 'pending'),
-          startedAt: row.created_at,
-          finishedAt: row.created_at,
-          durationMs: row.duration_ms,
-          deviceId: row.device_id,
-          purpose: row.purpose,
-          provider: row.provider,
-          model: row.model,
-          stream: row.is_stream === 1,
-          request: row.request_summary ? JSON.parse(row.request_summary) : null,
-          response: row.response_summary ? JSON.parse(row.response_summary) : null,
-          error: row.error_message ? JSON.parse(row.error_message) : null,
-          usage: (row.prompt_tokens != null || row.completion_tokens != null) ? {
-            promptTokens: row.prompt_tokens,
-            completionTokens: row.completion_tokens,
-            cachedTokens: row.cached_tokens,
-            reasoningTokens: row.reasoning_tokens,
-          } : null,
-          asrFileType: row.asr_file_type ?? null,
-          asrResultLength: row.asr_result_length ?? null,
-        };
+        return rowToDetail(row);
       } catch (err) {
-        console.error('[AdminLogStore] SQLite get 失败:', err.message);
+        console.error('[AdminLogStore] SQLite get 失败:', describeError(err));
       }
     }
 
     return null;
   }
 
-  /** 启动时清理过期日志 */
-  function cleanup() {
-    const s = getStmts();
-    if (s) {
-      try {
-        const result = s.cleanup.run();
-        if (result.changes > 0) {
-          console.log(`[AdminLogStore] 清理 ${result.changes} 条过期日志`);
-        }
-      } catch (err) {
-        console.error('[AdminLogStore] 清理过期日志失败:', err.message);
-      }
+  /**
+   * 清理过期日志，返回删除数。启动与周期清理由 app 的 logRetention 统一调度，
+   * 这里保留入口供独立使用存储的调用方按需触发。
+   */
+  async function cleanup() {
+    if (!db) return 0;
+    try {
+      return await deleteExpiredRows(db, { table: 'ai_call_logs', retentionDays });
+    } catch (err) {
+      console.error('[AdminLogStore] 清理过期日志失败:', describeError(err));
+      return null;
     }
   }
 
-  // 启动时自动清理
-  cleanup();
+  /** 运行指标（供业务监控读取）：热缓存大小、未完成调用数、落库失败次数。 */
+  function stats() {
+    return { hotCacheSize: hotCache.length, pending: pending.size, ...counters };
+  }
 
   return {
     maxDetailChars,
+    /** 调用方据此决定是否把 messages 交给日志组件：仅本机合成调试模式为 true。 */
+    capturesContent: captureFor,
     startAiCall,
     finishAiCall,
     list,
     get,
     cleanup,
+    stats,
   };
 }
 

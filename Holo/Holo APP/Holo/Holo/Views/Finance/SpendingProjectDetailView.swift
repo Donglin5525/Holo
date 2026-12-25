@@ -33,6 +33,11 @@ struct SpendingProjectDetailView: View {
         _isPaused = State(initialValue: project.isPaused)
     }
 
+    /// 页面标题（iOS 导航栏与 Mac 纸本子页头共用）
+    private var pageTitle: String {
+        project.isRecurring ? (project.isInstallment ? String(localized: "分期详情") : String(localized: "订阅详情")) : String(localized: "大件详情")
+    }
+
     var body: some View {
         Group {
             if project.isDeleted || project.managedObjectContext == nil {
@@ -57,17 +62,43 @@ struct SpendingProjectDetailView: View {
                     }
                     .padding(.horizontal, HoloSpacing.page)
                     .padding(.top, HoloSpacing.sm)
+                    #if os(macOS)
+                    // Mac：表单类详情限在阅读宽度内、左缘对齐子页头，不拉成整窗宽
+                    .padding(.bottom, 36)
+                    .frame(maxWidth: 760, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    #else
                     .padding(.bottom, 120)
+                    #endif
                 }
             }
         }
         .background(Color.holoToolBackground)
-        .navigationTitle(project.isRecurring ? (project.isInstallment ? String(localized: "分期详情") : String(localized: "订阅详情")) : String(localized: "大件详情"))
+        .navigationTitle(pageTitle)
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Color.holoToolBackground, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         #endif
+        #if os(macOS)
+        // Mac：系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头（编辑 / 删除迁到右侧）
+        .holoMacSubpage(pageTitle) {
+            HStack(spacing: 4) {
+                HoloMacHeaderGhostButton(
+                    title: String(localized: "编辑"),
+                    foregroundColor: .holoToolAction
+                ) {
+                    showEditSheet = true
+                }
+                HoloMacHeaderIconButton(
+                    systemName: "trash",
+                    title: String(localized: "删除")
+                ) {
+                    showDeleteConfirmation = true
+                }
+            }
+        }
+        #else
         .toolbar {
             ToolbarItem(placement: HoloToolbarPlacement.topBarTrailing) {
                 Button(String(localized: "编辑")) { showEditSheet = true }
@@ -79,6 +110,7 @@ struct SpendingProjectDetailView: View {
                 }
             }
         }
+        #endif
         .holoBottomConfirm(
             isPresented: $showDeleteConfirmation,
             title: project.isRecurring

@@ -25,25 +25,155 @@ enum HoloWidgetHabitTodoSnapshotWriter {
         let progress = repository.getTodayCheckInProgress()
         let weekPatterns = repository.getWeekCompletionPatterns()
 
+        let calendar = Calendar.current
         var longestStreakText = ""
         var longestStreak = 0
-        let items = repository.getActiveHabits().prefix(5).map { habit -> HoloWidgetHabitItem in
+        let allItems = repository.getActiveHabits().prefix(24).map { habit -> HoloWidgetHabitItem in
             let streak = repository.calculateStreakInfo(for: habit)
             if streak.value > longestStreak {
                 longestStreak = streak.value
                 longestStreakText = streak.displayText
             }
-            // 数值型「今日有记录即算完成」与 getTodayCheckInProgress 口径一致
+            let habitToday = habit.currentDay(now: date, calendar: calendar)
             let isCompleted = habit.isCheckInType
                 ? repository.isTodayCompleted(for: habit)
                 : repository.getTodayValue(for: habit) != nil
+
+            let kind: HoloWidgetHabitKind = habit.isCheckInType
+                ? .checkIn
+                : (habit.isCountType(on: habitToday) ? .count : .measure)
+
+            let todayRecords = repository.getTodayRecords(for: habit)
+            let lastRecordAt = todayRecords.map(\.date).max() ?? {
+                guard let latestStart = calendar.date(byAdding: .day, value: -6, to: habitToday) else { return nil }
+                return repository.records(for: habit, from: latestStart, through: habitToday).map(\.date).max()
+            }()
+
+            let todayVal: Double? = {
+                switch kind {
+                case .checkIn: return isCompleted ? 1 : 0
+                case .count: return repository.getTodayValue(for: habit) ?? 0
+                case .measure: return repository.getTodayValue(for: habit) ?? repository.getLatestValue(for: habit)
+                }
+            }()
+
+            let targetVal: Double? = {
+                switch kind {
+                case .checkIn: return Double(habit.targetCount?.intValue ?? 1)
+                case .count, .measure: return habit.targetValue?.doubleValue
+                }
+            }()
+
+            // 近 7 天逐日值（末位 = 今天）& 近 28 天打卡状态（末位 = 今天）
+            let start28 = calendar.date(byAdding: .day, value: -27, to: habitToday) ?? habitToday
+            let recentRecords = repository.records(for: habit, from: start28, through: habitToday)
+            let dayEnd = habit.dayEndMinutes
+            var values7 = Array(repeating: 0.0, count: 7)
+            var done28 = Array(repeating: false, count: 28)
+
+            if kind == .checkIn {
+                var doneDays = Set<Date>()
+                for rec in recentRecords where rec.isCompleted {
+                    doneDays.insert(rec.attributedDay(dayEndMinutes: dayEnd, calendar: calendar))
+                }
+                for idx in 0..<28 {
+                    if let d = calendar.date(byAdding: .day, value: idx - 27, to: habitToday) {
+                        done28[idx] = doneDays.contains(calendar.startOfDay(for: d))
+                    }
+                }
+                for idx in 0..<7 {
+                    values7[idx] = done28[21 + idx] ? 1.0 : 0.0
+                }
+            } else {
+                let aggregated = repository.aggregateDailyNumericValues(for: habit, records: recentRecords, calendar: calendar)
+                var byDay: [Date: Double] = [:]
+                for point in aggregated {
+                    byDay[calendar.startOfDay(for: point.date)] = point.value
+                }
+                for idx in 0..<28 {
+                    if let d = calendar.date(byAdding: .day, value: idx - 27, to: habitToday) {
+                        done28[idx] = byDay[calendar.startOfDay(for: d)] != nil
+                    }
+                }
+                for idx in 0..<7 {
+                    if let d = calendar.date(byAdding: .day, value: idx - 6, to: habitToday) {
+                        values7[idx] = byDay[calendar.startOfDay(for: d)] ?? 0
+                    }
+                }
+            }
+
+            let creationDay = habit.creationDay(calendar: calendar)
+            let hasHistoryBeforeToday = recentRecords.contains {
+                $0.attributedDay(dayEndMinutes: dayEnd, calendar: calendar) < habitToday
+            }
+            let isFirstDay = creationDay >= habitToday && !hasHistoryBeforeToday
+
+            let deltaText: String? = {
+                if isFirstDay { return String(localized: "第1天") }
+                let unitSuffix = (habit.unit ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let unitLabel = unitSuffix.isEmpty ? String(localized: "次") : unitSuffix
+                switch kind {
+                case .count:
+                    let current = todayVal ?? 0
+                    let target = targetVal ?? 0
+                    if habit.isBadHabit {
+                        if target > 0 && current > target {
+                            return String(localized: "超 \(habit.formatValue(current - target)) \(unitLabel)")
+                        }
+                        if target > 0 && current == target {
+                            return String(localized: "触及上限")
+                        }
+                        if current == 0 {
+                            return String(localized: "零\(unitLabel)")
+                        }
+                        let yesterday = values7[5]
+                        if yesterday > current {
+                            return String(localized: "少 \(habit.formatValue(yesterday - current)) \(unitLabel)")
+                        }
+                        if target > current {
+                            return String(localized: "余 \(habit.formatValue(target - current)) \(unitLabel)")
+                        }
+                        return nil
+                    } else {
+                        if target > 0 && current >= target {
+                            return String(localized: "已达标")
+                        }
+                        if target > 0 {
+                            return String(localized: "差 \(habit.formatValue(target - current)) \(unitLabel)")
+                        }
+                        return nil
+                    }
+                case .measure:
+                    guard let current = todayVal else { return nil }
+                    let nonZeroHistory = values7.dropLast().filter { $0 > 0 }
+                    guard let prev = nonZeroHistory.last else { return nil }
+                    let diff = current - prev
+                    guard abs(diff) > 0.01 else { return String(localized: "持平") }
+                    let sign = diff > 0 ? "+" : ""
+                    return "\(sign)\(habit.formatValue(diff)) \(unitSuffix)"
+                case .checkIn:
+                    return isCompleted ? String(localized: "已打卡") : String(localized: "待打卡")
+                }
+            }()
+
             return HoloWidgetHabitItem(
                 id: habit.id,
                 name: habit.name,
                 icon: habit.icon,
                 streakText: streak.value > 0 ? streak.displayText : "",
                 isCompletedToday: isCompleted,
-                weekPattern: weekPatterns[habit.id] ?? []
+                weekPattern: weekPatterns[habit.id] ?? [],
+                kindRaw: kind.rawValue,
+                isBadHabit: habit.isBadHabit,
+                unit: habit.unit,
+                todayValue: todayVal,
+                targetValue: targetVal,
+                lastRecordAt: lastRecordAt,
+                recent7DaysValues: values7,
+                recent28DaysDone: done28,
+                deltaText: deltaText,
+                isFirstDay: isFirstDay,
+                prefersQuantityInput: habit.prefersQuantityInput?.boolValue ?? false
             )
         }
 
@@ -51,13 +181,20 @@ enum HoloWidgetHabitTodoSnapshotWriter {
             completedToday: progress.completed,
             totalToday: progress.total,
             longestStreakText: longestStreakText,
-            habits: Array(items),
-            updatedAt: date
+            habits: Array(allItems.prefix(5)),
+            updatedAt: date,
+            allHabits: Array(allItems)
         )
         try? store.writeHabit(snapshot)
         if reloadTimelines {
             WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.habit.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.singleHabit.rawValue)
             WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+            #if os(iOS)
+            if #available(iOS 18.0, *) {
+                ControlCenter.shared.reloadControls(ofKind: HoloWidgetKind.controlHabitIncrement.rawValue)
+            }
+            #endif
         }
     }
 

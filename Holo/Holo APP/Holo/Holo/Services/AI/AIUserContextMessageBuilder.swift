@@ -43,8 +43,9 @@ enum AIUserContextMessageBuilder {
         }
 
         if purpose == .chat {
-            message += "\n\n--- 数据一致性 ---"
+            message += "\n\n--- 数据一致性与时间边界 ---"
             message += "\n规则：以上「当前用户上下文」和本轮工具查回的数据是最新实时真相；与历史对话、长期记忆或画像里的旧金额、旧名称、旧状态不一致时，一律以实时数据为准（用户可能刚手动改过或删过原记录）。"
+            message += "\n严格边界：上述上下文仅包含「今日」与「近 14 天」的简要汇总，不包含更早月份或完整分类明细。若用户询问未提供的历史月份（如两个月前）或细项统计，必须直接诚实说明当前对话看不到该时间段的账单明细，严禁猜测、推算或编造任何数字。"
 
             let decision = HoloExpressionDecisionEngine.decide(for: context, userText: userText)
             message += "\n\n--- 表达强度 ---"

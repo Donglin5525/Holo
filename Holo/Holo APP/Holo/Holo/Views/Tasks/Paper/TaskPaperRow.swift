@@ -45,6 +45,8 @@ struct TaskPaperRow: View {
     @State private var newStepTitle = ""
     @State private var stepSaveFailed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var strongStore = StrongReminderStore.shared
+    @ObservedObject private var strongScheduler = StrongReminderScheduler.shared
 
     private var hasSubtasks: Bool { !member.checkItems.isEmpty }
     private var showDoneVisual: Bool { isCompleted || isCompleting }
@@ -97,44 +99,55 @@ struct TaskPaperRow: View {
             .padding(.top, 1)
             .contentShape(Rectangle().inset(by: -11))
 
-            Button {
-                if !isReadOnlyPreview && hasSubtasks {
-                    withAnimation(reduceMotion ? nil : HoloAnimation.snappy) {
-                        isExpanded.toggle()
-                    }
-                    HapticManager.selection()
-                } else {
-                    actions.onOpenDetail(member)
-                }
-            } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    if isReadOnlyPreview {
-                        Text(member.title)
-                            .font(.system(size: 17))
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Button {
+                    if !isReadOnlyPreview && hasSubtasks {
+                        withAnimation(reduceMotion ? nil : HoloAnimation.snappy) {
+                            isExpanded.toggle()
+                        }
+                        HapticManager.selection()
                     } else {
-                        HoloInkStrikeText(
-                            text: member.title,
-                            isStruck: showDoneVisual,
-                            font: .system(size: 17),
-                            activeColor: .holoInkDeep,
-                            doneColor: .holoInkSoft,
-                            strikeColor: Color.holoAlmanacInk.opacity(0.75),
-                            lineLimit: 2
-                        )
+                        actions.onOpenDetail(member)
                     }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if isReadOnlyPreview {
+                            Text(member.title)
+                                .font(.system(size: 17))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        } else {
+                            HoloInkStrikeText(
+                                text: member.title,
+                                isStruck: showDoneVisual,
+                                font: .system(size: 17),
+                                activeColor: .holoInkDeep,
+                                doneColor: .holoInkSoft,
+                                strikeColor: Color.holoAlmanacInk.opacity(0.75),
+                                lineLimit: 2
+                            )
+                        }
 
-                    if let meta = rowMeta {
-                        metaSubtitleRow(meta)
+                        if let meta = rowMeta {
+                            metaSubtitleRow(meta)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("task.row.\(member.id.uuidString)")
+
+                if !signalState.signals.isEmpty {
+                    HoloStatusSignalStrip(
+                        signals: signalState.signals,
+                        actionTitle: signalState.needsAuth ? String(localized: "去授权") : nil,
+                        onAction: signalState.needsAuth ? { requestStrongReminderAuthorization() } : nil
+                    )
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("task.row.\(member.id.uuidString)")
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if !isReadOnlyPreview && hasSubtasks {
                 Button {
@@ -276,6 +289,63 @@ struct TaskPaperRow: View {
             HapticManager.light()
         } else {
             stepSaveFailed = true
+        }
+    }
+
+    private var signalState: (signals: [HoloStatusSignal], needsAuth: Bool) {
+        guard !showDoneVisual, !isHistoryRow, !isReadOnlyPreview else { return ([], false) }
+        var list: [HoloStatusSignal] = []
+        var needsAuth = false
+
+        if let strong = HoloStatusSignalFormatter.strongReminderSignal(
+            enabled: strongStore.isTaskEnabled(member.id),
+            authStatusIsAuthorized: strongScheduler.authorizationStatus == .authorized,
+            isPlatformSupported: StrongReminderScheduler.isPlatformSupported
+        ) {
+            list.append(strong.signal)
+            needsAuth = strong.needsAuthorizationAction
+        }
+
+        if member.hasValidPlannedRange, let planned = member.plannedRangeText, !planned.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "plannedRange",
+                    priority: .p1Active,
+                    tone: .info,
+                    iconName: "clock",
+                    text: planned
+                )
+            )
+        }
+
+        if let repeatLabel = member.repeatShortSummary, !repeatLabel.isEmpty {
+            list.append(
+                HoloStatusSignal(
+                    id: "repeat",
+                    priority: .p1Active,
+                    tone: .neutral,
+                    iconName: "repeat",
+                    text: repeatLabel
+                )
+            )
+        }
+
+        return (list, needsAuth)
+    }
+
+    private func requestStrongReminderAuthorization() {
+        HapticManager.selection()
+        Task { @MainActor in
+            let ok = await strongScheduler.requestAuthorization()
+            if ok {
+                await strongScheduler.rescheduleAllActiveAlarms()
+            } else {
+                #if canImport(UIKit)
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    await UIApplication.shared.open(url)
+                }
+                #endif
+            }
         }
     }
 

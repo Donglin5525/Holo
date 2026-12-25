@@ -11,14 +11,12 @@ struct FinanceSettingsView: View {
     let onBack: () -> Void
     @ObservedObject private var displaySettings = FinanceDisplaySettings.shared
     @ObservedObject private var periodSettings = FinancePeriodSettings.shared
-    @ObservedObject private var budgetSettings = FinanceBudgetSettings.shared
+    @Environment(\.holoContentWidth) private var holoContentWidth
     @State private var showClearFinanceSheet = false
     /// 图片自动记账待复核数量（§11 角标）
     @State private var receiptDraftCount = 0
     /// AI 分类记忆条数（财务设置置顶分组展示）
     @State private var learnedMappingCount = 0
-    /// 严格预算模式首次开启说明弹层（2026-09-27 方案一期：规则透明化）
-    @State private var showStrictModeIntro = false
 
     var body: some View {
         NavigationStack {
@@ -37,7 +35,6 @@ struct FinanceSettingsView: View {
                 HoloMacTwoColumn(spacing: HoloSpacing.xl) {
                     VStack(spacing: HoloSpacing.xl) {
                         categorySection
-                        strictBudgetSection
                         billingCycleSection
                     }
                 } right: {
@@ -59,9 +56,6 @@ struct FinanceSettingsView: View {
                     #if !os(macOS)
                     automationSection
                     #endif
-
-                    // 预算模块
-                    strictBudgetSection
 
                     // 记账周期模块
                     billingCycleSection
@@ -90,39 +84,8 @@ struct FinanceSettingsView: View {
         #if canImport(UIKit)
         .toolbar(.hidden, for: .navigationBar)
         #endif
+        .swipeBackToDismiss(isResidentScreenRoot: true) { onBack() }
         }
-        .sheet(isPresented: $showStrictModeIntro) { strictModeIntroSheet }
-    }
-
-    // MARK: - 严格预算模式首次开启说明
-
-    /// 首次开启（App 生命周期内第一次从全关到开）弹一次，讲清宽限期与总预算口径
-    private var strictModeIntroSheet: some View {
-        VStack(spacing: HoloSpacing.lg) {
-            Text("严格预算模式已开启")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundColor(.holoToolText)
-                .padding(.top, 24)
-
-            BudgetStrictModeRulesContent()
-                .padding(.horizontal, 20)
-
-            Button {
-                showStrictModeIntro = false
-            } label: {
-                Text("我知道了")
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(Color.holoPrimary)
-                    .foregroundColor(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
-        }
-        .holoSheetShell()
     }
 }
 
@@ -270,6 +233,16 @@ private extension FinanceSettingsView {
 
 private extension FinanceSettingsView {
 
+    /// 窄屏 iPhone 上模块底部页签栏占住的高度：导航栈里的推入页看不到模块级 safeAreaInset，
+    /// 带贴底主按钮的子页（标签与对象）要自己让出这一段；宽屏时页签栏上移到顶部，Mac 并入顶栏
+    var moduleTabBarInset: CGFloat {
+        #if os(macOS)
+        return 0
+        #else
+        return HoloAdaptiveLayout.isExpandedWidth(holoContentWidth) ? 0 : HoloModuleTabBarMetrics.height
+        #endif
+    }
+
     var categorySection: some View {
         HoloSettingsSection(title: "分类管理") {
             NavigationLink {
@@ -284,12 +257,23 @@ private extension FinanceSettingsView {
             HoloSettingsDivider()
 
             NavigationLink {
-                CategoryLearnedMappingView()
+                FinanceTagManagementView(bottomBarInset: moduleTabBarInset)
+            } label: {
+                HoloSettingsRow(icon: "tag.fill", title: String(localized: "标签与对象")) {
+                    HoloSettingsChevron()
+                }
+            }
+            .buttonStyle(.plain)
+
+            HoloSettingsDivider()
+
+            NavigationLink {
+                CategoryLearnedMappingView(bottomBarInset: moduleTabBarInset)
             } label: {
                 HoloSettingsRow(
                     icon: "arrow.triangle.2.circlepath",
-                    title: String(localized: "AI 分类记忆"),
-                    subtitle: String(localized: "记住你改过的商品与分类对应关系")
+                    title: String(localized: "AI 记账记忆"),
+                    subtitle: String(localized: "记住商户分类规则与小票同款商品")
                 ) {
                     HStack(spacing: HoloSpacing.xs) {
                         if learnedMappingCount > 0 {
@@ -304,55 +288,9 @@ private extension FinanceSettingsView {
             }
             .buttonStyle(.plain)
             .onAppear {
-                learnedMappingCount = CategoryLearnedMapping.listAll().count
+                learnedMappingCount = CategoryLearnedMapping.totalRuleCount()
+                    + ReceiptAIUserPreferenceStore.shared.totalAliasCount()
             }
         }
-    }
-}
-
-// MARK: - 严格预算模式设置（账户粒度）
-
-private extension FinanceSettingsView {
-
-    var strictBudgetSection: some View {
-        let accounts = FinanceRepository.shared.getAccounts(includeArchived: false)
-        guard !accounts.isEmpty else { return AnyView(EmptyView()) }
-
-        return AnyView(HoloSettingsSection(title: "严格预算模式") {
-            ForEach(accounts, id: \.id) { account in
-                strictModeToggleRow(account)
-                if account.id != accounts.last?.id {
-                    HoloSettingsDivider()
-                }
-            }
-
-            HoloSettingsFootnote(text: String(localized: "超支多少，下个月的预算额度就扣多少（最低扣到 0）；省下的钱不累积，下月不超支就自动恢复原额度。仅作用于账户总预算，分类预算不结转。"))
-        })
-    }
-
-    private func strictModeToggleRow(_ account: Account) -> some View {
-        HoloSettingsRow(
-            icon: account.icon,
-            iconColor: account.swiftUIColor,
-            title: account.name
-        ) {
-            Toggle("", isOn: strictModeBinding(for: account))
-                .labelsHidden()
-                .tint(.holoPrimary)
-        }
-    }
-
-    private func strictModeBinding(for account: Account) -> Binding<Bool> {
-        Binding(
-            get: { budgetSettings.isEnabled(for: account.id) },
-            set: { enabled in
-                if enabled { budgetSettings.enable(for: account.id) } else { budgetSettings.disable(for: account.id) }
-                // 首次开启弹一次说明：宽限期 / 总预算口径 / 结转规则，规则不透明的惩罚系统会被当成 bug
-                if enabled && !UserDefaults.standard.bool(forKey: "financeBudget.strictMode.introShown") {
-                    UserDefaults.standard.set(true, forKey: "financeBudget.strictMode.introShown")
-                    showStrictModeIntro = true
-                }
-            }
-        )
     }
 }

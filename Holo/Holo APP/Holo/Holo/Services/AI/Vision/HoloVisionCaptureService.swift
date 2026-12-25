@@ -14,6 +14,8 @@ import os.log
 
 struct HoloVisionCaptureRequest: Encodable {
     let image: String
+    /// 多图合单（长图切片或连续小票，1~4 张 base64 JPEG；nil 时不编码，兼容老后端）
+    var images: [String]? = nil
     let text: String?
     var capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities
     let enabledDomains: [String]
@@ -196,25 +198,26 @@ final class HoloVisionCaptureService {
         precompressedJPEG: Data?,
         aggressive: Bool
     ) async throws -> CaptureOutcome {
-        let jpeg: Data
-        if let precompressedJPEG {
-            jpeg = precompressedJPEG
+        let jpegs: [Data]
+        let prepared = await HoloVisionImagePipeline.preparedVisionJPEGPayloadsInBackground(
+            from: [rawImageData],
+            aggressive: aggressive
+        )
+        if !prepared.isEmpty {
+            jpegs = prepared
+        } else if let precompressedJPEG {
+            jpegs = [precompressedJPEG]
         } else {
-            guard let compressed = await HoloVisionImagePipeline.compressedJPEGInBackground(
-                from: rawImageData,
-                aggressive: aggressive
-            ) else {
-                throw HoloVisionExtractionService.VisionError(
-                    userMessage: String(localized: "图片读取失败，请换一张试试")
-                )
-            }
-            jpeg = compressed
+            throw HoloVisionExtractionService.VisionError(
+                userMessage: String(localized: "图片读取失败，请换一张试试")
+            )
         }
 
         let trimmedCaption = caption?.trimmingCharacters(in: .whitespacesAndNewlines)
         let customCategoriesHint = await MainActor.run {
             HoloCustomCategoryPromptBuilder.currentHint(queryText: trimmedCaption)
         }
+        let encodedImages = jpegs.map { $0.base64EncodedString() }
         let request = APIRequest(
             baseURL: HoloBackendEnvironment.baseURL,
             path: "/v1/ai/vision/capture",
@@ -224,7 +227,8 @@ final class HoloVisionCaptureService {
                 "X-Holo-Device-Id": HoloBackendDeviceIdentity.shared.deviceId,
             ],
             body: HoloVisionCaptureRequest(
-                image: jpeg.base64EncodedString(),
+                image: encodedImages[0],
+                images: encodedImages.count > 1 ? encodedImages : nil,
                 text: (trimmedCaption?.isEmpty == false) ? trimmedCaption : nil,
                 enabledDomains: enabledDomains,
                 customCategoriesHint: customCategoriesHint

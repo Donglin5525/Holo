@@ -8,6 +8,36 @@
 import { extractStats, extractCountedStats } from "./numberCheck.js";
 import { computeGenericComponents } from "./componentComputator.js";
 import { computeGoalComponents } from "./goalComponents.js";
+import { ALL_ANALYSIS_DOMAINS } from "./domainRouter.js";
+
+const VALID_DOMAIN_SET = new Set(ALL_ANALYSIS_DOMAINS);
+
+/** 解析本次事实计算的领域范围：无 requestedDomains 或包含全部 6 域时按全域处理（兼容旧客户端） */
+export function resolveSelectedDomains(snapshot) {
+  const raw = snapshot?.answerTask?.requestedDomains;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return {
+      domains: new Set(ALL_ANALYSIS_DOMAINS),
+      isAll: true,
+      includeCrossDomain: true,
+    };
+  }
+  const picked = raw
+    .filter((d) => typeof d === "string")
+    .map((d) => d.trim().toLowerCase())
+    .filter((d) => VALID_DOMAIN_SET.has(d));
+  if (picked.length === 0 || picked.length >= ALL_ANALYSIS_DOMAINS.length) {
+    return {
+      domains: new Set(ALL_ANALYSIS_DOMAINS),
+      isAll: true,
+      includeCrossDomain: true,
+    };
+  }
+  const domains = new Set(picked);
+  const explicitCross = snapshot?.answerTask?.includeCrossDomain;
+  const includeCrossDomain = domains.size >= 2 && explicitCross !== false;
+  return { domains, isAll: false, includeCrossDomain };
+}
 
 const TZ_OFFSET_MS = 8 * 3600 * 1000;
 const WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -257,6 +287,333 @@ function lateNightSection(S, cur, prev, w) {
   const lp = late(prev);
   if (lc.length + lp.length < 3) return;
   S.add(`22 点到次日 4 点之间的消费（不含 00:00 整的补记）：本期 ${lc.length} 笔，合计 ${fmt2(total(lc))} 元${w.hasPrev ? `；上期 ${lp.length} 笔，合计 ${fmt2(total(lp))} 元` : ""}。`);
+}
+
+/**
+ * 购物小账明细事实计算（仅当快照含 finance.line_items 时触发，旧快照零影响）。
+ * 核心口径：
+ * - 分母与总支出对齐主账单 finance.transactions（严禁把明细实付相加到总支出）；
+ * - paidAmount 已是该行实付总价，绝不再乘 quantity；
+ * - 统计购买次数按去重 transactionId，购买天数按本地日期去重；
+ * - 缺规格/零基价时不编造单位价与涨跌。
+ */
+function isAncillaryReceiptFee(row) {
+  if (row?.isAncillaryFee === true) return true;
+  const name = String(row?.name ?? row?.itemName ?? "").toLowerCase();
+  if (!name) return false;
+  const realGoodsWhitelist = ["垃圾袋", "保鲜袋", "密封袋", "收纳袋", "真空袋", "拾便袋", "储奶袋", "茶包", "洗衣袋", "文件袋", "压缩袋", "trash bag", "garbage bag", "ziploc", "storage bag", "freezer bag"];
+  if (realGoodsWhitelist.some((w) => name.includes(w))) return false;
+  const feeKeywords = ["购物袋", "塑料袋", "环保袋", "手提袋", "无纺布袋", "保温袋", "冷藏袋", "冰袋", "包装费", "打包费", "餐盒费", "餐盒", "餐具费", "一次性餐具", "筷子费", "配送费", "运费", "跑腿费", "快递费", "邮费", "外送费", "基础运费", "服务费", "shopping bag", "plastic bag", "carry bag", "bag fee", "delivery fee", "shipping fee", "packaging fee", "service fee"];
+  return feeKeywords.some((k) => name.includes(k));
+}
+
+function fallbackVariantIdentity(item) {
+  const brandNormMap = new Set(["member's mark", "mm", "山姆"]);
+  const rawBrand = String(item.brand ?? "").trim().toLowerCase();
+  const brandKey = rawBrand ? (brandNormMap.has(rawBrand) ? "mm" : rawBrand) : "";
+  let base = String(item.name ?? "").trim().toLowerCase();
+  const specStrip = [
+    /\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶)\s*[xX×*]\s*\d+(?:\.\d+)?/gi,
+    /\d+(?:\.\d+)?\s*[xX×*]\s*\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶)/gi,
+    /\d+(?:\.\d+)?\s*(?:kg|千克|公斤|斤|ml|毫升|l|升|g|克|枚|个|颗|只|包|袋|瓶|罐|盒|片|支|抽|卷|听|桶)/gi,
+    /[xX×*]\s*\d+/gi,
+    /(?:袋装|盒装|瓶装|罐装|桶装|箱装|大包装|家庭装|量贩装|分享装|升级装|装)/gi,
+    /[()（）[\]【】]/g,
+  ];
+  for (const re of specStrip) base = base.replace(re, " ");
+  base = base.replace(/\s+/g, "").trim() || String(item.name ?? "").toLowerCase();
+
+  const qualifierGroups = [
+    ["m9", "m7", "m6", "m5", "m4", "m3"],
+    ["和牛", "安格斯", "澳洲", "进口", "国产"],
+    ["谷饲", "草饲"],
+    ["原切", "调理", "合成", "整切"],
+    ["雪花", "上脑", "眼肉", "西冷", "菲力", "板腱", "牛腩", "胸腹", "肥牛"],
+    ["浅烘", "中烘", "深烘", "中浅烘", "中深烘"],
+    ["意式", "美式", "拼配", "单品", "耶加雪菲", "瑰夏", "冷萃", "挂耳", "速溶", "冻干", "胶囊", "咖啡豆", "咖啡粉", "低因"],
+    ["脱脂", "低脂", "全脂", "无糖", "零糖", "0糖", "低糖", "含糖", "有机", "a2", "厚乳", "燕麦", "巴氏", "常温"],
+    ["1段", "2段", "3段", "4段", "一段", "二段", "三段", "四段"],
+    ["原味", "辣味", "香辣", "麻辣", "芝士", "海苔"],
+  ];
+  const fullLower = `${rawBrand} ${String(item.name ?? "").toLowerCase()}`;
+  const qualifiers = [];
+  for (const group of qualifierGroups) {
+    for (const w of group) {
+      if (fullLower.includes(w) && !qualifiers.includes(w)) qualifiers.push(w);
+    }
+  }
+  qualifiers.sort();
+  const key = `b:${brandKey || "_"}::n:${base}::q:${qualifiers.join("|")}`;
+  const displayBase = String(item.name ?? "").replace(specStrip[2], "").trim() || String(item.name ?? "未命名商品");
+  const displayTitle = item.brand && !displayBase.toLowerCase().includes(item.brand.toLowerCase())
+    ? `${item.brand} ${displayBase}`
+    : displayBase;
+  return { variantKey: key, displayTitle };
+}
+
+function mergeVariantOccurrencesByTx(rows) {
+  const byTx = new Map();
+  for (const r of rows) {
+    const k = r.txId || `${r.day}::${r.t}`;
+    const list = byTx.get(k) ?? [];
+    list.push(r);
+    byTx.set(k, list);
+  }
+  const merged = [];
+  for (const group of byTx.values()) {
+    const sorted = [...group].sort((a, b) => b.paidAmount - a.paidAmount);
+    const anchor = sorted[0];
+    const totalPaid = group.reduce((a, r) => a + r.paidAmount, 0);
+    const totalQty = group.reduce((a, r) => a + r.quantity, 0);
+    const includesFreeGift = group.some((r) => r.paidAmount <= 0 || r.isFreeGift);
+    const hasUnallocatedRefund = group.some((r) => r.hasUnallocatedRefund);
+    const currencies = new Set(group.map((r) => r.currency || "CNY"));
+    const currency = currencies.size === 1 ? [...currencies][0] : "MIXED";
+
+    let standardUnit = null;
+    let standardAmount = null;
+    let unitPricePerStandard = null;
+    let unitPricePerJin = null;
+    let unitComparable = false;
+
+    if (group.length === 1) {
+      standardUnit = anchor.standardUnit;
+      standardAmount = anchor.standardAmount;
+      unitPricePerStandard = anchor.unitPricePerStandard;
+      unitPricePerJin = anchor.unitPricePerJin;
+      unitComparable = Boolean(standardUnit && unitPricePerStandard > 0 && totalPaid > 0 && currency !== "MIXED");
+    } else {
+      const units = new Set(group.map((r) => r.standardUnit).filter(Boolean));
+      const allHaveStdAmt = group.every((r) => Number.isFinite(r.standardAmount) && r.standardAmount > 0 && r.standardUnit);
+      if (units.size === 1 && allHaveStdAmt && totalPaid > 0 && currency !== "MIXED") {
+        standardUnit = [...units][0];
+        standardAmount = group.reduce((a, r) => a + r.standardAmount, 0);
+        if (standardUnit === "g") {
+          unitPricePerStandard = Math.round((totalPaid / (standardAmount / 1000)) * 100) / 100;
+          unitPricePerJin = Math.round((totalPaid / (standardAmount / 500)) * 100) / 100;
+        } else if (standardUnit === "ml") {
+          unitPricePerStandard = Math.round((totalPaid / (standardAmount / 1000)) * 100) / 100;
+        } else if (standardUnit === "pcs") {
+          unitPricePerStandard = Math.round((totalPaid / standardAmount) * 100) / 100;
+        }
+        unitComparable = Boolean(unitPricePerStandard > 0);
+      }
+    }
+
+    merged.push({
+      t: anchor.t,
+      day: anchor.day,
+      txId: anchor.txId,
+      currency,
+      paidAmount: Math.round(totalPaid * 100) / 100,
+      quantity: Math.round(totalQty * 1000) / 1000,
+      includesFreeGift,
+      hasUnallocatedRefund,
+      standardUnit,
+      standardAmount,
+      unitPricePerStandard,
+      unitPricePerJin,
+      unitComparable,
+      mergedLineCount: group.length,
+    });
+  }
+  return merged.sort((a, b) => a.t - b.t);
+}
+
+function receiptLineItemSection(S, snapshot, financeRows, w) {
+  const dsMeta = snapshot?.datasets?.["finance.line_items"];
+  const rawItems = dsMeta?.rows ?? [];
+  if (!Array.isArray(rawItems) || rawItems.length === 0) return;
+
+  const parseItem = (r) => {
+    const t = Date.parse(String(r.occurredAt ?? r.date ?? ""));
+    if (!Number.isFinite(t)) return null;
+    const paid = Number(r.paidAmount);
+    if (!Number.isFinite(paid) || paid < 0) return null;
+    const qty = Number(r.quantity);
+    const name = String(r.itemName ?? "").trim() || "未命名商品";
+    const brand = String(r.brand ?? "").trim();
+    const specText = String(r.specText ?? "").trim();
+    const fallbackId = fallbackVariantIdentity({ name, brand });
+    const variantKey = (typeof r.variantKey === "string" && r.variantKey.trim()) ? r.variantKey.trim() : fallbackId.variantKey;
+    const displayTitle = (typeof r.displayTitle === "string" && r.displayTitle.trim()) ? r.displayTitle.trim() : fallbackId.displayTitle;
+    const rawStdAmt = Number(r.standardAmount);
+    const rawUnit = typeof r.standardUnit === "string" && r.standardUnit ? r.standardUnit : null;
+    const hasSpecStdAmt = Number.isFinite(rawStdAmt) && rawStdAmt > 0 && rawUnit;
+    const rawUnitPrice = Number(r.unitPricePerStandard);
+    const rawJinPrice = Number(r.unitPricePerJin);
+    const derivedUnitPrice = Number.isFinite(rawUnitPrice) && rawUnitPrice > 0
+      ? rawUnitPrice
+      : (hasSpecStdAmt && paid > 0
+        ? Math.round((paid / (rawUnit === "pcs" ? rawStdAmt : rawStdAmt / 1000)) * 100) / 100
+        : null);
+    const derivedJinPrice = Number.isFinite(rawJinPrice) && rawJinPrice > 0
+      ? rawJinPrice
+      : (hasSpecStdAmt && rawUnit === "g" && paid > 0
+        ? Math.round((paid / (rawStdAmt / 500)) * 100) / 100
+        : null);
+    return {
+      t,
+      txId: String(r.transactionId ?? r.id ?? ""),
+      day: ymd(t),
+      merchant: String(r.merchant ?? "").trim(),
+      name,
+      brand,
+      variantKey,
+      displayTitle,
+      specText,
+      quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
+      paidAmount: paid,
+      currency: (typeof r.currency === "string" && r.currency.trim()) ? r.currency.trim().toUpperCase() : "CNY",
+      isAncillaryFee: isAncillaryReceiptFee(r),
+      isFreeGift: r.isFreeGift === true || paid <= 0,
+      standardAmount: hasSpecStdAmt ? rawStdAmt : null,
+      standardUnit: rawUnit,
+      unitPricePerStandard: derivedUnitPrice,
+      unitPricePerJin: derivedJinPrice,
+      hasUnallocatedRefund: r.hasUnallocatedRefund === true,
+    };
+  };
+
+  const allItems = rawItems.map(parseItem).filter(Boolean);
+  const allNonAncillary = allItems.filter((r) => !r.isAncillaryFee);
+  const curItemsAll = allItems.filter((r) => inWin(r.t, w.startMs, w.endMs));
+  if (!curItemsAll.length) return;
+  const curAncillary = curItemsAll.filter((r) => r.isAncillaryFee);
+  const curItems = curItemsAll.filter((r) => !r.isAncillaryFee);
+  const prevItems = w.hasPrev ? allNonAncillary.filter((r) => inWin(r.t, w.prevStartMs, w.startMs - 1)) : [];
+
+  const curFinExp = financeRows.filter((r) => expense(r) && inWin(r.t, w.startMs, w.endMs));
+  const denomTotal = total(curFinExp);
+  const coveredTxIds = new Set(curItemsAll.map((r) => r.txId).filter(Boolean));
+  const totalTxCount = curFinExp.length;
+  const itemizedSum = curItemsAll.reduce((a, r) => a + r.paidAmount, 0);
+  const ancillaryPaid = curAncillary.reduce((a, r) => a + r.paidAmount, 0);
+  const unallocatedRefundCount = new Set(curItemsAll.filter((r) => r.hasUnallocatedRefund).map((r) => r.txId)).size;
+  const curCurrencies = new Set(curItemsAll.map((r) => r.currency || "CNY"));
+  const hasMixedCurrencies = curCurrencies.size > 1;
+
+  S.section("财务·购物小账商品明细（仅作拆解，严禁与主账单总支出相加双计）");
+  const totalSnapshotRows = Number(dsMeta?.totalRows);
+  if (Number.isFinite(totalSnapshotRows) && totalSnapshotRows > rawItems.length) {
+    const covFrom = typeof dsMeta?.coveredFrom === "string" ? dsMeta.coveredFrom.slice(0, 10) : "未知";
+    S.add(`明细截断提示：购物明细快照因体积上限截断（保留最新 ${rawItems.length} / 总计 ${totalSnapshotRows} 条，覆盖至 ${covFrom}），更早明细未参与本次单品统计。`);
+  }
+  const txCovText = totalTxCount > 0 ? `${((coveredTxIds.size / totalTxCount) * 100).toFixed(1)}%` : "0.0%";
+  S.add(`明细覆盖：本期 ${totalTxCount} 笔支出中 ${coveredTxIds.size} 笔含商品明细（覆盖率 ${txCovText}），已识别明细合计 ${fmt2(itemizedSum)} 元，主账单净支出分母 ${fmt2(denomTotal)} 元；金额为行实付总价，不再乘数量。`);
+  if (hasMixedCurrencies) {
+    S.add(`多币种提示：本期购物明细包含多种币种（${[...curCurrencies].sort().join("、")}），不跨币种直接混算单品占比或差价。`);
+  }
+  if (curAncillary.length > 0) {
+    S.add(`已自动将 ${curAncillary.length} 笔购物袋/包装/配送等履约杂费（共 ${fmt2(ancillaryPaid)} 元）排除出商品排行、购买频次与比价，主账单净支出总额不受影响。`);
+  }
+  if (unallocatedRefundCount > 0) {
+    S.add(`有 ${unallocatedRefundCount} 笔含商品明细的账单存在未分配到单品的部分退款，退款已计入主账单净额，未强行均摊到单品。`);
+  }
+
+  const aggregate = (list) => {
+    const map = new Map();
+    for (const r of list) {
+      const k = r.variantKey;
+      const cur = map.get(k) ?? {
+        key: k,
+        title: r.displayTitle,
+        paid: 0,
+        qty: 0,
+        txIds: new Set(),
+        days: new Set(),
+        hasUnallocatedRefund: false,
+        currencies: new Set(),
+      };
+      cur.paid += r.paidAmount;
+      cur.qty += r.quantity;
+      if (r.txId) cur.txIds.add(r.txId);
+      cur.days.add(r.day);
+      cur.currencies.add(r.currency || "CNY");
+      if (r.hasUnallocatedRefund) cur.hasUnallocatedRefund = true;
+      map.set(k, cur);
+    }
+    return map;
+  };
+
+  const curMap = aggregate(curItems);
+  const top = [...curMap.values()].sort((a, b) => b.paid - a.paid).slice(0, 10);
+  for (const item of top) {
+    const refundNote = item.hasUnallocatedRefund ? "，含未分配到单品的部分退款" : "";
+    if (hasMixedCurrencies || item.currencies.size > 1) {
+      S.add(`商品「${item.title}」：涉及多币种（${[...item.currencies].sort().join("、")}），共 ${item.txIds.size} 次 / ${item.days.size} 天 / ${g(item.qty)} 件${refundNote}，不做人民币混算占比。`);
+    } else {
+      const share = denomTotal > 0 ? ((item.paid / denomTotal) * 100).toFixed(1) : "0.0";
+      S.add(`商品「${item.title}」：实付 ${fmt2(item.paid)} 元（${item.txIds.size} 次 / ${item.days.size} 天 / ${g(item.qty)} 件，占主账单净支出 ${share}%${refundNote}）。`);
+    }
+  }
+  if (!hasMixedCurrencies && top.length >= 3) {
+    const top3 = top.slice(0, 3).reduce((a, x) => a + x.paid, 0);
+    const share3 = denomTotal > 0 ? ((top3 / denomTotal) * 100).toFixed(1) : "0.0";
+    S.add(`花费最多的前三样商品合计 ${fmt2(top3)} 元，占本期主账单净支出 ${share3}%。`);
+  }
+
+  // 同款单位价变化：基于全快照历史按 (variantKey, txId) 先合并同票多行与 0 元买赠，
+  // 严格取「实际最新一笔 vs 实际上一笔」，绝不跳过缺规格的最新一笔去拿更早两笔冒充「这次」。
+  const allRowsByVariant = new Map();
+  for (const r of allNonAncillary) {
+    if (!curMap.has(r.variantKey)) continue;
+    const list = allRowsByVariant.get(r.variantKey) ?? [];
+    list.push(r);
+    allRowsByVariant.set(r.variantKey, list);
+  }
+
+  for (const item of top) {
+    const historyRows = allRowsByVariant.get(item.key) ?? [];
+    if (historyRows.length < 2) continue;
+    const mergedPurchases = mergeVariantOccurrencesByTx(historyRows);
+    if (mergedPurchases.length < 2) continue;
+    const prevP = mergedPurchases[mergedPurchases.length - 2];
+    const latestP = mergedPurchases[mergedPurchases.length - 1];
+    if (!inWin(latestP.t, w.startMs, w.endMs)) continue;
+
+    if (prevP.currency !== latestP.currency || prevP.currency === "MIXED" || latestP.currency === "MIXED") {
+      S.add(`「${item.title}」价格对比不可直接计算：两次购买币种不同（${prevP.currency} vs ${latestP.currency}），不做跨币种直接比价。`);
+      continue;
+    }
+
+    const boxDiff = latestP.paidAmount - prevP.paidAmount;
+    const refundTag = (prevP.hasUnallocatedRefund || latestP.hasUnallocatedRefund) ? "（含未分配到单品的部分退款，未强行均摊）" : "";
+    const giftTag = (prevP.includesFreeGift || latestP.includesFreeGift) ? "（含 0 元赠品/买赠合并折算）" : "";
+
+    if (!prevP.unitComparable || !latestP.unitComparable || prevP.standardUnit !== latestP.standardUnit) {
+      S.add(`「${item.title}」本次（${latestP.day}）与上次（${prevP.day}）相比：${!latestP.unitComparable ? "本次" : !prevP.unitComparable ? "上次" : "两次单位不一致，"}缺少可换算规格或有效基价，不做单位价涨跌判断${refundTag}。`);
+      continue;
+    }
+
+    const pct = ((latestP.unitPricePerStandard - prevP.unitPricePerStandard) / prevP.unitPricePerStandard) * 100;
+    const boxText = Math.abs(boxDiff) < 0.005 ? "整盒实付持平" : `整盒${boxDiff > 0 ? "贵" : "便宜"} ${fmt2(Math.abs(boxDiff))} 元`;
+    if (prevP.standardUnit === "g" && prevP.unitPricePerJin != null && latestP.unitPricePerJin != null) {
+      const kgDiff = latestP.unitPricePerStandard - prevP.unitPricePerStandard;
+      const jinDiff = latestP.unitPricePerJin - prevP.unitPricePerJin;
+      S.add(`「${item.title}」个人实付单位价变化：${boxText}，每公斤从 ${fmt2(prevP.unitPricePerStandard)} 元变为 ${fmt2(latestP.unitPricePerStandard)} 元（${kgDiff >= 0 ? "涨" : "降"} ${fmt2(Math.abs(kgDiff))} 元/kg，每斤${jinDiff >= 0 ? "贵" : "便宜"} ${fmt2(Math.abs(jinDiff))} 元，${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%）${giftTag}${refundTag}。`);
+    } else {
+      const unitLabel = prevP.standardUnit === "ml" ? "L" : "件";
+      const diff = latestP.unitPricePerStandard - prevP.unitPricePerStandard;
+      S.add(`「${item.title}」个人实付单位价变化：${boxText}，每${unitLabel}从 ${fmt2(prevP.unitPricePerStandard)} 元变为 ${fmt2(latestP.unitPricePerStandard)} 元（${diff >= 0 ? "涨" : "降"} ${fmt2(Math.abs(diff))} 元，${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%）${giftTag}${refundTag}。`);
+    }
+  }
+
+  // 跨期购买频次变化（「哪些买得比上期勤」）
+  if (w.hasPrev && prevItems.length) {
+    const prevMap = aggregate(prevItems);
+    const freqChanges = [];
+    for (const [k, c] of curMap.entries()) {
+      const p = prevMap.get(k);
+      const pf = p ? p.txIds.size : 0;
+      const df = c.txIds.size - pf;
+      if (df > 0) freqChanges.push({ title: c.title, cf: c.txIds.size, pf, df, dq: c.qty - (p ? p.qty : 0), dp: c.paid - (p ? p.paid : 0) });
+    }
+    freqChanges.sort((a, b) => b.df - a.df || Math.abs(b.dp) - Math.abs(a.dp));
+    for (const ch of freqChanges.slice(0, 5)) {
+      S.add(`购买变勤「${ch.title}」：本期 ${ch.cf} 次（上期 ${ch.pf} 次，+${ch.df} 次），件数变化 ${ch.dq >= 0 ? "+" : ""}${g(ch.dq)}，金额变化 ${ch.dp >= 0 ? "+" : ""}${fmt2(ch.dp)} 元。`);
+    }
+  }
 }
 
 function incomeSection(S, rows, w) {
@@ -569,9 +926,14 @@ function quitJuxtapose(S, name, cur, tw, rows, w, h) {
   S.add(`${name}与相关消费并列（分类或备注含「${kw}」，只并列不推算）：本期记录累计 ${g(tw)} ${h.unit || ""}；同期相关消费 ${related.length} 笔，合计 ${fmt2(total(related))} 元（${related.length > 8 ? "最近 8 笔：" : ""}${shown.map((r) => `${md(r.t)} ${fmt2(r.amount)} 元（${r.category}${r.text ? `，「${r.text}」` : ""}）`).join("、")}）。每笔买了多少，账单里没有记。`);
 }
 
-function counterSection(S, snapshot, w) {
+function counterSection(S, snapshot, w, selectedDomains = null) {
   const spans = monthSpans(snapshot);
-  for (const [dataset, title, unit, isTask] of [["task.daily", "任务", "个", true], ["thought.daily", "想法记录", "条", false]]) {
+  const specs = [
+    ["task", "task.daily", "任务", "个", true],
+    ["thought", "thought.daily", "想法记录", "条", false],
+  ];
+  for (const [domain, dataset, title, unit, isTask] of specs) {
+    if (selectedDomains && !selectedDomains.has(domain)) continue;
     const rows = (snapshot?.datasets?.[dataset]?.rows ?? [])
       .map((r) => ({ ...r, t: Date.parse(r.occurredAt) }))
       .filter((r) => Number.isFinite(r.t));
@@ -771,34 +1133,49 @@ function priorityCalibrationSection(S, summary, snapshot) {
   };
 }
 
-function contextSection(S, snapshot, rows) {
-  S.section("其他背景与口径");
+function contextSection(S, snapshot, rows, scope) {
   const datasets = snapshot?.datasets ?? {};
-  if (!Object.keys(datasets).some((k) => k.startsWith("health."))) {
-    S.add("睡眠、步数等健康数据：本次快照没有记录，不能判断。");
+  const allow = (d) => !scope || scope.domains.has(d);
+  const isAll = !scope || scope.isAll;
+  const lines = [];
+  const notes = [];
+
+  if (allow("health") && !Object.keys(datasets).some((k) => k.startsWith("health."))) {
+    lines.push("睡眠、步数等健康数据：本次快照没有记录，不能判断。");
   }
-  const hasGoalFacts = Boolean(snapshot?.goalReview) || Boolean(snapshot?.priorityCalibrationSummary?.activeGoals?.length);
-  if (!hasGoalFacts) {
-    S.add("目标进度：快照里没有目标进度记录，不能判断。");
-  }
-  S.add("预算：快照里没有预算数据，不能说超预算或达成预算。");
-  const midnightManual = rows.filter((r) => !isFixed(r) && r.occurredAt.slice(11, 16) === "00:00").length;
-  const fixedRows = rows.filter(isFixed);
-  if (rows.length) {
-    const manualShare = Math.round((midnightManual / rows.length) * 100);
-    if (manualShare >= 5) S.add(`账单里 ${manualShare}% 的记录时刻是 00:00 整（手动补记的默认时刻），不能据此判断几点花的钱。`);
-    if (fixedRows.length) {
-      const fixedShare = Math.round((fixedRows.length / rows.length) * 100);
-      S.add(`另有 ${fixedShare}% 的账单是固定支出的自动记账（房租、订阅这类周期扣款），不是你手动补记的，时段分析已把它们单独排除。`);
+  if (allow("goal")) {
+    const hasGoalFacts = Boolean(snapshot?.goalReview) || Boolean(snapshot?.priorityCalibrationSummary?.activeGoals?.length);
+    if (!hasGoalFacts) {
+      lines.push("目标进度：快照里没有目标进度记录，不能判断。");
     }
   }
-  for (const r of (datasets["anniversary.events"]?.rows ?? []).slice(0, 3)) {
-    if (r.title) S.add(`纪念日：${r.title} 还有 ${r.daysUntil} 天（${String(r.occurredAt).slice(0, 10)}）。`);
+  if (allow("finance")) {
+    lines.push("预算：快照里没有预算数据，不能说超预算或达成预算。");
+    const midnightManual = rows.filter((r) => !isFixed(r) && r.occurredAt.slice(11, 16) === "00:00").length;
+    const fixedRows = rows.filter(isFixed);
+    if (rows.length) {
+      const manualShare = Math.round((midnightManual / rows.length) * 100);
+      if (manualShare >= 5) lines.push(`账单里 ${manualShare}% 的记录时刻是 00:00 整（手动补记的默认时刻），不能据此判断几点花的钱。`);
+      if (fixedRows.length) {
+        const fixedShare = Math.round((fixedRows.length / rows.length) * 100);
+        lines.push(`另有 ${fixedShare}% 的账单是固定支出的自动记账（房租、订阅这类周期扣款），不是你手动补记的，时段分析已把它们单独排除。`);
+      }
+    }
   }
-  const insights = (datasets["insight.records"]?.rows ?? []).slice(0, 6);
-  if (insights.length) {
-    S.note(`Holo 近期写过的回放标题（背景，不含新数字）：${insights.map((r) => `${String(r.occurredAt).slice(5, 10)}「${r.title}」`).join("；")}`);
+  if (isAll) {
+    for (const r of (datasets["anniversary.events"]?.rows ?? []).slice(0, 3)) {
+      if (r.title) lines.push(`纪念日：${r.title} 还有 ${r.daysUntil} 天（${String(r.occurredAt).slice(0, 10)}）。`);
+    }
+    const insights = (datasets["insight.records"]?.rows ?? []).slice(0, 6);
+    if (insights.length) {
+      notes.push(`Holo 近期写过的回放标题（背景，不含新数字）：${insights.map((r) => `${String(r.occurredAt).slice(5, 10)}「${r.title}」`).join("；")}`);
+    }
   }
+
+  if (!lines.length && !notes.length) return;
+  S.section("其他背景与口径");
+  for (const line of lines) S.add(line);
+  for (const note of notes) S.note(note);
 }
 
 /** 目标复盘：habit.daily 只保留目标关联的习惯（快照按数据集装载，会带进无关习惯） */
@@ -819,35 +1196,58 @@ export function computeFactSheet(rawSnapshot) {
   // 2026-11-20 报告改版：组件与事实同一次计算（目标复盘走目标组件，其余走通用组件）
   const goal = rawSnapshot?.goalReview ? computeGoalComponents(rawSnapshot, w) : null;
   const snapshot = goal ? scopeSnapshotToGoal(rawSnapshot, goal.relatedHabitNames) : rawSnapshot;
+  const scope = goal
+    ? { domains: new Set(ALL_ANALYSIS_DOMAINS), isAll: false, includeCrossDomain: false }
+    : resolveSelectedDomains(snapshot);
   const S = new Sheet();
-  const today = localDate(w.genMs);
   S.header(`分析范围：${ymd(w.startMs)} ${localDate(w.startMs).toISOString().slice(11, 16)} 至 ${ymd(w.endMs)} ${localDate(w.endMs).toISOString().slice(11, 16)}（${w.label}，约 ${Math.round((w.endMs - w.startMs) / 86400_000)} 天）。${w.hasPrev ? `「上期」= 紧挨着的前一段同样长度：${ymd(w.prevStartMs)} 至 ${ymd(w.startMs - 1)}。` : "本题没有指定时间，范围是快照全部数据，不做上期对比。"}今天是 ${ymd(w.genMs)}（${weekday(w.genMs)}）。`);
-  const rows = financeRows(snapshot);
+  const rows = scope.domains.has("finance") ? financeRows(snapshot) : [];
   const firstFinMs = rows.length ? Math.min(...rows.map((r) => r.t)) : NaN;
   const noPrevRecords = w.hasPrev && rows.length > 0 && firstFinMs >= w.startMs;
   const wFin = { ...w, firstFinMs, noPrevRecords, hasPrev: w.hasPrev && !noPrevRecords };
-  financeSection(S, snapshot, rows, wFin);
-  projectSection(S, snapshot, rows);
-  historySection(S, snapshot, rows, wFin);
+
+  if (scope.domains.has("finance")) {
+    financeSection(S, snapshot, rows, wFin);
+    receiptLineItemSection(S, snapshot, rows, wFin);
+    projectSection(S, snapshot, rows);
+    historySection(S, snapshot, rows, wFin);
+  }
   // 快照自带的 crossDomainCheckup/financeEvidenceLedger 台账刻意不进清单：
   // 台账按 29 天窗、清单按问句冻结窗，两套数字同页会让模型混用口径（评测实锤）；
   // 习惯的每周目标语义因此退化为按天折算，与实验验证配置一致。台账仍随快照留存。
-  habitSection(S, snapshot, w, rows, false);
-  counterSection(S, snapshot, w);
-  comovementSection(S, snapshot, w);
-  healthSection(S, snapshot, w);
-  const priorityCalibration = priorityCalibrationSection(S, snapshot?.priorityCalibrationSummary, snapshot);
-  contextSection(S, snapshot, rows);
-  const comp = goal ?? computeGenericComponents(snapshot, w);
+  if (scope.domains.has("habit")) {
+    habitSection(S, snapshot, w, rows, false);
+  }
+  if (scope.domains.has("task") || scope.domains.has("thought")) {
+    counterSection(S, snapshot, w, scope.domains);
+  }
+  if (scope.includeCrossDomain && scope.domains.size >= 2) {
+    comovementSection(S, snapshot, w);
+  }
+  if (scope.domains.has("health")) {
+    healthSection(S, snapshot, w);
+  }
+  const priorityCalibration = (scope.isAll || scope.domains.has("goal"))
+    ? priorityCalibrationSection(S, snapshot?.priorityCalibrationSummary, snapshot)
+    : null;
+  contextSection(S, snapshot, rows, scope);
+  const comp = goal ?? computeGenericComponents(snapshot, wFin, { selectedDomains: scope.domains });
   if (comp.factLines.length) {
     S.section(goal ? "目标复盘（程序计算；报告会把这些数字画成组件，正文与组件同源）" : "图表数据（程序计算；报告会把这些数字画成组件，正文与组件同源）");
     for (const line of comp.factLines) S.add(line);
   }
+  const domainList = [...scope.domains];
   return {
     ...S.build(),
     window: w,
     components: comp.components,
     goal: goal ? { title: goal.goalTitle, skeleton: goal.skeleton } : null,
     priorityCalibration,
+    scope: {
+      domains: domainList,
+      isAll: scope.isAll,
+      isSingleDomain: !goal && domainList.length === 1,
+      includeCrossDomain: scope.includeCrossDomain,
+    },
   };
 }

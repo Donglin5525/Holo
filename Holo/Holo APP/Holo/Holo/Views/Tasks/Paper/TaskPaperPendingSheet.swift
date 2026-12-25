@@ -20,17 +20,17 @@ struct TaskPaperPendingSheet: View {
 
     var body: some View {
         HoloSheetScaffold(
-            title: String(localized: "待确认 · \(members.count) 件"),
+            title: String(localized: "未分象限 · \(members.count) 件"),
             onClose: onClose,
             footerBackground: .holoToolBackground,
             footerShowsDivider: false
         ) {
             if members.isEmpty {
                 VStack(spacing: 8) {
-                    Text(String(localized: "没有待确认的任务了。"))
+                    Text(String(localized: "没有未分象限的任务了"))
                         .font(.holoEditorialSerifFixed(size: 17))
                         .foregroundStyle(Color.holoInkDeep)
-                    Text(String(localized: "所有任务都已明确轻重缓急。"))
+                    Text(String(localized: "当前范围内的任务都已进入四象限。"))
                         .font(.system(size: 12.5))
                         .foregroundStyle(Color.holoInkSoft)
                 }
@@ -39,7 +39,7 @@ struct TaskPaperPendingSheet: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(String(localized: "这些任务尚未判断重要或紧急程度，可以直接在这里归类，不用切离当前视图。"))
+                        Text(String(localized: "这些任务已保存。选好重要性和紧急性后，就会进入对应象限。"))
                             .font(.system(size: 12.5))
                             .foregroundStyle(Color.holoInkSoft)
                             .padding(.bottom, 12)

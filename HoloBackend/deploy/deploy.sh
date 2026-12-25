@@ -62,19 +62,13 @@ fi
 # 证明容器实际使用了哪份代码；source digest 覆盖本次 Docker context 中的全部源码，且排除
 # 生产密钥、SQLite 与依赖目录。compose 的 environment 会覆盖 .env.production 中的陈旧值。
 HOLO_RELEASE_COMMIT="${HOLO_RELEASE_COMMIT_OVERRIDE:-$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || printf 'unknown')}"
-HOLO_RELEASE_SOURCE_DIGEST="$({
-  git -C "$REPO_DIR" ls-files --cached --others --exclude-standard -- HoloBackend 2>/dev/null || true
-} | LC_ALL=C sort | while IFS= read -r relative_path; do
-  case "$relative_path" in
-    HoloBackend/node_modules/*|HoloBackend/deploy/.env.production*|HoloBackend/deploy/data/*) continue ;;
-  esac
-  [ -f "$REPO_DIR/$relative_path" ] || continue
-  file_hash="$(sha256sum "$REPO_DIR/$relative_path" | awk '{print $1}')"
-  printf '%s  %s\n' "$file_hash" "$relative_path"
-done | sha256sum | awk '{print $1}')"
+# 摘要算法在 backend-source-digest.sh，本地发版脚本用同一份代码计算期望值再与线上比对。
+HOLO_RELEASE_SOURCE_DIGEST="$(bash "$DEPLOY_DIR/backend-source-digest.sh" "$REPO_DIR")"
 HOLO_RELEASE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export HOLO_RELEASE_COMMIT HOLO_RELEASE_SOURCE_DIGEST HOLO_RELEASE_BUILD_TIME
 echo "    发布身份: ${HOLO_RELEASE_COMMIT:0:12} + source ${HOLO_RELEASE_SOURCE_DIGEST:0:12}"
+# 供发版脚本在 deploy.sh 之外再做一次公网比对（deploy.sh 在子进程里跑，环境变量带不回来）
+printf '%s %s\n' "$HOLO_RELEASE_COMMIT" "$HOLO_RELEASE_SOURCE_DIGEST" > "${HOLO_RELEASE_IDENTITY_FILE:-/tmp/holo-release-identity}"
 
 # 4. 构建并启动
 echo "[3/6] 构建 Docker 镜像（关闭 BuildKit，避免把本地镜像误当远端镜像拉取）..."
@@ -83,45 +77,33 @@ DOCKER_BUILDKIT=0 docker compose build holo-backend
 echo "[4/6] 强制重建并启动容器..."
 docker compose up -d --force-recreate holo-backend
 
-# 5. 等待启动
-echo "[5/6] 等待服务启动..."
-sleep 3
-
-# 6. 健康检查
-echo "[6/6] 运行本机 + 公网 + 管理员发布状态验收..."
-
-LOCAL_HEALTH=$(curl -fsS http://127.0.0.1:8787/v1/health)
-if ! echo "$LOCAL_HEALTH" | grep -q '"ok":true'; then
-  echo "本机健康检查失败：$LOCAL_HEALTH"
-  exit 1
-fi
-
-PUBLIC_HEALTH=$(curl -fsS "$PUBLIC_BASE_URL/v1/health")
-if ! echo "$PUBLIC_HEALTH" | grep -q '"ok":true'; then
-  echo "公网健康检查失败：$PUBLIC_HEALTH"
-  exit 1
-fi
-
-RELEASE_STATUS=$(curl -fsS "$PUBLIC_BASE_URL/v1/release/status")
-if ! echo "$RELEASE_STATUS" | grep -q '"holo-ai-gateway"'; then
-  echo "公网 release status 验收失败：$RELEASE_STATUS"
-  exit 1
-fi
-
-ADMIN_TOKEN=$(sed -n 's/^HOLO_ADMIN_TOKEN=//p' .env.production | tail -n 1)
-if [ -z "$ADMIN_TOKEN" ]; then
-  echo "管理员发布状态验收失败：HOLO_ADMIN_TOKEN 未配置"
-  exit 1
-fi
-
-ADMIN_RELEASE_STATUS=$(curl -fsS -H "x-holo-admin-token: $ADMIN_TOKEN" "$PUBLIC_BASE_URL/v1/admin/release/status")
-if ! echo "$ADMIN_RELEASE_STATUS" | grep -q '"intent_recognition"'; then
-  echo "管理员发布状态验收失败"
-  exit 1
+# 5+6. 等待目标版本就绪，并逐项核验发布身份（2026-12-22 P1-04）
+# 旧流程是 sleep 3 后单次 curl：容器重建的窗口里旧进程可能还在应答，单次健康不能证明
+# 新代码在跑。现在把「正在跑的 commit + 源码摘要」与本次发布目标比对，并核验公网入口、
+# 管理端鉴权、迁移完成。构建失败、备份失败、迁移失败、鉴权失败都会以非零退出码结束。
+LOCAL_BASE_URL="http://127.0.0.1:8787"
+PUBLIC_HEALTH_URL="$PUBLIC_BASE_URL/v1/health"
+ADMIN_RELEASE_URL="$PUBLIC_BASE_URL/v1/admin/release/status"
+ADMIN_TOKEN_HEADER="x-holo-admin-token"
+ADMIN_TOKEN="$(sed -n 's/^HOLO_ADMIN_TOKEN=//p' .env.production | tail -n 1)"
+export HOLO_ADMIN_TOKEN="$ADMIN_TOKEN"
+echo "[5/6] 等待服务以目标版本启动..."
+echo "[6/6] 核验运行版本、公网入口（$PUBLIC_HEALTH_URL）、管理端发布状态（$ADMIN_RELEASE_URL）与迁移..."
+VERIFY_RC=0
+EXPECT_RELEASE_COMMIT="$HOLO_RELEASE_COMMIT" \
+EXPECT_RELEASE_SOURCE_DIGEST="$HOLO_RELEASE_SOURCE_DIGEST" \
+LOCAL_BASE_URL="$LOCAL_BASE_URL" PUBLIC_BASE_URL="$PUBLIC_BASE_URL" \
+ADMIN_TOKEN_HEADER="$ADMIN_TOKEN_HEADER" VERIFY_ADMIN_CHECK=required \
+bash "$DEPLOY_DIR/verify-release.sh" || VERIFY_RC=$?
+if [ "$VERIFY_RC" != 0 ]; then
+  echo "发布核验失败（退出码 $VERIFY_RC）。服务可能仍在应答旧版本，或新版本未能启动。"
+  echo "最近容器日志："
+  docker compose logs --tail=40 holo-backend || true
+  exit "$VERIFY_RC"
 fi
 
 echo ""
-echo "部署成功，且生产入口已完成基础验收。"
+echo "部署成功：运行版本与目标一致，公网入口、管理端鉴权与数据库迁移均已核验。"
 echo ""
 echo "  生产健康检查:  $PUBLIC_BASE_URL/v1/health"
 echo "  Release 状态:  $PUBLIC_BASE_URL/v1/release/status"

@@ -408,4 +408,46 @@ final class TaskPendingEditTests: XCTestCase {
             "2026-10-19 20:00"
         )
     }
+
+    func testApplyingFutureFloorFixesEarlyMorningNoonAndStrongReminder() {
+        let now = date(2026, 12, 20, 18, 13)
+        let input = "提醒我今天凌晨 12:20 下楼充电强提醒"
+
+        let fromNoon = makeTaskBatch(data: [
+            "title": "下楼充电强提醒",
+            "dueDate": "2026-12-20 12:20",
+            "reminderDate": "2026-12-20 12:20"
+        ])
+        let fixedNoon = TaskPendingDefaults.applyingFutureFloor(to: fromNoon, originalInput: input, now: now)
+        XCTAssertEqual(fixedNoon.items[0].extractedData?["dueDate"], "2026-12-21 00:20")
+        XCTAssertEqual(fixedNoon.items[0].extractedData?["reminderDate"], "2026-12-21 00:20")
+        XCTAssertEqual(fixedNoon.items[0].extractedData?["strongReminderEnabled"], "true")
+        XCTAssertEqual(fixedNoon.items[0].extractedData?["title"], "下楼充电")
+
+        let fromMidnight = makeTaskBatch(data: [
+            "title": "下楼充电（强提醒）",
+            "dueDate": "2026-12-20 00:20",
+            "reminderDate": "2026-12-20 00:20"
+        ])
+        let fixedMidnight = TaskPendingDefaults.applyingFutureFloor(to: fromMidnight, originalInput: input, now: now)
+        XCTAssertEqual(fixedMidnight.items[0].extractedData?["dueDate"], "2026-12-21 00:20")
+        XCTAssertEqual(fixedMidnight.items[0].extractedData?["reminderDate"], "2026-12-21 00:20")
+        XCTAssertEqual(fixedMidnight.items[0].extractedData?["strongReminderEnabled"], "true")
+        XCTAssertEqual(fixedMidnight.items[0].extractedData?["title"], "下楼充电")
+    }
+
+    func testNegatedStrongReminderIsNotEnabled() {
+        let now = date(2026, 12, 20, 18, 13)
+        let batch = makeTaskBatch(data: [
+            "title": "开会",
+            "dueDate": "2026-12-21 09:00"
+        ])
+        let result = TaskPendingDefaults.applyingFutureFloor(
+            to: batch,
+            originalInput: "提醒我明天9点开会，不要强提醒",
+            now: now
+        )
+        XCTAssertNil(result.items[0].extractedData?["strongReminderEnabled"])
+        XCTAssertFalse(TaskPendingDefaults.requestsStrongReminder(in: "提醒我明天9点开会，不要强提醒"))
+    }
 }

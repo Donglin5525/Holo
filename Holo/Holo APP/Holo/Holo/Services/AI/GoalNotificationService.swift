@@ -69,6 +69,10 @@ final class GoalNotificationService {
             center.removePendingNotificationRequests(withIdentifiers: staleIds)
         }
 
+        guard HoloAIDataProcessingConsent.shared.isGranted && HoloAIModuleSettings.isGoalAIEnabled else {
+            return
+        }
+
         struct Candidate {
             let goal: Goal
             let assessment: GoalRiskAssessment

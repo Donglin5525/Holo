@@ -51,9 +51,16 @@ private struct FinanceLedgerRowMenu: ViewModifier {
     let onRecordRefund: () -> Void
     let onShowRefundOrigin: (FinanceRefundOriginSummary) -> Void
     let onDelete: () -> Void
+    var onVoiceAction: (() -> Void)? = nil
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            if let onVoiceAction {
+                Button(action: onVoiceAction) {
+                    Label(String(localized: "对 Holo 说"), systemImage: "mic")
+                }
+                Divider()
+            }
             if let refundOrigin {
                 // 关联原消费置顶：不点任何按钮就能先看清「这笔退款退的是哪笔」
                 switch refundOrigin {
@@ -104,7 +111,8 @@ extension View {
         onCopy: @escaping () -> Void,
         onRecordRefund: @escaping () -> Void,
         onShowRefundOrigin: @escaping (FinanceRefundOriginSummary) -> Void = { _ in },
-        onDelete: @escaping () -> Void
+        onDelete: @escaping () -> Void,
+        onVoiceAction: (() -> Void)? = nil
     ) -> some View {
         modifier(FinanceLedgerRowMenu(
             canRecordRefund: canRecordRefund,
@@ -113,7 +121,8 @@ extension View {
             onCopy: onCopy,
             onRecordRefund: onRecordRefund,
             onShowRefundOrigin: onShowRefundOrigin,
-            onDelete: onDelete
+            onDelete: onDelete,
+            onVoiceAction: onVoiceAction
         ))
     }
 }
@@ -147,12 +156,18 @@ struct FinanceCopyDateSheet: View {
                 displayedComponents: [.date]
             )
             .datePickerStyle(.graphical)
-            .environment(\.locale, Locale(identifier: "zh_CN"))
+            .environment(\.locale, SeedLanguage.current.displayLocale)
             .padding(.horizontal, HoloSpacing.lg)
             .navigationTitle("复制到")
             #if canImport(UIKit)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            // Mac：纸本弹层头（✕ = 原「取消」，右侧「确认」）
+            .holoMacSheetHeader(String(localized: "复制到"), onClose: onCancel) {
+                HoloMacSheetPrimaryButton(title: String(localized: "确认"), action: onConfirm)
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: onCancel)
@@ -161,6 +176,7 @@ struct FinanceCopyDateSheet: View {
                     Button("确认", action: onConfirm)
                 }
             }
+            #endif
             .background(Color.holoToolBackground.ignoresSafeArea())
         }
         .holoSheetShell()

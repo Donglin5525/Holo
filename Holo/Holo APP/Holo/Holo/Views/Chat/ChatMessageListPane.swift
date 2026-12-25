@@ -28,10 +28,17 @@ struct ChatMessageListPane: View {
     @Binding var pendingScrollTargetMessageID: UUID?
 
     @State private var voiceEditTaskID: UUID? = nil
+    @State private var batchVoiceTarget: BatchVoiceTarget? = nil
     @State private var pendingWriteBack: TaskWriteBackDraft? = nil
 
     private struct IdentifiableVoiceTaskID: Identifiable {
         let id: UUID
+    }
+
+    private struct BatchVoiceTarget: Identifiable {
+        let id = UUID()
+        let taskIDs: [UUID]
+        let groupLabel: String
     }
 
     fileprivate struct TaskWriteBackDraft {
@@ -59,6 +66,8 @@ struct ChatMessageListPane: View {
 
     let actions: Actions
 
+    @Environment(\.holoContentWidth) private var paneContentWidth
+
     var body: some View {
         ScrollViewReader { proxy in
         GeometryReader { viewport in
@@ -73,21 +82,39 @@ struct ChatMessageListPane: View {
                     historyLoadingHeader
                 }
 
+                let latestAssistantMessageID = viewModel.messages.last(where: { $0.role != "user" })?.id
                 ForEach(viewModel.messages, id: \.id) { message in
-                    messageRow(for: message, proxy: proxy)
+                    messageRow(for: message, proxy: proxy, latestAssistantMessageID: latestAssistantMessageID)
+                }
+
+                // P1-6：紧贴本轮刚生成的最新 AI 气泡正下方，叶子视图自行观察 composerStore
+                ChatFollowUpSuggestionsRow(
+                    composerStore: viewModel.composerStore,
+                    suggestions: viewModel.freshFollowUpSuggestions
+                ) { suggestion in
+                    Task { await viewModel.sendFollowUpSuggestion(suggestion) }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 12)
+            // 宽屏：消息列与下方输入栏、能力条同为 720 居中列（ScrollView 仍铺满，两侧空白也能滚动）
+            .frame(maxWidth: HoloAdaptiveLayout.isExpandedWidth(paneContentWidth) ? 720 : .infinity)
             // 短对话贴近输入栏；长对话由 UIScrollView 的真实 contentSize 决定位置。
             // 不再使用 defaultScrollAnchor，避免它与手动 offset 同时重排内容。
-            .frame(minHeight: viewport.size.height, alignment: .bottom)
+            .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .bottom)
             .background(alignment: .topLeading) {
                 ChatScrollViewBridge(controller: scrollController)
                     .frame(width: 1, height: 1)
                 ChatScrollIndicator()
                     .frame(width: 1, height: 1)
+                ChatStreamingScrollFollower(
+                    store: viewModel.streamingTextStore,
+                    scrollController: scrollController,
+                    isStreaming: viewModel.isStreaming,
+                    hasUnseenStreamingUpdate: $hasUnseenStreamingUpdate
+                )
+                .frame(width: 1, height: 1)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -118,27 +145,10 @@ struct ChatMessageListPane: View {
             // 冷启动兜底：深链先到、消息后加载完成时补定位
             scrollToPendingTargetIfPossible(proxy: proxy)
         }
-        .onChange(of: viewModel.streamingText) { _, _ in
-            if scrollController.viewport.showsJumpToLatest {
-                hasUnseenStreamingUpdate = true
-            } else if viewModel.isStreaming {
-                scrollController.scrollToBottom(animated: false)
-            }
-        }
         .onChange(of: viewModel.isStreaming) { _, streaming in
             guard streaming else { return }
-            // AI 开始回复时收起键盘；是否跟随到底部由当前视口决定，不打断历史浏览。
-#if canImport(UIKit)
-            UIApplication.shared.sendAction(
-                #selector(UIResponder.resignFirstResponder),
-                to: nil, from: nil, for: nil
-            )
-            #else
-            NSApp.keyWindow?.firstResponder?.tryToPerform(
-                #selector(NSResponder.resignFirstResponder),
-                with: nil
-            )
-            #endif
+            // 保留键盘以配合「生成中继续打字排队发送」的连续对话体验（用户可随时下拉收起）；
+            // 是否跟随到底部仅由当前视口决定，不打断历史浏览。
             if scrollController.viewport.isNearBottom {
                 scrollController.scrollToBottom(animated: false)
             }
@@ -169,6 +179,9 @@ struct ChatMessageListPane: View {
         )) { wrapper in
             TaskVoiceActionSheet(taskID: wrapper.id)
         }
+        .sheet(item: $batchVoiceTarget) { target in
+            TaskBatchVoiceActionSheet(taskIDs: target.taskIDs, groupLabel: target.groupLabel)
+        }
         .holoBottomActionSheet(
             isPresented: Binding(
                 get: { pendingWriteBack != nil },
@@ -196,14 +209,20 @@ struct ChatMessageListPane: View {
     /// 从 body 原样拆出：ChatMessageListPane 的 body 表达式已在类型检查上限边缘，
     /// 往 ForEach 内联的巨型初始化里再加参数会触发 "unable to type-check in reasonable time"。
     @ViewBuilder
-    private func messageRow(for message: ChatMessageViewData, proxy: ScrollViewProxy) -> some View {
+    private func messageRow(
+        for message: ChatMessageViewData,
+        proxy: ScrollViewProxy,
+        latestAssistantMessageID: UUID?
+    ) -> some View {
         if message.showsTimestampSeparator {
             ChatTimeStampSeparator(date: message.timestamp)
         }
 
         MessageBubbleView(
             message: message,
-            streamingText: viewModel.isStreaming && message.isStreaming ? viewModel.streamingText : nil,
+            streamingText: nil,
+            streamingTextStore: viewModel.isStreaming && message.isStreaming ? viewModel.streamingTextStore : nil,
+            activeThinkingTrace: viewModel.isStreaming && message.isStreaming ? viewModel.activeThinkingTrace : nil,
             goalDraftForReview: viewModel.goalDraftForReview,
             latestGoalPlanningAssistantMessageID: viewModel.latestGoalPlanningAssistantMessageID,
             showsAIHeader: message.showsAIHeader,
@@ -236,6 +255,9 @@ struct ChatMessageListPane: View {
             onAgentResumePaused: {
                 viewModel.resumePausedAgentJobs(sourceMessageID: message.id)
             },
+            onAgentStop: {
+                viewModel.cancelStreaming()
+            },
             onPeriodReplayExpansionChanged: { message, isExpanded in
                 // 收起方向：内容变短可能让偏移越过新边界，交给底层 UIScrollView 校正。
                 guard !isExpanded else {
@@ -264,17 +286,22 @@ struct ChatMessageListPane: View {
                 if let taskID {
                     voiceEditTaskID = taskID
                 } else {
-                    DeepLinkState.shared.navigate(to: .ai(voiceInput: true))
+                    DeepLinkState.shared.requestChatVoiceInput()
                 }
+            },
+            onTaskQueryBatchVoiceEdit: { taskIDs, label in
+                batchVoiceTarget = BatchVoiceTarget(taskIDs: taskIDs, groupLabel: label)
             },
             onOpenTasksTab: {
                 DeepLinkState.shared.navigate(to: .tasks)
             },
+            isLatestAssistantMessage: message.role != "user" && message.id == latestAssistantMessageID,
             onTaskConsultWriteBack: { msg in
-                guard let consult = DeepLinkState.shared.pendingTaskConsult else { return }
+                guard let consult = DeepLinkState.shared.pendingTaskConsult,
+                      consult.kind == .task else { return }
                 pendingWriteBack = TaskWriteBackDraft(
-                    taskID: consult.taskID,
-                    taskTitle: consult.taskTitle,
+                    taskID: consult.entityID,
+                    taskTitle: consult.entityTitle,
                     content: msg.content
                 )
             },
@@ -283,6 +310,9 @@ struct ChatMessageListPane: View {
             },
             onRetry: {
                 Task { await viewModel.retryMessage(message) }
+            },
+            onEditUserMessage: { msg in
+                viewModel.beginEditingUserMessage(msg)
             },
             onLearnPlus: {
                 handleQuotaLearnPlus(for: message)
@@ -380,6 +410,15 @@ struct ChatMessageListPane: View {
             },
             onPlanningRunCancel: { msg in
                 viewModel.cancelPlanningRun(msg.id)
+            },
+            onConfirmAllPending: { msg in
+                viewModel.confirmAllPendingCards(from: msg)
+            },
+            onCancelAllPending: { msg in
+                viewModel.cancelAllPendingCards(from: msg)
+            },
+            onReopenCancelled: { msg, itemID in
+                viewModel.reopenCancelledCard(from: msg, itemID: itemID)
             }
         )
         .equatable()
@@ -573,6 +612,21 @@ struct ChatMessageListPane: View {
     }
 }
 
+/// 收起当前第一响应者（键盘随输入框一起落下）。iOS / macOS 双端同一入口。
+enum ChatKeyboardDismissal {
+    static func resignFirstResponder() {
+#if canImport(UIKit)
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+        )
+#else
+        NSApp.keyWindow?.firstResponder?.tryToPerform(
+            #selector(NSResponder.resignFirstResponder), with: nil
+        )
+#endif
+    }
+}
+
 /// 独立观察 scrollController 的叶子浮层：只负责「回到底部」按钮显隐与视口变化转发，
 /// 避免滚动途中 viewport 翻转触发外层 ChatMessageListPane 重绘全部消息。
 private struct ChatScrollViewportOverlay: View {
@@ -638,47 +692,90 @@ private struct ChatScrollViewportOverlay: View {
 
 private extension ChatMessageListPane {
     func writeBackAsNote(_ draft: ChatMessageListPane.TaskWriteBackDraft) {
-        guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
-            HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
-            return
-        }
-        let trimmedNew = draft.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedNew.isEmpty else { return }
-        let existing = (task.desc ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let merged = existing.isEmpty ? trimmedNew : "\(existing)\n\n\(trimmedNew)"
-        do {
-            try TodoRepository.shared.updateTask(task, description: merged)
-            DeepLinkState.shared.pendingTaskConsult = nil
-            HoloToastCenter.shared.show(String(localized: "已将要点写入「\(draft.taskTitle)」备注"), type: .success)
-        } catch {
-            HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+        Task { @MainActor in
+            guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
+                HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
+                return
+            }
+            // 智能提炼精简结论，过滤寒暄与冗余分析，避免上下文污染任务备注
+            let distilled = await Self.distillCleanSummary(from: draft.content, taskTitle: draft.taskTitle)
+            guard !distilled.isEmpty else { return }
+            let existing = (task.desc ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let merged = existing.isEmpty ? distilled : "\(existing)\n\n\(distilled)"
+            do {
+                try TodoRepository.shared.updateTask(task, description: merged)
+                DeepLinkState.shared.pendingTaskConsult = nil
+                HoloToastCenter.shared.show(String(localized: "已提炼精简要点写入「\(draft.taskTitle)」备注"), type: .success)
+            } catch {
+                HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+            }
         }
     }
 
     func writeBackAsSubtasks(_ draft: ChatMessageListPane.TaskWriteBackDraft) {
-        guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
-            HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
-            return
-        }
-        let lines = Self.extractActionableLines(from: draft.content)
-        guard !lines.isEmpty else {
-            writeBackAsNote(draft)
-            return
-        }
-        var added = 0
-        var nextOrder = Int16(task.checkItems?.count ?? 0)
-        for line in lines.prefix(6) {
-            if (try? TodoRepository.shared.addCheckItem(title: line, to: task, order: nextOrder)) != nil {
-                added += 1
-                nextOrder += 1
+        Task { @MainActor in
+            guard let task = TodoRepository.shared.findTask(by: draft.taskID) else {
+                HoloToastCenter.shared.show(String(localized: "原任务已不存在"), type: .warning)
+                return
+            }
+            let steps = await Self.distillCleanSubtasks(from: draft.content, taskTitle: draft.taskTitle)
+            guard !steps.isEmpty else {
+                writeBackAsNote(draft)
+                return
+            }
+            var added = 0
+            var nextOrder = Int16(task.checkItems?.count ?? 0)
+            for line in steps.prefix(5) {
+                if (try? TodoRepository.shared.addCheckItem(title: line, to: task, order: nextOrder)) != nil {
+                    added += 1
+                    nextOrder += 1
+                }
+            }
+            DeepLinkState.shared.pendingTaskConsult = nil
+            if added > 0 {
+                HoloToastCenter.shared.show(String(localized: "已提炼 \(added) 条行动要点写入「\(draft.taskTitle)」"), type: .success)
+            } else {
+                HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
             }
         }
-        DeepLinkState.shared.pendingTaskConsult = nil
-        if added > 0 {
-            HoloToastCenter.shared.show(String(localized: "已将 \(added) 条要点写入「\(draft.taskTitle)」子任务"), type: .success)
-        } else {
-            HoloToastCenter.shared.show(String(localized: "写入失败，请重试"), type: .error)
+    }
+
+    /// 自动提炼精简行动备注（绝不把聊天寒暄和分析过程贴进任务）
+    static func distillCleanSummary(from rawReply: String, taskTitle: String) async -> String {
+        let systemPrompt = """
+        你是要点提炼助手。请把下面的对话回复提炼成适合写入任务备注的精简行动要点（不超过 120 字，去掉所有寒暄、共情、反问和废话）。
+        只输出 JSON：{"summary":"精简要点文本"}
+        """
+        if let json = await HoloInPlaceVoiceAIResolver.requestStructuredJSON(
+            systemPrompt: systemPrompt,
+            userPrompt: "任务：「\(taskTitle)」。回复内容：\n\(rawReply)"
+        ), let summary = json["summary"] as? String, !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return summary.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        // 本地离线兜底：优先提取带序号/圆点的要点行，否则截断首段去寒暄
+        let bullets = extractActionableLines(from: rawReply)
+        if !bullets.isEmpty {
+            return bullets.prefix(4).map { "· \($0)" }.joined(separator: "\n")
+        }
+        return String(rawReply.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140))
+    }
+
+    /// 自动提炼 2-4 条干净可执行子任务
+    static func distillCleanSubtasks(from rawReply: String, taskTitle: String) async -> [String] {
+        let systemPrompt = """
+        你是任务拆解提炼助手。请从下面的对话回复中提炼出 2 到 4 条干净、简短、可直接勾选执行的子任务（每条不超过 22 字，去掉寒暄与背景解释）。
+        只输出 JSON：{"steps":["步骤1","步骤2"]}
+        """
+        if let json = await HoloInPlaceVoiceAIResolver.requestStructuredJSON(
+            systemPrompt: systemPrompt,
+            userPrompt: "任务：「\(taskTitle)」。回复内容：\n\(rawReply)"
+        ), let steps = json["steps"] as? [String] {
+            let cleaned = steps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { $0.count >= 2 }
+            if !cleaned.isEmpty {
+                return Array(cleaned.prefix(5))
+            }
+        }
+        return extractActionableLines(from: rawReply)
     }
 
     static func extractActionableLines(from text: String) -> [String] {
@@ -701,5 +798,40 @@ private extension ChatMessageListPane {
             }
         }
         return bullets
+    }
+}
+
+/// 独立订阅流式文本容器的轻量滚动哨兵：
+/// 避免 ChatMessageListPane 订阅流式文本引发全列表重绘，同时对回底请求节流防布局打架。
+private struct ChatStreamingScrollFollower: View {
+    @ObservedObject var store: ChatStreamingTextStore
+    let scrollController: ChatScrollController
+    let isStreaming: Bool
+    @Binding var hasUnseenStreamingUpdate: Bool
+
+    @State private var lastScrollAt: ContinuousClock.Instant?
+
+    var body: some View {
+        Color.clear
+            .onChange(of: store.text) { _, newValue in
+                guard isStreaming, !newValue.isEmpty else { return }
+                if scrollController.viewport.showsJumpToLatest {
+                    if !hasUnseenStreamingUpdate {
+                        hasUnseenStreamingUpdate = true
+                    }
+                    return
+                }
+                let now = ContinuousClock.now
+                if let last = lastScrollAt, (now - last) < .milliseconds(120) {
+                    return
+                }
+                lastScrollAt = now
+                scrollController.scrollToBottom(animated: false)
+            }
+            .onChange(of: isStreaming) { _, streaming in
+                if !streaming {
+                    lastScrollAt = nil
+                }
+            }
     }
 }
