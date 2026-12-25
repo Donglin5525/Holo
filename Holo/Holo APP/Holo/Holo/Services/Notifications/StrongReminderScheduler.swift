@@ -114,12 +114,49 @@ final class StrongReminderScheduler: ObservableObject {
 
     let store: StrongReminderStore
 
+    /// 每个实体（"task:<uuid>" / "habit:<uuid>"）的排期代际号：
+    /// 用于拦截并发排期交错时后发先至/先发后至遗留的「孤儿闹钟」。
+    private var scheduleGenerations: [String: UInt64] = [:]
+
+    /// 可注入的底层闹钟排期/取消执行器（生产默认直连系统 AlarmKit，单测可注入内存桩验证并发防重）。
+    typealias AlarmScheduleExecutor = @MainActor (UUID, Date, StrongReminderKind, UUID, String, String) async -> Bool
+    typealias AlarmCancelExecutor = @MainActor ([UUID]) -> Void
+
+    private let scheduleExecutor: AlarmScheduleExecutor?
+    private let cancelExecutor: AlarmCancelExecutor?
+
     private var previewPlayer: AVAudioPlayer?
     private var previewStopTask: Task<Void, Never>?
 
-    init(store: StrongReminderStore = .shared) {
+    init(
+        store: StrongReminderStore = .shared,
+        scheduleExecutor: AlarmScheduleExecutor? = nil,
+        cancelExecutor: AlarmCancelExecutor? = nil
+    ) {
         self.store = store
-        refreshAuthorizationStatus()
+        self.scheduleExecutor = scheduleExecutor
+        self.cancelExecutor = cancelExecutor
+        if scheduleExecutor != nil {
+            self.authorizationStatus = .authorized
+        } else {
+            refreshAuthorizationStatus()
+        }
+    }
+
+    private func bumpGeneration(for kind: StrongReminderKind, entityID: UUID) -> UInt64 {
+        let key = StrongReminderStore.entityKey(kind: kind, id: entityID)
+        let next = (scheduleGenerations[key] ?? 0) &+ 1
+        scheduleGenerations[key] = next
+        return next
+    }
+
+    private func isCurrentGeneration(_ generation: UInt64, for kind: StrongReminderKind, entityID: UUID) -> Bool {
+        let key = StrongReminderStore.entityKey(kind: kind, id: entityID)
+        return scheduleGenerations[key] == generation
+    }
+
+    private var isSchedulerAvailable: Bool {
+        scheduleExecutor != nil || Self.isPlatformSupported
     }
 
     nonisolated deinit {}
@@ -127,6 +164,10 @@ final class StrongReminderScheduler: ObservableObject {
     // MARK: - 权限管理
 
     func refreshAuthorizationStatus() {
+        if scheduleExecutor != nil {
+            authorizationStatus = .authorized
+            return
+        }
         #if canImport(AlarmKit) && os(iOS)
         if #available(iOS 26.0, *) {
             switch AlarmManager.shared.authorizationState {
@@ -179,7 +220,7 @@ final class StrongReminderScheduler: ObservableObject {
         reminders: [TaskReminder],
         now: Date = Date()
     ) async -> Bool {
-        guard Self.isPlatformSupported else { return false }
+        guard isSchedulerAvailable else { return false }
         refreshAuthorizationStatus()
         guard store.isTaskEnabled(taskID) else {
             cancelTaskAlarms(taskID: taskID)
@@ -187,8 +228,9 @@ final class StrongReminderScheduler: ObservableObject {
         }
         guard isAuthorized else { return false }
 
-        // 先清旧闹钟，避免改时间后残留
-        cancelTaskAlarms(taskID: taskID)
+        // 递增代际号并先清旧闹钟：若有并发的旧排期尚未结束，醒来后会自动撤回自己注册的过时闹钟
+        let generation = bumpGeneration(for: .task, entityID: taskID)
+        cancelStoredAlarms(kind: .task, entityID: taskID)
 
         let fireDates = StrongReminderStore.resolveTaskFireDates(
             reminders: reminders,
@@ -197,35 +239,73 @@ final class StrongReminderScheduler: ObservableObject {
         )
         guard !fireDates.isEmpty else { return true }
 
-        #if canImport(AlarmKit) && os(iOS)
-        if #available(iOS 26.0, *) {
-            var scheduledIDs: [UUID] = []
-            for fireDate in fireDates {
-                let alarmID = UUID()
-                let timeText = Self.formatTime(fireDate)
-                let scheduled = await scheduleFixedAlarm(
-                    alarmID: alarmID,
-                    fireDate: fireDate,
-                    kind: .task,
-                    entityID: taskID,
-                    title: title,
-                    scheduledTimeText: timeText
-                )
-                if scheduled {
-                    scheduledIDs.append(alarmID)
-                }
+        var scheduledIDs: [UUID] = []
+        for fireDate in fireDates {
+            guard isCurrentGeneration(generation, for: .task, entityID: taskID) else {
+                cancelAlarmIDs(scheduledIDs)
+                return false
             }
-            store.setAlarmIDs(scheduledIDs, for: .task, entityID: taskID)
-            return !scheduledIDs.isEmpty
+            let alarmID = UUID()
+            let timeText = Self.formatTime(fireDate)
+            let scheduled = await performScheduleFixedAlarm(
+                alarmID: alarmID,
+                fireDate: fireDate,
+                kind: .task,
+                entityID: taskID,
+                title: title,
+                scheduledTimeText: timeText
+            )
+            // await 回来后若已被更新的排期或取消抢占，立即撤销刚注册的过时闹钟，杜绝孤儿闹钟
+            guard isCurrentGeneration(generation, for: .task, entityID: taskID) else {
+                var staleIDs = scheduledIDs
+                if scheduled { staleIDs.append(alarmID) }
+                cancelAlarmIDs(staleIDs)
+                return false
+            }
+            if scheduled {
+                scheduledIDs.append(alarmID)
+                store.setAlarmIDs(scheduledIDs, for: .task, entityID: taskID)
+            }
         }
-        #endif
-        return false
+        store.setAlarmIDs(scheduledIDs, for: .task, entityID: taskID)
+        return !scheduledIDs.isEmpty
     }
 
     func cancelTaskAlarms(taskID: UUID) {
-        let existing = store.alarmIDs(for: .task, entityID: taskID)
+        _ = bumpGeneration(for: .task, entityID: taskID)
+        cancelStoredAlarms(kind: .task, entityID: taskID)
+    }
+
+    private func cancelStoredAlarms(kind: StrongReminderKind, entityID: UUID) {
+        let existing = store.alarmIDs(for: kind, entityID: entityID)
         cancelAlarmIDs(existing)
-        store.setAlarmIDs([], for: .task, entityID: taskID)
+        store.setAlarmIDs([], for: kind, entityID: entityID)
+    }
+
+    private func performScheduleFixedAlarm(
+        alarmID: UUID,
+        fireDate: Date,
+        kind: StrongReminderKind,
+        entityID: UUID,
+        title: String,
+        scheduledTimeText: String
+    ) async -> Bool {
+        if let scheduleExecutor {
+            return await scheduleExecutor(alarmID, fireDate, kind, entityID, title, scheduledTimeText)
+        }
+        #if canImport(AlarmKit) && os(iOS)
+        if #available(iOS 26.0, *) {
+            return await scheduleFixedAlarm(
+                alarmID: alarmID,
+                fireDate: fireDate,
+                kind: kind,
+                entityID: entityID,
+                title: title,
+                scheduledTimeText: scheduledTimeText
+            )
+        }
+        #endif
+        return false
     }
 
     func disableTaskStrongReminder(taskID: UUID) {
@@ -261,18 +341,23 @@ final class StrongReminderScheduler: ObservableObject {
         }
 
         var handled: Set<UUID> = []
-        #if canImport(AlarmKit) && os(iOS)
-        if #available(iOS 26.0, *) {
+        if isSchedulerAvailable {
             for habitID in activeStrongIDs {
                 guard let input = inputMap[habitID] else { continue }
-                cancelHabitAlarms(habitID: habitID)
+                let generation = bumpGeneration(for: .habit, entityID: habitID)
+                cancelStoredAlarms(kind: .habit, entityID: habitID)
                 let timeText = String(format: "%02d:%02d", input.hour, input.minute)
 
                 // 为未来窗口内符合提醒条件的最近日期排期（最多排 7 天，与 HabitReminderScheduler 窗口对齐）
                 var scheduledIDs: [UUID] = []
+                var superseded = false
                 for fireDate in input.nextFireDates.prefix(7) {
+                    guard isCurrentGeneration(generation, for: .habit, entityID: habitID) else {
+                        superseded = true
+                        break
+                    }
                     let alarmID = UUID()
-                    let ok = await scheduleFixedAlarm(
+                    let ok = await performScheduleFixedAlarm(
                         alarmID: alarmID,
                         fireDate: fireDate,
                         kind: .habit,
@@ -280,10 +365,19 @@ final class StrongReminderScheduler: ObservableObject {
                         title: input.name,
                         scheduledTimeText: timeText
                     )
+                    guard isCurrentGeneration(generation, for: .habit, entityID: habitID) else {
+                        var staleIDs = scheduledIDs
+                        if ok { staleIDs.append(alarmID) }
+                        cancelAlarmIDs(staleIDs)
+                        superseded = true
+                        break
+                    }
                     if ok {
                         scheduledIDs.append(alarmID)
+                        store.setAlarmIDs(scheduledIDs, for: .habit, entityID: habitID)
                     }
                 }
+                if superseded { continue }
                 store.setAlarmIDs(scheduledIDs, for: .habit, entityID: habitID)
                 if !scheduledIDs.isEmpty || input.nextFireDates.isEmpty {
                     // nextFireDates 为空说明今天已打卡或周期达标，同样视为已接管，不发普通推送
@@ -291,14 +385,12 @@ final class StrongReminderScheduler: ObservableObject {
                 }
             }
         }
-        #endif
         return handled
     }
 
     func cancelHabitAlarms(habitID: UUID) {
-        let existing = store.alarmIDs(for: .habit, entityID: habitID)
-        cancelAlarmIDs(existing)
-        store.setAlarmIDs([], for: .habit, entityID: habitID)
+        _ = bumpGeneration(for: .habit, entityID: habitID)
+        cancelStoredAlarms(kind: .habit, entityID: habitID)
     }
 
     func disableHabitStrongReminder(habitID: UUID) {
@@ -500,6 +592,10 @@ final class StrongReminderScheduler: ObservableObject {
 
     private func cancelAlarmIDs(_ ids: [UUID]) {
         guard !ids.isEmpty else { return }
+        if let cancelExecutor {
+            cancelExecutor(ids)
+            return
+        }
         #if canImport(AlarmKit) && os(iOS)
         if #available(iOS 26.0, *) {
             for id in ids {

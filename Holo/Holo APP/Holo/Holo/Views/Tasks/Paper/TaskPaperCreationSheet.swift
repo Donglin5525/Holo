@@ -1095,13 +1095,10 @@ struct TaskPaperCreationSheet: View {
                     timeWindow: selectedTimeWindow,
                     pendingMove: pendingConflictMove,
                     existing: createdTask,
-                    checkItemTitles: subTitles
+                    checkItemTitles: subTitles,
+                    strongReminder: isStrongReminder
                 )
                 createdTask = task
-                if !selectedReminders.isEmpty && isStrongReminder {
-                    StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
-                    repository.rescheduleRemindersIfNeeded(for: task)
-                }
                 for image in imagesToSave {
                     try? await repository.addAttachment(image: image, to: task)
                 }

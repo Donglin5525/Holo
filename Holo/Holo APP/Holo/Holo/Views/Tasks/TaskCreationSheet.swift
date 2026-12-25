@@ -420,13 +420,10 @@ struct TaskCreationSheet: View {
                         checkItemTitles: nil,
                         plannedStart: draft.hasPlannedRange ? draft.plannedStart : nil,
                         plannedEnd: draft.hasPlannedRange ? draft.plannedEnd : nil,
-                        timeWindow: selectedTimeWindow
+                        timeWindow: selectedTimeWindow,
+                        strongReminder: !selectedReminders.isEmpty && isStrongReminder
                     )
                     createdTask = task
-                    if !selectedReminders.isEmpty && isStrongReminder, task.isRenderable {
-                        StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
-                        repository.rescheduleRemindersIfNeeded(for: task)
-                    }
                     pendingConflictMove?.apply(using: repository)
                 }
 
@@ -455,11 +452,13 @@ struct TaskCreationSheet: View {
                 isSaving = false
                 dismiss()
                 // 统一创建回执：首页展开定位、容器切回任务页（底部+/统计页入口同样生效）
-                NotificationCenter.default.post(
-                    name: .taskExperienceCreated,
-                    object: nil,
-                    userInfo: ["id": task.id, "quadrant": quadrant]
-                )
+                if task.isRenderable {
+                    NotificationCenter.default.post(
+                        name: .taskExperienceCreated,
+                        object: nil,
+                        userInfo: ["id": task.id, "quadrant": quadrant]
+                    )
+                }
             } catch {
                 onboardingTrace?.record(.failed)
                 // 失败保留草稿可重试；已建成的主任务在重试中续跑不重建（§5.4/R11）

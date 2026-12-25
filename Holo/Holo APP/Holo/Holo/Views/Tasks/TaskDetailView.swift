@@ -1300,12 +1300,9 @@ struct TaskDetailView: View {
                         reminders: remindersToSave,
                         plannedStart: hasPlannedRange ? plannedStart : nil,
                         plannedEnd: hasPlannedRange ? plannedEnd : nil,
-                        timeWindow: editedTimeWindow ?? .unspecified
+                        timeWindow: editedTimeWindow ?? .unspecified,
+                        strongReminder: !remindersToSave.isEmpty && isStrongReminder
                     )
-                    if !remindersToSave.isEmpty && isStrongReminder {
-                        StrongReminderStore.shared.setTaskEnabled(newTask.id, enabled: true)
-                        repository.rescheduleRemindersIfNeeded(for: newTask)
-                    }
                     pendingConflictMove?.apply(using: repository)
 
                     // 记忆本次选择的清单，下次创建任务时默认使用

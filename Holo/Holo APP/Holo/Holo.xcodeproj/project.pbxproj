@@ -1965,6 +1965,7 @@
 			isa = PBXGroup;
 			children = (
 				288E42AFA2CEA999A738764A /* Models/HealthSleepScoreTests.swift */,
+				288E42AFA2CEA999A738764A /* Models/HealthSleepScoreTests.swift */,
 				64B50F4469E000B32C13CE63 /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift */,
 				8183247C5FA9C2AC92BA8261 /* Services/AI/ChatInterruptionReasonTests.swift */,
 				34C85519DACFAA30C6B64AF2 /* Services/AI/CategoryInductionSchedulerTests.swift */,
@@ -2690,6 +2691,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CE389B1D059260C6D865F866 /* Models/HealthSleepScoreTests.swift in Sources */,
 				CE389B1D059260C6D865F866 /* Models/HealthSleepScoreTests.swift in Sources */,
 				91610FA27814432438CFEF4C /* Services/AI/ChatAgent/ReceiptLineItemAIAccessTests.swift in Sources */,
 				2A0C2C7FB26898DBC2104662 /* Services/AI/ChatInterruptionReasonTests.swift in Sources */,

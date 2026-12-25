@@ -234,7 +234,7 @@ class TodoNotificationService: NSObject, ObservableObject {
 
     /// 为任务创建提醒
     func scheduleReminder(for task: TodoTask, reminders: [TaskReminder]) async throws {
-        // iOS 26+ 已开启强提醒的任务优先走 AlarmKit，避免同时收到重复的普通推送
+        // iOS 26+ 已开启强提醒的任务优先走 AlarmKit，接管后同步清理残留的普通推送避免双响
         if StrongReminderScheduler.isPlatformSupported,
            StrongReminderScheduler.shared.store.isTaskEnabled(task.id) {
             let handled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
@@ -243,7 +243,10 @@ class TodoNotificationService: NSObject, ObservableObject {
                 dueDate: task.dueDate,
                 reminders: reminders
             )
-            if handled { return }
+            if handled {
+                await cancelLocalNotificationsOnly(taskIDs: [task.id])
+                return
+            }
         }
 
         guard isAuthorized else {
@@ -403,13 +406,19 @@ class TodoNotificationService: NSObject, ObservableObject {
         await cancelReminders(taskIDs: [task.id])
     }
 
-    /// 按任务 ID 批量取消提醒（通知 id 以「任务UUID-」开头；UUID 自带连字符，
-    /// 不能按第一个连字符切前缀——见 2026-10-31 审计 A1）
+    /// 按任务 ID 批量取消提醒（同时取消强提醒闹钟与普通本地推送；
+    /// 通知 id 以「任务UUID-」开头，UUID 自带连字符，不能按第一个连字符切前缀——见 2026-10-31 审计 A1）
     func cancelReminders(taskIDs: [UUID]) async {
         guard !taskIDs.isEmpty else { return }
         for taskID in taskIDs {
             StrongReminderScheduler.shared.cancelTaskAlarms(taskID: taskID)
         }
+        await cancelLocalNotificationsOnly(taskIDs: taskIDs)
+    }
+
+    /// 仅取消任务的普通本地推送（不动 AlarmKit 强提醒闹钟），供强提醒接管后清理旧推送使用
+    func cancelLocalNotificationsOnly(taskIDs: [UUID]) async {
+        guard !taskIDs.isEmpty else { return }
         let prefixes = taskIDs.map { "\($0.uuidString)-" }
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
 

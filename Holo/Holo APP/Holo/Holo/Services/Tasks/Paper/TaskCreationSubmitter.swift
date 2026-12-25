@@ -35,7 +35,8 @@ struct TaskCreationSubmitter {
         timeWindow: TaskTimeWindow,
         pendingMove: PendingTaskConflictMove?,
         existing: TodoTask?,
-        checkItemTitles: [String]? = nil
+        checkItemTitles: [String]? = nil,
+        strongReminder: Bool = false
     ) throws -> TodoTask {
         let trimmedNote = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let noteValue: String? = trimmedNote.isEmpty ? nil : trimmedNote
@@ -56,7 +57,8 @@ struct TaskCreationSubmitter {
                 checkItemTitles: checkItemTitles,
                 plannedStart: draft.hasPlannedRange ? draft.plannedStart : nil,
                 plannedEnd: draft.hasPlannedRange ? draft.plannedEnd : nil,
-                timeWindow: timeWindow
+                timeWindow: timeWindow,
+                strongReminder: strongReminder && !reminders.isEmpty
             )
             pendingMove?.apply(using: repository)
         }

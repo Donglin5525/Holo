@@ -327,8 +327,6 @@ struct HealthDetailView: View {
             goalSeconds: type.dailyGoal * 3600,
             now: Date()
         )
-    }
-
     /// 来源与状态卡：记录来自哪里、分期可信度、边界完整性、待确认候选
     private func nightSourcesCard(_ record: HealthNightSleepRecord) -> some View {
         let sessions = (record.mainSession.map { [$0] } ?? []) + record.extraSessions
