@@ -24,7 +24,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
     function: {
       name: "query_life_data",
       description:
-        "查询用户本地全模块生活数据与长期记忆：任务日程（含备注/子步骤/清单/已完成历史）、账单与预算（含明细/备注/账户余额/项目/标签与对象）、习惯打卡（含备注/完成率/历史记录）、目标进度（含描述/关联项）、想法心情（含标签与主题）、纪念日（含备注/周年数）、专注记录、健康睡眠运动身体负荷、长期记忆与过往偏好（domain=\"memory\"）、长期事情与待解事项（domain=\"matters\"）、今日重点安排，以及跨全模块关键词检索（domain=\"all\"）。仅在用户需要了解自己的真实数据或回溯过往记忆时调用；纯闲聊、情绪倾诉或通用知识问答不要调用。",
+        "查询用户本地全模块生活数据与长期记忆：任务日程（含备注/子步骤/清单/已完成历史）、账单与预算（含明细/备注/账户余额/项目/标签与对象）、习惯打卡（含备注/完成率/历史记录）、目标进度（含描述/关联项）、想法心情（含标签与主题）、纪念日（含备注/周年数）、专注记录、健康睡眠运动身体负荷、长期记忆与过往偏好（domain=\"memory\"）、长期事情与待解事项（domain=\"matters\"）、系统日历事件（domain=\"calendar\"，只读；其中由 Holo 任务同步到「Holo」日历的镜像事件可以调整）、今日重点安排，以及跨全模块关键词检索（domain=\"all\"）。仅在用户需要了解自己的真实数据、查看或调整日历日程、或回溯过往记忆时调用；纯闲聊、情绪倾诉或通用知识问答不要调用。",
       parameters: {
         type: "object",
         properties: {
@@ -41,11 +41,12 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
               "focus",
               "memory",
               "matters",
+              "calendar",
               "overview",
               "all",
             ],
             description:
-              "要查询的生活领域；回溯用户长期偏好、过往观点与记忆时填 memory；查看跨天长期事情与待解事项填 matters；按人名/事件名/关键词跨模块检索或不确定归属模块时填 all；查看今日综合安排填 overview。",
+              "要查询的生活领域；回溯用户长期偏好、过往观点与记忆时填 memory；查看跨天长期事情与待解事项填 matters；用户提到日历、日历上的会议/约会/日程，或要查看、调整、取消日历事件时先填 calendar（看清哪条能改、哪条只读）；按人名/事件名/关键词跨模块检索或不确定归属模块时填 all；查看今日综合安排填 overview。",
           },
           time_scope: {
             type: "string",
@@ -131,7 +132,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
     function: {
       name: "manage_tasks",
       description:
-        "操作用户的任务与日程：新建（含强提醒、多条提前/绝对提醒、计划时间段、重复任务、子任务、标签与清单）、修改（改时间/时间段/标题/象限/提醒/强提醒/清单）、延期、标记完成或撤销完成、归档/取消归档、增删/勾选/等待子任务、管理清单、删除，以及批量调整或批量删除。客户端会自动执行三档风险门控。",
+        "操作用户的任务与日程：新建（含强提醒、多条提前/绝对提醒、计划时间段、重复任务、子任务、标签与清单）、修改（改时间/时间段/标题/象限/提醒/强提醒/清单）、延期、标记完成或撤销完成、归档/取消归档、增删/勾选/等待子任务、管理清单、删除，以及批量调整或批量删除。客户端会自动执行三档风险门控。带计划时间段的任务会同步为「Holo」日历上的事件，改它们的计划时间段或标题就是改对应的日历事件（先用 query_life_data 的 domain=\"calendar\" 查到 holo_task_id，再用 target_task_id 精确锁定）；用户其他日历里的事件只能查看，本工具改不了，不要尝试。",
       parameters: {
         type: "object",
         properties: {
@@ -164,6 +165,11 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             type: "string",
             description: "定位已有任务的关键词（如会议名、清单名）。",
           },
+          target_task_id: {
+            type: "string",
+            description:
+              "可选：精确锁定目标任务的 ID，适用于 action=update / delete。调整日历事件时传 query_life_data(domain=\"calendar\") 返回的 holo_task_id；也可传 domain=\"tasks\" 里带计划时间段任务的 task_id。传入后不再按 target_keyword 匹配。",
+          },
           target_time_scope: {
             type: "string",
             description: "定位已有任务时的原时间范围（如 today、tomorrow、last_week、overdue）。",
@@ -174,7 +180,7 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           },
           planned_start: {
             type: "string",
-            description: "计划开始时间（时间块起点，如 tomorrow 14:00 或 YYYY-MM-DD HH:mm）。",
+            description: "计划开始时间（时间块起点，如 tomorrow 14:00 或 YYYY-MM-DD HH:mm）。调整日历事件的时间用本参数：只传开始时间时沿用原时长。",
           },
           planned_end: {
             type: "string",

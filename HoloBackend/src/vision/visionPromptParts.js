@@ -24,6 +24,19 @@ export function visionCustomCategoriesLine(hint) {
   return `\n\n用户自定义记账分类（若图中消费/收入语义符合下列自建分类，优先将 normalizedCategoryCandidate / semanticCategoryHint 对齐到对应分类原文）：\n${bounded}`;
 }
 
+const MAX_KNOWN_ITEMS_HINT_CHARS = 1200;
+
+/** 用户历史高频标准物品词提示段（可选）：让识图模型输出 canonicalItem 时优先对齐已有标准词，避免同名漂移。 */
+export function visionKnownItemsLine(hint) {
+  if (typeof hint !== "string") return "";
+  const trimmed = hint.trim();
+  if (!trimmed) return "";
+  const bounded = trimmed.length > MAX_KNOWN_ITEMS_HINT_CHARS
+    ? trimmed.slice(0, MAX_KNOWN_ITEMS_HINT_CHARS)
+    : trimmed;
+  return `\n\n用户历史常用物品词（若图中单品消费属于下列已有物品，canonicalItem 优先直接复用对应词，避免同物不同叫法）：\n${bounded}`;
+}
+
 /**
  * 购物小账明细提取指令（仅在客户端声明 receipt_line_items 能力时追加；
  * 老客户端返回空字符串，提示词逐字零变化）。

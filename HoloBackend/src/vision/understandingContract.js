@@ -163,6 +163,24 @@ export function extractJsonContent(text) {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
+// 禁止模型把无信息量泛词塞进 canonicalItem（宁缺毋滥，污染物品分析）
+const GENERIC_CANONICAL_ITEM_STOPWORDS = new Set([
+  "商品", "物品", "日用品", "日用", "日用百货", "百货", "生活用品", "家居用品",
+  "消费", "购物", "支出", "付款", "支付", "账单", "订单", "套餐", "外卖", "餐饮",
+  "服务", "费用", "手续费", "运费", "邮费", "配送费", "包装费", "补差价", "差价",
+  "转账", "红包", "收款", "退款", "充值", "会员", "其他", "其它", "未知", "杂项",
+  "礼品", "礼盒", "组合", "套装", "item", "product", "other", "unknown",
+]);
+
+function normalizeCanonicalItem(value) {
+  const cleaned = clampString(value, 24);
+  if (!cleaned) return null;
+  if (GENERIC_CANONICAL_ITEM_STOPWORDS.has(cleaned.toLowerCase())) return null;
+  // 纯数字/单字符号/订单号样式一律丢弃
+  if (/^[\d\s\-_./#¥$]+$/.test(cleaned) || cleaned.length < 2) return null;
+  return cleaned;
+}
+
 /**
  * 归一化 + 护栏。返回 { understanding, guards }；guards 记录被护栏改写的行为，
  * 供客户端提示与日志观测。任何字段异常都被钳制成合法值，绝不抛出半截 schema。
@@ -254,6 +272,11 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false, all
       originalAmount: isPartialRefund ? originalAmount : null,
       refundedAmount: isPartialRefund ? refundedAmount : null,
       note: clampString(transaction?.note, 120),
+      // 独立标准物品词（2026-12-25）：展示名（note）与分析归集词（canonicalItem）解耦；
+      // 仅单一明确日常物品消费填充（如 棉签/猫砂/抽纸），无特征/服务/转账/多件合单恒为 null，宁缺毋滥。
+      canonicalItem: transferInfo === null && txType === "expense"
+        ? normalizeCanonicalItem(transaction?.canonicalItem)
+        : null,
       date: clampDate(transaction?.date),
       // v2 逐笔新增：金额原文、字段级置信度、分类语义候选。
       // 分类只给语义候选，禁止模型输出用户账本里的分类名/ID（最终匹配在 iOS 本地完成）。

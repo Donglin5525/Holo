@@ -135,6 +135,7 @@ const RESPONSE_RULES = {
   finishReason: codeRule(32),
   contentLength: integerRule(),
   reasoningLength: integerRule(),
+  toolCallCount: integerRule(),
   anchorCount: integerRule(),
   assignmentCount: integerRule(),
   catalogSize: integerRule(),
@@ -235,6 +236,9 @@ export function projectResponseMeta(source) {
       finishReason: codeRule(32)(choice.finish_reason),
       contentLength: integerRule()(messageContentLength(choice.message?.content)),
       reasoningLength: integerRule()(messageContentLength(choice.message?.reasoning_content)),
+      toolCallCount: integerRule()(Array.isArray(choice.message?.tool_calls)
+        ? choice.message.tool_calls.length
+        : (choice.message ? 0 : undefined)),
       moderationBlocked: source.moderation_blocked === true ? true : undefined,
     };
     for (const [key, value] of Object.entries(derived)) {

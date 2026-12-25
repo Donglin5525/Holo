@@ -715,6 +715,15 @@ const MIGRATIONS = [
       ALTER TABLE quota_action_ledger ADD COLUMN owner_token TEXT;
     `,
   },
+  {
+    id: 44,
+    description: 'ai_call_logs 增加输出形态列（2026-12-25 Qwen 关闭思考后正文混入内部分析的调查）：正文字数、思考字数、工具调用次数。正文采集关闭时 response_summary 不落库，这几个量此前只留在内存热缓存，重启即失。三列均为整数元数据，不含任何用户内容、工具参数或习惯名',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN content_chars INTEGER;
+      ALTER TABLE ai_call_logs ADD COLUMN reasoning_chars INTEGER;
+      ALTER TABLE ai_call_logs ADD COLUMN tool_call_count INTEGER;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

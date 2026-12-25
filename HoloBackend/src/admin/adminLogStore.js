@@ -148,7 +148,10 @@ export function createAdminLogStore(options = {}) {
           reasoning_tokens = COALESCE(?, reasoning_tokens),
           replay_source = COALESCE(?, replay_source),
           stage_ms = ?,
-          image_bytes = ?
+          image_bytes = ?,
+          content_chars = COALESCE(?, content_chars),
+          reasoning_chars = COALESCE(?, reasoning_chars),
+          tool_call_count = COALESCE(?, tool_call_count)
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -333,6 +336,10 @@ export function createAdminLogStore(options = {}) {
           Number.isSafeInteger(result.response?.imageBytes) && result.response.imageBytes >= 0
             ? result.response.imageBytes
             : null,
+          // 输出形态（迁移 44）：只记字数与次数，排查「思考字段有没有出现、有没有调工具」
+          safeCount(response?.contentLength),
+          safeCount(response?.reasoningLength),
+          safeCount(response?.toolCallCount),
           rowId
         );
       } catch (err) {
@@ -350,6 +357,10 @@ export function createAdminLogStore(options = {}) {
     } catch {
       return { ok: false, value: null };
     }
+  }
+
+  function safeCount(value) {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
   }
 
   function storedErrorCode(error) {
@@ -385,7 +396,14 @@ export function createAdminLogStore(options = {}) {
       promptVersion: row.prompt_version ?? null,
       stream: row.is_stream === 1,
       request: captureContent ? request.value : projectRequestMeta(request.value),
-      response: captureContent ? response.value : projectResponseMeta(response.value),
+      response: captureContent ? response.value : projectResponseMeta({
+        // 没开正文采集的行 response_summary 为空：输出形态从独立列读出。
+        // 迁移 44 之前写入、或写入时开着正文采集的行，三列为空——此时保留摘要里自带的同名字段，不能用空值盖掉。
+        ...(response.value && typeof response.value === 'object' && !Array.isArray(response.value) ? response.value : {}),
+        ...(row.content_chars != null ? { contentLength: row.content_chars } : {}),
+        ...(row.reasoning_chars != null ? { reasoningLength: row.reasoning_chars } : {}),
+        ...(row.tool_call_count != null ? { toolCallCount: row.tool_call_count } : {}),
+      }),
       error: !error.ok
         ? { code: LEGACY_ERROR_UNREADABLE }
         : (error.value == null
