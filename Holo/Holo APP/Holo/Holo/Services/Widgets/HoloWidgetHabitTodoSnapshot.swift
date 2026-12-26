@@ -198,6 +198,275 @@ enum HoloWidgetHabitTodoSnapshotWriter {
         }
     }
 
+    /// 异步后台版习惯小组件快照：在主线程仅提取 ≤24 个习惯的标量元数据（<1ms），
+    /// 随后在独立后台 NSManagedObjectContext 用标量字典投影一次性读取打卡记录并完成连续天数/近28天聚合，
+    /// 彻底消除十年重度数据（100,000+ 条打卡）下在主线程同步阻塞 1~2 秒的问题。
+    static func refreshHabitSnapshotAsync(
+        repository: HabitRepository,
+        container: NSPersistentContainer,
+        store: HoloWidgetSnapshotStore = HoloWidgetSnapshotStore(),
+        date: Date = Date(),
+        reloadTimelines: Bool = true
+    ) async {
+        struct HabitMeta: Sendable {
+            let id: UUID
+            let name: String
+            let icon: String
+            let kind: HoloWidgetHabitKind
+            let isCheckIn: Bool
+            let isBadHabit: Bool
+            let unit: String?
+            let targetCount: Double
+            let targetValue: Double?
+            let dayEndMinutes: Int
+            let habitToday: Date
+            let creationDay: Date
+            let prefersQuantityInput: Bool
+            let isDueToday: Bool
+        }
+
+        let calendar = Calendar.current
+        let activeHabits = repository.getActiveHabits()
+        let metas: [HabitMeta] = activeHabits.map { habit in
+            let habitToday = habit.currentDay(now: date, calendar: calendar)
+            let kind: HoloWidgetHabitKind = habit.isCheckInType
+                ? .checkIn
+                : (habit.isCountType(on: habitToday) ? .count : .measure)
+            return HabitMeta(
+                id: habit.id,
+                name: habit.name,
+                icon: habit.icon,
+                kind: kind,
+                isCheckIn: habit.isCheckInType,
+                isBadHabit: habit.isBadHabit,
+                unit: habit.unit,
+                targetCount: Double(habit.targetCount?.intValue ?? 1),
+                targetValue: habit.targetValue?.doubleValue,
+                dayEndMinutes: habit.dayEndMinutes,
+                habitToday: habitToday,
+                creationDay: habit.creationDay(calendar: calendar),
+                prefersQuantityInput: habit.prefersQuantityInput?.boolValue ?? false,
+                isDueToday: habit.isCheckInType || habit.isNumericType
+            )
+        }
+
+        guard !metas.isEmpty else {
+            let empty = HoloWidgetHabitSnapshot(
+                completedToday: 0, totalToday: 0, longestStreakText: "",
+                habits: [], updatedAt: date, allHabits: []
+            )
+            try? store.writeHabit(empty)
+            if reloadTimelines {
+                WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.habit.rawValue)
+                WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.singleHabit.rawValue)
+                WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+            }
+            return
+        }
+
+        let allIDs = metas.map(\.id)
+        let snapshot: HoloWidgetHabitSnapshot = await Task.detached(priority: .utility) {
+            let bgContext = container.newBackgroundContext()
+            bgContext.undoManager = nil
+
+            struct RawRec {
+                let date: Date
+                let isCompleted: Bool
+                let value: Double?
+            }
+
+            let recordsByHabit: [UUID: [RawRec]] = await bgContext.perform {
+                let req = NSFetchRequest<NSDictionary>(entityName: "HabitRecord")
+                req.resultType = .dictionaryResultType
+                req.predicate = NSPredicate(format: "deletedAt == nil AND habitId IN %@", allIDs)
+                req.propertiesToFetch = ["habitId", "date", "isCompleted", "value"]
+                let rows = (try? bgContext.fetch(req)) ?? []
+                var map: [UUID: [RawRec]] = [:]
+                map.reserveCapacity(allIDs.count)
+                for row in rows {
+                    guard let hid = row["habitId"] as? UUID,
+                          let dt = row["date"] as? Date else { continue }
+                    let completed = (row["isCompleted"] as? Bool) ?? false
+                    let val = (row["value"] as? NSNumber)?.doubleValue
+                    map[hid, default: []].append(RawRec(date: dt, isCompleted: completed, value: val))
+                }
+                return map
+            }
+
+            let cal = Calendar.current
+            var completedTodayCount = 0
+            var totalTodayCount = 0
+            var longestStreak = 0
+            var longestStreakText = ""
+            var allItems: [HoloWidgetHabitItem] = []
+            allItems.reserveCapacity(min(metas.count, 24))
+
+            for (idx, meta) in metas.enumerated() {
+                let recs = recordsByHabit[meta.id] ?? []
+                let offsetSeconds = Double(meta.dayEndMinutes * 60)
+
+                // 归属自然日集合 + 当天记录聚合
+                var doneDays = Set<Date>()
+                var dailyNumericSum: [Date: Double] = [:]
+                var dailyMeasureLatest: [Date: (date: Date, val: Double)] = [:]
+                var latestRecordDate: Date?
+                var latestMeasureVal: Double?
+                var latestMeasureDate: Date?
+                var hasHistoryBeforeToday = false
+
+                for r in recs {
+                    let shifted = offsetSeconds > 0 ? r.date.addingTimeInterval(-offsetSeconds) : r.date
+                    let day = cal.startOfDay(for: shifted)
+                    if day < meta.habitToday {
+                        hasHistoryBeforeToday = true
+                    }
+                    if let prev = latestRecordDate {
+                        if r.date > prev { latestRecordDate = r.date }
+                    } else {
+                        latestRecordDate = r.date
+                    }
+
+                    if meta.isCheckIn {
+                        if r.isCompleted {
+                            doneDays.insert(day)
+                        }
+                    } else if let v = r.value {
+                        doneDays.insert(day)
+                        if meta.kind == .count {
+                            dailyNumericSum[day, default: 0] += v
+                        } else {
+                            if let cur = dailyMeasureLatest[day] {
+                                if r.date >= cur.date { dailyMeasureLatest[day] = (r.date, v) }
+                            } else {
+                                dailyMeasureLatest[day] = (r.date, v)
+                            }
+                            if let curL = latestMeasureDate {
+                                if r.date >= curL { latestMeasureDate = r.date; latestMeasureVal = v }
+                            } else {
+                                latestMeasureDate = r.date; latestMeasureVal = v
+                            }
+                        }
+                    }
+                }
+
+                let isCompletedToday = doneDays.contains(meta.habitToday)
+                if meta.isDueToday {
+                    totalTodayCount += 1
+                    if isCompletedToday { completedTodayCount += 1 }
+                }
+
+                guard idx < 24 else { continue }
+
+                // 连续天数：从今天（未打卡则从昨天）倒推连续完成天数
+                var streak = 0
+                var probeDay = isCompletedToday
+                    ? meta.habitToday
+                    : (cal.date(byAdding: .day, value: -1, to: meta.habitToday) ?? meta.habitToday)
+                while doneDays.contains(probeDay) {
+                    streak += 1
+                    guard let prev = cal.date(byAdding: .day, value: -1, to: probeDay) else { break }
+                    probeDay = prev
+                }
+                let streakText = streak > 0 ? String(localized: "连续 \(streak) 天") : ""
+                if streak > longestStreak {
+                    longestStreak = streak
+                    longestStreakText = streakText
+                }
+
+                // 本周 7 天（周一到周日）完成模式
+                let weekday = cal.component(.weekday, from: meta.habitToday)
+                let daysFromMonday = (weekday + 5) % 7
+                let monday = cal.date(byAdding: .day, value: -daysFromMonday, to: meta.habitToday) ?? meta.habitToday
+                var weekPattern: [Bool] = []
+                weekPattern.reserveCapacity(7)
+                for offset in 0..<7 {
+                    if let d = cal.date(byAdding: .day, value: offset, to: monday) {
+                        weekPattern.append(doneDays.contains(cal.startOfDay(for: d)))
+                    } else {
+                        weekPattern.append(false)
+                    }
+                }
+
+                var values7 = Array(repeating: 0.0, count: 7)
+                var done28 = Array(repeating: false, count: 28)
+                for dIdx in 0..<28 {
+                    if let d = cal.date(byAdding: .day, value: dIdx - 27, to: meta.habitToday) {
+                        let dayStart = cal.startOfDay(for: d)
+                        done28[dIdx] = doneDays.contains(dayStart)
+                        if dIdx >= 21 {
+                            let vIdx = dIdx - 21
+                            switch meta.kind {
+                            case .checkIn:
+                                values7[vIdx] = done28[dIdx] ? 1.0 : 0.0
+                            case .count:
+                                values7[vIdx] = dailyNumericSum[dayStart] ?? 0
+                            case .measure:
+                                values7[vIdx] = dailyMeasureLatest[dayStart]?.val ?? 0
+                            }
+                        }
+                    }
+                }
+
+                let todayVal: Double?
+                switch meta.kind {
+                case .checkIn:
+                    todayVal = isCompletedToday ? 1 : 0
+                case .count:
+                    todayVal = dailyNumericSum[meta.habitToday] ?? 0
+                case .measure:
+                    todayVal = dailyMeasureLatest[meta.habitToday]?.val ?? latestMeasureVal
+                }
+
+                let targetVal: Double? = meta.isCheckIn ? meta.targetCount : meta.targetValue
+                let isFirstDay = meta.creationDay >= meta.habitToday && !hasHistoryBeforeToday
+                let deltaText: String? = isFirstDay
+                    ? String(localized: "第1天")
+                    : (meta.kind == .checkIn ? (isCompletedToday ? String(localized: "已打卡") : String(localized: "待打卡")) : nil)
+
+                allItems.append(HoloWidgetHabitItem(
+                    id: meta.id,
+                    name: meta.name,
+                    icon: meta.icon,
+                    streakText: streakText,
+                    isCompletedToday: isCompletedToday,
+                    weekPattern: weekPattern,
+                    kindRaw: meta.kind.rawValue,
+                    isBadHabit: meta.isBadHabit,
+                    unit: meta.unit,
+                    todayValue: todayVal,
+                    targetValue: targetVal,
+                    lastRecordAt: latestRecordDate,
+                    recent7DaysValues: values7,
+                    recent28DaysDone: done28,
+                    deltaText: deltaText,
+                    isFirstDay: isFirstDay,
+                    prefersQuantityInput: meta.prefersQuantityInput
+                ))
+            }
+
+            return HoloWidgetHabitSnapshot(
+                completedToday: completedTodayCount,
+                totalToday: totalTodayCount,
+                longestStreakText: longestStreakText,
+                habits: Array(allItems.prefix(5)),
+                updatedAt: date,
+                allHabits: allItems
+            )
+        }.value
+
+        try? store.writeHabit(snapshot)
+        if reloadTimelines {
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.habit.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.singleHabit.rawValue)
+            WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
+            #if os(iOS)
+            if #available(iOS 18.0, *) {
+                ControlCenter.shared.reloadControls(ofKind: HoloWidgetKind.controlHabitIncrement.rawValue)
+            }
+            #endif
+        }
+    }
+
     // MARK: - 今日待办
 
     static func refreshTodoSnapshot(

@@ -154,7 +154,8 @@ struct ThoughtsView: View {
                 // 文字叠在侧栏行上、数据清理贴穿底部
                 ThoughtSidebarView(
                     scope: $scope,
-                    onSelect: { closeSidebar() })
+                    onSelect: { closeSidebar() },
+                    isVisible: sidebarProgress > 0.01)
                 .frame(width: sidebarWidth)
                 .background(Color.holoToolSurface.ignoresSafeArea())
                 .frame(width: currentContentOffset, alignment: .leading)

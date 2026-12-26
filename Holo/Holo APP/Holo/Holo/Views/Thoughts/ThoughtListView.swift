@@ -30,6 +30,8 @@ struct ThoughtListView: View {
     @Environment(\.holoMotionSurfaceIsActive) private var parentMotionSurfaceActive
 
     private let logger = Logger(subsystem: "com.holo.app", category: "ThoughtListView")
+    /// 应用内真实性能计时日志（用于区分自动化轮询开销与真实产品内耗时，零 UI 侵入）
+    private let perfLogger = Logger(subsystem: "com.holo.perf", category: "ThoughtTimeline")
 
     // MARK: - Properties
 
@@ -88,17 +90,21 @@ struct ThoughtListView: View {
     /// 当前展示的有序想法列表（唯一数据源：空态判断与列表渲染共享，分页水合避免万级对象常驻主线程）
     @State private var thoughts: [Thought] = []
 
-    /// 分页状态（默认全部想法走 Core Data offset 分页；搜索/筛选走后台索引返回的有序 ID 分页水合）
+    /// 分页状态（默认全部想法走带副本免疫的 rawOffset 分页；搜索/筛选走已消费 ID 游标分页水合）
     private let pageSize: Int = 60
+    @State private var rawPageOffset: Int = 0
     @State private var hasMoreThoughts: Bool = false
     @State private var isLoadingMoreThoughts: Bool = false
     @State private var pagedMatchedIDs: [UUID]? = nil
+    @State private var pagedConsumedIDCount: Int = 0
+    /// 当前范围的完整统计（不随分页变化，供主题脉络横幅显示准确总数与时间跨度）
+    @State private var scopeTotalCount: Int = 0
+    @State private var scopeEarliestDate: Date? = nil
+    @State private var scopeLatestDate: Date? = nil
     /// 后台搜索进行中标记（输入中展示查找反馈，完成后才判定空态）
     @State private var isSearchingThoughts: Bool = false
-    /// 单调递增查询版本号（严格防止晚到的旧搜索结果覆盖新输入）
-    @State private var searchQueryVersion: UInt64 = 0
-    /// 关键词/范围后台检索任务
-    @State private var keywordSearchTask: Task<Void, Never>?
+    /// 统一管理搜索版本号、取消与晚到结果防覆盖
+    @State private var searchSession = ThoughtSearchSessionController()
     /// 轻量状态标记（替代在 body 中遍历全量数组）
     @State private var hasProcessingThoughtsFlag: Bool = false
     @State private var hasAnyVisibleAITagFlag: Bool = false
@@ -450,8 +456,11 @@ struct ThoughtListView: View {
         .task {
             // 等 Core Data 就绪后再做首次加载，避免入场时空态/内容分批出现；
             // 移除与 .onAppear 的重复双加载，首屏只拉首批分页，后台静默预热搜索快照。
+            let tEnter = ProcessInfo.processInfo.systemUptime
             await CoreDataStack.shared.waitUntilReady()
             loadThoughts()
+            let enterMs = (ProcessInfo.processInfo.systemUptime - tEnter) * 1000.0
+            perfLogger.notice("thought_perf event=enter_first_content ms=\(String(format: "%.2f", enterMs), privacy: .public) count=\(thoughts.count, privacy: .public)")
             loadTags()
             loadUnprocessedCount()
             if let initialThoughtId {
@@ -462,7 +471,8 @@ struct ThoughtListView: View {
             }
         }
         .onDisappear {
-            keywordSearchTask?.cancel()
+            searchSession.cancelAndInvalidate()
+            isSearchingThoughts = false
             semanticSearchTask?.cancel()
             refreshTask?.cancel()
         }
@@ -731,52 +741,53 @@ struct ThoughtListView: View {
     // MARK: - 异步版本化搜索（关键词优先 + 语义补充去重）
 
     /// 搜索框输入变更唯一入口：
-    /// 1. 立即递增版本号并取消旧搜索/语义任务，确保旧结果绝不覆盖新输入；
+    /// 1. 立即通过 ThoughtSearchSessionController 递增版本号并取消旧任务，确保旧结果绝不覆盖新输入；
     /// 2. 空词瞬间恢复分页列表（0ms 延迟）；
-    /// 3. 非空词防抖 90ms 在后台 ThoughtSearchIndex 覆盖全部历史检索，主线程绝不阻塞。
+    /// 3. 非空词防抖 50ms 在后台 ThoughtSearchIndex 覆盖全部历史检索，主线程绝不阻塞。
     private func handleSearchTextChanged(_ query: String) {
-        searchQueryVersion &+= 1
-        let version = searchQueryVersion
-        keywordSearchTask?.cancel()
+        let tInput = ProcessInfo.processInfo.systemUptime
+        // 通知交互闸门用户正在键盘输入搜索，避免后台衍生任务在打字窗口抢占主线程
+        HoloInteractionGate.shared.noteActivity()
         semanticSearchTask?.cancel()
 
         if query.isEmpty {
+            searchSession.cancelAndInvalidate(clearApplied: true)
             semanticSearchHits = [:]
             archivedSearchMatchCount = 0
             isSearchingThoughts = false
             loadThoughts()
+            let clearMs = (ProcessInfo.processInfo.systemUptime - tInput) * 1000.0
+            perfLogger.notice("thought_perf event=clear_restore ms=\(String(format: "%.2f", clearMs), privacy: .public)")
             return
         }
 
         // 清空上一轮的语义命中，避免旧词语义结果串入新词
         semanticSearchHits = [:]
         isSearchingThoughts = true
-        runBackgroundQuery(query: query, queryVersion: version, debounceNs: 90_000_000, semanticHits: [:])
+        let version = runBackgroundQuery(query: query, debounceNs: 50_000_000, semanticHits: [:], inputTimestamp: tInput)
         scheduleSemanticSearch(query, queryVersion: version)
+        let inputMs = (ProcessInfo.processInfo.systemUptime - tInput) * 1000.0
+        perfLogger.notice("thought_perf event=search_input query=\(query, privacy: .public) ms=\(String(format: "%.2f", inputMs), privacy: .public)")
     }
 
     /// 后台版本化检索与分页水合（支持搜索、抽屉范围与面板筛选组合）
+    @discardableResult
     private func runBackgroundQuery(
         query: String,
-        queryVersion: UInt64,
         debounceNs: UInt64,
-        semanticHits: [UUID: Float]
-    ) {
+        semanticHits: [UUID: Float],
+        inputTimestamp: TimeInterval? = nil
+    ) -> UInt64 {
         let scope = currentSearchScope
         let tagName = selectedTagName
         let filterSpec = currentSearchFilterSpec
         let recognized = recognizedTagKeys
         let archivedScope = isArchivedView
+        let perfLog = perfLogger
 
-        keywordSearchTask?.cancel()
-        keywordSearchTask = Task {
-            if debounceNs > 0 {
-                try? await Task.sleep(nanoseconds: debounceNs)
-            }
-            guard !Task.isCancelled else { return }
-
+        return searchSession.submit(debounceNs: debounceNs) { version in
             let request = ThoughtSearchRequest(
-                queryVersion: queryVersion,
+                queryVersion: version,
                 query: query,
                 scope: scope,
                 selectedTagName: tagName,
@@ -786,21 +797,24 @@ struct ThoughtListView: View {
                 recognizedTagKeys: recognized,
                 topicConfirmationThreshold: ThoughtRepository.topicConfirmationThreshold
             )
-            let result = await ThoughtSearchIndex.shared.search(request)
-            guard !Task.isCancelled else { return }
-
-            await MainActor.run {
-                // 严格版本校验：晚到的旧搜索结果必须丢弃
-                guard result.queryVersion == searchQueryVersion else { return }
-                let firstBatchIDs = Array(result.matchedIDs.prefix(pageSize))
-                let hydrated = (try? thoughtRepository.fetchByIDsOrdered(firstBatchIDs, includeArchived: archivedScope)) ?? []
-                thoughts = hydrated
-                pagedMatchedIDs = result.matchedIDs
-                hasMoreThoughts = result.matchedIDs.count > firstBatchIDs.count
-                archivedSearchMatchCount = result.archivedMatchCount
-                isSearchingThoughts = false
-                hasLoadedOnce = true
-                syncWideLayoutSelection()
+            return await ThoughtSearchIndex.shared.search(request)
+        } onApply: { result in
+            let firstBatchIDs = Array(result.matchedIDs.prefix(pageSize))
+            let hydrated = (try? thoughtRepository.fetchByIDsOrdered(firstBatchIDs, includeArchived: archivedScope)) ?? []
+            thoughts = hydrated
+            pagedMatchedIDs = result.matchedIDs
+            pagedConsumedIDCount = firstBatchIDs.count
+            hasMoreThoughts = firstBatchIDs.count < result.matchedIDs.count
+            scopeTotalCount = result.totalCount
+            scopeEarliestDate = result.earliestCreatedAt
+            scopeLatestDate = result.latestCreatedAt
+            archivedSearchMatchCount = result.archivedMatchCount
+            isSearchingThoughts = false
+            hasLoadedOnce = true
+            syncWideLayoutSelection()
+            if let tStart = inputTimestamp, !query.isEmpty {
+                let totalMs = (ProcessInfo.processInfo.systemUptime - tStart) * 1000.0
+                perfLog.notice("thought_perf event=search_result query=\(query, privacy: .public) total_ms=\(String(format: "%.2f", totalMs), privacy: .public) index_ms=\(String(format: "%.2f", result.elapsedMs), privacy: .public) hits=\(result.totalCount, privacy: .public)")
             }
         }
     }
@@ -820,10 +834,21 @@ struct ThoughtListView: View {
             let hits = await SemanticSearchHelper.search(query: trimmed)
             guard !Task.isCancelled, let hits, !hits.isEmpty else { return }
             await MainActor.run {
-                guard queryVersion == searchQueryVersion, searchText == query else { return }
+                guard queryVersion == searchSession.currentVersion, searchText == query else { return }
                 semanticSearchHits = hits
-                // 语义结果到达后，在同版本号下后台融合（关键词优先，语义补充去重）
-                runBackgroundQuery(query: query, queryVersion: queryVersion, debounceNs: 0, semanticHits: hits)
+                // 语义结果到达后，后台融合（关键词优先，语义补充去重）
+                runBackgroundQuery(query: query, debounceNs: 0, semanticHits: hits)
+            }
+        }
+    }
+
+    /// 异步刷新用户认可标签集合（不阻塞主线程进入与搜索）
+    private func refreshRecognizedTagsAsync() {
+        Task {
+            let names = await ThoughtSearchIndex.shared.fetchUserRecognizedTagNamesAsync()
+            let keys = Set(names.map { ThoughtTagNormalizer.key($0) })
+            await MainActor.run {
+                recognizedTagKeys = keys
             }
         }
     }
@@ -833,7 +858,7 @@ struct ThoughtListView: View {
     /// 节流：批量整理每条完成都发通知，合并 500ms 后统一刷新，避免主线程卡顿；
     /// iCloud 云端数据到达广播也走同一条链路
     private func scheduleListRefreshAfterDataChange() {
-        Task { await ThoughtSearchIndex.shared.markDirty() }
+        ThoughtSearchIndex.shared.invalidateSync()
         guard parentMotionSurfaceActive else {
             needsRefreshWhileHidden = true
             refreshTask?.cancel()
@@ -860,10 +885,8 @@ struct ThoughtListView: View {
 
         // 若当前有搜索词，保持搜索态并触发后台重检（数据变更/切范围时刷新搜索结果）
         if !searchText.isEmpty {
-            searchQueryVersion &+= 1
-            let version = searchQueryVersion
             isSearchingThoughts = thoughts.isEmpty
-            runBackgroundQuery(query: searchText, queryVersion: version, debounceNs: 0, semanticHits: semanticSearchHits)
+            runBackgroundQuery(query: searchText, debounceNs: 0, semanticHits: semanticSearchHits)
             return
         }
 
@@ -874,61 +897,76 @@ struct ThoughtListView: View {
             topicTitleCache[topicId] = topic.title
         }
 
-        // 默认「全部想法」无筛选：走首屏 60 条 Core Data 分页快路径（~8ms，零全量实例化）
+        // 默认「全部想法」无筛选：走首屏 60 条稳定游标分页快路径（免疫同步副本，零全量实例化）
         if isDefaultAllNotesFastPath {
-            keywordSearchTask?.cancel()
+            searchSession.cancelAndInvalidate(clearApplied: true)
             isSearchingThoughts = false
             pagedMatchedIDs = nil
+            pagedConsumedIDCount = 0
             do {
-                let firstPage = try thoughtRepository.fetchAll(limit: pageSize, offset: 0)
-                thoughts = firstPage
-                hasMoreThoughts = firstPage.count >= pageSize
-                recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
-                    .map { ThoughtTagNormalizer.key($0) })
+                let page = try thoughtRepository.fetchPage(limit: pageSize, rawOffset: 0)
+                thoughts = page.items
+                rawPageOffset = page.nextRawOffset
+                hasMoreThoughts = page.hasMore
+                scopeTotalCount = (try? thoughtRepository.countAllActive()) ?? page.items.count
+                scopeEarliestDate = nil
+                scopeLatestDate = nil
             } catch {
                 logger.error("加载想法失败：\(error)")
                 thoughts = []
+                rawPageOffset = 0
                 hasMoreThoughts = false
+                scopeTotalCount = 0
             }
             hasLoadedOnce = true
             syncWideLayoutSelection()
+            refreshRecognizedTagsAsync()
             return
         }
 
-        // 其他范围（抽屉标签/主题/未归类/已归档/面板筛选/顶部标签 chip）：走后台索引检索 + 分页水合
-        recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
-            .map { ThoughtTagNormalizer.key($0) })
-        searchQueryVersion &+= 1
-        let version = searchQueryVersion
-        runBackgroundQuery(query: "", queryVersion: version, debounceNs: 0, semanticHits: [:])
+        // 其他范围（抽屉标签/主题/未归类/已归档/面板筛选/顶部标签 chip）：走后台索引检索 + 完整聚合统计 + 分页水合
+        refreshRecognizedTagsAsync()
+        runBackgroundQuery(query: "", debounceNs: 0, semanticHits: [:])
     }
 
-    /// 滚动接近底部时增量加载下一页（每页 60 条）
+    /// 滚动接近底部时增量加载下一页（每页 60 条；游标严格按已消费原始行/ID 推进，不因副本或对象失效提前结束）
     private func loadNextPageIfNeeded() {
         guard hasMoreThoughts, !isLoadingMoreThoughts else { return }
         isLoadingMoreThoughts = true
         defer { isLoadingMoreThoughts = false }
 
         if let matchedIDs = pagedMatchedIDs {
-            let start = thoughts.count
-            guard start < matchedIDs.count else {
-                hasMoreThoughts = false
-                return
-            }
-            let end = min(start + pageSize, matchedIDs.count)
-            let nextIDs = Array(matchedIDs[start..<end])
-            let batch = (try? thoughtRepository.fetchByIDsOrdered(nextIDs, includeArchived: isArchivedView)) ?? []
+            var cursor = pagedConsumedIDCount
             var existingIDs = Set(thoughts.map(\.id))
-            let uniqueNew = batch.filter { existingIDs.insert($0.id).inserted }
-            thoughts.append(contentsOf: uniqueNew)
-            hasMoreThoughts = end < matchedIDs.count
+            var appended: [Thought] = []
+
+            // 若当前批次内部分对象在分页期间被删除/失效，继续向后补足直到凑满 pageSize 或耗尽 matchedIDs
+            while cursor < matchedIDs.count && appended.count < pageSize {
+                let remaining = pageSize - appended.count
+                let end = min(cursor + remaining, matchedIDs.count)
+                let nextIDs = Array(matchedIDs[cursor..<end])
+                cursor = end
+                let batch = (try? thoughtRepository.fetchByIDsOrdered(nextIDs, includeArchived: isArchivedView)) ?? []
+                for item in batch where existingIDs.insert(item.id).inserted {
+                    appended.append(item)
+                }
+            }
+            if !appended.isEmpty {
+                thoughts.append(contentsOf: appended)
+            }
+            pagedConsumedIDCount = cursor
+            hasMoreThoughts = cursor < matchedIDs.count
         } else if isDefaultAllNotesFastPath {
             do {
-                let batch = try thoughtRepository.fetchAll(limit: pageSize, offset: thoughts.count)
-                var existingIDs = Set(thoughts.map(\.id))
-                let uniqueNew = batch.filter { existingIDs.insert($0.id).inserted }
-                thoughts.append(contentsOf: uniqueNew)
-                hasMoreThoughts = batch.count >= pageSize
+                let existingIDs = Set(thoughts.map(\.id))
+                let page = try thoughtRepository.fetchPage(
+                    limit: pageSize,
+                    rawOffset: rawPageOffset,
+                    seenIDs: existingIDs
+                )
+                thoughts.append(contentsOf: page.items)
+                rawPageOffset = page.nextRawOffset
+                hasMoreThoughts = page.hasMore
             } catch {
                 logger.error("加载下一页想法失败：\(error)")
                 hasMoreThoughts = false
@@ -1547,16 +1585,18 @@ struct ThoughtListView: View {
         }
     }
 
+    /// 主题范围完整统计描述（使用同一筛选范围下的完整总数与起止日期，不随分页滚动变化）
     private var topicScopeDescription: String {
-        guard currentFilters == nil, searchText.isEmpty, thoughts.count > 1,
-              let earliest = thoughts.compactMap(\.createdAt).min(),
-              let latest = thoughts.compactMap(\.createdAt).max() else {
+        guard currentFilters == nil, searchText.isEmpty,
+              scopeTotalCount > 1,
+              let earliest = scopeEarliestDate,
+              let latest = scopeLatestDate else {
             return String(localized: "查看这个主题中的想法与回顾")
         }
         let calendar = Calendar.current
         let days = max(1, (calendar.dateComponents([.day], from: calendar.startOfDay(for: earliest),
                                                      to: calendar.startOfDay(for: latest)).day ?? 0) + 1)
-        return String(localized: "\(thoughts.count) 条想法 · 横跨 \(days) 天")
+        return String(localized: "\(scopeTotalCount) 条想法 · 横跨 \(days) 天")
     }
 
     private func summaryChip(text: String, onRemove: @escaping () -> Void) -> some View {

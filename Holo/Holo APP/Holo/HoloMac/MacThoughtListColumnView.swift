@@ -351,7 +351,20 @@ struct MacThoughtListColumnView: View {
                             rowContextMenu(thought)
                         }
                         .id(thought.id)
+                        .onAppear {
+                            if model.hasMore, thought.id == model.thoughts.last?.id {
+                                model.loadNextPageIfNeeded()
+                            }
+                        }
                         HoloHairlineDivider(leadingInset: 16)
+                    }
+
+                    if model.hasMore {
+                        Color.clear
+                            .frame(height: 1)
+                            .onAppear {
+                                model.loadNextPageIfNeeded()
+                            }
                     }
                 }
                 .padding(.bottom, HoloSpacing.xl)
@@ -379,16 +392,27 @@ struct MacThoughtListColumnView: View {
         let currentIndex = selectedThoughtId.flatMap { id in items.firstIndex { $0.id == id } }
         let nextIndex: Int
         if let currentIndex {
-            nextIndex = min(max(currentIndex + delta, 0), items.count - 1)
+            // 键盘向下接近当前已加载尾部时先触发续载，避免停在第 80 条无法继续翻页
+            if delta > 0, currentIndex >= items.count - 5, model.hasMore {
+                model.loadNextPageIfNeeded()
+            }
+            let updatedItems = model.thoughts
+            nextIndex = min(max(currentIndex + delta, 0), updatedItems.count - 1)
+            let targetId = updatedItems[nextIndex].id
+            onSelectThought(targetId)
+            withAnimation(HoloAnimation.quick) {
+                proxy.scrollTo(targetId, anchor: .center)
+            }
+            return .handled
         } else {
             nextIndex = delta >= 0 ? 0 : items.count - 1
+            let targetId = items[nextIndex].id
+            onSelectThought(targetId)
+            withAnimation(HoloAnimation.quick) {
+                proxy.scrollTo(targetId, anchor: .center)
+            }
+            return .handled
         }
-        let targetId = items[nextIndex].id
-        onSelectThought(targetId)
-        withAnimation(HoloAnimation.quick) {
-            proxy.scrollTo(targetId, anchor: .center)
-        }
-        return .handled
     }
 
     @ViewBuilder

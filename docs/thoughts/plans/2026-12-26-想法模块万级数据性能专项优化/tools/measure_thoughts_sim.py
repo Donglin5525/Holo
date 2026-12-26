@@ -117,6 +117,31 @@ def extract_texts(nodes):
     return texts
 
 
+def extract_card_values(nodes):
+    """仅读取真实想法卡片（Button 且 AXLabel == '想法内容'）的正文，排除输入框与导航栏干扰。"""
+    cards = []
+    for n in nodes:
+        if n.get("type") == "Button" and n.get("AXLabel") == "想法内容":
+            val = n.get("AXValue") or ""
+            if val:
+                cards.append((n.get("frame", {}).get("y", 0), val))
+    cards.sort(key=lambda x: x[0])
+    return [v for _, v in cards]
+
+
+def extract_search_field_value(nodes):
+    for n in nodes:
+        if n.get("type") == "TextField":
+            return n.get("AXValue") or ""
+    return ""
+
+
+def is_home_foreground(nodes):
+    home_words = ("首页外观", "今天暂无紧急事项", "前往我的", "打开设置", "记忆长廊")
+    texts = extract_texts(nodes)
+    return any(w in s for s in texts for w in home_words) and not any("全部想法" == s for s in texts)
+
+
 def find_node(nodes, predicate):
     for n in nodes:
         if predicate(n):
@@ -255,11 +280,12 @@ def measure_search(udid, pid, ideas_nodes, query, expect_substring, timeout=40.0
             peak_cpu = cpu
         try:
             nodes = ui_describe(udid, timeout=8)
-            texts = extract_texts(nodes)
-            if first_echo_s is None and any(query in s for s in texts):
+            field_val = extract_search_field_value(nodes)
+            card_vals = extract_card_values(nodes)
+            if first_echo_s is None and field_val == query:
                 first_echo_s = round(time.monotonic() - t0, 3)
-            hits = [s for s in texts if expect_substring in s]
-            if hits:
+            hits = [s for s in card_vals if expect_substring in s]
+            if field_val == query and hits:
                 first_result_s = round(time.monotonic() - t0, 3)
                 matched_sample = hits[:5]
                 final_nodes = nodes
@@ -267,6 +293,9 @@ def measure_search(udid, pid, ideas_nodes, query, expect_substring, timeout=40.0
         except Exception:
             pass
         time.sleep(0.15)
+
+    if first_result_s is None:
+        raise TimeoutError(f"Search timed out for query={query!r} expect={expect_substring!r}")
 
     if shot_path:
         screenshot(udid, shot_path)
@@ -349,41 +378,49 @@ def main():
             while time.monotonic() - t_clr < 15.0:
                 try:
                     nodes = ui_describe(args.udid, timeout=8)
-                    texts = extract_texts(nodes)
-                    if any("手记 1-5" in s or "今天 " in s or "手记 10-3000" in s for s in texts):
+                    field_val = extract_search_field_value(nodes)
+                    card_vals = extract_card_values(nodes)
+                    if field_val in ("", "搜索想法或标签...", "搜索想法或标签…") and len(card_vals) >= 2 and "1-5。" in card_vals[0] and "1-4。" in card_vals[1]:
                         clear_s = round(time.monotonic() - t_clr, 3)
                         break
                 except Exception:
                     pass
                 time.sleep(0.15)
+            if clear_s is None:
+                raise TimeoutError("Timed out restoring list after clearing search")
             run_rec["clear_restore_s"] = clear_s
             screenshot(args.udid, out_dir / f"{args.label}_clear_restore.png")
 
-            # 测试高频词「19」（命中数千条：含全部「街区19」1,500 条 + 编号含 19 的记录）
+            # 测试高频词「19」（严格匹配真实想法卡片中的 1-19。）
             if args.test_high_freq:
                 hf = measure_search(
                     args.udid, pid, enter["nodes"],
-                    query="19", expect_substring="19",
+                    query="19", expect_substring="1-19。",
                     timeout=35.0,
                     shot_path=out_dir / f"{args.label}_search_hf.png",
                 )
                 run_rec["search_high_freq"] = {k: v for k, v in hf.items() if k != "nodes"}
 
-            # 测试搜索中直接点返回
+            # 单独验证「搜索进行中立即返回」：键入新词后不等结果，立刻点返回
+            sx, sy = find_search_field(enter["nodes"])
             bx, by = find_back_button(enter["nodes"])
+            ui_tap(args.udid, sx, sy)
+            time.sleep(0.3)
+            ui_text(args.udid, "299", timeout=15)
             t_bk = time.monotonic()
             ui_tap(args.udid, bx, by)
             back_s = None
             while time.monotonic() - t_bk < 10.0:
                 try:
                     nodes = ui_describe(args.udid, timeout=8)
-                    texts = extract_texts(nodes)
-                    if any(w in s for s in texts for w in ("首页外观", "记忆长廊", "打开设置")):
+                    if is_home_foreground(nodes):
                         back_s = round(time.monotonic() - t_bk, 3)
                         break
                 except Exception:
                     pass
                 time.sleep(0.15)
+            if back_s is None:
+                raise TimeoutError("Timed out returning to home during active search")
             run_rec["back_from_search_s"] = back_s
 
         results["runs"].append(run_rec)

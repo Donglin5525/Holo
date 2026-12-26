@@ -194,10 +194,6 @@ final class HoloWidgetSnapshotService {
             steps.append { self.refreshThoughtMemorySnapshot() }
             steps.append { self.refreshMemorySnapshot() }
         }
-        if kinds.contains(.habit) {
-            steps.append { self.refreshHabitSnapshot() }
-            steps.append { self.refreshMemorySnapshot() }
-        }
         if kinds.contains(.todo) {
             steps.append { self.refreshTodoSnapshot() }
             steps.append { self.refreshMemorySnapshot() }
@@ -210,6 +206,12 @@ final class HoloWidgetSnapshotService {
             await HoloInteractionGate.shared.waitUntilIdle()
             step()
             await Task.yield()
+        }
+        if kinds.contains(.habit) {
+            await HoloInteractionGate.shared.waitUntilIdle()
+            await refreshHabitSnapshotAsync()
+            await Task.yield()
+            refreshMemorySnapshot()
         }
         if kinds.contains(.finance) {
             await HoloInteractionGate.shared.waitUntilIdle()
@@ -260,7 +262,7 @@ final class HoloWidgetSnapshotService {
         refreshThoughtMemorySnapshot()
         await Task.yield()
         await gate.waitUntilIdle()
-        refreshHabitSnapshot()
+        await refreshHabitSnapshotAsync()
         await Task.yield()
         refreshTodoSnapshot()
         await Task.yield()
@@ -468,6 +470,17 @@ final class HoloWidgetSnapshotService {
         let repository = HabitRepository.shared
         repository.setup()
         HoloWidgetHabitTodoSnapshotWriter.refreshHabitSnapshot(repository: repository, store: store, date: date)
+    }
+
+    func refreshHabitSnapshotAsync(date: Date = Date()) async {
+        let repository = HabitRepository.shared
+        repository.setup()
+        await HoloWidgetHabitTodoSnapshotWriter.refreshHabitSnapshotAsync(
+            repository: repository,
+            container: CoreDataStack.shared.persistentContainer,
+            store: store,
+            date: date
+        )
     }
 
     // MARK: - 今日待办

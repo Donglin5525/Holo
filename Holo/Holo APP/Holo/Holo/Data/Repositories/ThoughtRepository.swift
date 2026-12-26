@@ -76,12 +76,44 @@ class ThoughtRepository {
         return rows.filter { survivorById[$0.id] === $0 }
     }
 
-    /// 物理行号取自 objectID（即 SQLite Z_PK，落库后跨启动稳定）
-    private static func physicalRowNumber(_ row: NSManagedObject) -> Int {
-        Int(row.objectID.uriRepresentation().lastPathComponent) ?? Int.max
+    /// 物理行号取自 objectID（SQLite 持久化 URI 末尾格式为 "p12345"，去掉前缀 "p" 解析真实 Z_PK）
+    static func physicalRowNumber(_ row: NSManagedObject) -> Int {
+        physicalRowNumber(row.objectID)
+    }
+
+    nonisolated static func physicalRowNumber(_ objectID: NSManagedObjectID) -> Int {
+        let component = objectID.uriRepresentation().lastPathComponent
+        if component.hasPrefix("p"), let pk = Int(component.dropFirst()) {
+            return pk
+        }
+        return Int(component) ?? Int.max
     }
 
     // MARK: - Fetch Operations
+
+    /// 分页读取结果：追踪已消费的原始 SQLite 行偏移与是否真有后续记录，
+    /// 彻底解决同 ID 同步副本导致「去重后少于 pageSize 而误判到达末尾」的问题。
+    struct ThoughtPageBatch {
+        let items: [Thought]
+        let nextRawOffset: Int
+        let hasMore: Bool
+    }
+
+    /// 统一生成带稳定二级排序键（id）的排序描述符，防止同时间戳记录跨页漂移。
+    static func stableSortDescriptors(for sortBy: ThoughtSortOption) -> [NSSortDescriptor] {
+        let primary: NSSortDescriptor
+        switch sortBy {
+        case .createdAtDescending:
+            primary = NSSortDescriptor(key: "createdAt", ascending: false)
+        case .createdAtAscending:
+            primary = NSSortDescriptor(key: "createdAt", ascending: true)
+        case .updatedAtDescending:
+            primary = NSSortDescriptor(key: "updatedAt", ascending: false)
+        case .mood:
+            primary = NSSortDescriptor(key: "mood", ascending: true)
+        }
+        return [primary, NSSortDescriptor(key: "id", ascending: true)]
+    }
 
     /// 获取所有想法
     /// - Parameters:
@@ -96,18 +128,7 @@ class ThoughtRepository {
     ) throws -> [Thought] {
         let request = Thought.fetchRequest()
         request.predicate = NSPredicate(format: "deletedAt == nil AND isArchived == NO")
-
-        // 设置排序
-        switch sortBy {
-        case .createdAtDescending:
-            request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
-        case .createdAtAscending:
-            request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
-        case .updatedAtDescending:
-            request.sortDescriptors = [NSSortDescriptor(key: "updatedAt", ascending: false)]
-        case .mood:
-            request.sortDescriptors = [NSSortDescriptor(key: "mood", ascending: true)]
-        }
+        request.sortDescriptors = Self.stableSortDescriptors(for: sortBy)
 
         // 设置分页与批处理大小（未传 limit 时避免一次性把万级行全部实例化进内存）
         if let limit = limit {
@@ -118,6 +139,85 @@ class ThoughtRepository {
         request.fetchOffset = offset
 
         return Self.deduplicatingCopies(try context.fetch(request))
+    }
+
+    /// 免疫同步副本的稳定分页查询：
+    /// - 按原始行偏移 `rawOffset` 推进，不会因去重丢弃副本而错位；
+    /// - 页内或跨页出现同 ID 副本时自动继续向后补齐至 `limit` 条唯一记录，并用前瞻 1 行精确判定 `hasMore`；
+    /// - `seenIDs` 由调用方传入已加载的唯一 ID 集合，防止跨页重复展示副本。
+    func fetchPage(
+        limit: Int,
+        rawOffset: Int = 0,
+        sortBy: ThoughtSortOption = .createdAtDescending,
+        seenIDs: Set<UUID> = []
+    ) throws -> ThoughtPageBatch {
+        guard limit > 0 else {
+            return ThoughtPageBatch(items: [], nextRawOffset: rawOffset, hasMore: false)
+        }
+
+        var collected: [Thought] = []
+        collected.reserveCapacity(limit)
+        var knownIDs = seenIDs
+        var cursor = max(0, rawOffset)
+        var reachedEnd = false
+        let sortDescriptors = Self.stableSortDescriptors(for: sortBy)
+
+        while collected.count < limit {
+            let remaining = limit - collected.count
+            // 多取 1 行用于精确判断后面是否还有数据，同时预留副本缓冲
+            let fetchCount = remaining + 1
+            let request = Thought.fetchRequest()
+            request.predicate = NSPredicate(format: "deletedAt == nil AND isArchived == NO")
+            request.sortDescriptors = sortDescriptors
+            request.fetchOffset = cursor
+            request.fetchLimit = fetchCount
+
+            let rawRows = try context.fetch(request)
+            if rawRows.isEmpty {
+                reachedEnd = true
+                break
+            }
+
+            // 对本批原始行按同 ID 最小物理行号预选胜出者（页内副本取物理行号最小的）
+            var survivorByID: [UUID: Thought] = [:]
+            for row in rawRows {
+                if let existing = survivorByID[row.id] {
+                    if Self.physicalRowNumber(row) < Self.physicalRowNumber(existing) {
+                        survivorByID[row.id] = row
+                    }
+                } else {
+                    survivorByID[row.id] = row
+                }
+            }
+
+            var consumedInBatch = 0
+            for row in rawRows {
+                if collected.count >= limit {
+                    // 已经凑齐目标数量，当前行属于下一页（用作 hasMore 证明），不消费
+                    break
+                }
+                consumedInBatch += 1
+                if knownIDs.insert(row.id).inserted, let survivor = survivorByID[row.id] {
+                    collected.append(survivor)
+                }
+            }
+            cursor += consumedInBatch
+
+            if rawRows.count < fetchCount && consumedInBatch == rawRows.count {
+                reachedEnd = true
+                break
+            }
+            if consumedInBatch == 0 {
+                // 已凑齐 limit 且 rawRows 中还有未消费行
+                break
+            }
+        }
+
+        return ThoughtPageBatch(
+            items: collected,
+            nextRawOffset: cursor,
+            hasMore: !reachedEnd
+        )
     }
 
     /// 批量按 ID 水合托管对象并严格保持输入顺序（分页展示与后台搜索结果水合共用）。
@@ -1140,13 +1240,6 @@ class ThoughtRepository {
             guard let thought = assignment.thought,
                   thought.deletedAt == nil,
                   thought.isArchived == false else { continue }
-            if assignment.sourceEnum == .ai {
-                guard assignment.indexVersion == ThoughtTagIndexProjection.currentIndexVersion,
-                      assignment.indexState == ThoughtIndexState.active.rawValue,
-                      assignment.basisTextHash == ThoughtTagIndexProjection.cachedTextHash(thought.content) else {
-                    continue
-                }
-            }
             if seen.insert(thought.id).inserted {
                 matches.append(thought)
             }
@@ -1398,7 +1491,9 @@ class ThoughtRepository {
                     context.delete(tag)
                     mergedCount += 1
                 } else {
-                    tag.name = displayName
+                    if tag.name != displayName {
+                        tag.name = displayName
+                    }
                     keepers[key] = tag
                 }
             }

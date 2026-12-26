@@ -51,12 +51,15 @@ final class MacThoughtsBrowserModel: ObservableObject {
     private let thoughtRepository = ThoughtRepository()
     private let topicRepository = TopicRepository()
     private let pageSize = 80
+    private var rawPageOffset: Int = 0
     private var pagedMatchedIDs: [UUID]? = nil
+    private var pagedConsumedIDCount: Int = 0
+    private var isLoadingMore: Bool = false
     private var queryVersion: UInt64 = 0
     /// 刷新节流任务（AI 整理/iCloud 同步与输入防抖）
     private var reloadTask: Task<Void, Never>?
 
-    /// 搜索输入与通知刷新的统一节流入口（120ms 内合并，后台索引检索不阻塞主线程）
+    /// 搜索输入与通知刷新的统一节流入口（90ms 内合并，后台索引检索不阻塞主线程）
     func scheduleReload() {
         reloadTask?.cancel()
         queryVersion &+= 1
@@ -66,7 +69,7 @@ final class MacThoughtsBrowserModel: ObservableObject {
             isSearching = true
         }
         reloadTask = Task {
-            try? await Task.sleep(nanoseconds: 120_000_000)
+            try? await Task.sleep(nanoseconds: 90_000_000)
             guard !Task.isCancelled else { return }
             await reloadAsync(version: capturedVersion)
         }
@@ -82,34 +85,54 @@ final class MacThoughtsBrowserModel: ObservableObject {
     }
 
     func loadNextPageIfNeeded() {
-        guard hasMore else { return }
+        guard hasMore, !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+
         if let ids = pagedMatchedIDs {
-            let start = thoughts.count
-            guard start < ids.count else {
-                hasMore = false
-                return
+            var cursor = pagedConsumedIDCount
+            var existing = Set(thoughts.map(\.id))
+            var appended: [Thought] = []
+
+            while cursor < ids.count && appended.count < pageSize {
+                let remaining = pageSize - appended.count
+                let end = min(cursor + remaining, ids.count)
+                let nextIDs = Array(ids[cursor..<end])
+                cursor = end
+                let batch = (try? thoughtRepository.fetchByIDsOrdered(
+                    nextIDs,
+                    includeArchived: scope == .archived
+                )) ?? []
+                for item in batch where existing.insert(item.id).inserted {
+                    appended.append(item)
+                }
             }
-            let end = min(start + pageSize, ids.count)
-            let batch = (try? thoughtRepository.fetchByIDsOrdered(
-                Array(ids[start..<end]),
-                includeArchived: scope == .archived
-            )) ?? []
-            var existing = Set(thoughts.map(\.id))
-            thoughts.append(contentsOf: batch.filter { existing.insert($0.id).inserted })
-            hasMore = end < ids.count
+            if !appended.isEmpty {
+                thoughts.append(contentsOf: appended)
+            }
+            pagedConsumedIDCount = cursor
+            hasMore = cursor < ids.count
         } else if scope == .all, searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let batch = (try? thoughtRepository.fetchAll(limit: pageSize, offset: thoughts.count, sortBy: sortOption)) ?? []
-            var existing = Set(thoughts.map(\.id))
-            thoughts.append(contentsOf: batch.filter { existing.insert($0.id).inserted })
-            hasMore = batch.count >= pageSize
+            let existing = Set(thoughts.map(\.id))
+            if let page = try? thoughtRepository.fetchPage(
+                limit: pageSize,
+                rawOffset: rawPageOffset,
+                sortBy: sortOption,
+                seenIDs: existing
+            ) {
+                thoughts.append(contentsOf: page.items)
+                rawPageOffset = page.nextRawOffset
+                hasMore = page.hasMore
+            } else {
+                hasMore = false
+            }
+        } else {
+            hasMore = false
         }
     }
 
     private func reloadAsync(version: UInt64) async {
         guard CoreDataStack.shared.isReady else { return }
-        let recognized = Set(thoughtRepository.fetchUserRecognizedTagNames()
-            .map { ThoughtTagNormalizer.key($0) })
-        recognizedTagKeys = recognized
 
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if case .topic(let topicId) = scope,
@@ -118,23 +141,31 @@ final class MacThoughtsBrowserModel: ObservableObject {
             topicTitleCache[topicId] = topic.title
         }
 
-        // 默认「全部想法」无搜索：首批分页快路径
+        // 默认「全部想法」无搜索：首批稳定游标分页快路径（免疫同步副本）
         if scope == .all && query.isEmpty {
-            let firstPage = (try? thoughtRepository.fetchAll(limit: pageSize, offset: 0, sortBy: sortOption)) ?? []
+            let page = (try? thoughtRepository.fetchPage(limit: pageSize, rawOffset: 0, sortBy: sortOption))
+                ?? ThoughtRepository.ThoughtPageBatch(items: [], nextRawOffset: 0, hasMore: false)
             guard version == queryVersion else { return }
-            thoughts = firstPage
+            thoughts = page.items
+            rawPageOffset = page.nextRawOffset
             pagedMatchedIDs = nil
-            hasMore = firstPage.count >= pageSize
-            totalCount = (try? thoughtRepository.countAllActive()) ?? firstPage.count
+            pagedConsumedIDCount = 0
+            hasMore = page.hasMore
+            totalCount = (try? thoughtRepository.countAllActive()) ?? page.items.count
             isSearching = false
             hasLoadedOnce = true
-            Task.detached(priority: .utility) {
+            Task.detached(priority: .utility) { [weak self] in
                 await ThoughtSearchIndex.shared.warmUpIfNeeded()
+                let names = await ThoughtSearchIndex.shared.fetchUserRecognizedTagNamesAsync()
+                let keys = Set(names.map { ThoughtTagNormalizer.key($0) })
+                await MainActor.run {
+                    self?.recognizedTagKeys = keys
+                }
             }
             return
         }
 
-        // 搜索或范围筛选：后台 ThoughtSearchIndex 异步检索 + 分页水合
+        // 搜索或范围筛选：后台 ThoughtSearchIndex 异步检索 + 游标分页水合
         let searchScope: ThoughtSearchScope
         switch scope {
         case .all: searchScope = .all
@@ -155,7 +186,7 @@ final class MacThoughtsBrowserModel: ObservableObject {
             query: query,
             scope: searchScope,
             sortOrder: sortOrder,
-            recognizedTagKeys: recognized,
+            recognizedTagKeys: recognizedTagKeys,
             topicConfirmationThreshold: ThoughtRepository.topicConfirmationThreshold
         )
         let res = await ThoughtSearchIndex.shared.search(req)
@@ -165,8 +196,9 @@ final class MacThoughtsBrowserModel: ObservableObject {
         let hydrated = (try? thoughtRepository.fetchByIDsOrdered(firstBatchIDs, includeArchived: scope == .archived)) ?? []
         thoughts = hydrated
         pagedMatchedIDs = res.matchedIDs
-        totalCount = res.matchedIDs.count
-        hasMore = res.matchedIDs.count > firstBatchIDs.count
+        pagedConsumedIDCount = firstBatchIDs.count
+        totalCount = res.totalCount
+        hasMore = firstBatchIDs.count < res.matchedIDs.count
         isSearching = false
         hasLoadedOnce = true
     }
@@ -537,7 +569,20 @@ struct MacThoughtsWorkspaceView: View {
                                                 galleryRequest = MacThoughtGalleryRequest(thought: thought, startIndex: index)
                                             })
                                             .id(thought.id)
+                                            .onAppear {
+                                                if model.hasMore, thought.id == model.thoughts.last?.id {
+                                                    model.loadNextPageIfNeeded()
+                                                }
+                                            }
                                     }
+                                }
+
+                                if model.hasMore {
+                                    Color.clear
+                                        .frame(height: 1)
+                                        .onAppear {
+                                            model.loadNextPageIfNeeded()
+                                        }
                                 }
                             }
                         }
@@ -596,7 +641,7 @@ struct MacThoughtsWorkspaceView: View {
 
                 HoloMacHeaderTitle(
                     title: scopeTitle,
-                    subtitle: String(localized: "\(model.thoughts.count) 条")
+                    subtitle: String(localized: "\(model.totalCount) 条")
                 )
             }
         } trailing: {

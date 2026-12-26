@@ -17,6 +17,8 @@ struct ThoughtSidebarView: View {
     @Binding var scope: ThoughtBrowseScope
     /// 选中项后由父容器收起侧栏
     let onSelect: () -> Void
+    /// 侧栏当前是否展开（默认 true 兼容独立预览/调用；抽屉收起态延迟到首次展开再查库，不与首屏抢主线程）
+    var isVisible: Bool = true
 
     private let thoughtRepository: ThoughtRepository
     private let topicRepository: TopicRepository
@@ -43,10 +45,12 @@ struct ThoughtSidebarView: View {
 
     init(scope: Binding<ThoughtBrowseScope>,
          onSelect: @escaping () -> Void,
+         isVisible: Bool = true,
          thoughtRepository: ThoughtRepository = ThoughtRepository(),
          topicRepository: TopicRepository = TopicRepository()) {
         self._scope = scope
         self.onSelect = onSelect
+        self.isVisible = isVisible
         self.thoughtRepository = thoughtRepository
         self.topicRepository = topicRepository
     }
@@ -84,7 +88,14 @@ struct ThoughtSidebarView: View {
         }
         .background(Color.holoToolSurface)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task { loadData() }
+        .task {
+            if isVisible { loadData() }
+        }
+        .onChange(of: isVisible) { _, visible in
+            if visible {
+                loadData()
+            }
+        }
         // emoji 图标变更只刷显示层（不全量重查库）
         .onReceive(NotificationCenter.default.publisher(for: ThoughtTagEmojiStore.didChangeNotification)) { _ in
             emojiTick &+= 1
@@ -145,6 +156,7 @@ struct ThoughtSidebarView: View {
     @State private var refreshTask: Task<Void, Never>?
 
     private func scheduleRefresh() {
+        guard isVisible else { return }
         refreshTask?.cancel()
         refreshTask = Task {
             try? await Task.sleep(nanoseconds: 400_000_000)
