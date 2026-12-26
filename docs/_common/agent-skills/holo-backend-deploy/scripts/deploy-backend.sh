@@ -15,6 +15,9 @@
 #   HOLO_DEPLOY_COMMIT_MESSAGE=...    自动提交信息（默认 chore(backend): deploy HoloBackend updates）
 #   HOLO_DEPLOY_SKIP_TESTS=1          跳过本地测试（仅限测试自身 flaky 且已人工确认）
 #   HOLO_DEPLOY_FORCE_ALIGN=1         ECS 工作区存在真正分歧改动时仍强制对齐（需人工核对后才可用）
+# 发布是否成功以「正在运行的 commit 与后端源码摘要等于目标」为准（HoloBackend/deploy/verify-release.sh），
+# 健康检查只是其中一项。管理端与迁移核验在服务器侧必做（凭证取自服务器本地配置）；
+# 本机收尾核验只比对公网版本，提供 HOLO_ADMIN_TOKEN 环境变量时会额外再核一次管理端。
 set -euo pipefail
 
 HOLO_REPO="${HOLO_REPO:-/Users/tangyuxuan/Desktop/Claude/HOLO}"
@@ -26,6 +29,8 @@ PUBLIC_BASE_URL="${HOLO_PUBLIC_BASE_URL:-https://api.holoapp.cn}"
 SYNC_MODE="${HOLO_DEPLOY_SYNC:-push}"
 AUTO_COMMIT="${HOLO_DEPLOY_AUTO_COMMIT:-1}"
 DEPLOY_REF="refs/heads/deploy-target"
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 log()  { printf '\n[%s] %s\n' "$(date '+%H:%M:%S')" "$*"; }
 fail() { printf '\n❌ %s\n' "$*" >&2; exit 1; }
@@ -113,122 +118,24 @@ fi
 
 # 4. ECS 端：互斥锁 → 数据保护快照 → 对齐代码 → 一致性备份 → deploy.sh → 数据保护断言 → 本机健康轮询
 log "连接 ECS 执行部署（flock 互斥）"
+# 远端步骤在同目录 remote-deploy.sh：经标准输入送到服务器，本地文件即被执行的版本。
 ssh "$REMOTE_HOST" \
-  "HOLO_BRANCH='$BRANCH' REMOTE_REPO='$REMOTE_REPO' SERVICE_NAME='$SERVICE_NAME' SYNC_MODE='$SYNC_MODE' DEPLOY_REF='$DEPLOY_REF' EXPECT_SHA='$HEAD_SHA' HOLO_DEPLOY_FORCE_ALIGN='${HOLO_DEPLOY_FORCE_ALIGN:-0}' flock -n /tmp/holo-backend-deploy.lock bash -s" <<'REMOTE_SCRIPT'
-set -euo pipefail
-log()  { printf '\n[%s][ECS] %s\n' "$(date '+%H:%M:%S')" "$*"; }
-fail() { printf '\n❌ [ECS] %s\n' "$*" >&2; exit 1; }
+  "HOLO_BRANCH='$BRANCH' REMOTE_REPO='$REMOTE_REPO' SERVICE_NAME='$SERVICE_NAME' SYNC_MODE='$SYNC_MODE' DEPLOY_REF='$DEPLOY_REF' EXPECT_SHA='$HEAD_SHA' HOLO_DEPLOY_FORCE_ALIGN='${HOLO_DEPLOY_FORCE_ALIGN:-0}' HOLO_PUBLIC_BASE_URL='$PUBLIC_BASE_URL' flock -n /tmp/holo-backend-deploy.lock bash -s" \
+  < "$SCRIPT_DIR/remote-deploy.sh"
 
-cd "$REMOTE_REPO" || fail "找不到远端仓库：$REMOTE_REPO"
-DEPLOY_DIR="$REMOTE_REPO/HoloBackend/deploy"
-DATA_DIR="$DEPLOY_DIR/data"
-DB="$DATA_DIR/holo-backend.db"
-[ -d "$DEPLOY_DIR" ] || fail "compose 目录不存在：$DEPLOY_DIR（这是唯一合法目录；禁止使用 /opt 等其他副本）"
-
-HAD_DB=0; [ -f "$DB" ] && HAD_DB=1
-log "部署前 HEAD: $(git rev-parse --short HEAD 2>/dev/null || echo unknown)；生产库文件存在: $HAD_DB"
-
-if [ "$SYNC_MODE" = "push" ]; then
-  git rev-parse --verify --quiet "$DEPLOY_REF" >/dev/null || fail "ECS 未收到 $DEPLOY_REF"
-  TARGET_SHA="$(git rev-parse "$DEPLOY_REF")"
-  [ "$TARGET_SHA" = "$EXPECT_SHA" ] || fail "ECS 收到的 deploy-target ($TARGET_SHA) 与本地 HEAD ($EXPECT_SHA) 不一致"
-
-  log "诊断服务器已跟踪文件改动是否与目标版本一致（历史 rsync 残留属常态，不是事故）"
-  TRACKED_DIRTY="$(git status --porcelain --untracked-files=no)"
-  if [ -n "$TRACKED_DIRTY" ]; then
-    diverges=0
-    while IFS= read -r line; do
-      file="$(printf '%s' "$line" | awk '{print $2}')"
-      [ -n "$file" ] || continue
-      if [ -f "$file" ]; then
-        # 必须用 pathspec 形式；"ref:path path" 写法在 pipefail 下 fatal 128 静默中止（记忆档 backend-deploy-pitfalls 坑1）
-        diff_lines="$(git diff "$DEPLOY_REF" -- "$file" --no-color 2>/dev/null | wc -l | tr -d ' ')"
-        if [ "$diff_lines" != "0" ]; then
-          printf '⚠️  与目标版本不同（%s 行 diff）：%s\n' "$diff_lines" "$file"
-          diverges=1
-        fi
-      fi
-    done <<< "$TRACKED_DIRTY"
-    if [ "$diverges" != "0" ] && [ "$HOLO_DEPLOY_FORCE_ALIGN" != "1" ]; then
-      fail "服务器存在与目标版本真正分歧的改动，拒绝覆盖。请人工核对；确认可丢弃后以 HOLO_DEPLOY_FORCE_ALIGN=1 重跑"
-    fi
-  fi
-  log "对齐工作区到 $DEPLOY_REF（reset --hard 不触碰未跟踪的 deploy/data；本脚本永不执行 git clean）"
-  git reset --hard "$DEPLOY_REF"
-  git checkout -B "$HOLO_BRANCH" "$DEPLOY_REF" >/dev/null 2>&1 || true
-  log "部署后 HEAD: $(git rev-parse --short HEAD)"
-else
-  log "rsync 模式：不触碰 ECS git 状态（工作区将与 HEAD 不一致，属已知常态）"
+# 5. 公网验收：从本机再证明一次「线上跑的就是本地这份代码」
+# 目标源码摘要用与服务器同一份算法（backend-source-digest.sh）在本地计算；提交号相同但摘要
+# 不同，说明服务器上实际发布的不是本地工作区的内容（rsync 模式或服务器残留改动）。
+log "验证公网入口与运行版本"
+EXPECTED_DIGEST="$(bash "$HOLO_REPO/$BACKEND_DIR/deploy/backend-source-digest.sh" "$HOLO_REPO" "$BACKEND_DIR")"
+if ! EXPECT_RELEASE_COMMIT="$HEAD_SHA" EXPECT_RELEASE_SOURCE_DIGEST="$EXPECTED_DIGEST" \
+     PUBLIC_BASE_URL="$PUBLIC_BASE_URL" LOCAL_BASE_URL="$PUBLIC_BASE_URL" \
+     VERIFY_STARTUP_TIMEOUT_SECONDS=20 VERIFY_PUBLIC_TIMEOUT_SECONDS=20 \
+     VERIFY_ADMIN_CHECK="${VERIFY_ADMIN_CHECK:-auto}" \
+     HOLO_ADMIN_TOKEN="${HOLO_ADMIN_TOKEN:-}" bash "$HOLO_REPO/$BACKEND_DIR/deploy/verify-release.sh"; then
+  fail "公网核验未通过：线上运行的版本与本地不一致，或入口/管理端未就绪（见上方原因）"
 fi
-
-cd "$DEPLOY_DIR"
-[ -f .env.production ] || fail "缺少 $DEPLOY_DIR/.env.production"
-
-# A02：一致性备份（在线备份 API 会带走 WAL 中已提交事务）；失败即阻止发布，不退回 cp 热拷贝
-if [ "$HAD_DB" = 1 ]; then
-  mkdir -p "$DATA_DIR/backups"
-  OUT="$DATA_DIR/backups/holo-backend-$(date +%Y%m%d-%H%M%S).db"
-  if command -v sqlite3 >/dev/null 2>&1; then
-    sqlite3 "$DB" ".backup '$OUT'" || fail "sqlite3 .backup 失败，拒绝发布"
-    sqlite3 "$OUT" "PRAGMA integrity_check;" | grep -qx ok || fail "备份完整性校验失败：$OUT"
-  elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$DB" "$OUT" <<'PY' || fail "python3 sqlite backup 失败，拒绝发布"
-import sqlite3, sys
-src = sqlite3.connect(sys.argv[1]); dst = sqlite3.connect(sys.argv[2])
-src.backup(dst)
-ok = dst.execute("PRAGMA integrity_check").fetchone()[0]
-dst.close(); src.close()
-sys.exit(0 if ok == "ok" else 1)
-PY
-  else
-    fail "ECS 缺 sqlite3 与 python3，无法做一致性备份；拒绝发布"
-  fi
-  log "SQLite 一致性备份完成：$OUT（$(du -h "$OUT" | cut -f1)）"
-  N="$(ls -1 "$DATA_DIR/backups"/*.db 2>/dev/null | wc -l | tr -d ' ')"
-  if [ "$N" -gt 20 ]; then log "ℹ️ 备份目录已有 $N 份，请人工清理旧备份（脚本不自动删除任何文件）"; fi
-else
-  log "ℹ️ 生产库文件不存在（首次部署？），跳过备份"
-fi
-
-log "调用项目自带 deploy.sh（nohup 后台跑并轮询，防 SSH 空闲掐断长构建）"
-LOGF="/tmp/holo-deploy-$(date +%Y%m%d-%H%M%S).log"
-RUN_GIT_PULL=0 nohup bash deploy.sh < /dev/null > "$LOGF" 2>&1 &
-PID=$!
-while kill -0 "$PID" 2>/dev/null; do printf '.'; sleep 5; done; echo
-DEPLOY_RC=0; wait "$PID" || DEPLOY_RC=$?
-tail -n 40 "$LOGF"
-
-# 生产数据保护断言
-if [ "$HAD_DB" = 1 ] && [ ! -f "$DB" ]; then
-  fail "生产数据库文件消失！立即停止，按记忆档 backend-deploy-pitfalls 坑15（/proc/PID/fd 恢复）处理"
-fi
-
-log "本机健康轮询（deploy.sh 内置 curl 有竞态，以此为准）"
-HEALTHY=0
-for _ in $(seq 1 30); do
-  if curl -fsS http://127.0.0.1:8787/v1/health 2>/dev/null | grep -q '"ok":true'; then HEALTHY=1; break; fi
-  sleep 2
-done
-if [ "$HEALTHY" = 1 ]; then
-  if [ "$DEPLOY_RC" != 0 ]; then
-    log "⚠️ deploy.sh 退出码 $DEPLOY_RC 但服务已健康——大概率是其内置验收 curl 竞态（已知坑），以本轮询为准；日志 $LOGF"
-  fi
-  log "服务健康"
-else
-  docker compose ps || true
-  docker compose logs --tail=80 "$SERVICE_NAME" || true
-  fail "容器未在 60s 内健康（deploy.sh 退出码 $DEPLOY_RC，日志 $LOGF）"
-fi
-log "ECS 部署完成"
-REMOTE_SCRIPT
-
-# 5. 公网验收
-log "验证公网健康"
-PUBLIC_HEALTH="$(curl -fsS "$PUBLIC_BASE_URL/v1/health")"
-printf '%s\n' "$PUBLIC_HEALTH"
-printf '%s\n' "$PUBLIC_HEALTH" | grep -q '"ok":true' || fail "公网健康检查未返回 ok=true"
-curl -fsS "$PUBLIC_BASE_URL/v1/release/status" && echo || log "⚠️ release/status 读取失败，请手动核对"
 
 log "部署成功"
-printf '✅ HoloBackend 已部署到 %s，分支 %s，commit %s\n' "$PUBLIC_BASE_URL" "$BRANCH" "${HEAD_SHA:0:12}"
+printf '✅ HoloBackend 已部署到 %s，分支 %s，commit %s，源码摘要 %s\n' "$PUBLIC_BASE_URL" "$BRANCH" "${HEAD_SHA:0:12}" "${EXPECTED_DIGEST:0:12}"
 printf '下一步（分层验收）：SKIP_INTENT_CASES=1 npm run verify:prod --prefix %s\n' "$BACKEND_DIR"

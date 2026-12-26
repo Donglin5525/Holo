@@ -51,8 +51,9 @@ HOLO_DEPLOY_CONFIRM=yes bash /Users/tangyuxuan/Desktop/Claude/HOLO/docs/_common/
    - **一致性备份**：`sqlite3 db ".backup out"`（无 sqlite3 则 python3 `Connection.backup`），再 `PRAGMA integrity_check`；失败即阻止发布，**不退回 cp 热拷贝**；
    - `RUN_GIT_PULL=0 nohup bash deploy.sh`，后台跑并轮询进度（防 SSH 空闲掐断长构建）；
    - **生产库保护断言**：部署前存在的 db 文件部署后必须仍在；
-   - 本机 `/v1/health` 轮询 60s（deploy.sh 内置 curl 有启动竞态，以轮询为准；deploy.sh 非零但服务健康时只警告）。
-6. **公网健康** + `release/status`，打印下一步 `verify:prod` 命令。
+   - deploy.sh 内置发版核验（`HoloBackend/deploy/verify-release.sh`）：等到「健康且运行中的 commit + 后端源码摘要等于目标」为止（启动期错误有限重试，默认 90s），再核公网入口、管理端鉴权、迁移完成；deploy.sh 非零一律算发布失败（2026-12-22 起，不再因「服务健康」放行）。
+   - ECS 端步骤在同目录 `remote-deploy.sh`（经 ssh 标准输入送到服务器执行，本地文件即被执行的版本）。
+6. **公网核验**（本机执行）：用与服务器同一份算法（`HoloBackend/deploy/backend-source-digest.sh`）在本地算出目标源码摘要，比对公网 `release/status` 的 commit 与摘要；提供 `HOLO_ADMIN_TOKEN` 环境变量时额外再核一次管理端与迁移。打印下一步 `verify:prod` 命令。
 
 ## 分层验收（脚本之后手动跑）
 
@@ -65,7 +66,7 @@ SKIP_INTENT_CASES=1 EXPECT_PROMPT_VERSION=<n> npm run verify:prod --prefix HoloB
 npm run verify:prod --prefix HoloBackend
 ```
 
-判定原则：以「本机 health + 公网 verify:prod 双通过」为发布完成；`/v1/prompts/:type` 在生产返回 404（仅测试模式注册），验证 Prompt 以 `verify:prod` 的 meta 校验或 ECS SQLite `prompt_versions` 最新行为准；容器内实际代码可用 `docker exec holo-backend grep ... /app/src/...` 直查。
+判定原则：以「发版核验通过（运行中的 commit 与源码摘要等于目标、公网入口生效、管理端鉴权通过、迁移完成）+ 公网 verify:prod 通过」为发布完成；健康检查只是其中一项，不能单独作为发布成功的依据；`/v1/prompts/:type` 在生产返回 404（仅测试模式注册），验证 Prompt 以 `verify:prod` 的 meta 校验或 ECS SQLite `prompt_versions` 最新行为准；容器内实际代码可用 `docker exec holo-backend grep ... /app/src/...` 直查。
 
 ## 失败处理
 
