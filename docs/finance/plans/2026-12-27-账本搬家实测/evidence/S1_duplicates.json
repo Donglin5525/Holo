@@ -1,0 +1,205 @@
+{
+  "1a_first_import" : {
+    "batchId" : "5EF63DC9-8BA7-46B0-847A-1E05F32666EF",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 3,
+    "refundLinkedCount" : 2,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 14
+  },
+  "1a_live_tx" : 16,
+  "1a_preview_button" : "导入 14 条",
+  "1b_live_tx" : 16,
+  "1b_preview_button_2" : "导入 0 条",
+  "1b_preview_button_3" : "导入 0 条",
+  "1b_reimport_2" : {
+    "batchId" : "FFC63D97-92B1-46BE-A91B-DF88FA2FBD2F",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "1b_reimport_3" : {
+    "batchId" : "FD002393-B7C0-4517-B44E-EBEED14FE622",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "1b_rows_added_by_reimport" : [
+
+  ],
+  "1b_undoable_records" : 1,
+  "1c_live_tx" : 16,
+  "1c_renamed_reimport" : {
+    "batchId" : "13AEFD8D-7DE9-430E-AC29-84D283058693",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "1d_live_tx" : 16,
+  "1d_reordered_reimport" : {
+    "batchId" : "A9DBEF38-BB6A-44A1-B80E-82697CEEF89F",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "1e_3m_after_full" : {
+    "batchId" : "CBFDB09C-9D06-4EC1-B579-C2F13DC1E81D",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "1e_3m_after_full_live" : 16,
+  "1e_3m_first" : {
+    "batchId" : "81E9F438-B708-4A75-B6B7-9C84B094E4AA",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 3,
+    "refundLinkedCount" : 2,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 14
+  },
+  "1e_3m_first_live" : 16,
+  "1e_full_after_3m" : {
+    "batchId" : "522C7E43-0592-4CA5-8B8A-5FF01731DE92",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "1e_full_after_3m_live" : 16,
+  "1e_full_first" : {
+    "batchId" : "6D35BBF5-1787-4453-B0DD-D7B892C47D86",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 3,
+    "refundLinkedCount" : 2,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 14
+  },
+  "1f_existing_manual_then_import" : {
+    "batchId" : "4C431868-6017-4377-A25F-458AA2C6373B",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 1,
+    "newCategoriesCount" : 3,
+    "refundLinkedCount" : 2,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 14
+  },
+  "1f_imported_tx_fingerprint" : "20261103|1000.00|expense|购物\/数码|招行储蓄卡",
+  "1f_manual_tx_fingerprint" : "(nil)",
+  "1f_preview_mentions_duplicate" : false,
+  "1f_same_rows_live" : 2,
+  "1g_default_live" : 3,
+  "1g_default_policy" : {
+    "batchId" : "CD81803E-9757-4F08-9854-EE5641C0317C",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 1,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 1,
+    "successCount" : 3
+  },
+  "1g_default_preview_button" : "导入 4 条",
+  "1g_importAll_live" : 4,
+  "1g_importAll_policy_direct" : {
+    "batchId" : "8E232942-5666-4153-8873-057811A37132",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 1,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 4
+  },
+  "sample_3m_rows" : 14,
+  "sample_full_rows" : 14
+}

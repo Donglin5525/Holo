@@ -1,0 +1,15 @@
+# 本目录入库范围：报告、对账表、脚本，以及体积小的汇总证据（场景结果 / 预览 / 结果页 / 对账 recon / 走查 steps）。
+# 不入库的留在本机（公开仓库，避免历史膨胀）：
+# - 界面截图与导出压缩包（80 张 PNG 约 30MB；先例：已入库的专项目录都不含 PNG）
+# - 全库快照 JSON（每份 2–3 千行，机器生成的整套默认分类目录等）
+evidence/**/*.png
+evidence/**/*.zip
+evidence_before_fix/*.json
+evidence/*_source.json
+evidence/*_target.json
+evidence/*_after_*.json
+evidence/*_after.json
+evidence/*_fresh.json
+evidence/S1_after_*.json
+evidence/S2_undo_with_manual_tx.json
+evidence/A_export.json

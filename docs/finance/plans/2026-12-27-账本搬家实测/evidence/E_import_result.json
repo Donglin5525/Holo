@@ -1,0 +1,15 @@
+{
+  "batchId" : "D37E3FC7-BEFC-4CBC-81A2-67BC8931BAC7",
+  "failedCount" : 0,
+  "failedItems" : [
+
+  ],
+  "isAllSuccess" : true,
+  "newAccountsCount" : 2,
+  "newCategoriesCount" : 8,
+  "refundLinkedCount" : 1,
+  "refundUnmatchedCount" : 0,
+  "saveSucceeded" : true,
+  "skippedDuplicateCount" : 0,
+  "successCount" : 23
+}

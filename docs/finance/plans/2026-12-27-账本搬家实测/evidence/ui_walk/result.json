@@ -1,0 +1,226 @@
+{
+ "time": "2026-12-27 04:12:25",
+ "pass": 41,
+ "fail": 0,
+ "checks": [
+  {
+   "check": "源设备账本为空",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "源设备：本月支出 ¥1,000.00",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "源设备：备注显示在列表行",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "退款引导条出现",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "退款候选列出原消费",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "已关联原支出",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "源设备：本月支出 ¥700.00（1000 − 300）",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "源设备：行上显示「已退 ¥300.00」",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新账户 uiwalk-card ¥1,000.00",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "转账表单预览：仅手续费计入本月支出",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "源设备：现金 −¥1,202.00",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "源设备：统计 本月支出 ¥702.00 · 总收入 ¥0.00 · 3 笔",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "「保存到文件」确实落进了「我的 iPhone」（本次新文件）",
+   "pass": true,
+   "detail": "HOLO_2026-12-27.csv"
+  },
+  {
+   "check": "导出文件已生成",
+   "pass": true,
+   "detail": "HOLO_2026-12-27.csv"
+  },
+  {
+   "check": "导出：表头含身份/关系列与「补充备注」",
+   "pass": true,
+   "detail": "日期,时间,类型,金额,一级分类,二级分类,账户,备注,标签,分期,交易ID,原交易ID,转入账户,手续费,分期组,补充备注"
+  },
+  {
+   "check": "导出：3 行代表 5 笔",
+   "pass": true,
+   "detail": "3 行"
+  },
+  {
+   "check": "导出：转账行「转账支出」+ 转入账户 + 手续费",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "导出：每行列数 = 表头列数",
+   "pass": true,
+   "detail": "[16, 16, 16, 16]"
+  },
+  {
+   "check": "导出：「补充备注」列带着备注原文（含逗号与引号）",
+   "pass": true,
+   "detail": "Uiwalk remark, with “quotes”"
+  },
+  {
+   "check": "导出：转账行三要素（转出账户 / 转入账户 / 手续费）列位正确",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "导出：退款行「原交易ID」= 支出行「交易ID」",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "导出：时间精确到秒",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "空白设备账本为空",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "预览：识别格式 HOLO",
+   "pass": true,
+   "detail": "HOLO"
+  },
+  {
+   "check": "预览：总行数 3 条记录",
+   "pass": true,
+   "detail": "3 条记录"
+  },
+  {
+   "check": "预览按钮「导入 3 条」= 实际将新增",
+   "pass": true,
+   "detail": "导入 3 条"
+  },
+  {
+   "check": "结果页：导入完成",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "结果页：成功导入 3 条",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "结果页：已关联退款 1 笔",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "撤回后：账本回到 0",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "撤回后：自动建的账户与转账腿一起清掉",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "撤回后重导：预览「导入 3 条」",
+   "pass": true,
+   "detail": "导入 3 条"
+  },
+  {
+   "check": "重导：导入完成 3 条 + 已关联退款",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新设备：本月支出 ¥702.00",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新设备：备注跟回来了",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新设备：「已退 ¥300.00」",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新设备：统计 本月支出 ¥702.00 · 总收入 ¥0.00 · 3 笔",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新设备：明细行与源设备逐行一致",
+   "pass": true,
+   "detail": "5 行"
+  },
+  {
+   "check": "新设备：现金 −¥1,202.00（与源设备一致）",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "新设备：uiwalk-card ¥500.00（源 1,500，差的 1,000 是期初余额——CSV 不带期初，本批未修）",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "第三次导入：预览按钮「导入 0 条」",
+   "pass": true,
+   "detail": "导入 0 条"
+  }
+ ],
+ "source_rows": [
+  "自 现金 转入、转账、Uiwalktransfer · 含手续费 ¥2.00、+¥500.00、Uiwalk-card",
+  "转出至 Uiwalk-card、转账、Uiwalktransfer · 含手续费 ¥2.00、−¥500.00",
+  "转账手续费、其他、财务费用、Uiwalktransfer、¥2.00",
+  "午餐、餐饮、Uiwalk remark, with “quotes”、已退 ¥300.00、¥1,000.00",
+  "午餐、退款、¥300.00"
+ ],
+ "new_rows": [
+  "自 现金 转入、转账、Uiwalktransfer · 含手续费 ¥2.00、+¥500.00、Uiwalk-card",
+  "转出至 Uiwalk-card、转账、Uiwalktransfer · 含手续费 ¥2.00、−¥500.00",
+  "转账手续费、其他、财务费用、Uiwalktransfer、¥2.00",
+  "午餐、餐饮、Uiwalk remark, with “quotes”、已退 ¥300.00、¥1,000.00",
+  "午餐、退款、¥300.00"
+ ]
+}

@@ -656,13 +656,40 @@ extension FinanceRepository {
         guard amount > 0 else { throw TransferError.invalidAmount }
         guard fee >= 0 else { throw TransferError.invalidFee }
 
-        let groupId = UUID()
+        let legs = try FinanceRepository.makeTransferTransactions(
+            in: context, from: fromAccount, to: toAccount, amount: amount, fee: fee, date: date, note: note,
+            feeCategory: fee > 0 ? try ensureTransferFeeCategory() : nil
+        )
+
+        try context.save()
+        CreditCardDueReminderScheduler.shared.refresh()
+        broadcastFinanceDataDidChange()
+        return TransferRecord(groupId: legs.groupId, outTransaction: legs.out, inTransaction: legs.in, feeTransaction: legs.fee)
+    }
+
+    /// 转账三腿的唯一写法：手动记账与「HOLO 自家导出文件导回」共用，两处的腿永远同形。
+    /// 不保存、不发通知——调用方决定何时落盘（导入在后台上下文按批保存）。
+    /// feeCategory：手续费分类，fee > 0 时必须给（调用方按自己的上下文取/建）。
+    nonisolated static func makeTransferTransactions(
+        in context: NSManagedObjectContext,
+        from fromAccount: Account,
+        to toAccount: Account,
+        amount: Decimal,
+        fee: Decimal,
+        date: Date,
+        note: String?,
+        groupId: UUID = UUID(),
+        outId: UUID = UUID(),
+        inId: UUID = UUID(),
+        feeId: UUID = UUID(),
+        feeCategory: Category?
+    ) throws -> (groupId: UUID, out: Transaction, in: Transaction, fee: Transaction?) {
         let now = Date()
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalizedNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
 
         let outTx = Transaction(context: context)
-        outTx.id = UUID()
+        outTx.id = outId
         outTx.amount = NSDecimalNumber(decimal: amount)
         outTx.type = TransactionType.expense.rawValue
         outTx.account = fromAccount
@@ -674,7 +701,7 @@ extension FinanceRepository {
         outTx.updatedAt = now
 
         let inTx = Transaction(context: context)
-        inTx.id = UUID()
+        inTx.id = inId
         inTx.amount = NSDecimalNumber(decimal: amount)
         inTx.type = TransactionType.income.rawValue
         inTx.account = toAccount
@@ -687,9 +714,9 @@ extension FinanceRepository {
 
         var feeTx: Transaction?
         if fee > 0 {
-            let feeCategory = try ensureTransferFeeCategory()
+            guard let feeCategory else { throw FinanceError.invalidData }
             let tx = Transaction(context: context)
-            tx.id = UUID()
+            tx.id = feeId
             tx.amount = NSDecimalNumber(decimal: fee)
             tx.type = TransactionType.expense.rawValue
             tx.category = feeCategory
@@ -703,11 +730,7 @@ extension FinanceRepository {
             tx.updatedAt = now
             feeTx = tx
         }
-
-        try context.save()
-        CreditCardDueReminderScheduler.shared.refresh()
-        broadcastFinanceDataDidChange()
-        return TransferRecord(groupId: groupId, outTransaction: outTx, inTransaction: inTx, feeTransaction: feeTx)
+        return (groupId, outTx, inTx, feeTx)
     }
 
     /// 更新一笔已有转账（原子同步更新转出腿、转入腿以及手续费的新增/修改/移除）
@@ -888,25 +911,31 @@ extension FinanceRepository {
 
     /// 确保「财务费用」支出二级分类存在（供转账手续费归类，挂在「其他」支出父分类下）
     private func ensureTransferFeeCategory() throws -> Category {
+        try FinanceRepository.transferFeeCategory(in: context, batchId: nil)
+    }
+
+    /// 「财务费用」分类的唯一写法：手动转账与导入还原共用。batchId 非空时新建的分类归属该导入批次（撤回时一并清理）
+    nonisolated static func transferFeeCategory(in context: NSManagedObjectContext, batchId: UUID?) throws -> Category {
         let feeName = String(localized: "财务费用")
-        let req = Category.fetchRequest()
-        req.predicate = NSPredicate(
-            format: "name == %@ AND type == %@ AND deletedAt == nil",
-            feeName,
-            TransactionType.expense.rawValue
-        )
+        let req = NSFetchRequest<Category>(entityName: "Category")
+        req.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "name == %@", feeName),
+            NSPredicate(format: "type == %@", TransactionType.expense.rawValue),
+            NSPredicate(format: "deletedAt == nil")
+        ])
         req.fetchLimit = 1
         if let existing = try context.fetch(req).first {
             return existing
         }
 
         let parentName = FinanceSeedVocabulary.other.value(for: .seedLanguage)
-        let parentReq = Category.fetchRequest()
-        parentReq.predicate = NSPredicate(
-            format: "name == %@ AND type == %@ AND parentId == nil AND deletedAt == nil",
-            parentName,
-            TransactionType.expense.rawValue
-        )
+        let parentReq = NSFetchRequest<Category>(entityName: "Category")
+        parentReq.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "name == %@", parentName),
+            NSPredicate(format: "type == %@", TransactionType.expense.rawValue),
+            NSPredicate(format: "parentId == nil"),
+            NSPredicate(format: "deletedAt == nil")
+        ])
         parentReq.fetchLimit = 1
         let parent = try context.fetch(parentReq).first
 
@@ -919,6 +948,7 @@ extension FinanceRepository {
         category.isSystem = true
         category.sortOrder = 98
         category.parentId = parent?.id
+        category.importBatchId = batchId
         return category
     }
     

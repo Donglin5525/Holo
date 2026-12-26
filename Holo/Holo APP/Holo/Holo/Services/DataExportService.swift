@@ -74,19 +74,29 @@ class DataExportService {
     }
     
     // MARK: - CSV 导出
-    
+
+    /// HOLO 身份与关系列（追加在既有列之后）。导入侧按表头名识别、未知列自动忽略——
+    /// 旧版 10 列文件与「下载导入模板」照常可导；有这些列的文件按交易 id 幂等、还原退款与转账关系。
+    /// 2026-12-27 账本搬家夜测：没有这些列时退款会变收入、转账整笔不导出、同日同额真消费被吃、重导分期翻倍。
+    static let identityColumns = ["交易ID", "原交易ID", "转入账户", "手续费", "分期组", "补充备注"]
+
     /**
      导出交易记录为 CSV 字符串
 
-     CSV 列顺序：日期, 时间, 类型, 金额, 一级分类, 二级分类, 账户, 备注, 标签, 分期[, 小票]
-     金额始终为正数，类型字段区分收入/支出；分期列为 "期次/总数"（非分期行留空），
-     导入侧据此无损还原分期归组。
-     传入 receiptPlan 时追加「小票」列（ZIP 包内图片文件名，多张分号分隔），
-     导入侧按表头特征列匹配，未知列自动忽略，不影响再导入。
+     CSV 列顺序：日期, 时间, 类型, 金额, 一级分类, 二级分类, 账户, 备注, 标签, 分期[, 小票][, 交易ID, 原交易ID, 转入账户, 手续费, 分期组]
+     - 金额始终为正数，类型字段区分收入/支出/退款/转账支出；
+     - 退款行类型写「退款」，「原交易ID」指回被退的原消费；
+     - 转账一行一笔（账户列是转出账户，「转入账户」是对方，「手续费」并入同一行），导入侧还原两腿与手续费归属；
+       类型写「转账支出」而不是「转账」——万一这份文件被导回不认识新列的旧版 App，旧版会按「支出」记在转出账户上
+       （方向不会反），写「转账」则会被旧版当成一笔收入；
+     - 分期列为 "期次/总数"，「分期组」是组 id，导回沿用原组；
+     - 时间精确到秒（产品在明细页展示时分秒，导出不能把它抹掉）；
+     - 「备注」列对应记一笔的「名称」栏（既有口径不变），记一笔的「备注」栏原文另起「补充备注」列——
+       此前只导出名称不导出备注，用户写的备注搬家时静默丢失（2026-12-27 无头界面走查实抓）。
 
      - Parameters:
        - dateRange: 日期范围（nil = 全部）
-       - receiptPlan: 小票打包计划（nil = 不含小票列，保持既有 10 列格式）
+       - receiptPlan: 小票打包计划（nil = 不含小票列）
      - Returns: CSV 格式的字符串
      */
     func exportToCSV(dateRange: ClosedRange<Date>? = nil, receiptPlan: ReceiptExportPlan? = nil) async throws -> String {
@@ -96,42 +106,81 @@ class DataExportService {
         // 表头
         csv += "日期,时间,类型,金额,一级分类,二级分类,账户,备注,标签,分期"
         if receiptPlan != nil { csv += ",小票" }
+        csv += "," + Self.identityColumns.joined(separator: ",")
         csv += "\n"
-        
+
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy/MM/dd"
         dateFormatter.locale = Locale(identifier: "zh_CN")
-        
+
         let timeFormatter = DateFormatter()
-        timeFormatter.dateFormat = "HH:mm"
-        
+        timeFormatter.dateFormat = "HH:mm:ss"
+
+        // 转账：转出腿代表整笔；转入腿与手续费腿不单独出行，折进同一行
+        let transferGroupIds = Set(transactions.compactMap(\.transferGroupId))
+        let inLegByGroup = Dictionary(
+            transactions.compactMap { tx in tx.isTransferIn ? tx.transferGroupId.map { ($0, tx) } : nil },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let feeByGroup = Dictionary(
+            transactions.compactMap { tx in tx.transferFeeOfGroupId.map { ($0, tx) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         for tx in transactions {
-            guard let category = tx.category, let account = tx.account else { continue }
+            if tx.isTransferIn { continue }
+            // 手续费腿折进转账行；转账本身已不在（残缺的孤儿手续费）就当普通支出行导出，不能凭空消失
+            if tx.isTransferFee, let group = tx.transferFeeOfGroupId, transferGroupIds.contains(group) { continue }
             let dateStr = dateFormatter.string(from: tx.date)
             let timeStr = timeFormatter.string(from: tx.date)
-            let typeStr = tx.transactionType == .expense ? "支出" : "收入"
-            let amount = abs(tx.amount.doubleValue)
+            let accountName = tx.account?.name ?? ""
+            let note = escapeCSVField(tx.note ?? "")
+            let installmentGroupId = tx.installmentGroupId?.uuidString ?? ""
+
+            if tx.isTransferOut {
+                // 找不到转入腿的残缺转账无法还原语义，不导出
+                guard let groupId = tx.transferGroupId, let toName = inLegByGroup[groupId]?.account?.name else { continue }
+                let fee = feeByGroup[groupId].map { Self.amountString($0.amountAsDecimal) } ?? ""
+                // 列位：…7 备注, 8 标签空, 9 分期空, [10 小票空（仅带小票列时）], 交易ID, 原交易ID 空, 转入账户, 手续费, 分期组空
+                let receiptSlot = receiptPlan != nil ? "," : ""
+                csv += "\(dateStr),\(timeStr),转账支出,\(Self.amountString(tx.amountAsDecimal)),,,\(escapeCSVField(accountName)),\(note),,,\(receiptSlot)\(tx.id.uuidString),,\(escapeCSVField(toName)),\(fee),,\(escapeCSVField(tx.remark ?? ""))\n"
+                continue
+            }
+
+            guard let category = tx.category, let account = tx.account else { continue }
+            let amount = abs(tx.amountAsDecimal)
+            let typeStr = tx.isRefund ? "退款" : (tx.transactionType == .expense ? "支出" : "收入")
 
             // 查找一级分类名称
-            let (primaryName, subName) = categoryNames(for: category)
+            let names = repository.resolveCategoryNames(from: category)
+            let primaryName = names.primary
+            let subName = names.sub ?? ""
 
-            let accountName = account.name
-            let note = escapeCSVField(tx.note ?? "")
             let tags = tx.tags?.joined(separator: ";") ?? ""
             // 分期列：还原 "期次/总数"（导入侧 parseColumnValue 识别同款写法）
             let installment = tx.installmentGroupId != nil && tx.installmentTotal > 0
                 ? "\(tx.installmentIndex)/\(tx.installmentTotal)"
                 : ""
 
-            csv += "\(dateStr),\(timeStr),\(typeStr),\(String(format: "%.2f", amount)),\(escapeCSVField(primaryName)),\(escapeCSVField(subName)),\(escapeCSVField(accountName)),\(note),\(escapeCSVField(tags)),\(installment)"
+            csv += "\(dateStr),\(timeStr),\(typeStr),\(Self.amountString(amount)),\(escapeCSVField(primaryName)),\(escapeCSVField(subName)),\(escapeCSVField(accountName)),\(note),\(escapeCSVField(tags)),\(installment)"
             if let receiptPlan {
                 let receiptNames = receiptPlan.fileNamesByTransactionID[tx.id] ?? []
                 csv += ",\(escapeCSVField(receiptNames.joined(separator: ";")))"
             }
-            csv += "\n"
+            csv += ",\(tx.id.uuidString),\(tx.refundOfTransactionId?.uuidString ?? ""),,,\(installmentGroupId),\(escapeCSVField(tx.remark ?? ""))\n"
         }
-        
+
         return csv
+    }
+
+    /// 金额文本：两位小数内能精确表示的写成「1000.00」；存量分期那种带长尾的（333.333…）原样输出，导回不丢分
+    static func amountString(_ value: Decimal) -> String {
+        let number = NSDecimalNumber(decimal: value)
+        let rounded = number.rounding(accordingToBehavior: NSDecimalNumberHandler(
+            roundingMode: .plain, scale: 2,
+            raiseOnExactness: false, raiseOnOverflow: false, raiseOnUnderflow: false, raiseOnDivideByZero: false
+        ))
+        return rounded == number ? String(format: "%.2f", number.doubleValue) : number.stringValue
     }
     
     // MARK: - JSON 导出
@@ -167,6 +216,7 @@ class DataExportService {
                 tags: tx.tags,
                 createdAt: tx.createdAt,
                 updatedAt: tx.updatedAt,
+                remark: tx.remark,
                 receipts: receiptPlan?.fileNamesByTransactionID[tx.id]
             )
         }
@@ -350,31 +400,6 @@ class DataExportService {
         }
 
         return try context.fetch(request)
-    }
-    
-    /**
-     获取分类的一级+二级名称
-     
-     - 若该分类是二级子分类（parentId != nil），查找其父级名称
-     - 若该分类是一级分类（parentId == nil），二级名称为空
-     
-     - Returns: (一级分类名, 二级分类名)
-     */
-    private func categoryNames(for category: Category) -> (String, String) {
-        if let parentId = category.parentId {
-            // 是二级子分类，查找父级
-            let context = CoreDataStack.shared.viewContext
-            let request = Category.fetchRequest()
-            request.predicate = NSPredicate(format: "id == %@", parentId as CVarArg)
-            request.fetchLimit = 1
-            if let parent = try? context.fetch(request).first {
-                return (parent.name, category.name)
-            }
-            return (category.name, "")
-        } else {
-            // 是一级分类
-            return (category.name, "")
-        }
     }
     
     /// CSV 字段转义：包含逗号、引号、换行（\n 或 \r）时用双引号包裹。

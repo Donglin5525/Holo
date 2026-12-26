@@ -14,6 +14,22 @@ private let financeImportLogger = Logger(subsystem: "com.holo.app", category: "F
 extension FinanceRepository {
 
     // MARK: - 批量导入
+
+    /// 这些交易 id 里有多少已在库里（有效行）。
+    /// 预览页「导入 N 条」用它扣掉已存在的，与导入的身份幂等（transactionExists）同口径，预览数字 = 实际新增。
+    func existingTransactionCount(ids: [UUID]) -> Int {
+        guard !ids.isEmpty else { return 0 }
+        var count = 0
+        for start in stride(from: 0, to: ids.count, by: 500) {
+            let request = Transaction.fetchRequest()
+            request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                NSPredicate(format: "id IN %@", Array(ids[start..<min(start + 500, ids.count)])),
+                NSPredicate(format: "deletedAt == nil")
+            ])
+            count += (try? context.count(for: request)) ?? 0
+        }
+        return count
+    }
     
     /**
      批量导入交易记录
@@ -468,6 +484,186 @@ extension FinanceRepository {
             var alipayOriginals: [String: [ImportedExpenseRef]] = [:]
             var alipayRefundRows: [BillRefundCandidate] = []
             var refundLinkedCount = 0
+            // HOLO 自家导出的退款行：原消费可能排在本行之后，先留底，读完整个文件再回填关联
+            var pendingIdentityRefunds: [(item: ImportTransactionItem, row: Int)] = []
+            // 本批次已写入的交易 id（身份路径的批内幂等；save 后库里有，随 reset 清空）
+            var batchTransactionIds = Set<UUID>()
+
+            /// 导入指纹：去重检查与落库两处必须同源——分期行带期次后缀，少了一处同一文件重导就永远对不上
+            func fingerprint(_ item: ImportTransactionItem, at row: Int) -> String {
+                DataImportService.makeFingerprint(
+                    date: item.date, amount: item.amount, type: item.type,
+                    primaryCategory: item.primaryCategory, subCategory: item.subCategory, accountName: item.accountName,
+                    installment: installmentAssignments[row].map { (index: $0.index, total: $0.total) }
+                )
+            }
+
+            /// 匹配/创建分类（精确复用缓存，否则新建）
+            func resolveCategory(_ item: ImportTransactionItem) -> Category {
+                let typeStr = item.type.rawValue
+                let cacheKey = "\(typeStr):\(item.primaryCategory):\(item.subCategory)"
+                if let cached = categoryCache[cacheKey] { return cached }
+                let parentKey = "\(typeStr):\(item.primaryCategory)"
+                let parentCategory: Category
+                if let cachedParent = parentCategoryCache[parentKey] {
+                    parentCategory = cachedParent
+                } else {
+                    let created = Category.create(
+                        in: bgContext, name: item.primaryCategory, icon: "cat_other_exp", color: "#64748B",
+                        type: typeStr, isDefault: false, sortOrder: Int16(parentCategoryCache.count), parentId: nil
+                    )
+                    created.importBatchId = batchId
+                    parentCategoryCache[parentKey] = created
+                    newCategoriesCount += 1
+                    parentCategory = created
+                }
+                let child = Category.create(
+                    in: bgContext, name: item.subCategory, icon: "cat_other_exp", color: parentCategory.color,
+                    type: typeStr, isDefault: false, sortOrder: 0, parentId: parentCategory.id
+                )
+                child.importBatchId = batchId
+                categoryCache[cacheKey] = child
+                newCategoriesCount += 1
+                return child
+            }
+
+            /// 匹配/创建账户
+            func resolveAccount(_ rawName: String) -> Account {
+                let accountName = rawName.isEmpty ? "现金" : rawName
+                if let cached = accountCache[accountName] { return cached }
+                let accType = self.guessAccountType(name: accountName)
+                let created = Account.create(
+                    in: bgContext, name: accountName, type: accType.rawValue, isDefault: false,
+                    icon: accType.icon, color: accType.defaultColor
+                )
+                created.importBatchId = batchId
+                accountCache[accountName] = created
+                newAccountsCount += 1
+                return created
+            }
+
+            /// HOLO 自家导出的转账行（一笔转账 = 一行）：还原转出腿、转入腿与手续费归属，三腿同一转账组
+            func writeIdentityTransfer(_ item: ImportTransactionItem, outId: UUID, toName: String, row: Int) {
+                let from = resolveAccount(item.accountName)
+                let to = resolveAccount(toName)
+                guard from.id != to.id else {
+                    failedItems.append((index: row + 1, error: TransferError.sameAccount.localizedDescription))
+                    return
+                }
+                do {
+                    let fee = item.transferFee ?? 0
+                    let legs = try FinanceRepository.makeTransferTransactions(
+                        in: bgContext, from: from, to: to, amount: item.amount, fee: fee,
+                        date: item.date, note: item.note, outId: outId,
+                        feeCategory: fee > 0 ? try FinanceRepository.transferFeeCategory(in: bgContext, batchId: batchId) : nil
+                    )
+                    // 三条腿都要归属本批次：撤回导入时才会一起撤掉（与指纹路径建的普通行同口径）。
+                    // 「导入时快照」必须取腿自己的 updatedAt：另取一个 Date() 会差几微秒，撤回时就被当成「用户编辑过」
+                    for leg in [legs.out, legs.in] + [legs.fee].compactMap({ $0 }) {
+                        leg.importBatchId = batchId
+                        leg.importOriginalUpdatedAt = leg.updatedAt
+                        leg.importSource = importSourceToken
+                    }
+                    successCount += 1
+                    batchCount += 1
+                    batchTransactionIds.insert(outId)
+                } catch {
+                    failedItems.append((index: row + 1, error: error.localizedDescription))
+                }
+            }
+
+            /// HOLO 自家导出的行（带「交易ID」）：id 即身份——已存在就跳过，不再按指纹猜。
+            /// 这样同一文件重导永不翻倍，同日同额的两笔真消费也不会被吃掉。
+            /// 身份判据不受「全部导入」策略影响：同一个 id 就是同一笔账，不存在「用户确认不是重复」。
+            func writeIdentityRow(_ item: ImportTransactionItem, row: Int) {
+                guard let id = item.transactionId else { return }
+                if item.refundOfTransactionId != nil {
+                    pendingIdentityRefunds.append((item, row))
+                    return
+                }
+                if batchTransactionIds.contains(id) || FinanceRepository.transactionExists(id: id, in: bgContext) {
+                    skippedDuplicateCount += 1
+                    return
+                }
+                if let toName = item.transferToAccountName {
+                    writeIdentityTransfer(item, outId: id, toName: toName, row: row)
+                    return
+                }
+                let category = resolveCategory(item)
+                let account = resolveAccount(item.accountName)
+                let transaction = Transaction(context: bgContext)
+                let now = Date()
+                transaction.id = id
+                transaction.amount = NSDecimalNumber(decimal: item.amount)
+                transaction.type = item.type.rawValue
+                transaction.category = category
+                transaction.account = account
+                transaction.date = item.date
+                transaction.note = item.note
+                transaction.remark = item.remark
+                transaction.tags = Self.mergeAutoMatchedImportTags(existing: item.tags, note: item.note)
+                transaction.createdAt = now
+                transaction.updatedAt = now
+                transaction.importBatchId = batchId
+                transaction.importFingerprint = fingerprint(item, at: row)
+                // 分期组沿用原组 id（同一笔分期拆成多月文件导回仍是同一组）
+                if let source = item.installmentGroupId {
+                    transaction.installmentGroupId = source
+                    transaction.installmentIndex = Int16(installmentAssignments[row]?.index ?? 0)
+                    transaction.installmentTotal = Int16(installmentAssignments[row]?.total ?? 0)
+                } else if let installment = installmentAssignments[row] {
+                    transaction.installmentGroupId = installment.groupId
+                    transaction.installmentIndex = Int16(installment.index)
+                    transaction.installmentTotal = Int16(installment.total)
+                }
+                transaction.importOriginalUpdatedAt = now
+                transaction.importSource = importSourceToken
+                transaction.importSourceRef = item.sourceRef
+                transaction.importBalance = item.importBalance.map { NSDecimalNumber(decimal: $0) }
+                successCount += 1
+                batchCount += 1
+                batchTransactionIds.insert(id)
+            }
+
+            /// 分批保存（一批写满后落盘并重置上下文）
+            func saveBatchIfFull() {
+                guard batchCount >= batchSize else { return }
+                do {
+                    try bgContext.save()
+                    bgContext.reset()
+                    batchFingerprints.removeAll()
+                    batchSourceRefs.removeAll()
+                    batchTransactionIds.removeAll()
+                    batchCount = 0
+                    // reset 后缓存失效，重新加载（只加载已有数据，不含本批新建的）
+                    // 重建缓存：保留本批次新建的分类/账户（已 reset，需重新 fetch）
+                    self.preloadCaches(
+                        in: bgContext,
+                        categoryCache: &categoryCache,
+                        parentCategoryCache: &parentCategoryCache,
+                        accountCache: &accountCache
+                    )
+                } catch {
+                    financeImportLogger.error("流式导入分批保存失败: \(error.localizedDescription)")
+                    failedItems.append((index: dataRowIndex + 1, error: "保存失败：\(error.localizedDescription)"))
+                    saveSucceeded = false
+                    bgContext.rollback()
+                }
+            }
+
+            /// 进度节流：前 20 条每条都反馈（让用户立即看到在动），之后每 50 条或 200ms 更新一次
+            /// 前几条因 Core Data 首次初始化较慢，若不及时反馈用户会误判为卡死
+            func reportProgress() {
+                let progressNow = Date()
+                if processedCount <= 20 || processedCount % 50 == 0 || progressNow.timeIntervalSince(lastProgressTime) > 0.2 {
+                    lastProgressTime = progressNow
+                    let current = processedCount
+                    let total = totalRows
+                    DispatchQueue.main.async {
+                        onProgress(current, total)
+                    }
+                }
+            }
 
             // 解析并写入单条记录的闭包
             func processAndWrite(row: [String]) {
@@ -490,6 +686,14 @@ extension FinanceRepository {
                     )
                 } catch {
                     failedItems.append((index: dataRowIndex + 1, error: error.localizedDescription))
+                    return
+                }
+
+                // HOLO 自家导出（带交易ID）：身份路径，不走指纹
+                if item.transactionId != nil {
+                    writeIdentityRow(item, row: dataRowIndex)
+                    saveBatchIfFull()
+                    reportProgress()
                     return
                 }
 
@@ -537,27 +741,21 @@ extension FinanceRepository {
                     }
                 }
 
-                // 去重检测（默认跳过重复）
+                // 去重检测（默认跳过重复；外部账单 / 不带交易ID 的 HOLO 文件走这条路径）
                 // 两层检测：
                 // 1. 本批次内已写入的指纹（防止 CSV 内部重复行）——内存 O(1)
                 // 2. 库里历史交易是否有同指纹（防止同一文件重复导入）——查 importFingerprint 索引
+                // 指纹与下面落库写的是同一个值（含分期期次后缀），两处必须同源
+                let rowFingerprint = fingerprint(item, at: dataRowIndex)
                 if case .skipDuplicates = duplicatePolicy {
-                    let fingerprint = DataImportService.makeFingerprint(
-                        date: item.date,
-                        amount: item.amount,
-                        type: item.type,
-                        primaryCategory: item.primaryCategory,
-                        subCategory: item.subCategory,
-                        accountName: item.accountName
-                    )
-                    if batchFingerprints.contains(fingerprint) {
+                    if batchFingerprints.contains(rowFingerprint) {
                         skippedDuplicateCount += 1
                         return
                     }
                     // 查库里是否已有同指纹交易（importFingerprint 已建索引，查询很快）
                     let dupRequest = Transaction.fetchRequest()
                     dupRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-                        NSPredicate(format: "importFingerprint == %@", fingerprint),
+                        NSPredicate(format: "importFingerprint == %@", rowFingerprint),
                         NSPredicate(format: "deletedAt == nil")
                     ])
                     dupRequest.fetchLimit = 1
@@ -566,73 +764,11 @@ extension FinanceRepository {
                         skippedDuplicateCount += 1
                         return
                     }
-                    batchFingerprints.insert(fingerprint)
+                    batchFingerprints.insert(rowFingerprint)
                 }
 
-                // 匹配/创建分类（精确复用缓存，否则新建）
-                let category: Category
-                let typeStr = item.type.rawValue
-                let cacheKey = "\(typeStr):\(item.primaryCategory):\(item.subCategory)"
-
-                if let cached = categoryCache[cacheKey] {
-                    category = cached
-                } else {
-                    let parentKey = "\(typeStr):\(item.primaryCategory)"
-                    let parentCategory: Category
-                    if let cachedParent = parentCategoryCache[parentKey] {
-                        parentCategory = cachedParent
-                    } else {
-                        parentCategory = Category.create(
-                            in: bgContext,
-                            name: item.primaryCategory,
-                            icon: "cat_other_exp",
-                            color: "#64748B",
-                            type: typeStr,
-                            isDefault: false,
-                            sortOrder: Int16(parentCategoryCache.count),
-                            parentId: nil
-                        )
-                        parentCategory.importBatchId = batchId
-                        parentCategoryCache[parentKey] = parentCategory
-                        newCategoriesCount += 1
-                    }
-
-                    let childCategory = Category.create(
-                        in: bgContext,
-                        name: item.subCategory,
-                        icon: "cat_other_exp",
-                        color: parentCategory.color,
-                        type: typeStr,
-                        isDefault: false,
-                        sortOrder: 0,
-                        parentId: parentCategory.id
-                    )
-                    childCategory.importBatchId = batchId
-                    categoryCache[cacheKey] = childCategory
-                    newCategoriesCount += 1
-                    category = childCategory
-                }
-
-                // 匹配/创建账户
-                let accountName = item.accountName.isEmpty ? "现金" : item.accountName
-                let account: Account
-                if let cached = accountCache[accountName] {
-                    account = cached
-                } else {
-                    let accType = self.guessAccountType(name: accountName)
-                    let newAccount = Account.create(
-                        in: bgContext,
-                        name: accountName,
-                        type: accType.rawValue,
-                        isDefault: false,
-                        icon: accType.icon,
-                        color: accType.defaultColor
-                    )
-                    newAccount.importBatchId = batchId
-                    accountCache[accountName] = newAccount
-                    newAccountsCount += 1
-                    account = newAccount
-                }
+                let category = resolveCategory(item)
+                let account = resolveAccount(item.accountName)
 
                 // 创建交易记录
                 let transaction = Transaction(context: bgContext)
@@ -644,6 +780,7 @@ extension FinanceRepository {
                 transaction.account = account
                 transaction.date = item.date
                 transaction.note = item.note
+                transaction.remark = item.remark
                 transaction.tags = Self.mergeAutoMatchedImportTags(existing: item.tags, note: item.note)
                 transaction.createdAt = now
                 transaction.updatedAt = now
@@ -652,15 +789,7 @@ extension FinanceRepository {
                 // 分期归组：命中行打上组标识；指纹带期次后缀（同文件多期同金额不互撞）
                 // dataRowIndex 与扫描侧 rowIndex 同口径（过滤后 1-based，进入本函数即自增）
                 let installment = installmentAssignments[dataRowIndex]
-                transaction.importFingerprint = DataImportService.makeFingerprint(
-                    date: item.date,
-                    amount: item.amount,
-                    type: item.type,
-                    primaryCategory: item.primaryCategory,
-                    subCategory: item.subCategory,
-                    accountName: item.accountName,
-                    installment: installment.map { (index: $0.index, total: $0.total) }
-                )
+                transaction.importFingerprint = rowFingerprint
                 if let installment {
                     transaction.installmentGroupId = installment.groupId
                     transaction.installmentIndex = Int16(installment.index)
@@ -692,40 +821,11 @@ extension FinanceRepository {
                 batchCount += 1
 
                 // 分批保存
-                if batchCount >= batchSize {
-                    do {
-                        try bgContext.save()
-                        bgContext.reset()
-                        batchFingerprints.removeAll()
-                        batchSourceRefs.removeAll()
-                        batchCount = 0
-                        // reset 后缓存失效，重新加载（只加载已有数据，不含本批新建的）
-                        // 重建缓存：保留本批次新建的分类/账户（已 reset，需重新 fetch）
-                        self.preloadCaches(
-                            in: bgContext,
-                            categoryCache: &categoryCache,
-                            parentCategoryCache: &parentCategoryCache,
-                            accountCache: &accountCache
-                        )
-                    } catch {
-                        financeImportLogger.error("流式导入分批保存失败: \(error.localizedDescription)")
-                        failedItems.append((index: dataRowIndex + 1, error: "保存失败：\(error.localizedDescription)"))
-                        saveSucceeded = false
-                        bgContext.rollback()
-                    }
-                }
+                saveBatchIfFull()
 
                 // 进度节流：前 20 条每条都反馈（让用户立即看到在动），之后每 50 条或 200ms 更新一次
                 // 前几条因 Core Data 首次初始化较慢，若不及时反馈用户会误判为卡死
-                let progressNow = Date()
-                if processedCount <= 20 || processedCount % 50 == 0 || progressNow.timeIntervalSince(lastProgressTime) > 0.2 {
-                    lastProgressTime = progressNow
-                    let current = processedCount
-                    let total = totalRows
-                    DispatchQueue.main.async {
-                        onProgress(current, total)
-                    }
-                }
+                reportProgress()
             }
 
             // 流式读取文件并逐行处理
@@ -811,6 +911,55 @@ extension FinanceRepository {
                 }
             }
 
+            // HOLO 自家导出的退款行：原消费此刻已在库里（本文件刚建的，或之前导入过的），按原交易 id 回填关联。
+            // 配不上的（比如只导出了某个日期区间、原消费不在文件里）按支付宝同口径跳过并如实计数，绝不退化成收入。
+            if saveSucceeded, !pendingIdentityRefunds.isEmpty {
+                for pending in pendingIdentityRefunds {
+                    let item = pending.item
+                    guard let refundId = item.transactionId, let originalId = item.refundOfTransactionId else { continue }
+                    if FinanceRepository.transactionExists(id: refundId, in: bgContext) {
+                        skippedDuplicateCount += 1
+                        continue
+                    }
+                    guard let original = FinanceRepository.liveTransaction(id: originalId, in: bgContext),
+                          // 与 addRefundTransaction 同样的护栏：只有普通支出能被退（分期、转账腿不行）
+                          original.transactionType == .expense, original.installmentGroupId == nil, !original.isTransfer else {
+                        refundUnmatchedCount += 1
+                        continue
+                    }
+                    let refunded = FinanceRepository.refundedTotal(of: original, in: bgContext)
+                    guard item.amount <= original.amountAsDecimal - refunded else {
+                        failedItems.append((index: pending.row + 1, error: FinanceError.refundExceedsOriginal.localizedDescription))
+                        continue
+                    }
+                    let refund = Transaction(context: bgContext)
+                    let now = Date()
+                    refund.id = refundId
+                    refund.amount = NSDecimalNumber(decimal: item.amount)
+                    refund.type = TransactionType.income.rawValue
+                    // 退款恒按支出侧冲减原消费的分类（与 addRefundTransaction 同形）；到账账户取退款行自己的
+                    refund.category = original.category
+                    refund.account = resolveAccount(item.accountName)
+                    refund.date = item.date
+                    refund.note = item.note
+                    refund.remark = item.remark
+                    refund.tags = Self.mergeAutoMatchedImportTags(existing: item.tags, note: item.note)
+                    refund.refundOfTransactionId = original.id
+                    refund.financeProjectId = original.financeProjectId
+                    refund.createdAt = now
+                    refund.updatedAt = now
+                    refund.importBatchId = batchId
+                    refund.importOriginalUpdatedAt = now
+                    refund.importFingerprint = fingerprint(item, at: pending.row)
+                    successCount += 1
+                    refundLinkedCount += 1
+                }
+                do { try bgContext.save() } catch {
+                    financeImportLogger.error("退款关联保存失败: \(error.localizedDescription)")
+                    saveSucceeded = false
+                }
+            }
+
             // 最终进度更新
             DispatchQueue.main.async {
                 onProgress(processedCount, totalRows)
@@ -854,6 +1003,33 @@ extension FinanceRepository {
         refund.importOriginalUpdatedAt = now
     }
 
+    /// 库里是否已有这个 id 的有效交易——身份路径的幂等判据。
+    /// 与指纹路径同口径：已删除（含撤回导入软删的）不算存在，用户删掉的账重导时应重新入账、撤回后也应能重导
+    nonisolated static func transactionExists(id: UUID, in context: NSManagedObjectContext) -> Bool {
+        liveTransaction(id: id, in: context) != nil
+    }
+
+    /// 按 id 取一笔仍有效的交易（已删除的、不存在的都返回 nil）
+    nonisolated static func liveTransaction(id: UUID, in context: NSManagedObjectContext) -> Transaction? {
+        let request = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "id == %@", id as CVarArg),
+            Transaction.notDeletedPredicate
+        ])
+        request.fetchLimit = 1
+        return (try? context.fetch(request))?.first
+    }
+
+    /// 某笔原消费目前已被退了多少（只算仍有效的退款笔）
+    nonisolated static func refundedTotal(of original: Transaction, in context: NSManagedObjectContext) -> Decimal {
+        let request = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "refundOfTransactionId == %@", original.id as CVarArg),
+            Transaction.notDeletedPredicate
+        ])
+        return ((try? context.fetch(request)) ?? []).reduce(Decimal(0)) { $0 + $1.amountAsDecimal }
+    }
+
     // MARK: - 撤回导入
 
     /**
@@ -875,25 +1051,48 @@ extension FinanceRepository {
 
         return try await bgContext.perform {
 
-            // 1. 查该批次有效交易（已单独删过的行不再重复处理）
+            // 1. 查该批次全部交易（含用户已单独删过的）。
+            //    一行都没有且没有任何自动建的分类/账户 = 批次不存在；
+            //    行全被删过但自动建的分类账户还在 = 仍要走下去清理（2026-12-27 夜测：此前直接报「找不到批次」把它们永久留下）
             let txRequest = Transaction.fetchRequest()
-            txRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-                NSPredicate(format: "importBatchId == %@", batchId as CVarArg),
-                Transaction.notDeletedPredicate
-            ])
-            let batchTransactions = (try? bgContext.fetch(txRequest)) ?? []
-
-            guard !batchTransactions.isEmpty else {
+            txRequest.predicate = NSPredicate(format: "importBatchId == %@", batchId as CVarArg)
+            let allBatchTransactions = (try? bgContext.fetch(txRequest)) ?? []
+            var hasBatchTrace = false
+            for entityName in ["Category", "Account"] {
+                let traceRequest = NSFetchRequest<NSManagedObject>(entityName: entityName)
+                traceRequest.predicate = NSPredicate(format: "importBatchId == %@", batchId as CVarArg)
+                traceRequest.fetchLimit = 1
+                if ((try? bgContext.count(for: traceRequest)) ?? 0) > 0 { hasBatchTrace = true }
+            }
+            guard !allBatchTransactions.isEmpty || hasBatchTrace else {
                 throw UndoBatchError.batchNotFound
             }
+            let batchTransactions = allBatchTransactions.filter { $0.deletedAt == nil }
 
-            // 2. 冲突检查：有交易在导入后被编辑过
-            let editedCount = batchTransactions.filter { tx in
-                guard let original = tx.importOriginalUpdatedAt else { return false }
-                return tx.updatedAt != original
-            }.count
-            if editedCount > 0 {
-                throw UndoBatchError.editedTransactionsExist(count: editedCount)
+            // 2. 冲突检查：有交易在导入后被编辑过。
+            //    「被导入后用户手工记了退款」的原消费同样算冲突——撤回会把原消费删掉，留下一笔没有主的负支出
+            //    永远多冲一笔（2026-12-27 夜测 2e）。按既有口径拦住整批撤回、让用户先手工处理退款，
+            //    不替用户悄悄删掉他亲手记的账（本撤回是不可恢复档的软删）。
+            let batchIds = batchTransactions.map(\.id)
+            var conflictedObjectIDs = Set<NSManagedObjectID>()
+            for tx in batchTransactions {
+                guard let original = tx.importOriginalUpdatedAt, tx.updatedAt != original else { continue }
+                conflictedObjectIDs.insert(tx.objectID)
+            }
+            if !batchIds.isEmpty {
+                let refundRequest = Transaction.fetchRequest()
+                refundRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    NSPredicate(format: "refundOfTransactionId IN %@", batchIds),
+                    NSPredicate(format: "importBatchId != %@ OR importBatchId == nil", batchId as CVarArg),
+                    Transaction.notDeletedPredicate
+                ])
+                let refundedOriginalIds = Set(((try? bgContext.fetch(refundRequest)) ?? []).compactMap(\.refundOfTransactionId))
+                for tx in batchTransactions where refundedOriginalIds.contains(tx.id) {
+                    conflictedObjectIDs.insert(tx.objectID)
+                }
+            }
+            if !conflictedObjectIDs.isEmpty {
+                throw UndoBatchError.editedTransactionsExist(count: conflictedObjectIDs.count)
             }
 
             // 3. 撤回 = 单条软删（不可恢复、30 天物理清理）：
@@ -907,16 +1106,36 @@ extension FinanceRepository {
 
             try bgContext.save()
 
-            // 4. 删除该批次自动创建且无引用的分类
-            //    引用计数只数有效交易（软删行不复活、也不阻碍自动分类清理）
+            // 4. 删除该批次自动创建且无引用的分类。
+            //    引用 = 仍有效的直挂交易 + 仍有效的子分类（子分类留着，父分类就不能删——
+            //    此前只数直挂交易，用户往导入建的子分类下手工加一笔，父分类就被删成孤儿子分类；2026-12-27 夜测 2g）
             var deletedCategories = 0
             let catRequest = Category.fetchRequest()
             catRequest.predicate = NSPredicate(format: "importBatchId == %@", batchId as CVarArg)
             let batchCategories = (try? bgContext.fetch(catRequest)) ?? []
-            for cat in batchCategories {
-                let liveRefCount = (cat.transactions ?? [])
-                    .filter { $0.deletedAt == nil }.count
-                if liveRefCount == 0 {
+
+            func hasLiveTransactions(_ cat: Category) -> Bool {
+                (cat.transactions ?? []).contains { $0.deletedAt == nil }
+            }
+            // 先记下分组再删：保存后被删对象会失效，不能再回头读它
+            let topLevelCategories = batchCategories.filter(\.isTopLevel)
+            let subCategories = batchCategories.filter { !$0.isTopLevel }
+            // 先处理二级：没有有效直挂交易就删
+            for cat in subCategories where !hasLiveTransactions(cat) {
+                bgContext.delete(cat)
+                deletedCategories += 1
+            }
+            try bgContext.save()
+            // 再处理一级：直挂交易为 0 且已无有效子分类才删
+            for cat in topLevelCategories {
+                let childRequest = NSFetchRequest<Category>(entityName: "Category")
+                childRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    NSPredicate(format: "parentId == %@", cat.id as CVarArg),
+                    NSPredicate(format: "deletedAt == nil")
+                ])
+                childRequest.fetchLimit = 1
+                let hasLiveChildren = ((try? bgContext.count(for: childRequest)) ?? 0) > 0
+                if !hasLiveChildren && !hasLiveTransactions(cat) {
                     bgContext.delete(cat)
                     deletedCategories += 1
                 }

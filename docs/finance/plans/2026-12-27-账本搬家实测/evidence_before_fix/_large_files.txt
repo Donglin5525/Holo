@@ -1,0 +1,16 @@
+-rw-r--r--   1 tangyuxuan  staff    24285 Dec 27 01:28 S4_scale_1000.json
+-rw-r--r--   1 tangyuxuan  staff    27091 Dec 27 01:28 S4_scale_10000.json
+-rw-r--r--   1 tangyuxuan  staff    28351 Dec 27 01:32 S4_scale_100000.json
+-rw-r--r--   1 tangyuxuan  staff    27069 Dec 27 01:28 S4_scale_small.json
+-rw-r--r--   1 tangyuxuan  staff    79549 Dec 27 01:25 kill_1200.csv
+-rw-r--r--   1 tangyuxuan  staff  6800418 Dec 27 01:30 scale_100000_20261227.csv
+-rw-r--r--   1 tangyuxuan  staff   670157 Dec 27 01:28 scale_10000_20261227.csv
+-rw-r--r--   1 tangyuxuan  staff   670160 Dec 27 01:28 scale_10000_export.csv
+-rw-r--r--   1 tangyuxuan  staff    66208 Dec 27 01:28 scale_1000_20261227.csv
+-rw-r--r--   1 tangyuxuan  staff    66157 Dec 27 01:28 scale_1000_99.csv
+-rw-r--r--   1 tangyuxuan  staff    66211 Dec 27 01:28 scale_1000_export.csv
+-rw-r--r--   1 tangyuxuan  staff    66223 Dec 27 01:28 scale_1001_99.csv
+-rw-r--r--   1 tangyuxuan  staff    79549 Dec 27 01:25 scale_1200_777.csv
+-rw-r--r--   1 tangyuxuan  staff    33030 Dec 27 01:28 scale_499_99.csv
+-rw-r--r--   1 tangyuxuan  staff    33089 Dec 27 01:28 scale_500_99.csv
+-rw-r--r--   1 tangyuxuan  staff    33157 Dec 27 01:28 scale_501_99.csv

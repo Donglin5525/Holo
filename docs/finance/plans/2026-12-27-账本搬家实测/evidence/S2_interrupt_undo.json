@@ -1,0 +1,100 @@
+{
+  "2a_preview_button" : "导入 14 条",
+  "2a_preview_cancel_records" : 0,
+  "2a_preview_cancel_tx_after" : 0,
+  "2a_preview_cancel_tx_before" : 0,
+  "2b_completed_result" : {
+    "batchId" : "6C425F09-DD79-4E26-BCCE-761D4734C590",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 3,
+    "refundLinkedCount" : 2,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 14
+  },
+  "2b_live_tx" : 16,
+  "2b_records_written" : 1,
+  "2b_retry_same_file" : {
+    "batchId" : "DEBDB0FD-BB1A-465E-A5F7-2A0FD1E34CD4",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 14,
+    "successCount" : 0
+  },
+  "2b_undo_entry_readers_in_app" : 0,
+  "2c_after_undo_accounts" : 5,
+  "2c_after_undo_categories" : 183,
+  "2c_after_undo_live" : 0,
+  "2c_live_after_reimport" : 16,
+  "2c_reimport_after_undo" : {
+    "batchId" : "839F8377-58B8-4D90-9289-8BB2644DB861",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 3,
+    "refundLinkedCount" : 2,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 14
+  },
+  "2c_undo" : {
+    "accounts" : 2,
+    "categories" : 4,
+    "transactions" : 16
+  },
+  "2c_undo_empty_retry_batch" : "batchNotFound",
+  "2d_live_tx_after_blocked_undo" : 16,
+  "2d_undo_after_edit" : "editedTransactionsExist(count: 1)",
+  "2e_december_rows" : [
+    "2026-12-01 10:00:00|expense|333.34|refund=false|分期买平板",
+    "2026-12-01 10:00:00|income|15000|refund=false|12月工资",
+    "2026-12-05 09:00:00|income|-200|refund=true|京东买耳机",
+    "2026-12-20 09:00:00|income|-50|refund=true|京东买耳机"
+  ],
+  "2e_december_stats_after_undo" : {
+    "count" : 4,
+    "expense" : "83.34",
+    "expenseByTopCategory" : {
+      "购物" : "83.34"
+    },
+    "income" : "15000",
+    "month" : "2026-12"
+  },
+  "2e_manual_refund_still_live" : true,
+  "2e_original_still_live" : true,
+  "2e_refund_batch" : "(nil，不在导入批次内)",
+  "2e_undo_with_manual_refund" : "blocked: editedTransactionsExist(count: 1)",
+  "2f_accounts_after" : 5,
+  "2f_batch_rows" : 16,
+  "2f_categories_after" : 183,
+  "2f_live_after_manual_deletes" : 0,
+  "2f_records_remaining" : 0,
+  "2f_undo_all_deleted" : "succeeded",
+  "2g_accounts_after" : 5,
+  "2g_base_accounts" : 5,
+  "2g_base_categories" : 183,
+  "2g_categories_after" : 185,
+  "2g_live_tx_after" : 1,
+  "2g_manual_tx_category" : "猫粮 deleted=false parent=46FBEF45-6259-40E6-B52E-1F8555C160EF",
+  "2g_manual_tx_parent_category_missing" : false,
+  "2g_manual_tx_still_live" : true,
+  "2g_undo_with_manual_tx_in_imported_category" : "succeeded deleted=16 cats=2 accs=2"
+}

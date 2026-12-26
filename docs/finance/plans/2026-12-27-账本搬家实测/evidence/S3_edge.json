@@ -1,0 +1,458 @@
+{
+  "3a_accounts_created_by_import" : [
+    "微信零钱 type=digital icon=wallet.pass color=#3B7D96 initial=0",
+    "招行储蓄卡 type=card icon=creditcard color=#40546B initial=0"
+  ],
+  "3a_categories_created_by_import" : [
+    "expense\/\/出行 icon=cat_other_exp color=#64748B",
+    "expense\/出行\/午餐 icon=cat_other_exp color=#64748B",
+    "expense\/\/手续费类 icon=cat_other_exp color=#64748B",
+    "expense\/手续费类\/杂费 icon=cat_other_exp color=#64748B",
+    "expense\/\/红包 icon=cat_other_exp color=#64748B",
+    "expense\/其他\/财务费用 icon=banknote color=#7A756E",
+    "expense\/红包\/送礼 icon=cat_other_exp color=#64748B",
+    "income\/红包\/收礼 icon=cat_other_exp color=#64748B",
+    "income\/\/红包 icon=cat_other_exp color=#64748B"
+  ],
+  "3a_month_stats_after" : [
+    {
+      "count" : 1,
+      "expense" : "29.29",
+      "expenseByTopCategory" : {
+        "手续费类" : "29.29"
+      },
+      "income" : "0",
+      "month" : "2024-02"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-03"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-04"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-05"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-06"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-07"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-08"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-09"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-10"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-11"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2024-12"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-01"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-02"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-03"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-04"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-05"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-06"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-07"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-08"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-09"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-10"
+    },
+    {
+      "count" : 0,
+      "expense" : "0",
+      "expenseByTopCategory" : {
+
+      },
+      "income" : "0",
+      "month" : "2025-11"
+    },
+    {
+      "count" : 1,
+      "expense" : "0.01",
+      "expenseByTopCategory" : {
+        "手续费类" : "0.01"
+      },
+      "income" : "0",
+      "month" : "2025-12"
+    },
+    {
+      "count" : 5,
+      "expense" : "1454.57",
+      "expenseByTopCategory" : {
+        "出行" : "1234.56",
+        "手续费类" : "0.02",
+        "红包" : "200",
+        "餐饮" : "19.99"
+      },
+      "income" : "88",
+      "month" : "2026-01"
+    },
+    {
+      "count" : 9,
+      "expense" : "106.56",
+      "expenseByTopCategory" : {
+        "手续费类" : "106.56"
+      },
+      "income" : "0",
+      "month" : "2026-02"
+    },
+    {
+      "count" : 5,
+      "expense" : "1333.83",
+      "expenseByTopCategory" : {
+        "其他" : "0.01",
+        "手续费类" : "1333.82"
+      },
+      "income" : "0",
+      "month" : "2026-03"
+    },
+    {
+      "count" : 1,
+      "expense" : "333.83",
+      "expenseByTopCategory" : {
+        "手续费类" : "333.83"
+      },
+      "income" : "0",
+      "month" : "2026-04"
+    },
+    {
+      "count" : 1,
+      "expense" : "333.85",
+      "expenseByTopCategory" : {
+        "手续费类" : "333.85"
+      },
+      "income" : "0",
+      "month" : "2026-05"
+    }
+  ],
+  "3a_note_fidelity" : [
+    "1.11→「他说\"好\"，她说\"\"不行\"\"」 tags=[]",
+    "3.33→「第一行\n第二行」 tags=[]",
+    "5.55→「带标签」 tags=[\"工作,午餐\", \"周末\", \"🐱\"]",
+    "6.66→「两边有空格」 tags=[]",
+    "7.77→「a\tb」 tags=[]"
+  ],
+  "3a_preview_plan_create_sub" : [
+    "红包\/收礼",
+    "手续费类\/杂费",
+    "出行\/午餐",
+    "红包\/送礼"
+  ],
+  "3a_receipt_rows_after" : [
+    "receipts=0",
+    "receipts=0",
+    "receipts=0"
+  ],
+  "3a_result" : {
+    "batchId" : "D37E3FC7-BEFC-4CBC-81A2-67BC8931BAC7",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 8,
+    "refundLinkedCount" : 1,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 23
+  },
+  "3a_summary" : "A 25 笔 → B 25 笔；精确 24 歧义 0 缺失 1 [\"E14_前后空格\"]；B 多出 1",
+  "3a_zip_extracted_file" : "bill.csv",
+  "3a_zip_import_result" : {
+    "batchId" : "B8B2D1ED-2D0E-4993-9754-59F633B63DAE",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : true,
+    "newAccountsCount" : 2,
+    "newCategoriesCount" : 8,
+    "refundLinkedCount" : 1,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 23
+  },
+  "3a_zip_receipts_restored" : 0,
+  "3b_blocking_count" : 4,
+  "3b_canImport_after_confirm" : true,
+  "3b_canImport_without_confirm" : false,
+  "3b_import_result" : {
+    "batchId" : "70417A48-F3AC-4401-8C9C-607A4F2B52B7",
+    "failedCount" : 4,
+    "failedItems" : [
+      "3 金额无法解析: abc",
+      "4 金额为零",
+      "6 金额无法解析: ",
+      "29 金额无法解析: "
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 1,
+    "newCategoriesCount" : 7,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 0,
+    "successCount" : 25
+  },
+  "3b_imported_rows" : [
+    "2026-03-14 12:30:00|expense|35.5|餐饮\/午餐|微信|「正常行」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|50|餐饮\/午餐|微信|「负数金额」|tags=[]|inst=",
+    "2026-03-14 12:30:00|income|10.05|餐饮\/午餐|微信|「类型为空」|tags=[]|inst=",
+    "2026-03-14 12:30:00|income|10.06|餐饮\/午餐|微信|「类型词未收录正数」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.07|餐饮\/午餐|微信|「类型词未收录负数」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.08|其他\/其他|微信|「分类为空」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.09|餐饮\/餐饮|微信|「二级为空」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.1|餐饮\/午餐|现金|「账户为空」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|1234.56|餐饮\/午餐|微信|「千分位货币符(带引号)」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|1|234.56\/餐饮|午餐|「微信」|tags=[\"千分位货币符(无引号)\"]|inst=",
+    "2026-03-14 12:30:00|expense|128.5|餐饮\/午餐|微信|「会计负数括号」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|35|50\/餐饮|午餐|「微信」|tags=[\"欧式小数逗号会多一列\"]|inst=",
+    "2026-03-14 12:30:00|expense|10.11|餐饮\/午餐|微信|「中文日期」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.12|餐饮\/午餐|微信|「紧凑日期」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.14|餐饮\/午餐|微信|「备注带\"引号\"」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.15|餐饮\/午餐|微信|「备注带,逗号」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.16|餐饮\/午餐|微信|「备注带\n换行」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.17|餐饮\/午餐|微信|「标签含分号」|tags=[\"a\", \"b\"]|inst=",
+    "2026-03-14 12:30:00|expense|10.18|餐饮\/午餐|微信|「分期写法」|tags=[]|inst=",
+    "2026-03-14 12:30:00|expense|10.19|餐饮\/午餐|微信|「坏行后正常行」|tags=[]|inst=",
+    "2026-12-27 03:36:11|expense|10.01|餐饮\/午餐|微信|「日期为空」|tags=[]|inst=",
+    "2026-12-27 03:36:11|expense|10.02|餐饮\/午餐|微信|「日期非法」|tags=[]|inst=",
+    "2026-12-27 03:36:11|expense|10.03|餐饮\/午餐|微信|「2月30日」|tags=[]|inst=",
+    "2026-12-27 03:36:11|expense|10.04|餐饮\/午餐|微信|「时间非法」|tags=[]|inst=",
+    "2026-12-27 03:36:11|expense|10.13|餐饮\/午餐|微信|「月日年歧义」|tags=[]|inst="
+  ],
+  "3b_preview_button" : "导入 25 条",
+  "3b_row_index" : {
+    "2" : "正常行",
+    "3" : "金额非数字",
+    "4" : "金额为零",
+    "5" : "负数金额",
+    "6" : "金额为空",
+    "7" : "日期为空",
+    "8" : "日期非法",
+    "9" : "2月30日",
+    "10" : "时间非法",
+    "11" : "类型为空",
+    "12" : "类型词未收录正数",
+    "13" : "类型词未收录负数",
+    "14" : "分类为空",
+    "15" : "二级为空",
+    "16" : "账户为空",
+    "17" : "千分位货币符带引号",
+    "18" : "千分位货币符无引号",
+    "19" : "会计负数括号",
+    "20" : "欧式小数逗号多一列",
+    "21" : "中文日期",
+    "22" : "紧凑日期",
+    "23" : "月日年歧义",
+    "24" : "备注带引号",
+    "25" : "备注带逗号",
+    "26" : "备注带换行",
+    "27" : "标签含分号",
+    "28" : "分期写法",
+    "29" : "孤立单词行",
+    "30" : "坏行后正常行"
+  },
+  "3b_scan" : {
+    "failed" : 4,
+    "parseable" : 25,
+    "topFailures" : [
+      "3:金额无法解析: abc",
+      "4:金额为零",
+      "6:金额无法解析: ",
+      "29:金额无法解析: "
+    ],
+    "totalRows" : 29,
+    "warnings" : [
+      "8 [阻断] 日期无法解析（原始值：2026\/13\/45），确认后将使用今天日期",
+      "9 [阻断] 日期无法解析（原始值：2026\/02\/30），确认后将使用今天日期",
+      "10 [阻断] 日期无法解析（原始值：2026\/03\/14），确认后将使用今天日期",
+      "11 [提示] 未指定交易类型，根据金额正负自动推断",
+      "23 [阻断] 日期无法解析（原始值：03\/04\/2026），确认后将使用今天日期"
+    ]
+  },
+  "3c_generic_result" : {
+    "batchId" : "8FE523E8-A8A9-4B0C-9A36-65CC6E065677",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 9,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 1,
+    "successCount" : 7
+  },
+  "3c_generic_rows" : [
+    "2026-03-04 00:00:00|income|100|餐饮\/餐饮|「欧洲格式应为4月3日」",
+    "2026-05-06 00:00:00|income|200|购物\/购物|「类型词未收录的正数金额」",
+    "2026-05-07 00:00:00|income|300|转账\/转账|「类型词含转不含收付」",
+    "2026-05-08 00:00:00|income|400|工资\/工资|「类型词含入」",
+    "2026-05-08 00:00:00|expense|30|交通\/交通|「两笔相同之一」",
+    "2026-05-09 00:00:00|expense|12.34|交通\/交通|「尾数分」",
+    "2026-12-25 00:00:00|income|100|餐饮\/餐饮|「日大于12可正确解析」"
+  ],
+  "3c_generic_template" : "通用 CSV",
+  "3d_same_name_account" : "rejected: 已有同类型的同名账户，请换一个名称",
+  "3e_accounts_named_备用金_in_B" : [
+    "type=other initial=0 balance=-33"
+  ],
+  "3e_rows_in_B" : [
+    "备用金|11|现金备用金买的",
+    "备用金|22|数字备用金买的"
+  ],
+  "3e_same_name_diff_type_allowed" : true
+}

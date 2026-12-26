@@ -1,0 +1,48 @@
+﻿样本,标签,阶段,预期,实得,差额,结论,原因定性,证据
+账本A,,源库保存,有效交易 16 笔,16 笔,,通过,,evidence/A_source.json
+账本A,,源库 2026-10 支出,333.33…,333.33333333333333333333333333333333333,,通过,与手算一致（分期未取整带长尾）,evidence/A_source.json
+账本A,,源库 2026-10 收入,0,0,,通过,,evidence/A_source.json
+账本A,,源库 2026-11 支出,4480.81…,4480.8133333333333333333333333333333333,,通过,与手算一致（分期未取整带长尾）,evidence/A_source.json
+账本A,,源库 2026-11 收入,0,0,,通过,,evidence/A_source.json
+账本A,,源库 2026-12 支出,133.33…,133.33333333333333333333333333333333334,,通过,与手算一致（分期未取整带长尾）,evidence/A_source.json
+账本A,,源库 2026-12 收入,15000,15000,,通过,,evidence/A_source.json
+账本A,,源库 招行储蓄卡 余额,18298,18298.000000000001,,通过,与手算一致,evidence/A_source.json
+账本A,,源库 微信零钱 余额,2410,2410,,通过,与手算一致,evidence/A_source.json
+账本A,,源库 现金 余额,-155.48,-155.48,,通过,与手算一致,evidence/A_source.json
+账本A,,导出 CSV 数据行数,16,14,-2,失败,转账两条腿无分类，导出 guard 直接 continue → 静默丢失,evidence/A_export.csv
+账本A→B,I1,逐笔 I1 分期买平板,在 B 中存在且语义一致,存在但金额变了：333.33（源 333.333333…）,-0.0033,失败,计算错误：导出按两位小数截断，分期每期尾差被抹掉 → 整组总额差 1 分,evidence/recon_closed_loop.json
+账本A→B,I2,逐笔 I2 分期买平板,在 B 中存在且语义一致,存在但金额变了：333.33（源 333.333333…）,-0.0033,失败,计算错误：导出按两位小数截断，分期每期尾差被抹掉 → 整组总额差 1 分,evidence/recon_closed_loop.json
+账本A→B,T1,逐笔 T1 京东买耳机,在 B 中存在且语义一致,存在；统计口径 expense 1000,,通过,,evidence/recon_closed_loop.json
+账本A→B,T4,逐笔 T4 地铁通勤,在 B 中存在且语义一致,存在；统计口径 expense 30,,通过,,evidence/recon_closed_loop.json
+账本A→B,T5,逐笔 T5 地铁通勤,在 B 中存在且语义一致,缺失,,失败,明确告知的跳过（完成页计「疑似重复」），但用户无从知道是哪几笔、也没有改判开关 → 少记,evidence/recon_closed_loop.json
+账本A→B,T6,逐笔 T6 地铁通勤,在 B 中存在且语义一致,缺失,,失败,明确告知的跳过（完成页计「疑似重复」），但用户无从知道是哪几笔、也没有改判开关 → 少记,evidence/recon_closed_loop.json
+账本A→B,T2,逐笔 T2 京东买耳机,在 B 中存在且语义一致,存在但 isRefund=False，按 income 100 入账（源：退款，冲减支出 -100）,,失败,静默丢失退款关联：退款物理类型是收入，CSV 不带关联标记 → 导回后成为普通收入 → 支出虚高、收入虚高,evidence/recon_closed_loop.json
+账本A→B,X1-fee,逐笔 X1-fee 转账手续费,在 B 中存在且语义一致,存在；统计口径 expense 2,,通过,手续费归属标记未导出（金额与统计口径不变）→ 未承诺迁移的字段,evidence/recon_closed_loop.json
+账本A→B,X1-in,逐笔 X1-in 还妈妈钱,在 B 中存在且语义一致,缺失,,失败,静默丢失：转账腿没有分类，导出时整行跳过 → 目标库没有这笔转账，转出/转入两账户余额都错,evidence/recon_closed_loop.json
+账本A→B,X1-out,逐笔 X1-out 还妈妈钱,在 B 中存在且语义一致,缺失,,失败,静默丢失：转账腿没有分类，导出时整行跳过 → 目标库没有这笔转账，转出/转入两账户余额都错,evidence/recon_closed_loop.json
+账本A→B,T7,逐笔 T7 11月房租,在 B 中存在且语义一致,存在；统计口径 expense 3000,,通过,,evidence/recon_closed_loop.json
+账本A→B,T9,逐笔 T9 猫粮 5kg,在 B 中存在且语义一致,存在；统计口径 expense 88.88,,通过,财务项目挂靠丢失 → 未承诺迁移的字段,evidence/recon_closed_loop.json
+账本A→B,T10,逐笔 T10 宠物疫苗,在 B 中存在且语义一致,存在；统计口径 expense 66.6,,通过,,evidence/recon_closed_loop.json
+账本A→B,I3,逐笔 I3 分期买平板,在 B 中存在且语义一致,存在但金额变了：333.33（源 333.333333…）,-0.0033,失败,计算错误：导出按两位小数截断，分期每期尾差被抹掉 → 整组总额差 1 分,evidence/recon_closed_loop.json
+账本A→B,T8,逐笔 T8 12月工资,在 B 中存在且语义一致,存在；统计口径 income 15000,,通过,,evidence/recon_closed_loop.json
+账本A→B,T3,逐笔 T3 京东买耳机,在 B 中存在且语义一致,存在但 isRefund=False，按 income 200 入账（源：退款，冲减支出 -200）,,失败,静默丢失退款关联：退款物理类型是收入，CSV 不带关联标记 → 导回后成为普通收入 → 支出虚高、收入虚高,evidence/recon_closed_loop.json
+账本A→B,,B 2026-10 月报expense,333.33…,333.33,+0.00,通过,,evidence/B_after_import.json
+账本A→B,,B 2026-11 月报expense,4480.81…,4520.81,+40.00,失败,退款 100 变收入(+100) + 少两笔公交(−60) = +40,evidence/B_after_import.json
+账本A→B,,B 2026-11 月报income,0…,100,+100.00,失败,退款 100 变成收入,evidence/B_after_import.json
+账本A→B,,B 2026-12 月报expense,133.33…,333.33,+200.00,失败,退款 200 未冲减 = +200,evidence/B_after_import.json
+账本A→B,,B 2026-12 月报income,15000…,15200,+200.00,失败,退款 200 变成收入,evidence/B_after_import.json
+账本A→B,,B 招行储蓄卡 余额,18298,10298.01,-7999.99,失败,期初 10000 归零(−10000) + 转出 2000 消失(+2000) + 分期尾差(−0.01),evidence/B_after_import.json
+账本A→B,,B 微信零钱 余额,2410,-30,-2440.00,失败,期初 500 归零(−500) + 转入 2000 消失(−2000) + 少两笔公交(+60),evidence/B_after_import.json
+账本A→B,,B 现金 余额,-155.48,-155.48,+0.00,通过,种子账户期初 0、无转账分期 → 一致,evidence/B_after_import.json
+账本A→B,,B 招行储蓄卡 期初余额,10000,0,-10000.00,失败,CSV 不含期初余额 → 静默丢失,evidence/B_after_import.json
+账本A→B,,B 微信零钱 期初余额,500,0,-500.00,失败,CSV 不含期初余额 → 静默丢失,evidence/B_after_import.json
+账本A→B,,三笔同日同额 30 元公交,3 笔都在,1 笔,-2,失败,去重指纹不含时间与备注，同文件内第 2、3 笔被判重复 → 少记两笔,evidence/recon_closed_loop.json
+账本A→B,,分期三期同组,1 个组,1 个组,,通过,ID 重建允许,evidence/B_after_import.json
+账本A→B,,分期三期总额,1000.00,999.99,-0.01,失败,每期两位小数截断 → 少 1 分,evidence/B_after_import.json
+账本A→B,,预览「导入 N 条」 vs 实际新增,预览 = 实际新增,预览按钮「导入 14 条」，实际新增 12、跳过 2,,失败,预览数字按「可解析行」算、不含去重跳过 → 预览 ≠ 实际,evidence/B_import_preview.json
+账本A→B,,分类图标颜色 宠物/猫粮,pawprint.fill #F59E0B,cat_other_exp #64748B,,失败,未承诺迁移的字段（新建分类固定默认灰图标）,evidence/B_after_import.json
+账本A→B,,分类图标颜色 宠物/疫苗,pawprint.fill #F59E0B,cat_other_exp #64748B,,失败,未承诺迁移的字段（新建分类固定默认灰图标）,evidence/B_after_import.json
+账本A→B,,账户图标/颜色/备注 招行储蓄卡,account_card #EF4444 「工资卡」,creditcard #40546B 「」,,失败,未承诺迁移的字段,evidence/B_after_import.json
+账本A→B,,账户图标/颜色/备注 微信零钱,account_wechat #22C55E 「」,wallet.pass #3B7D96 「」,,失败,未承诺迁移的字段,evidence/B_after_import.json
+账本A→B,,T1 小票,1 张,0 张,,失败,静默丢失（纯 CSV 不含图；含小票 ZIP 导回也只取数据文件）,evidence/B_after_import.json
+账本A→B,,收入分类里多出的树,0 棵,"2 个节点：['购物/数码', '/购物']",,失败,退款被导成收入行 → 导入时按收入类新建「购物 > 数码」,evidence/B_after_import.json

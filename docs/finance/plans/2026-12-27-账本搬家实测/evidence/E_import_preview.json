@@ -1,0 +1,52 @@
+{
+  "blockingWarnings" : [
+
+  ],
+  "buttonText" : "导入 23 条",
+  "canImport" : true,
+  "detectedTemplate" : "HOLO",
+  "effectiveImportCount" : 23,
+  "failedCount" : 0,
+  "file" : "HOLO_2026-12-27.csv",
+  "installmentGroups" : 1,
+  "matchStats" : {
+    "exact" : 0,
+    "unmatched" : 8
+  },
+  "parseableCount" : 23,
+  "planCreatePrimary" : [
+    "红包",
+    "手续费类",
+    "出行",
+    "红包"
+  ],
+  "planCreateSub" : [
+    "红包\/收礼",
+    "手续费类\/杂费",
+    "出行\/午餐",
+    "红包\/送礼"
+  ],
+  "sampleHeaders" : [
+    "日期",
+    "时间",
+    "类型",
+    "金额",
+    "一级分类",
+    "二级分类",
+    "账户",
+    "备注",
+    "标签",
+    "分期",
+    "小票",
+    "交易ID",
+    "原交易ID",
+    "转入账户",
+    "手续费",
+    "分期组",
+    "补充备注"
+  ],
+  "topFailures" : [
+
+  ],
+  "totalRows" : 23
+}

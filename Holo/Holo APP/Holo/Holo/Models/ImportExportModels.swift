@@ -106,6 +106,8 @@ struct TransactionDTO: Codable {
     let categoryId: String?
     let date: Date
     let note: String?
+    /// 记一笔「备注」栏原文（与 note「名称」是两个字段；此前只导出 note，备注在搬家时静默丢失）
+    let remark: String?
     let tags: [String]?
     let createdAt: Date
     let updatedAt: Date
@@ -116,7 +118,7 @@ struct TransactionDTO: Codable {
     init(id: String, amount: Double, type: String, categoryName: String, accountName: String,
          accountId: String? = nil, categoryId: String? = nil,
          date: Date, note: String?, tags: [String]?, createdAt: Date, updatedAt: Date,
-         receipts: [String]? = nil) {
+         remark: String? = nil, receipts: [String]? = nil) {
         self.id = id
         self.amount = amount
         self.type = type
@@ -126,6 +128,7 @@ struct TransactionDTO: Codable {
         self.categoryId = categoryId
         self.date = date
         self.note = note
+        self.remark = remark
         self.tags = tags
         self.createdAt = createdAt
         self.updatedAt = updatedAt
@@ -143,6 +146,7 @@ struct TransactionDTO: Codable {
         categoryId = try container.decodeIfPresent(String.self, forKey: .categoryId)
         date = try container.decode(Date.self, forKey: .date)
         note = try container.decodeIfPresent(String.self, forKey: .note)
+        remark = try container.decodeIfPresent(String.self, forKey: .remark)
         tags = try container.decodeIfPresent([String].self, forKey: .tags)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
@@ -287,6 +291,19 @@ struct FieldMapping {
     var expenseAmountIndex: Int? = nil
     /// 余额列索引（银行流水「交易后余额」；导入后用于余额核对与连续性校验，可空）
     var balanceIndex: Int? = nil
+    // MARK: HOLO 自家导出的身份与关系列（2026-12-27 账本搬家修复；只有 HOLO 导出文件才有，外部账单为 nil）
+    /// 「交易ID」列索引：有这一列 = HOLO 自家导出，导入按 id 幂等（同一文件重导不翻倍、同日同额真消费不被吃）
+    var transactionIdIndex: Int? = nil
+    /// 「原交易ID」列索引：退款行指回被退的原消费
+    var originalTransactionIdIndex: Int? = nil
+    /// 「转入账户」列索引：非空即转账行（一笔转账 = 一行，账户列是转出账户）
+    var transferToAccountIndex: Int? = nil
+    /// 「手续费」列索引：转账手续费金额
+    var transferFeeIndex: Int? = nil
+    /// 「分期组」列索引：分期组 id，沿用原组（同一笔分期拆成多月文件导回仍是同一组）
+    var installmentGroupIndex: Int? = nil
+    /// 「补充备注」列索引：记一笔里「备注」栏的原文（「备注」列对应的是「名称」栏）。只有 HOLO 导出文件才有
+    var remarkIndex: Int? = nil
 }
 
 /// 账单来源类型（账单智能导入）
@@ -350,6 +367,19 @@ struct ImportTransactionItem {
     var importBalance: Decimal? = nil
     /// 账单状态里带的部分退款金额（微信「已退款(¥50.00)」）；导入时自动补一笔关联退款
     var refundedAmount: Decimal? = nil
+    // MARK: HOLO 自家导出的身份与关系（只有带「交易ID」列的文件才有值；外部账单全为 nil）
+    /// 原交易 id：导入按它幂等，并原样保留（换机后仍是同一笔账）
+    var transactionId: UUID? = nil
+    /// 退款行指向的原消费 id
+    var refundOfTransactionId: UUID? = nil
+    /// 转账行的转入账户名（账户列是转出账户）
+    var transferToAccountName: String? = nil
+    /// 转账手续费
+    var transferFee: Decimal? = nil
+    /// 分期组 id
+    var installmentGroupId: UUID? = nil
+    /// 「补充备注」列的原文（记一笔的「备注」栏）
+    var remark: String? = nil
 }
 
 /// 批量导入结果
@@ -478,6 +508,8 @@ struct ImportScanSummary {
     var billProjections: [BillRowProjection]? = nil
     /// 分期识别结论（强信号自动归组 + 弱信号疑似组；无分期信号的文件为 nil）
     var installmentInfo: InstallmentScanInfo? = nil
+    /// HOLO 自家导出的交易 id（预览据此算「库里已存在多少」，与导入的身份幂等同口径）；非 HOLO 导出或超上限为 nil
+    var transactionIds: [UUID]? = nil
 }
 
 /// 分期识别的完整结论（扫描期一次成型；预览区块展示与导入落库共用）

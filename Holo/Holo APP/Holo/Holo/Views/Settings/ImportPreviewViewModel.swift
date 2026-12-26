@@ -87,13 +87,16 @@ final class ImportPreviewViewModel: ObservableObject {
 
     var isBillImport: Bool { scanSummary?.billInfo != nil }
 
-    /// 应用 AI 匹配后的有效导入条数（排除软检测自动跳过）
+    /// 预览时已算出的「库里已存在」的 HOLO 交易数（带交易ID 的文件重导时，这些行会被跳过）
+    @Published private(set) var existingIdentityCount: Int = 0
+
+    /// 应用 AI 匹配后的有效导入条数（排除软检测自动跳过、排除库里已存在的 HOLO 交易）
     var effectiveImportCount: Int {
-        let base = parsedItemCount
+        var count = max(0, parsedItemCount - existingIdentityCount)
         if case .skipDuplicates = duplicatePolicy, let dup = duplicateResult {
-            return max(0, base - dup.autoSkipRowIndices.count)
+            count = max(0, count - dup.autoSkipRowIndices.count)
         }
-        return base
+        return count
     }
 
     // MARK: - 分期识别（账单/CSV 导入）
@@ -219,6 +222,12 @@ final class ImportPreviewViewModel: ObservableObject {
                     self.parseWarnings = summary.warnings
                     self.topFailures = summary.topFailures
                     self.isParsing = false
+                    // HOLO 自家导出：先把「库里已存在」的数算出来，按钮上的「导入 N 条」才等于实际新增
+                    if let ids = summary.transactionIds {
+                        self.existingIdentityCount = await FinanceRepository.shared.existingTransactionCount(ids: ids)
+                    } else {
+                        self.existingIdentityCount = 0
+                    }
                     await self.performCategoryMatching(with: summary)
                     self.handleBillPostScan(with: summary)
                 }
@@ -478,6 +487,7 @@ final class ImportPreviewViewModel: ObservableObject {
         categoryImportPlan = .empty
         matchStats = (0, 0, 0, 0)
         duplicateResult = nil
+        existingIdentityCount = 0
         // 重扫会重新识别分期，疑似组 id 全新，确认状态归零
         confirmedSuspectedIds = []
         ignoredSuspectedIds = []

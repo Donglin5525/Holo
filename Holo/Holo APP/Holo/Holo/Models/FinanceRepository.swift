@@ -688,7 +688,7 @@ class FinanceRepository {
         guard periods >= 2 else { throw FinanceError.invalidData }
 
         let groupId = UUID()
-        let perPeriodBase = totalAmount / Decimal(periods)
+        let perPeriodBase = InstallmentAmounts.perPeriodBase(totalAmount: totalAmount, periods: periods)
         let cleanedNote = InstallmentNoteSanitizer.clean(note)
         var transactions: [Transaction] = []
 
@@ -749,7 +749,7 @@ class FinanceRepository {
         let existing = try await getInstallmentGroup(groupId: groupId)
         guard !existing.isEmpty else { throw FinanceError.notFound }
 
-        let perPeriodBase = totalAmount / Decimal(periods)
+        let perPeriodBase = InstallmentAmounts.perPeriodBase(totalAmount: totalAmount, periods: periods)
         let cleanedNote = InstallmentNoteSanitizer.clean(note)
         var updated: [Transaction] = []
 
@@ -1401,6 +1401,18 @@ class FinanceRepository {
 }
 
 // MARK: - Update Models
+
+/// 分期每期本金：按分向下取整，末期吸收尾差（1000 元 3 期 = 333.33 / 333.33 / 333.34）。
+/// 新建与编辑两条路径共用。此前直接 total / periods 得到 333.333… 的 38 位长尾：
+/// 显示层四舍五入看不出来，但导出 CSV 按两位小数截断后三期合计只剩 999.99（2026-12-27 账本搬家夜测实锤）。
+nonisolated enum InstallmentAmounts {
+    static func perPeriodBase(totalAmount: Decimal, periods: Int) -> Decimal {
+        (totalAmount / Decimal(max(periods, 1)) as NSDecimalNumber).rounding(accordingToBehavior: NSDecimalNumberHandler(
+            roundingMode: .down, scale: 2,
+            raiseOnExactness: false, raiseOnOverflow: false, raiseOnUnderflow: false, raiseOnDivideByZero: false
+        )).decimalValue
+    }
+}
 
 struct TransactionUpdates {
     var amount: Decimal?

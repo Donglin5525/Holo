@@ -1,0 +1,29 @@
+{
+  "accounts_after_kill" : 8,
+  "batch_records_after_kill" : 0,
+  "batch_records_after_retry" : 1,
+  "categories_after_kill" : 185,
+  "live_tx_after_kill" : 500,
+  "live_tx_after_retry" : 1200,
+  "reopened_after_kill" : {
+    "Account" : 8,
+    "Category" : 185,
+    "Transaction" : 500
+  },
+  "retry_preview_button" : "导入 1,200 条",
+  "retry_result" : {
+    "batchId" : "0C5D1C19-822B-4DD5-B8D1-B6F3E4D57E98",
+    "failedCount" : 0,
+    "failedItems" : [
+
+    ],
+    "isAllSuccess" : false,
+    "newAccountsCount" : 0,
+    "newCategoriesCount" : 0,
+    "refundLinkedCount" : 0,
+    "refundUnmatchedCount" : 0,
+    "saveSucceeded" : true,
+    "skippedDuplicateCount" : 500,
+    "successCount" : 700
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "blockingWarnings" : [
+
+  ],
+  "buttonText" : "导入 14 条",
+  "canImport" : true,
+  "detectedTemplate" : "HOLO",
+  "effectiveImportCount" : 14,
+  "failedCount" : 0,
+  "file" : "HOLO_2026-12-27.csv",
+  "installmentGroups" : 1,
+  "matchStats" : {
+    "exact" : 3,
+    "unmatched" : 3
+  },
+  "parseableCount" : 14,
+  "planCreatePrimary" : [
+    "宠物"
+  ],
+  "planCreateSub" : [
+    "宠物\/猫粮",
+    "宠物\/疫苗"
+  ],
+  "sampleHeaders" : [
+    "日期",
+    "时间",
+    "类型",
+    "金额",
+    "一级分类",
+    "二级分类",
+    "账户",
+    "备注",
+    "标签",
+    "分期",
+    "小票",
+    "交易ID",
+    "原交易ID",
+    "转入账户",
+    "手续费",
+    "分期组",
+    "补充备注"
+  ],
+  "topFailures" : [
+
+  ],
+  "totalRows" : 14
+}

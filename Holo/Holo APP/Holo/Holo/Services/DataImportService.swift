@@ -111,6 +111,8 @@ class DataImportService {
         var totalRows = 0
         var parseableCount = 0
         var failedCount = 0
+        // HOLO 自家导出的交易 id 集合（预览算已存在数用；超过保护上限放弃精确预览）
+        var identityIds = Set<UUID>()
 
         var rowIndex = 0  // 数据行索引（0-based，不含表头）
 
@@ -209,8 +211,15 @@ class DataImportService {
                 )
                 parseableCount += 1
 
+                // HOLO 自家导出：收集交易 id，供预览算「库里已存在多少」（实际新增 = 可解析 − 已存在）
+                if let id = item.transactionId, identityIds.count < 50_000 {
+                    identityIds.insert(id)
+                }
+                // 转账行 / 退款行没有自己的分类语义，也不参与分期识别（备注里带「期」字会被误归组）
+                let isRelationRow = item.transferToAccountName != nil || item.refundOfTransactionId != nil
+
                 // 分期识别候选（不限账单来源——HOLO 往返/银行备注写法也要识别）
-                if installmentCandidates.count < 50_000 {
+                if !isRelationRow, installmentCandidates.count < 50_000 {
                     let columnSignal = mapping.installmentIndex
                         .flatMap { aligned[safe: $0]?.trimmingCharacters(in: .whitespaces) }
                         .flatMap { InstallmentImportRecognizer.parseColumnValue($0) }
@@ -240,14 +249,16 @@ class DataImportService {
                 }
 
                 // 累加分类计划
-                incomingPrimaries.insert("\(item.type.rawValue)|\(item.primaryCategory)")
-                incomingSubs.insert("\(item.type.rawValue)|\(item.primaryCategory)|\(item.subCategory)")
-                // 收集描述符（供 ViewModel 结合已有分类算精确复用）
-                descriptorSet.insert(ImportCategoryDescriptor(
-                    typeRaw: item.type.rawValue,
-                    primaryName: item.primaryCategory,
-                    subName: item.subCategory
-                ))
+                if !isRelationRow {
+                    incomingPrimaries.insert("\(item.type.rawValue)|\(item.primaryCategory)")
+                    incomingSubs.insert("\(item.type.rawValue)|\(item.primaryCategory)|\(item.subCategory)")
+                    // 收集描述符（供 ViewModel 结合已有分类算精确复用）
+                    descriptorSet.insert(ImportCategoryDescriptor(
+                        typeRaw: item.type.rawValue,
+                        primaryName: item.primaryCategory,
+                        subName: item.subCategory
+                    ))
+                }
 
                 // 单独检测日期是否解析失败（parseRow 内部静默用了今天）
                 // 通过比较解析出的日期是否是今天 + 原始日期值非空且非今天日期来判断
@@ -352,7 +363,8 @@ class DataImportService {
             topFailures: topFailures,
             billInfo: billInfo,
             billProjections: billSource != nil && projections.count < 50_000 ? projections : nil,
-            installmentInfo: installmentInfo
+            installmentInfo: installmentInfo,
+            transactionIds: identityIds.isEmpty || identityIds.count >= 50_000 ? nil : Array(identityIds)
         )
     }
 
@@ -525,7 +537,13 @@ class DataImportService {
             descriptionIndex: nil,
             merchantIndex: nil,
             tagsIndex: headers.firstIndex(of: "标签"),
-            installmentIndex: headers.firstIndex(of: "分期")
+            installmentIndex: headers.firstIndex(of: "分期"),
+            transactionIdIndex: headers.firstIndex(of: "交易ID"),
+            originalTransactionIdIndex: headers.firstIndex(of: "原交易ID"),
+            transferToAccountIndex: headers.firstIndex(of: "转入账户"),
+            transferFeeIndex: headers.firstIndex(of: "手续费"),
+            installmentGroupIndex: headers.firstIndex(of: "分期组"),
+            remarkIndex: headers.firstIndex(of: "补充备注")
         )
     }
     
@@ -767,9 +785,28 @@ class DataImportService {
             // 日期值为空时静默使用今天（无日期列或空值不算解析失败）
         }
         
+        // --- HOLO 自家导出的身份与关系列（外部账单没有这些列，全为 nil） ---
+        let transactionId = Self.uuidValue(mapping.transactionIdIndex, in: row)
+        let refundOfTransactionId = Self.uuidValue(mapping.originalTransactionIdIndex, in: row)
+        let transferToAccountName = mapping.transferToAccountIndex
+            .flatMap { row[safe: $0]?.trimmingCharacters(in: .whitespaces) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        let transferFee = mapping.transferFeeIndex.flatMap { row[safe: $0] }.flatMap { cleanAmount($0)?.value }
+        let installmentGroupId = Self.uuidValue(mapping.installmentGroupIndex, in: row)
+        // 「补充备注」列：有这一列才读（空串按 nil），没有这一列的文件 remark 为 nil、不动旧口径
+        let remark = mapping.remarkIndex
+            .flatMap { row[safe: $0]?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : $0 }
+
         // --- 类型解析（分列金额直接定类型；否则智能同义词匹配 + 金额正负回退） ---
+        // 转账行按支出腿解析（账户列是转出账户），否则会被当成收入、给分类计划凭空添一个「其他收入」
         let typeStr = mapping.typeIndex.flatMap { row[safe: $0] } ?? ""
-        let txType = typeOverride ?? normalizeTransactionType(typeStr, rawAmount: signedAmount, template: template)
+        let txType: TransactionType
+        if transferToAccountName != nil {
+            txType = .expense
+        } else {
+            txType = typeOverride ?? normalizeTransactionType(typeStr, rawAmount: signedAmount, template: template)
+        }
         
         // --- 分类解析（默认值：根据类型填充） ---
         let rawPrimary = mapping.primaryCategoryIndex.flatMap { row[safe: $0] }?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -798,9 +835,12 @@ class DataImportService {
         }
         let note = noteParts.isEmpty ? nil : noteParts.joined(separator: " ")
 
-        // --- 标签（允许为空） ---
+        // --- 标签（允许为空）---
+        // HOLO 自家导出用「;」分隔标签，导回时只按「;」拆——按逗号也拆会把本身含逗号的标签劈成两个；
+        // 外部账单保持两种分隔符都认
         let tagsStr = mapping.tagsIndex.flatMap { row[safe: $0] } ?? ""
-        let tags: [String]? = tagsStr.isEmpty ? nil : tagsStr.components(separatedBy: CharacterSet(charactersIn: ";,")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let tagSeparators = template == .holo ? CharacterSet(charactersIn: ";") : CharacterSet(charactersIn: ";,")
+        let tags: [String]? = tagsStr.isEmpty ? nil : tagsStr.components(separatedBy: tagSeparators).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
 
         // --- 账单单号（同源防重与追溯） ---
         let sourceRef = mapping.refIndex
@@ -842,8 +882,20 @@ class DataImportService {
             sourceRef: sourceRef,
             source: billSource,
             importBalance: importBalance,
-            refundedAmount: refundedAmount
+            refundedAmount: refundedAmount,
+            transactionId: transactionId,
+            refundOfTransactionId: refundOfTransactionId,
+            transferToAccountName: transferToAccountName,
+            transferFee: transferFee,
+            installmentGroupId: installmentGroupId,
+            remark: remark
         )
+    }
+
+    /// 读取身份/关系列里的 UUID（空值或不是 UUID 都返回 nil）
+    private static func uuidValue(_ index: Int?, in row: [String]) -> UUID? {
+        guard let index, let raw = row[safe: index]?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+        return UUID(uuidString: raw)
     }
 
     // MARK: - 去重指纹
@@ -1054,27 +1106,67 @@ class DataImportService {
     
     // MARK: - CSV 行解析
     
-    /// 解析单行 CSV（处理引号内的逗号和换行）
+    /// 解析单行 CSV（标准写法：只有字段开头的引号才算引用，引用内的 `""` 还原成一个引号，
+    /// 引用内的分隔符与换行属于字段本身；没加引号的字段里出现引号按普通字符处理）。
+    ///
+    /// 2026-12-27 账本搬家夜测实抓的旧实现问题：见引号就切换「在引用内」状态、且引号本身不保留——
+    /// 备注里的引号全部丢失（`他说"好"` → `他说好`），没加引号的字段里一个孤立引号会让本行后面的分隔符全部失效。
+    /// 加了引号的字段原样保留（含首尾空格）；没加引号的字段仍去掉首尾空白（账单里常见的 ` ¥100` 之类）。
     private func parseCSVLine(_ line: String) -> [String] {
         var fields: [String] = []
+        var quoted: [Bool] = []
         var current = ""
         var inQuotes = false
+        var fieldWasQuoted = false
         // 分隔符自适应：制表符多于逗号时按 TSV 切分（修复 .tsv 文件整行被当作单列的问题）
         let separator = Self.pickSeparator(for: line)
 
-        for char in line {
-            if char == "\"" {
-                inQuotes.toggle()
-            } else if char == separator && !inQuotes {
+        var iterator = line.makeIterator()
+        // 闭引号后紧跟的那个字符可能是分隔符，先暂存再按正常分支处理
+        var pending: Character? = nil
+        while true {
+            let char: Character
+            if let p = pending {
+                char = p
+                pending = nil
+            } else if let c = iterator.next() {
+                char = c
+            } else {
+                break
+            }
+            if inQuotes {
+                if char == "\"" {
+                    if let next = iterator.next() {
+                        if next == "\"" {
+                            current.append("\"")      // "" = 引号本身
+                        } else {
+                            inQuotes = false          // 闭引号，后面还有内容
+                            pending = next
+                        }
+                    } else {
+                        inQuotes = false              // 闭引号在行尾
+                    }
+                } else {
+                    current.append(char)
+                }
+            } else if char == "\"" && current.isEmpty {
+                inQuotes = true
+                fieldWasQuoted = true
+            } else if char == separator {
                 fields.append(current)
+                quoted.append(fieldWasQuoted)
                 current = ""
+                fieldWasQuoted = false
             } else {
                 current.append(char)
             }
         }
         fields.append(current)
+        quoted.append(fieldWasQuoted)
 
-        return fields.map { $0.trimmingCharacters(in: .whitespaces) }
+        return zip(fields, quoted).map { field, wasQuoted in
+            wasQuoted ? field : field.trimmingCharacters(in: .whitespaces)
+        }
     }
 
     /// 按行内出现频率选择分隔符：制表符占优则视为 TSV
