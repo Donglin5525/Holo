@@ -9,6 +9,7 @@
 
 import XCTest
 import CoreData
+import SwiftUI
 @testable import Holo
 
 final class ChatAgentContractTests: XCTestCase {
@@ -802,7 +803,219 @@ final class ChatAgentContractTests: XCTestCase {
         let legacy = try XCTUnwrap(ChatThinkingTrace.fromLegacyMemoryAttribution(count: 2, ids: ["a", "b"]))
         XCTAssertTrue(legacy.shouldDisplayWhenFinished)
         XCTAssertEqual(legacy.collapsedSummaryText, "参考了 2 条记忆")
+        XCTAssertNil(legacy.inference)
     }
+
+    @MainActor
+    func testThinkingTraceInferenceRoundTripAndAdapterExtraction() async throws {
+        let inference = ChatThinkingInference(
+            headline: "认出大福是你的宠物",
+            resultBadge: "归入宠物",
+            reason: "记得大福是你照料的宠物，因此将这笔眼药水归入宠物而非个人医疗。",
+            sourceKind: .memory,
+            targetEntityType: "transaction",
+            targetEntityId: "11111111-1111-1111-1111-111111111111"
+        )
+        let original = ChatThinkingTrace(
+            status: .completed,
+            steps: [ChatThinkingStep(id: "s1", title: "记入支出 · 宠物", detail: "¥45", state: .done, domainLabel: "账单")],
+            inference: inference,
+            startedAt: Date(timeIntervalSince1970: 1_765_800_000),
+            finishedAt: Date(timeIntervalSince1970: 1_765_800_001.8)
+        )
+        let encoded = try XCTUnwrap(original.toJSONString())
+        let decoded = try XCTUnwrap(ChatThinkingTrace.fromJSONString(encoded))
+        XCTAssertEqual(decoded.inference, inference)
+        XCTAssertTrue(decoded.shouldDisplayWhenFinished)
+
+        // 云端工具参数带推断字段 → 正确装配并带入结果徽章
+        let txWrite = ChatAgentToolExecutionOutput(
+            modelResultJSON: #"{"status":"applied"}"#,
+            writtenAction: ChatAgentWrittenAction(
+                intentRawValue: "record_expense",
+                summaryText: "已记录支出 ¥45",
+                renderData: ["subCategory": "宠物", "note": "给大福买眼药水"],
+                linkedEntityType: "transaction",
+                linkedEntityId: "11111111-1111-1111-1111-111111111111"
+            ),
+            didApplyWrite: true
+        )
+        let enriched = ChatAgentLocalWriteAdapter.attachInferenceIfApplicable(
+            toolName: .manageFinance,
+            args: [
+                "action": "record_expense",
+                "note": "给大福买眼药水",
+                "inference_headline": "认出大福是你的宠物",
+                "inference_reason": "记得大福是你照料的宠物，因此将这笔眼药水归入宠物。"
+            ],
+            originalInput: "给大福买眼药水，45 块",
+            output: txWrite
+        )
+        XCTAssertEqual(enriched.inference?.headline, "认出大福是你的宠物")
+        XCTAssertEqual(enriched.inference?.resultBadge, "归入宠物")
+        XCTAssertEqual(enriched.inference?.targetEntityId, "11111111-1111-1111-1111-111111111111")
+
+        // 常规直白记账（无云端推断且无本地规则）→ 保持 nil，绝不说废话
+        let plainWrite = ChatAgentToolExecutionOutput(
+            modelResultJSON: #"{"status":"applied"}"#,
+            writtenAction: ChatAgentWrittenAction(
+                intentRawValue: "record_expense",
+                summaryText: "已记录支出 ¥35",
+                renderData: ["subCategory": "午餐", "note": "普通工作餐测试项"],
+                linkedEntityType: "transaction",
+                linkedEntityId: "22222222-2222-2222-2222-222222222222"
+            ),
+            didApplyWrite: true
+        )
+        let plainResult = ChatAgentLocalWriteAdapter.attachInferenceIfApplicable(
+            toolName: .manageFinance,
+            args: ["action": "record_expense", "note": "普通工作餐测试项"],
+            originalInput: "普通工作餐测试项 35",
+            output: plainWrite
+        )
+        XCTAssertNil(plainResult.inference)
+
+        // 习惯隐性打卡（原话未提习惯原名）→ 本地确定性生成活跃习惯推断
+        let habitWrite = ChatAgentToolExecutionOutput(
+            modelResultJSON: #"{"status":"applied"}"#,
+            writtenAction: ChatAgentWrittenAction(
+                intentRawValue: "check_in",
+                summaryText: "已完成猫咪换水打卡",
+                renderData: ["habitName": "猫咪换水"],
+                linkedEntityType: "habit",
+                linkedEntityId: "33333333-3333-3333-3333-333333333333"
+            ),
+            didApplyWrite: true
+        )
+        let habitResult = ChatAgentLocalWriteAdapter.attachInferenceIfApplicable(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": "猫咪换水"],
+            originalInput: "刚给主子换完水",
+            output: habitWrite
+        )
+        XCTAssertEqual(habitResult.inference?.sourceKind, .activeHabit)
+        XCTAssertEqual(habitResult.inference?.headline, "对应习惯「猫咪换水」")
+
+        // 端到端防回归：经由 ChatAgentLocalToolDispatcher.execute（含 enrichTraceMetadata 包装）不得丢失 inference
+        let dispatcher = ChatAgentLocalToolDispatcher(
+            writeHandler: { _, _, _ in enriched },
+            dataProvider: StubLifeDataProvider.richSample(now: Date())
+        )
+        let writeCall = ChatAgentToolCall(
+            id: "call_inf_1",
+            name: "manage_finance",
+            arguments: #"{"action":"record_expense","amount":45,"category":"宠物","note":"给大福买乳铁蛋白","inference_headline":"认出大福是你的宠物","inference_reason":"记得大福是你照料的宠物，因此归入宠物。"}"#
+        )
+        let dispatched = await dispatcher.execute(toolCall: writeCall)
+        XCTAssertEqual(dispatched.inference?.headline, "认出大福是你的宠物")
+        XCTAssertEqual(dispatched.inference?.resultBadge, "归入宠物")
+        XCTAssertTrue(dispatched.didApplyWrite)
+    }
+
+    @MainActor
+    func testEndToEndInferenceCapsuleAndSoftDeleteRefreshWithSnapshots() async throws {
+        await CoreDataStack.shared.waitUntilReady()
+        FinanceRepository.shared.setup()
+        let chatRepo = ChatMessageRepository.shared
+
+        // 1. 构造真实 ChatViewModel（激活 CoreData 软删除监听与 ChatMessageRepository）
+        let viewModel = ChatViewModel()
+        await viewModel.setup()
+
+        // 2. 构造与线上 qwen3.8-flash 真实输出一致的 Transport
+        final class E2EInferenceTransport: ChatAgentTransport, @unchecked Sendable {
+            var round = 0
+            func streamChatAgentRound(
+                messages: [ChatAgentMessageDTO],
+                tools: [ChatAgentToolDefinition],
+                usageActionId: String,
+                onTextDelta: @escaping @Sendable (String) async -> Void
+            ) async throws -> ChatAgentRoundOutcome {
+                round += 1
+                if round == 1 {
+                    let call = ChatAgentToolCall(
+                        id: "call_e2e_dafu_1",
+                        name: "manage_finance",
+                        arguments: #"{"action":"record_expense","amount":88,"category":"宠物","note":"大福乳铁蛋白","date":"today","inference_headline":"认出大福是你的宠物","inference_reason":"记得大福是你照料的宠物，因此将这笔乳铁蛋白归入宠物。"}"#
+                    )
+                    return ChatAgentRoundOutcome(textContent: "", toolCalls: [call], finishReason: "tool_calls")
+                } else {
+                    let reply = "记好了，已帮你把这笔 ¥88 的乳铁蛋白记到「宠物」科目下。"
+                    await onTextDelta(reply)
+                    return ChatAgentRoundOutcome(textContent: reply, toolCalls: [], finishReason: "stop")
+                }
+            }
+        }
+
+        let userMsgId = chatRepo.addMessage(role: "user", content: "给大福买乳铁蛋白，88 块")
+        let aiMsgId = chatRepo.addStreamingMessage(role: "assistant")
+        defer {
+            chatRepo.deleteMessage(userMsgId)
+            chatRepo.deleteMessage(aiMsgId)
+        }
+
+        try await viewModel.runChatAgentTurn(
+            text: "给大福买乳铁蛋白，88 块",
+            userMessageId: userMsgId,
+            aiMessageId: aiMsgId,
+            chatRepo: chatRepo,
+            transport: E2EInferenceTransport()
+        )
+
+        // 3. 验证持久化后的 ChatMessageViewData：思考胶囊 B 方案推断必须完整落库且可渲染
+        let finalMsg = try XCTUnwrap(chatRepo.messages.first(where: { $0.id == aiMsgId }))
+        XCTAssertEqual(finalMsg.thinkingTrace?.status, .completed)
+        XCTAssertEqual(finalMsg.thinkingTrace?.inference?.headline, "认出大福是你的宠物")
+        XCTAssertEqual(finalMsg.thinkingTrace?.inference?.resultBadge, "归入宠物")
+        XCTAssertEqual(finalMsg.thinkingTrace?.inference?.reason, "记得大福是你照料的宠物，因此将这笔乳铁蛋白归入宠物。")
+        XCTAssertFalse(finalMsg.isEntityDeleted(for: .finance))
+
+        let txId = try XCTUnwrap(finalMsg.resolveLinkedEntityId(for: .finance))
+        let tx = try XCTUnwrap(FinanceRepository.shared.findTransaction(by: txId))
+
+        // 4. 渲染真实 MessageBubbleView（含 B 方案思考胶囊 + 记账卡片）到 PNG 供视觉核验
+        #if canImport(UIKit)
+        Self.renderViewToPNG(
+            MessageBubbleView(message: finalMsg, streamingText: nil, goalDraftForReview: nil)
+                .padding(16)
+                .background(Color.holoToolBackground),
+            width: 390,
+            outputPath: "/tmp/holo_e2e_1_before_delete.png"
+        )
+        #endif
+
+        // 5. 端到端执行真实软删除（完全等同于用户在对话框卡片点击「删除这笔记录」）
+        try await FinanceRepository.shared.deleteTransaction(tx)
+        // 等待主线程处理 NSManagedObjectContextDidSave 通知
+        try await Task.sleep(nanoseconds: 250_000_000)
+
+        let afterDeleteMsg = try XCTUnwrap(chatRepo.messages.first(where: { $0.id == aiMsgId }))
+        XCTAssertTrue(
+            afterDeleteMsg.isEntityDeleted(for: .finance),
+            "软删除交易后，对话框卡片必须立即刷新为 isEntityDeleted == true"
+        )
+
+        #if canImport(UIKit)
+        Self.renderViewToPNG(
+            MessageBubbleView(message: afterDeleteMsg, streamingText: nil, goalDraftForReview: nil)
+                .padding(16)
+                .background(Color.holoToolBackground),
+            width: 390,
+            outputPath: "/tmp/holo_e2e_2_after_delete.png"
+        )
+        #endif
+    }
+
+    #if canImport(UIKit)
+    @MainActor
+    private static func renderViewToPNG<V: View>(_ view: V, width: CGFloat, outputPath: String) {
+        let renderer = ImageRenderer(content: view.frame(width: width))
+        renderer.scale = 2.0
+        if let uiImage = renderer.uiImage {
+            try? uiImage.pngData()?.write(to: URL(fileURLWithPath: outputPath))
+        }
+    }
+    #endif
 
     func testMemoryDomainDeepSearchAndHonestFinalization() async throws {
         let expectedRefs = [
@@ -892,7 +1105,7 @@ final class ChatAgentContractTests: XCTestCase {
             return false
         }
         let hasFinished = eventsBox.snapshot().contains {
-            if case .toolCallFinished(let id, _, _, _, let failed) = $0 { return id == "c_step_1" && !failed }
+            if case .toolCallFinished(let id, _, _, _, let failed, _) = $0 { return id == "c_step_1" && !failed }
             return false
         }
         XCTAssertTrue(hasStarted)

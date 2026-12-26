@@ -344,6 +344,8 @@ nonisolated enum ChatAgentToolCatalog {
                 ]),
                 "item_name": .object(["type": .string("string"), "description": .string("仅补货提醒使用：用户明确确认要提醒补货的商品名称（如「咖啡豆」）。")]),
                 "reschedule_confirmed": .object(["type": .string("boolean"), "description": .string("仅当同一商品已存在不同日期的补货提醒、且用户明确同意改期时传 true；否则严禁静默改期。")]),
+                "inference_headline": .object(["type": .string("string"), "description": .string("可选（≤14字）：仅当本次归类/时间/关联确实借助了用户的个人档案、长期记忆或活跃上下文做出隐性推断时填写简短标题；常规直白记录必须留空。")]),
+                "inference_reason": .object(["type": .string("string"), "description": .string("可选（≤45字）：与 inference_headline 成对填写，用一句自然中文说明依据与结论（严禁编造上下文未出现的事实）；常规直白记录必须留空。")]),
             ]),
             "required": .array([.string("action")]),
         ])
@@ -400,6 +402,8 @@ nonisolated enum ChatAgentToolCatalog {
                 "credit_limit": .object(["type": .string("number"), "description": .string("仅信用卡账户可选：信用额度（元）。")]),
                 "billing_day": .object(["type": .string("integer"), "description": .string("仅信用卡账户可选：每月账单日（1~31）。")]),
                 "due_day": .object(["type": .string("integer"), "description": .string("仅信用卡账户可选：每月还款日（1~31）。")]),
+                "inference_headline": .object(["type": .string("string"), "description": .string("可选（≤14字）：仅当本次归类/挂靠确实借助了用户的个人档案、长期记忆、活跃习惯或隐性语境时填写简短点题词；常规直白记账必须留空。")]),
+                "inference_reason": .object(["type": .string("string"), "description": .string("可选（≤45字）：与 inference_headline 成对填写，一句自然中文说明为什么这样归类（只能引用上下文真实存在的事实）；常规直白记账必须留空。")]),
             ]),
             "required": .array([.string("action")]),
         ])
@@ -456,6 +460,8 @@ nonisolated enum ChatAgentToolCatalog {
                 "goal_value": .object(["type": .string("string"), "description": .string("仅 update_goal 时使用：修改后的新值。")]),
                 "target_title": .object(["type": .string("string"), "description": .string("关联/解绑目标或记录数值时的任务标题或习惯名称。")]),
                 "confirmed": .object(["type": .string("boolean"), "description": .string("仅二次确认删除习惯/目标/想法/纪念日时传 true；首次删除勿传 true。")]),
+                "inference_headline": .object(["type": .string("string"), "description": .string("可选（≤14字）：仅当本次习惯打卡/生活记录确实借助了个人档案、长期记忆或隐性映射时填写；常规直白记录必须留空。")]),
+                "inference_reason": .object(["type": .string("string"), "description": .string("可选（≤45字）：与 inference_headline 成对填写，一句自然中文说明推断依据（严禁编造未出现的事实）；常规直白记录必须留空。")]),
             ]),
             "required": .array([.string("action")]),
         ])

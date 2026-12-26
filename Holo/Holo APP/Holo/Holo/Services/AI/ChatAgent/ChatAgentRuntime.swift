@@ -150,6 +150,8 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
     let dataSource: ChatThinkingDataSource?
     /// 可选：按需记忆深查命中的记忆引用列表
     let recalledMemories: [ChatThinkingMemoryRef]
+    /// 可选：本次工具执行产出的高价值隐性推断（B 方案思考胶囊显性展示）
+    let inference: ChatThinkingInference?
     /// 本步工具是否执行失败
     let isError: Bool
     /// 写操作工具是否实际完成了持久化写入
@@ -167,6 +169,7 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         stepDetail: String? = nil,
         dataSource: ChatThinkingDataSource? = nil,
         recalledMemories: [ChatThinkingMemoryRef] = [],
+        inference: ChatThinkingInference? = nil,
         isError: Bool = false,
         didApplyWrite: Bool = false
     ) {
@@ -181,8 +184,28 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
         self.stepDetail = stepDetail
         self.dataSource = dataSource
         self.recalledMemories = recalledMemories
+        self.inference = inference
         self.isError = isError
         self.didApplyWrite = didApplyWrite
+    }
+
+    func withInference(_ inference: ChatThinkingInference?) -> ChatAgentToolExecutionOutput {
+        ChatAgentToolExecutionOutput(
+            modelResultJSON: modelResultJSON,
+            paperCard: paperCard,
+            writtenAction: writtenAction,
+            focusCard: focusCard,
+            actionReceipt: actionReceipt,
+            dangerConfirm: dangerConfirm,
+            deepAnalysisRequest: deepAnalysisRequest,
+            receiptContextUpdate: receiptContextUpdate,
+            stepDetail: stepDetail,
+            dataSource: dataSource,
+            recalledMemories: recalledMemories,
+            inference: inference ?? self.inference,
+            isError: isError,
+            didApplyWrite: didApplyWrite
+        )
     }
 }
 
@@ -241,7 +264,8 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
         detail: String?,
         dataSource: ChatThinkingDataSource?,
         recalledMemories: [ChatThinkingMemoryRef],
-        failed: Bool
+        failed: Bool,
+        inference: ChatThinkingInference?
     )
     /// 工具产出的 V2 纸面查询卡（可立即渲染在气泡上方/内部）
     case paperCard(TaskQueryCardPayload)
@@ -458,7 +482,8 @@ final class ChatAgentRuntime: Sendable {
                     detail: output.stepDetail,
                     dataSource: output.dataSource,
                     recalledMemories: output.recalledMemories,
-                    failed: output.isError
+                    failed: output.isError,
+                    inference: output.inference
                 ))
 
                 if let card = output.paperCard {

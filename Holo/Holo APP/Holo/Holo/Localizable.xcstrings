@@ -59474,6 +59474,16 @@
         }
       }
     },
+    "推断不对？去调整" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not right? Adjust"
+          }
+        }
+      }
+    },
     "推测" : {
       "localizations" : {
         "en" : {

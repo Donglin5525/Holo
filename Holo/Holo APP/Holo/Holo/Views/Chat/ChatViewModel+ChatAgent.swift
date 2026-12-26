@@ -141,13 +141,14 @@ extension ChatViewModel {
                         )
                         self.activeThinkingTrace = turnState.trace
 
-                    case .toolCallFinished(let id, let detail, let dataSource, let recalledMemories, let failed):
+                    case .toolCallFinished(let id, let detail, let dataSource, let recalledMemories, let failed, let inference):
                         turnState.trace.markToolFinished(
                             id: id,
                             detail: detail,
                             dataSource: dataSource,
                             recalledMemories: recalledMemories,
-                            failed: failed
+                            failed: failed,
+                            inference: inference
                         )
                         for mem in recalledMemories where !turnState.deepSearchedMemories.contains(where: { $0.id == mem.id }) {
                             turnState.deepSearchedMemories.append(mem)
