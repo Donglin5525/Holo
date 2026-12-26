@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holo 全产品功能完整性审计看板 · 2026-12-22</title>
+<style>
+:root{
+  --paper:#f3ecdf; --paper-2:#faf6ee; --paper-3:#ebe2cf; --ink:#211e19; --ink-2:#5b5344; --rule:#d6cab2; --rule-2:#b9ab8f;
+  --accent:#b4441c; --accent-ink:#7d2c10; --ok:#3f6b45; --p1:#8c2a19; --p2:#8a4b0b; --p3:#4a5361; --pe:#3d5f14;
+  --font-display:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC","SimSun",serif;
+  --font-body:"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+  --font-mono:"SF Mono",Menlo,Consolas,monospace;
+  --r:3px; --sp:16px; --max:1280px;
+}
+*{box-sizing:border-box}
+html{background:var(--paper);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.6}
+body{margin:0;background:linear-gradient(var(--paper),var(--paper)) ;}
+a{color:var(--accent-ink)}
+.skip{position:absolute;left:-999px;top:8px;background:var(--paper-2);padding:8px 12px;border:1px solid var(--ink)}
+.skip:focus{left:8px;z-index:9}
+.masthead{border-bottom:2px solid var(--ink);padding:28px var(--sp) 0;max-width:var(--max);margin:0 auto}
+.eyebrow{margin:0;font-size:13px;letter-spacing:.08em;color:var(--ink-2)}
+h1{font-family:var(--font-display);font-weight:600;font-size:clamp(30px,4.4vw,46px);line-height:1.15;margin:6px 0 8px}
+h1 small{font-size:.42em;font-family:var(--font-body);font-weight:400;color:var(--ink-2);margin-left:12px;letter-spacing:0}
+.meta{margin:0 0 18px;color:var(--ink-2);font-size:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:0;margin-top:4px}
+.tabs [role=tab]{font:inherit;background:none;border:1px solid transparent;border-bottom:0;padding:10px 16px;cursor:pointer;color:var(--ink-2);margin-bottom:-2px}
+.tabs [role=tab][aria-selected=true]{color:var(--ink);border-color:var(--rule-2);background:var(--paper-2);border-bottom:2px solid var(--paper-2);font-weight:600}
+.tabs [role=tab]:hover{color:var(--ink)}
+.tabs [role=tab]:focus-visible,button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.shell{max-width:var(--max);margin:0 auto;padding:var(--sp);display:grid;grid-template-columns:250px minmax(0,1fr);gap:var(--sp)}
+.rail{align-self:start;position:sticky;top:var(--sp);font-size:14px}
+.rail h2{font-size:13px;letter-spacing:.08em;margin:0 0 8px;color:var(--ink-2);font-weight:600}
+.rail fieldset{border:0;border-top:1px solid var(--rule);margin:0;padding:12px 0}
+.rail legend{padding:0 4px;font-weight:600;font-size:14px}
+.rail label{display:flex;align-items:center;gap:8px;padding:3px 0;cursor:pointer}
+.rail input[type=checkbox]{width:16px;height:16px;accent-color:var(--accent);margin:0}
+.rail .cnt{margin-left:auto;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.search{width:100%;font:inherit;padding:8px 10px;border:1px solid var(--rule-2);background:var(--paper-2);color:var(--ink);border-radius:var(--r)}
+.search::placeholder{color:var(--ink-2);opacity:1}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.rail label{min-height:30px}
+.st{display:inline-block;font-size:12px;padding:2px 7px;border:1px solid var(--rule-2);white-space:nowrap}
+.st-done{background:var(--ok);border-color:var(--ok);color:#fff}
+.st-part{background:var(--p2);border-color:var(--p2);color:#fff}
+.st-other{background:var(--paper-3);color:var(--ink)}
+.acc{border-top:2px solid var(--ink);padding:14px 0 6px;margin-bottom:var(--sp)}
+.acc h3{margin-bottom:4px}
+.acc h4{margin:14px 0 6px;font-size:15px}
+.acc .ids{margin:0;color:var(--ink-2);font-size:14px}
+.acc ul,.acc ol{margin:0;padding-left:22px}
+.acc li{padding:3px 0}
+ul.read{margin:0;padding-left:20px}
+ul.read li{margin:4px 0;color:var(--ink-2)}
+@media (max-width:600px){.issues th:nth-child(4),.issues td:nth-child(4),.issues th:nth-child(5),.issues td:nth-child(5){display:none}.kpis dd{font-size:28px}}
+.railToggle{display:none;width:100%;margin:8px 0 0}
+@media (max-width:900px){.railToggle{display:block}#filters{display:none}.rail.open #filters{display:block}}
+.btn{font:inherit;padding:7px 12px;border:1px solid var(--ink);background:var(--paper-2);color:var(--ink);cursor:pointer;border-radius:var(--r)}
+.btn:hover{background:var(--paper-3)}
+.btn.pri{background:var(--ink);color:var(--paper-2)}
+[role=tabpanel]{background:var(--paper-2);border:1px solid var(--rule-2);padding:var(--sp);min-width:0}
+[role=tabpanel][hidden]{display:none}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin:0 0 var(--sp)}
+.kpis div{background:var(--paper-2);padding:14px}
+.kpis dt{font-size:13px;color:var(--ink-2);margin:0}
+.kpis dd{font-family:var(--font-display);font-size:34px;line-height:1.1;margin:4px 0 0;font-variant-numeric:tabular-nums}
+.kpis dd span{font-size:14px;font-family:var(--font-body);color:var(--ink-2)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:var(--sp)}
+section h3{font-family:var(--font-display);font-weight:600;font-size:20px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:9px 8px;border-bottom:1px solid var(--rule)}
+th{font-size:13px;color:var(--ink-2);font-weight:600;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.chip{display:inline-block;font-size:12px;padding:1px 7px;border:1px solid var(--rule-2);color:var(--ink-2);white-space:nowrap}
+.badge{display:inline-block;font-family:var(--font-mono);font-size:12px;font-weight:600;padding:2px 7px;color:#fff;white-space:nowrap}
+.badge.P1{background:var(--p1)}.badge.P2{background:var(--p2)}.badge.P3{background:var(--p3)}.badge.E{background:var(--pe)}
+.id{font-family:var(--font-mono);font-size:13px;white-space:nowrap}
+.issues tbody tr{cursor:pointer}
+.issues tbody tr:hover,tbody tr[aria-selected=true]{background:var(--paper-3)}
+.issues tbody tr:focus{outline:2px solid var(--accent);outline-offset:-2px}
+.det{border-top:2px solid var(--ink);margin-top:var(--sp);padding-top:var(--sp)}
+.det dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;margin:0}
+.det dt{color:var(--ink-2);font-size:14px}.det dd{margin:0}
+.status{color:var(--ink-2);font-size:14px;margin:0 0 10px}
+.bar{display:grid;grid-template-columns:var(--c,150px) minmax(0,1fr) 44px;align-items:center;gap:10px;font-size:14px;padding:4px 0}
+.bar i{display:block;height:12px;background:var(--accent)}
+.bar b{font-weight:400;font-variant-numeric:tabular-nums;text-align:right}
+.chain td:first-child{font-weight:600}
+.brk{color:var(--p1);font-weight:600}
+.ok{color:var(--ok);font-weight:600}
+ol.ph{margin:0;padding:0;list-style:none}
+ol.ph>li{border-top:1px solid var(--rule);padding:12px 0}
+ol.ph>li>h4{margin:0 0 6px;font-family:var(--font-display);font-size:17px}
+ol.ph ul{margin:0;padding-left:20px}
+.two{columns:2;column-gap:var(--sp)}
+.two ol{margin:0;padding-left:22px;break-inside:avoid}
+.two li{padding:3px 0}
+.two li span{color:var(--ink-2)}
+footer{max-width:var(--max);margin:0 auto;padding:0 var(--sp) 32px;color:var(--ink-2);font-size:13px}
+@media (max-width:900px){.shell{grid-template-columns:1fr}.rail{position:static}.two{columns:1}.det dl{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+html{scroll-behavior:smooth}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到主内容</a>
+<header class="masthead">
+  <p class="eyebrow">HOLO · 全产品功能完整性与体验断点审计</p>
+  <h1>审计看板<small>2026-12-22</small></h1>
+  <p class="meta">基线 分支 1.2.5 · HEAD c64e58504 + 工作区未提交改动 · 纯代码审计，未运行 App、未调用 AI · 本页数据来自同目录 03–23 号文件，离线可用，不访问任何外部服务</p>
+  <div class="tabs" role="tablist" aria-label="视图">
+    <button role="tab" id="tab-ov" aria-controls="ov" aria-selected="true">总览</button>
+    <button role="tab" id="tab-is" aria-controls="is" aria-selected="false" tabindex="-1">问题清单 <span id="tabCnt"></span></button>
+    <button role="tab" id="tab-md" aria-controls="md" aria-selected="false" tabindex="-1">模块完整性</button>
+    <button role="tab" id="tab-cr" aria-controls="cr" aria-selected="false" tabindex="-1">跨模块断点</button>
+    <button role="tab" id="tab-rm" aria-controls="rm" aria-selected="false" tabindex="-1">推荐顺序</button>
+    <button role="tab" id="tab-ac" aria-controls="ac" aria-selected="false" tabindex="-1">已处理与验收 <span id="tabAcCnt"></span></button>
+  </div>
+</header>
+<div class="shell">
+  <aside class="rail" aria-label="筛选条件">
+    <h2>筛选</h2>
+    <label for="q" class="sr">搜索</label>
+    <input id="q" class="search" type="search" placeholder="搜编号、名称、场景，如 FIN-001" autocomplete="off">
+    <button class="btn railToggle" id="railToggle" aria-expanded="false" aria-controls="filters">展开筛选条件</button>
+    <div id="filters"></div>
+    <p style="margin:12px 0 0"><button class="btn" id="reset">清除全部筛选</button></p>
+  </aside>
+  <main id="main">
+    <section id="ov" role="tabpanel" aria-labelledby="tab-ov">
+      <h3>这次审计发现了什么</h3>
+      <dl class="kpis" id="kpis"></dl>
+      <div class="cols">
+        <section>
+          <h3>问题按模块分布</h3>
+          <div id="barMod"></div>
+        </section>
+        <section>
+          <h3>200 条真实场景推演的结果</h3>
+          <table>
+            <thead><tr><th>类别</th><th class="n">完整</th><th class="n">有摩擦</th><th class="n">需绕路</th><th class="n">做不到</th><th class="n">主动限制</th><th class="n">待验证</th></tr></thead>
+            <tbody id="scenBody"></tbody>
+          </table>
+          <p class="status" style="margin-top:10px">A 完整支持且自然 · B 可完成但有摩擦 · C 需绕路 · D 当前无法完成 · E 产品主动限制 · F 证据不足</p>
+        </section>
+      </div>
+      <section style="margin-top:var(--sp)">
+        <h3>怎么读这份审计</h3>
+        <ul class="read">
+          <li>问题按模块编号：FIN 财务、TASK 任务、HAB 习惯、THO 想法、HEA 健康、GOAL 目标、HOME 首页与导航、AI HoloAI、RPT 报告与记忆、DATA 数据、DEV 系统生态、BIZ 商业化、CROSS 跨模块。</li>
+          <li id="ovCounts"></li>
+          <li>「推荐顺序」页给出 3 天、2 周、1 个月三种排法；带 D 编号的事项需要产品负责人先拍板。</li>
+        </ul>
+        <p class="status"><a href="01-产品负责人必读-全局结论.md">打开 01 产品负责人必读</a> · <a href="17-全量问题清单与优先级.md">17 全量清单</a> · <a href="23-全量问题清单.csv">23 CSV</a> · <a href="00-执行进度与审计覆盖表.md">00 执行进度</a></p>
+      </section>
+    </section>
+    <section id="is" role="tabpanel" aria-labelledby="tab-is" hidden>
+      <p class="status" id="isStatus" aria-live="polite"></p>
+      <table class="issues">
+        <thead><tr><th>编号</th><th>问题</th><th>模块</th><th>问题类型</th><th>定性</th><th>优先级</th><th>成本</th><th>处理状态</th></tr></thead>
+        <tbody id="isBody"></tbody>
+      </table>
+      <section class="det" id="det" hidden aria-labelledby="detH" tabindex="-1"></section>
+    </section>
+    <section id="md" role="tabpanel" aria-labelledby="tab-md" hidden>
+      <h3>各模块成熟度</h3>
+      <p class="status">四列是生命周期完整度、真实例外处理、多入口一致性的主观评级，依据见 02 号文件第十三节。</p>
+      <table><thead><tr><th>模块</th><th>生命周期</th><th>例外处理</th><th>多入口一致</th><th>问题数</th><th>结论</th></tr><thead><tbody id="mdBody"></tbody></table>
+    </section>
+    <section id="cr" role="tabpanel" aria-labelledby="tab-cr" hidden>
+      <h3>跨模块链路</h3>
+      <p class="status">「断」表示链路在当前代码里不存在或只停留在静态文案。</p>
+      <table class="chain"><thead><tr><th>链路</th><th>状态</th><th>对应编号</th></tr></thead><tbody id="crBody"></tbody></table>
+    </section>
+    <section id="rm" role="tabpanel" aria-labelledby="tab-rm" hidden>
+      <h3>建议的处理顺序</h3>
+      <ol class="ph" id="phBody"></ol>
+      <div class="cols" style="margin-top:var(--sp)">
+        <section><h3>A · 最值得立即解决的 20 个断点</h3><ol id="listA"></ol></section>
+        <section><h3>B · 投入产出比最高的 20 个小改造</h3><ol id="listB"></ol></section>
+        <section><h3>C · 最能提升长期竞争力的 10 项能力</h3><ol id="listC"></ol></section>
+      </div>
+      <p class="status" style="margin-top:12px">这是审计方建议，不是已批准的计划。带 D 编号的事项需要产品负责人先拍板，见 20 号文件。</p>
+    </section>
+    <section id="ac" role="tabpanel" aria-labelledby="tab-ac" hidden>
+      <p class="status">2026-12-23 处理。代码在工作区，未提交、未推送、未装到你的手机。「已处理」= 改完并通过构建与单元测试，界面效果等你手机验收。</p>
+      <div id="acBody"></div>
+      <section style="margin-top:var(--sp)"><h3>今晚没动的，以及为什么</h3><ul id="notTouched" class="read"></ul></section>
+    </section>
+  </main>
+</div>
+<footer>Holo 全产品功能完整性审计 · 2026-12-22 · 看板为本地单文件，不依赖外部服务，未上传任何项目内容。</footer>
+<script>
+(function(){
+var D={"issues": [{"id": "FIN-001", "name": "账本没有批量操作，历史账单只能逐笔整理", "module": "财务", "type": "长期使用管理困难", "tcode": "15", "nature": "完整性问题", "p": "P2", "cost": "M", "scene": "60 笔账分类记错了，想一次改掉", "fix": "列表/搜索结果多选 + 改分类/改账户/加标签/删除", "evidence": "03 §FIN-001", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-002", "name": "有交易的账户删不掉，也没有交易迁移", "module": "财务", "type": "业务规则不完整", "tcode": "07", "nature": "完整性问题", "p": "P2", "cost": "S", "scene": "注销旧卡，想把 120 笔账并入新卡再删旧账户", "fix": "照搬分类删除的影响确认页：先迁移再删除", "evidence": "03 §FIN-002", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-003", "name": "分期只能删整组或删一期，没有提前结清", "module": "财务", "type": "功能只有一半", "tcode": "02", "nature": "完整性问题", "p": "P3", "cost": "S", "scene": "12 期还到第 5 期想一次还清", "fix": "分期删除选项加「提前结清剩余 N 期」", "evidence": "03 §FIN-003", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-004", "name": "账单搜索只能搜关键词，不能按条件筛选", "module": "财务", "type": "业务规则不完整", "tcode": "07", "nature": "完整性问题", "p": "P2", "cost": "S", "scene": "看上月招行卡付的带出差标签的支出", "fix": "复用统计筛选弹层到搜索结果页，补账户维度", "evidence": "03 §FIN-004", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-005", "name": "借入借出、垫付报销、多人分摊没有对应的记账方式", "module": "财务", "type": "功能缺失", "tcode": "01", "nature": "新需求（待拍板）", "p": "P3", "cost": "L", "scene": "替同事垫付 480 元；朋友借 500；5 人 AA", "fix": "先做轻量「待收回/待报销」属性 + 一键核销", "evidence": "03 §FIN-005", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-006", "name": "手工记账没有重复提醒", "module": "财务", "type": "缺少纠错与恢复", "tcode": "12", "nature": "能力增强", "p": "P3", "cost": "S", "scene": "午饭 35 元记了两遍", "fix": "保存前查同日同账户同金额同分类并轻提示", "evidence": "03 §FIN-006", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-007", "name": "退款在统计、深度分析、余额三处口径不同且页面无说明", "module": "财务", "type": "功能重复或概念冲突", "tcode": "19", "nature": "设计缺陷（轻）", "p": "P3", "cost": "XS", "scene": "12 月买的 1 月退款，两个页面说法不一", "fix": "不改口径，补说明文案", "evidence": "03 §FIN-007", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "FIN-008", "name": "只支持人民币单一币种", "module": "财务", "type": "其他有明确证据的产品问题", "tcode": "20", "nature": "合理取舍（建议明示）", "p": "P3", "cost": "XL", "scene": "出差、海淘的境外消费", "fix": "当前不做；帮助页写明以人民币记账", "evidence": "03 §FIN-008", "doc": "03", "verify": "代码确认", "status": "未开始"}, {"id": "TASK-001", "name": "删除重复任务的当前一期，整条重复序列静默终止", "module": "任务", "type": "业务规则不完整", "tcode": "07", "nature": "设计缺陷（后果与预期不符且无提示）", "p": "P1", "cost": "S", "scene": "这周例会取消就删了任务，下周不再出现", "fix": "删除时给「仅跳过这一次 / 结束重复」两个选项", "evidence": "04 §TASK-001；12 个删除调用点均无重复保护", "doc": "04", "verify": "代码确认", "status": "已处理·待验收"}, {"id": "TASK-002", "name": "重复任务不能延期，也没有「跳过这一次」", "module": "任务", "type": "业务规则不完整", "tcode": "07", "nature": "完整性问题", "p": "P2", "cost": "S", "scene": "例会这周临时改到周二或不开", "fix": "与 TASK-001 同一套逻辑；单次延期并入 TASK-003", "evidence": "04 §TASK-002", "doc": "04", "verify": "代码确认", "status": "部分处理·待验收"}, {"id": "TASK-003", "name": "未来的重复实例不存在：日历看不到、无法单独调整", "module": "任务", "type": "功能只有一半", "tcode": "02", "nature": "设计缺陷（结构性）", "p": "P2", "cost": "L", "scene": "想看下下周有哪些例会", "fix": "读取层按规则投影未来 8 周虚拟实例", "evidence": "04 §TASK-003", "doc": "04", "verify": "代码确认", "status": "未开始"}, {"id": "TASK-004", "name": "任务标签只有数据模型没有界面：AI 能写，用户看不见", "module": "任务", "type": "AI 与手动操作能力不一致", "tcode": "14", "nature": "AI 与手动不一致", "p": "P2", "cost": "S", "scene": "AI 建了带标签的任务，详情里找不到标签", "fix": "详情加标签行、卡片小胶囊、列表按标签筛选", "evidence": "04 §TASK-004", "doc": "04", "verify": "代码确认", "status": "未开始"}, {"id": "TASK-005", "name": "任务没有多选批量操作", "module": "任务", "type": "长期使用管理困难", "tcode": "15", "nature": "完整性问题", "p": "P2", "cost": "M", "scene": "项目延期两周，15 个任务整体后挪", "fix": "多选 + 改期/移清单/完成/删除", "evidence": "04 §TASK-005", "doc": "04", "verify": "代码确认", "status": "未开始"}, {"id": "TASK-006", "name": "子任务只有一层，不能嵌套", "module": "任务", "type": "功能缺失", "tcode": "01", "nature": "合理取舍（待拍板）", "p": "P3", "cost": "L", "scene": "发布会→物料→海报→找设计师", "fix": "暂不做；帮助页讲清现有四层", "evidence": "04 §TASK-006", "doc": "04", "verify": "代码确认", "status": "未开始"}, {"id": "TASK-007", "name": "任务搜索没有筛选条件", "module": "任务", "type": "业务规则不完整", "tcode": "07", "nature": "完整性问题", "p": "P3", "cost": "S", "scene": "找上周完成的「工作」清单任务", "fix": "搜索结果加状态/清单筛选并接入多选", "evidence": "04 §TASK-007", "doc": "04", "verify": "代码确认", "status": "未开始"}, {"id": "HAB-001", "name": "删除习惯是硬删除，记录一键消失不可恢复", "module": "习惯", "type": "缺少纠错与恢复", "tcode": "12", "nature": "完整性问题", "p": "P2", "cost": "S", "scene": "手滑删了两年 700 条记录的习惯", "fix": "接入 30 天回收站，整体恢复", "evidence": "05 §HAB-001", "doc": "05", "verify": "代码确认", "status": "在途·其他会话处理"}, {"id": "HAB-002", "name": "习惯频率不能指定星期几", "module": "习惯", "type": "业务规则不完整", "tcode": "07", "nature": "新需求", "p": "P3", "cost": "M", "scene": "周一三五健身", "fix": "每周频率增加指定星期多选", "evidence": "05 §HAB-002", "doc": "05", "verify": "代码确认", "status": "未开始"}, {"id": "HAB-003", "name": "没有「重新开始」动作", "module": "习惯", "type": "业务规则不完整", "tcode": "07", "nature": "合理取舍", "p": "P3", "cost": "S", "scene": "断了很久想清零重来但保留历史", "fix": "不建议单独做", "evidence": "05 §HAB-003", "doc": "05", "verify": "代码确认", "status": "未开始"}, {"id": "THO-001", "name": "想法没有多选批量操作", "module": "想法", "type": "长期使用管理困难", "tcode": "15", "nature": "完整性问题", "p": "P2", "cost": "M", "scene": "把 2024 年以前 800 条归档", "fix": "多选 + 加标签/移主题/归档/删除/导出", "evidence": "06 §THO-001", "doc": "06", "verify": "代码确认", "status": "未开始"}, {"id": "THO-002", "name": "不能按主题/标签/时间范围批量导出想法", "module": "想法", "type": "功能缺失", "tcode": "01", "nature": "功能缺失（基础必备）", "p": "P2", "cost": "S", "scene": "把某标签下 60 条整理成文章", "fix": "并入 DATA-001 的「导出我的数据」", "evidence": "06 §THO-002", "doc": "06", "verify": "代码确认", "status": "未开始"}, {"id": "THO-003", "name": "已归档想法不在默认搜索范围内，界面没有提示", "module": "想法", "type": "数据无法追溯", "tcode": "10", "nature": "设计缺陷（轻）", "p": "P3", "cost": "XS", "scene": "搜一条去年归档的想法搜不到", "fix": "搜不到时提示已归档中有 N 条匹配", "evidence": "06 §THO-003", "doc": "06", "verify": "代码确认", "status": "已处理·待验收"}, {"id": "HEA-001", "name": "健康页每日目标是写死的常量，用户不能改", "module": "健康", "type": "业务规则不完整", "tcode": "07", "nature": "完整性问题", "p": "P2", "cost": "S", "scene": "我的目标是 7000 步 / 7 小时睡眠", "fix": "新增个人健康目标设置，五项可改", "evidence": "07 §HEA-001", "doc": "07", "verify": "代码确认", "status": "未开始"}, {"id": "HEA-002", "name": "指标详情页的「洞察/关联线索」是写死文案，「活动」页显示内部设计说明原文", "module": "健康", "type": "其他有明确证据的产品问题", "tcode": "20", "nature": "真正的 Bug", "p": "P2", "cost": "XS", "scene": "打开「活动」详情看到一句给开发看的话", "fix": "立即删掉该句；无真实数据的关联线索隐藏", "evidence": "07 §HEA-002", "doc": "07", "verify": "代码确认 + 词条表确认", "status": "已处理·待验收"}, {"id": "HEA-003", "name": "AI 健康洞察已生成但 App 内没有入口，依据弹层写好从未接入", "module": "健康", "type": "操作入口缺失", "tcode": "03", "nature": "操作入口缺失", "p": "P2", "cost": "S", "scene": "想看 Holo 对我睡眠的分析和依据", "fix": "把依据弹层接到指标详情的洞察位", "evidence": "07 §HEA-003", "doc": "07", "verify": "代码确认", "status": "未开始"}, {"id": "HEA-004", "name": "健康趋势只有近 7 天，没有月/年视角", "module": "健康", "type": "业务规则不完整", "tcode": "07", "nature": "新需求", "p": "P3", "cost": "M", "scene": "这个月比上个月睡得怎么样", "fix": "趋势卡加 7/30/90 天切换", "evidence": "07 §HEA-004", "doc": "07", "verify": "代码确认", "status": "未开始"}, {"id": "GOAL-001", "name": "没有用户可见的里程碑/阶段", "module": "目标", "type": "功能缺失", "tcode": "01", "nature": "合理取舍（待拍板）", "p": "P3", "cost": "L", "scene": "半马拆三个阶段各达标线", "fix": "暂不做", "evidence": "08 §GOAL-001", "doc": "08", "verify": "代码确认", "status": "未开始"}, {"id": "GOAL-002", "name": "「主动结束」与「已完成」共用同一状态", "module": "目标", "type": "功能重复或概念冲突", "tcode": "19", "nature": "设计缺陷（轻）", "p": "P3", "cost": "S", "scene": "回看完成了多少目标时混着放弃的", "fix": "已完成列表加筛选；核对统计口径", "evidence": "08 §GOAL-002", "doc": "08", "verify": "代码确认（统计口径待运行）", "status": "未开始"}, {"id": "HOME-001", "name": "没有跨模块的全局搜索", "module": "全局", "type": "功能缺失", "tcode": "01", "nature": "功能缺失（基础必备）", "p": "P2", "cost": "M", "scene": "记得记过但不知道是想法还是任务", "fix": "在「今天」输入条先出本地跨模块结果，再给问 AI", "evidence": "09 §HOME-001", "doc": "09", "verify": "代码确认", "status": "未开始"}, {"id": "HOME-002", "name": "纪念日通知/小组件点开只到列表，不直达那条", "module": "导航", "type": "页面跳转断点", "tcode": "09", "nature": "页面跳转断点", "p": "P3", "cost": "XS", "scene": "纪念日当天点通知", "fix": "按 taskDetail 模式直达详情", "evidence": "09 §HOME-002", "doc": "09", "verify": "代码确认", "status": "已处理·待验收"}, {"id": "HOME-003", "name": "深链目标记录不存在时各模块处理不一致", "module": "导航", "type": "不同入口能力不一致", "tcode": "06", "nature": "待验证", "p": "P3", "cost": "XS", "scene": "点了一条已删任务的通知", "fix": "统一为提示 + 不开空页", "evidence": "09 §HOME-003", "doc": "09", "verify": "代码推断", "status": "未开始"}, {"id": "AI-001", "name": "AI 执行完没有「撤销这次操作」", "module": "HoloAI", "type": "缺少纠错与恢复", "tcode": "12", "nature": "完整性问题", "p": "P2", "cost": "S", "scene": "AI 标错了完成，想一键撤回", "fix": "回执条对可逆操作提供撤销", "evidence": "10 §AI-001", "doc": "10", "verify": "代码确认", "status": "未开始"}, {"id": "AI-002", "name": "AI 不能创建、修改、删除系统日历事件", "module": "HoloAI", "type": "AI 与手动操作能力不一致", "tcode": "14", "nature": "新需求（待拍板）", "p": "P2", "cost": "L", "scene": "把日历里明天的例会挪到周五", "fix": "先定口径：「留一小时」= 建时间段任务；改日历事件待拍板", "evidence": "10 §AI-002", "doc": "10", "verify": "代码确认", "status": "未开始"}, {"id": "AI-003", "name": "AI 改不了已有任务的提醒与重复规则", "module": "HoloAI", "type": "AI 与手动操作能力不一致", "tcode": "14", "nature": "AI 与手动不一致", "p": "P2", "cost": "S", "scene": "提醒改成明早 9 点；改成每周重复", "fix": "任务更新分支补 reminders 与 repeat 参数", "evidence": "10 §AI-003", "doc": "10", "verify": "代码确认", "status": "未开始"}, {"id": "AI-004", "name": "没有「带我去某页面/某条记录」的导航指令", "module": "HoloAI", "type": "操作入口缺失", "tcode": "03", "nature": "新需求", "p": "P3", "cost": "S", "scene": "打开专注统计", "fix": "增加只读 navigate 动作", "evidence": "10 §AI-004", "doc": "10", "verify": "代码确认", "status": "未开始"}, {"id": "AI-005", "name": "对话是一条不断的流，没有会话管理", "module": "HoloAI", "type": "长期使用管理困难", "tcode": "15", "nature": "合理取舍（待拍板）", "p": "P3", "cost": "M", "scene": "找回三个月前那段对话", "fix": "暂不做完整会话管理；可加按日期跳转", "evidence": "10 §AI-005", "doc": "10", "verify": "代码确认", "status": "未开始"}, {"id": "RPT-001", "name": "报告可以复制文字，但不能导出为文件", "module": "报告", "type": "结果无法继续操作", "tcode": "11", "nature": "完整性问题", "p": "P3", "cost": "S", "scene": "把三千字报告存进笔记软件", "fix": "并入 DATA-001：导出 Markdown + 按月批量导出", "evidence": "11 §RPT-001", "doc": "11", "verify": "代码确认", "status": "未开始"}, {"id": "RPT-002", "name": "报告删除不可撤销，且连带删除对应对话", "module": "报告", "type": "缺少纠错与恢复", "tcode": "12", "nature": "完整性问题", "p": "P3", "cost": "S", "scene": "整理报告档案时误删", "fix": "进回收站并连带恢复消息", "evidence": "11 §RPT-002", "doc": "11", "verify": "代码确认", "status": "未开始"}, {"id": "RPT-003", "name": "洞察/报告的建议转成行动后没有效果追踪", "module": "洞察", "type": "跨模块无法衔接", "tcode": "13", "nature": "新需求（待拍板）", "p": "P3", "cost": "L", "scene": "两周前采纳了降外卖预算的建议，有没有用", "fix": "来源标记 + 下一期回顾「上期建议回看」", "evidence": "11 §RPT-003", "doc": "11", "verify": "代码确认", "status": "未开始"}, {"id": "RPT-004", "name": "报告没有「刷新数据重新生成」的明确路径", "module": "报告", "type": "业务规则不完整", "tcode": "07", "nature": "完整性问题", "p": "P3", "cost": "XS", "scene": "补了十几笔账想按最新数据再看", "fix": "显示数据截至时间 + 用最新数据重新分析入口", "evidence": "11 §RPT-004", "doc": "11", "verify": "代码确认", "status": "未开始"}, {"id": "DATA-001", "name": "导出只有财务交易；想法、任务、习惯、目标、纪念日无导出", "module": "数据", "type": "功能缺失", "tcode": "01", "nature": "功能缺失（基础必备）", "p": "P2", "cost": "M", "scene": "换手机/离开/做本地备份，想带走数据", "fix": "设置 → 数据管理 → 导出我的数据（ZIP）", "evidence": "12 §DATA-001", "doc": "12", "verify": "代码确认", "status": "已拍板·待立项"}, {"id": "DEV-001", "name": "没有分享扩展，无法从其他 App 把内容存进 Holo", "module": "系统生态", "type": "功能缺失", "tcode": "01", "nature": "新需求（待拍板）", "p": "P3", "cost": "M", "scene": "Safari 看到文章想存成想法", "fix": "最小分享扩展（文本/链接 → 想法）", "evidence": "12 §DEV-001", "doc": "12", "verify": "代码确认", "status": "未开始"}, {"id": "DEV-002", "name": "Siri/快捷指令覆盖窄，不能直接记一笔/建任务/记想法", "module": "系统生态", "type": "功能缺失", "tcode": "01", "nature": "新需求（待拍板）", "p": "P3", "cost": "M", "scene": "开车时用 Siri 记一条", "fix": "补三个最简 App Intent", "evidence": "12 §DEV-002", "doc": "12", "verify": "代码确认", "status": "未开始"}, {"id": "DEV-003", "name": "Mac 版没有健康入口，小组件未上线", "module": "跨设备", "type": "跨设备功能差异", "tcode": "18", "nature": "已知差异", "p": "E", "cost": "—", "scene": "在 Mac 上找健康", "fix": "帮助页说明", "evidence": "12 §DEV-003", "doc": "12", "verify": "代码确认", "status": "未开始"}, {"id": "BIZ-001", "name": "免费 60 积分/月 vs 深度分析 40 分/次，每月只能做一次深度报告（在途新方案）", "module": "商业化", "type": "会员与权益体验断点", "tcode": "17", "nature": "在途", "p": "P2", "cost": "—", "scene": "免费用户想多做一个深度报告", "fix": "新方案：100/月 + 首次触顶赠 60；两端须同步上线", "evidence": "12 §四", "doc": "12", "verify": "代码确认（后端工作区未提交）", "status": "未开始"}, {"id": "BIZ-002", "name": "额度耗尽时只有「了解 Plus」，没有手动完成去向", "module": "商业化", "type": "会员与权益体验断点", "tcode": "17", "nature": "完整性问题（在途方案覆盖）", "p": "P2", "cost": "XS", "scene": "积分用完还想记一笔", "fix": "卡片加手动入口（新方案已含）", "evidence": "10 §AI-006", "doc": "10", "verify": "代码确认", "status": "未开始"}, {"id": "BIZ-003", "name": "任务/目标小组件为 Plus 专属，免费用户为空态", "module": "商业化", "type": "会员与权益体验断点", "tcode": "17", "nature": "待拍板", "p": "P2", "cost": "XS", "scene": "免费用户把任务小组件加到桌面", "fix": "确认是否有意；若非有意则放开", "evidence": "12 §BIZ 组", "doc": "12", "verify": "代码确认", "status": "未开始"}, {"id": "BIZ-004", "name": "权益表标「账单智能导入」Plus 专属，导入入口对免费用户可见", "module": "商业化", "type": "会员与权益体验断点", "tcode": "17", "nature": "待验证", "p": "P3", "cost": "XS", "scene": "免费用户点导入", "fix": "走查入口到门禁之间的说明", "evidence": "12 §BIZ 组", "doc": "12", "verify": "待验证", "status": "未开始"}, {"id": "CROSS-001", "name": "健康数据与习惯、任务之间没有真实连接", "module": "跨模块", "type": "跨模块无法衔接", "tcode": "13", "nature": "新需求", "p": "P2", "cost": "M", "scene": "戴着 Watch 跑步还要手动给跑步习惯打卡", "fix": "健康来源的习惯（自动打卡）+ 洞察转行动", "evidence": "13 §CROSS-001", "doc": "13", "verify": "代码确认", "status": "未开始"}, {"id": "CROSS-002", "name": "心情只能让 AI 记，界面没有入口也没有出口", "module": "跨模块", "type": "AI 与手动操作能力不一致", "tcode": "14", "nature": "AI 与手动不一致", "p": "P2", "cost": "S", "scene": "今天心情不好想记一笔", "fix": "拍板：补入口与筛选，或下线 AI 写入", "evidence": "13 §CROSS-002", "doc": "13", "verify": "代码确认", "status": "未开始"}, {"id": "CROSS-003", "name": "健康目标与习惯目标两套口径互不相认", "module": "跨模块", "type": "功能重复或概念冲突", "tcode": "19", "nature": "设计缺陷（轻）", "p": "P3", "cost": "S", "scene": "目标里设了 8000 步，健康页仍按一万步", "fix": "随 HEA-001 一起打通", "evidence": "13 §CROSS-003", "doc": "13", "verify": "代码确认", "status": "未开始"}, {"id": "THO-004", "name": "想法搜索没有相似度门槛：任何词都会带出最多 20 条「最接近」的想法，搜不到的空态永远出不来", "module": "想法", "type": "其他有明确证据的产品问题", "tcode": "20", "nature": "真正的 Bug", "p": "P2", "cost": "XS", "scene": "搜一个不存在的东西，列表却冒出一堆不相关的想法；真正该提示「没有找到」的时候从不提示", "fix": "语义搜索结果沿用「相关旧想法」已有的相似度门槛", "evidence": "06 §THO-004", "doc": "06", "verify": "运行复现 + 修复后模拟器复验", "status": "已处理·待验收"}], "docs": {"03": "03-财务模块完整性审计.md", "04": "04-任务与计划完整性审计.md", "05": "05-习惯模块完整性审计.md", "06": "06-想法与知识管理完整性审计.md", "07": "07-健康模块完整性审计.md", "08": "08-目标管理完整性审计.md", "09": "09-首页与全局导航完整性审计.md", "10": "10-HoloAI与个人助理完整性审计.md", "11": "11-回顾洞察与记忆完整性审计.md", "12": "12-其他业务模块完整性审计.md", "13": "13-跨模块业务闭环与断点.md"}, "scen": {"单模块": {"A": 67, "B": 5, "C": 15, "D": 10, "E": 2, "F": 1}, "跨模块": {"A": 30, "B": 3, "C": 3, "D": 9, "E": 1, "F": 4}, "异常与恢复": {"A": 20, "B": 1, "C": 1, "D": 0, "E": 2, "F": 6}, "长期使用": {"A": 11, "B": 4, "C": 4, "D": 1, "E": 0, "F": 0}}, "modules": [["财务", "高", "高", "高", "最成熟；缺批量与账户迁移"], ["目标", "高", "高", "高", "跨模块整合样板"], ["习惯", "高", "高", "中", "成熟；硬删除"], ["想法", "中高", "中", "高", "找回归属上乘；缺批量与导出"], ["任务（单次）", "高", "高", "高", "合格"], ["任务（重复）", "低", "低", "低", "结构性缺口"], ["健康", "数据高 / 解释低", "中", "—", "目标写死、文案写死、AI 洞察无入口"], ["纪念日 / 专注 / 日历", "高", "高", "高", "稳"], ["报告与记忆", "高", "中", "高", "缺导出与效果回流"], ["HoloAI", "执行面高", "中", "—", "缺撤销、日历、提醒编辑"], ["系统生态", "中", "—", "—", "缺分享扩展与记录意图"]], "chains": [["想法 → 任务 / 目标", "✓ 双向", "—"], ["目标 ← 习惯 / 账本 / 健康 / 任务", "✓ 自动取数", "—"], ["任务 → 系统日历 / 专注", "✓ 双向", "—"], ["交易 → 预算 / 项目 / 固定支出 / 还款提醒", "✓", "—"], ["今天页 → 各模块", "✓ 原地完成", "—"], ["洞察 → 行动", "✓ 建任务 / 目标调整", "—"], ["行动 → 效果 → 下一期回顾", "断", "RPT-003"], ["健康 ↔ 习惯 / 任务", "断", "CROSS-001"], ["心情 → 任何地方", "断（仅 AI）", "CROSS-002"], ["健康目标 ↔ 健康页目标", "两套口径", "CROSS-003"], ["AI → 系统日历事件", "断", "AI-002"], ["跨模块找东西", "断（无全局搜索）", "HOME-001"]], "roadmap": [["阶段 0 · 下个版本前 · 约 3 天", ["TASK-001 + TASK-002 重复任务删除二选一 + 跳过", "HEA-002 删除健康页内部说明句", "HOME-002 / THO-003 / RPT-004 / FIN-007 四个小接线", "HEA-003 AI 健康洞察依据弹层接入"]], ["阶段 1 · 两周 · 约 10 天", ["AI-001 / AI-003 / AI-004 纠错三件", "TASK-004 任务标签界面", "HAB-001 习惯回收站", "HEA-001 + CROSS-003 健康目标可改", "FIN-004 账单搜索筛选", "FIN-003 + FIN-006 分期结清 / 重复提示", "DATA-001 + THO-002 + RPT-001 数据可带走第一批", "BIZ-002 / GOAL-002"]], ["阶段 2 · 一个月 · 再加约 15 天", ["FIN-001 / TASK-005 / THO-001 批量操作三模块", "HOME-001 全局搜索", "FIN-002 账户迁移", "CROSS-002 心情补齐（待 D1）", "RPT-002 报告回收站", "HAB-002 习惯指定星期几"]], ["阶段 3 · 待拍板后", ["TASK-003 未来重复实例投影（D2）", "CROSS-001 健康来源的习惯（D8）", "AI-002 系统日历事件（D3）", "FIN-005 借还 / 分摊（D5）", "DEV-001 / DEV-002 分享扩展与 Siri（D7）", "RPT-003 建议效果追踪（D15）", "HEA-004 / AI-005"]], ["明确不投入", ["FIN-008 多币种", "GOAL-001 目标里程碑", "TASK-006 多层子任务", "HAB-003 习惯重新开始", "DEV-003 Mac 健康入口"]]], "A": [["TASK-001", "删除重复任务静默终止整条序列"], ["TASK-002", "重复任务不能延期、没有跳过"], ["TASK-003", "未来重复实例在日历不可见"], ["TASK-005", "任务无批量改期"], ["FIN-001", "账单无批量整理"], ["THO-001", "想法无批量整理"], ["DATA-001", "除账单外无法导出数据"], ["HEA-002", "健康页显示写死文案与内部说明"], ["HEA-003", "AI 健康洞察无入口"], ["HEA-001", "健康目标写死"], ["CROSS-001", "健康数据与习惯不连通"], ["CROSS-002", "心情只有 AI 能记"], ["TASK-004", "任务标签有模型无界面"], ["AI-001", "AI 执行后不能撤销"], ["AI-003", "AI 改不了提醒与重复规则"], ["HAB-001", "删除习惯不可恢复"], ["HOME-001", "无跨模块搜索"], ["FIN-004", "账单搜索不能按条件筛"], ["BIZ-002", "额度耗尽无手动去向"], ["FIN-002", "账户不能合并迁移"]], "B": [["HEA-002", "XS"], ["HEA-003", "S"], ["TASK-001 + TASK-002", "S"], ["TASK-004", "S"], ["AI-001", "S"], ["AI-003", "S"], ["HAB-001", "S"], ["HEA-001", "S"], ["FIN-004", "S"], ["HOME-002", "XS"], ["THO-003", "XS"], ["BIZ-002", "XS"], ["RPT-004", "XS"], ["AI-004", "S"], ["RPT-001 + THO-002", "S"], ["FIN-003", "S"], ["FIN-006", "S"], ["FIN-007", "XS"], ["GOAL-002", "S"], ["CROSS-002", "S（待 D1）"]], "C": [["数据可带走", "DATA-001 / THO-002 / RPT-001"], ["重复任务完整模型", "TASK-001 / 002 / 003"], ["批量操作通用框架", "FIN-001 / TASK-005 / THO-001"], ["健康、习惯、目标三方打通", "CROSS-001 / HEA-001 / CROSS-003"], ["AI 纠错闭环", "AI-001 / 003 / 004"], ["跨模块全局搜索", "HOME-001"], ["系统生态入口", "DEV-001 / DEV-002"], ["洞察到行动到效果回流", "RPT-003"], ["真实钱务形态（待拍板）", "FIN-005"], ["AI 操作系统日历（待拍板）", "AI-002"]], "acceptance": [{"title": "删除重复任务不再悄悄终止", "ids": ["TASK-001", "TASK-002"], "changed": ["任务详情页点「删除任务」、任务列表里点「删除」时，如果这是重复任务，先弹出底部卡片：「这是一条重复任务」→「仅跳过这一次」/「删除并结束重复」。", "「仅跳过这一次」：这一期进回收站（30 天可恢复），同时自动生成下一期（标题、清单、时间、提醒、目标关联都带过去），重复继续。", "「删除并结束重复」：和以前一样删除，但你是明确选的。普通任务的删除流程不变。"], "verified": ["3 条新单元测试通过：下一期生成 + 规则接力 + 本期进回收站且不算完成；最后一期不再生成；普通任务等同普通删除。", "iOS 与 Mac 构建通过；九道守门脚本与耦合闸门全绿。", "界面上的底部卡片在无窗口模拟器里没能点出来（模拟器点不动任务行），需要你手机验。"], "steps": ["任务 → 新建「测试例会」→ 时间选「明天」→ 重复选「每天」→ 添加。", "回到任务列表，点这条任务进详情 → 右上「⋯」→ 删除任务。", "应看到底部卡片「这是一条重复任务」和两个选项。点「仅跳过这一次」。", "列表里「测试例会」还在，日期变成下一期（后天）；点进去「每天」的标记还在。", "再删一次，选「删除并结束重复」：任务消失，不再出现。", "设置 → 数据管理 → 最近删除：能看到刚删掉的那两期。"], "notes": ["只接了任务详情和任务列表两个入口。通过 HoloAI 对话或语音删除重复任务时，仍然是直接结束重复；旧版任务列表（开关关闭时才出现）也没接。", "重复任务在列表里点日期胶囊延期，仍提示「重复任务请在详情里改期」，这次没动。", "这项修复叠在另一个会话还没提交的代码上（数据安全专项把「重复任务完成」收拢到统一入口的那部分）。提交时要排在它后面，或和它一起提交。"]}, {"title": "纪念日点开直达详情", "ids": ["HOME-002"], "changed": ["通知、小组件、搜索、对话回执里点某一条纪念日时，直接打开这条的详情，不再停在纪念日列表让你自己找。", "原记录已经被删除时，提示「该纪念日已被删除」，不开空页。"], "verified": ["模拟器实走：用带纪念日样本数据的方式启动，自动点名打开「验收·在一起」，直接进了详情页（标题、3 周年、年轮、写下今年这一圈）。"], "steps": ["任务 → 纪念日 → 点一条进详情，再返回，确认列表正常。", "任务搜索里搜一个纪念日的名字 → 点结果：应直接进这条纪念日的详情。", "下次纪念日通知来的时候点开：应直达详情。"], "notes": ["走查用的启动参数「农历纪念日」那条路径同步改成只落到纪念日页签，保持它原来的行为。"]}, {"title": "健康详情页去掉写死的文案", "ids": ["HEA-002"], "changed": ["步数、站立、运动、活动四个详情页底部的「✦ 久坐提醒 / 活动建议 / 运动洞察」和「关联线索」整块删掉——都是写死的通用话，不是你的数据；「活动」那条还是一句内部说明。", "日期旁的小标题从「近 7 天趋势与关联线索」改为「近 7 天趋势」。", "睡眠详情的「近 7 天记录」保留，它是按你的记录算出来的。"], "verified": ["模拟器实走：健康 → 步数详情、运动详情都正常打开，写死文案已不存在；圆环卡里按记录算的那句（本周有 N 天达标）仍在。", "英文词条表里那句内部说明不再被页面引用。"], "steps": ["健康 → 点「步数」「运动」「站立」任意一个指标卡。", "拉到底：不应再有「关联线索」区块，也不应出现「无 Apple Watch 时不隐藏健康模块…」这句。", "点「睡眠」卡片拉到底：「近 7 天记录」那块还在。"], "notes": ["如果你其实想保留一块「健康小贴士」，那是新需求，需要你先定文案口径（要写明是通用建议，不是个人结论）。"]}, {"title": "想法搜不到时提示去已归档里找 + 搜索补上相似度门槛", "ids": ["THO-003", "THO-004"], "changed": ["在「全部想法」里搜索没有结果、而已归档的想法里有提到这个词时，空态显示「— 已归档的想法里有 N 条提到它」和「去已归档里查看」；点一下切到「已归档」范围，关键词保留。", "冒烟时新发现的 bug：以前搜任何词（哪怕乱码）列表都不会空，因为语义搜索取回「最接近的 20 条」时没有相似度门槛，「没有找到相关想法」这个空态在线上永远出不来。现在和「相关旧想法」用同一道门槛。"], "verified": ["单元测试 1 条通过：只数已归档、正文或标签命中、不足两个字不扫。", "模拟器实走：归档一条想法 → 搜「咖啡」→ 空态出现提示 → 点「去已归档里查看」→ 已归档范围显示那条想法。"], "steps": ["想法列表随便挑一条，左滑 → 归档，记下里面的一个词。", "搜索框输入这个词：应显示「没有找到相关想法 — 已归档的想法里有 1 条提到它」。", "点「去已归档里查看」：切到已归档范围，能看到那条。", "再随便输一串不存在的字母：应是空态「换个关键词试试」，不再冒出一堆不相关的想法。"], "notes": ["门槛沿用「相关旧想法」已有的校准值，没有新造参数；关键词搜索和离线搜索不受影响。"]}], "notTouched": ["习惯删除进回收站（HAB-001）：另一个会话在处理，你已拍板「删除进回收站且习惯进度保留」。", "全量导出（DATA-001）：你已拍板后面单独立项。", "其余 44 个问题未动：要么需要你先拍板（见 20 号文件），要么今晚来不及做完整验证。"]};
+var I=D.issues, byId={};
+var G={FIN:"财务",TASK:"任务",HAB:"习惯",THO:"想法",HEA:"健康",GOAL:"目标",HOME:"首页与导航",AI:"HoloAI",RPT:"报告与记忆",DATA:"数据",DEV:"系统生态",BIZ:"商业化",CROSS:"跨模块"};
+I.forEach(function(x){byId[x.id]=x;x.module=G[x.id.split("-")[0]]||x.module;});
+var $=function(s){return document.querySelector(s);};
+var $$=function(s){return Array.prototype.slice.call(document.querySelectorAll(s));};
+var state={q:"",module:{},p:{},type:{},cost:{},status:{}};
+function keys(f){var s={},a=[];I.forEach(function(x){var v=x[f];if(!s[v]){s[v]=1;a.push(v);}else s[v]++;});return {vals:a.sort(function(a,b){return s[b]-s[a];}),cnt:s};}
+var F=[["status","处理状态"],["module","所属模块"],["p","优先级"],["type","问题类型"],["cost","开发成本"]];
+function buildFilters(){
+  var h="";
+  F.forEach(function(f){
+    var k=keys(f[0]);
+    h+='<fieldset><legend>'+f[1]+'</legend>';
+    k.vals.forEach(function(v){var c=f[0]+(v==="all"?"":"");
+      h+='<label><input type="checkbox" data-f="'+f[0]+'" value="'+esc(v)+'"><span>'+esc(v)+'</span><span class="cnt">'+k.cnt[v]+'</span></label>';});
+    h+='</fieldset>';
+  });
+  $("#filters").innerHTML=h;
+  $$("#filters input").forEach(function(cb){cb.addEventListener("change",function(){var f=cb.dataset.f;state[f][cb.value]=cb.checked;render();});});
+}
+function stClass(v){return v.indexOf("已处理")===0?"st-done":v.indexOf("部分")===0?"st-part":(v.indexOf("在途")===0||v.indexOf("已拍板")===0)?"st-other":"st-todo";}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];});}
+function active(){var n=0;F.forEach(function(f){n+=Object.keys(state[f[0]]).filter(function(k){return state[f[0]][k];}).length;});return n+(state.q?1:0);}
+function filtered(){
+  return I.filter(function(x){
+    if(state.q){var q=state.q.toLowerCase(),blob=(x.id+" "+x.name+" "+x.scene+" "+x.fix+" "+x.evidence).toLowerCase();if(blob.indexOf(q)<0)return false;}
+    for(var i=0;i<F.length;i++){var f=F[i][0],on=Object.keys(state[f]).filter(function(k){return state[f][k];});if(on.length&&on.indexOf(x[f])<0)return false;}
+    return true;
+  });
+}
+var order={P0:0,P1:1,P2:2,P3:3,E:4};
+function render(){
+  var rows=filtered().sort(function(a,b){return order[a.p]-order[b.p]||a.id.localeCompare(b.id);});
+  var n=rows.length;
+  $("#tabCnt").textContent="("+n+")";
+  var act=active();
+  $("#isStatus").textContent="显示 "+n+" / "+I.length+" 个问题"+(act?"（已应用 "+act+" 个筛选条件）":"（未筛选，按优先级排序）")+"。点一行查看场景、推荐方案与证据。";
+  var h="";
+  rows.forEach(function(x){
+    h+='<tr tabindex="0" data-id="'+x.id+'" aria-selected="false"><td class="id">'+x.id+'</td><td>'+esc(x.name)+'</td><td><span class="chip">'+esc(x.module)+'</span></td><td>'+esc(x.type)+'</td><td>'+esc(x.nature)+'</td><td><span class="badge '+x.p+'">'+x.p+'</span></td><td>'+esc(x.cost)+'</td><td><span class="st '+stClass(x.status)+'">'+esc(x.status)+'</span></td></tr>';
+  });
+  if(!n)h='<tr><td colspan="8">没有符合条件的问题。试试清除部分筛选。</td></tr>';
+  $("#isBody").innerHTML=h;
+  hideDet();
+}
+function showDet(id){
+  var x=byId[id];if(!x)return;
+  var doc=D.docs[x.doc];
+  var link=doc?'<a href="'+encodeURIComponent(doc)+'">'+esc(doc)+'</a>':'—';
+  $("#det").innerHTML='<h3 id="detH">'+x.id+' · '+esc(x.name)+'</h3><dl>'+
+   '<dt>所属模块</dt><dd>'+esc(x.module)+'</dd>'+
+   '<dt>问题类型</dt><dd>'+esc(x.type)+'（'+x.tcode+'）</dd>'+
+   '<dt>问题定性</dt><dd>'+esc(x.nature)+'</dd>'+
+   '<dt>优先级 / 成本</dt><dd><span class="badge '+x.p+'">'+x.p+'</span>　开发成本 '+esc(x.cost)+'</dd>'+
+   '<dt>用户场景</dt><dd>'+esc(x.scene)+'</dd>'+
+   '<dt>推荐方案</dt><dd>'+esc(x.fix)+'</dd>'+
+   '<dt>证据位置</dt><dd>'+esc(x.evidence)+'　详细字段见 '+link+'</dd>'+
+   '<dt>验证等级</dt><dd>'+esc(x.verify)+'</dd>'+
+   '<dt>处理状态</dt><dd>'+esc(x.status)+'</dd></dl>';
+  $("#det").hidden=false;
+  $$("#isBody tr").forEach(function(tr){tr.setAttribute("aria-selected",tr.dataset.id===id?"true":"false");});
+  $("#det").focus();
+}
+function hideDet(){$("#det").hidden=true;$$("#isBody tr").forEach(function(tr){tr.setAttribute("aria-selected","false");});}
+$("#isBody").addEventListener("click",function(e){var tr=e.target.closest("tr[data-id]");if(tr)showDet(tr.dataset.id);});
+$("#isBody").addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){var tr=e.target.closest("tr[data-id]");if(tr){e.preventDefault();showDet(tr.dataset.id);}}});
+$("#q").addEventListener("input",function(){state.q=this.value.trim();render();});
+$("#reset").addEventListener("click",function(){state={q:"",module:{},p:{},type:{},cost:{},status:{}};$("#q").value="";$$("#filters input").forEach(function(cb){cb.checked=false;});render();});
+$("#railToggle").addEventListener("click",function(){var r=$(".rail"),open=r.classList.toggle("open");this.setAttribute("aria-expanded",open?"true":"false");this.textContent=open?"收起筛选条件":"展开筛选条件";});
+var tabs=$$('[role=tab]');
+function select(t){tabs.forEach(function(b){var on=b===t;b.setAttribute("aria-selected",on?"true":"false");b.tabIndex=on?0:-1;document.getElementById(b.getAttribute("aria-controls")).hidden=!on;});t.focus();}
+tabs.forEach(function(t){t.addEventListener("click",function(){select(t);});});
+$$('[role=tablist]')[0].addEventListener("keydown",function(e){var i=tabs.indexOf(document.activeElement);if(i<0)return;var j=null;if(e.key==="ArrowRight")j=(i+1)%tabs.length;if(e.key==="ArrowLeft")j=(i-1+tabs.length)%tabs.length;if(e.key==="Home")j=0;if(e.key==="End")j=tabs.length-1;if(j!==null){e.preventDefault();select(tabs[j]);}});
+function bars(el,data,color){
+  var mx=Math.max.apply(null,data.map(function(d){return d[1];}))||1,h="";
+  data.forEach(function(d){h+='<div class="bar"><span>'+esc(d[0])+'</span><i style="width:'+Math.round(d[1]/mx*100)+'%;background:'+color(d)+'"></i><b>'+d[1]+'</b></div>';});
+  el.innerHTML=h;
+}
+function renderAcceptance(){
+  var li=function(a){return a.map(function(s){return '<li>'+esc(s)+'</li>';}).join('');};
+  var h="";
+  D.acceptance.forEach(function(a){
+    h+='<article class="acc"><h3>'+esc(a.title)+'</h3><p class="ids">对应问题：'+a.ids.join(' · ')+'</p>'+
+      '<h4>改了什么</h4><ul>'+li(a.changed)+'</ul>'+
+      '<h4>验证到哪一步</h4><ul>'+li(a.verified)+'</ul>'+
+      '<h4>你在手机上怎么验</h4><ol>'+li(a.steps)+'</ol>'+
+      '<h4>要知道的事</h4><ul>'+li(a.notes)+'</ul></article>';
+  });
+  $("#acBody").innerHTML=h;
+  $("#notTouched").innerHTML=li(D.notTouched);
+  $("#tabAcCnt").textContent="("+D.acceptance.length+")";
+}
+function overview(){
+  var pc={P0:0,P1:0,P2:0,P3:0,E:0},mc={},mcnt=[];
+  I.forEach(function(x){pc[x.p]++;var g=x.id.split("-")[0];mc[g]=(mc[g]||0)+1;});
+  Object.keys(mc).forEach(function(k){mcnt.push([G[k]||k,mc[k]]);});
+  mcnt.sort(function(a,b){return b[1]-a[1];});
+  var tot={A:0,B:0,C:0,D:0,E:0,F:0};Object.keys(D.scen).forEach(function(k){Object.keys(D.scen[k]).forEach(function(r){tot[r]+=D.scen[k][r];});});
+  $("#ovCounts").textContent=I.length+' 个问题里只有 1 个 P1、0 个 P0、2 个真正的 Bug；'+I.filter(function(x){return x.status.indexOf("已处理")===0;}).length+' 个已处理等你验收，'+I.filter(function(x){return x.status==="未开始";}).length+' 个还没动。';
+  $("#kpis").innerHTML='<div><dt>问题总数</dt><dd>'+I.length+'<span> 个</span></dd></div><div><dt>P1</dt><dd>'+pc.P1+'<span> 个</span></dd></div><div><dt>P2</dt><dd>'+pc.P2+'<span> 个</span></dd></div><div><dt>P3 / 已知差异</dt><dd>'+pc.P3+'<span> / </span>'+pc.E+'</dd></div><div><dt>推演场景</dt><dd>200<span> 条</span></dd></div><div><dt>做不到或需绕路</dt><dd>'+(tot.C+tot.D)+'<span> 条</span></dd></div>';
+  bars($("#barMod"),mcnt,function(d){return d[1]>=5?"var(--accent)":"var(--rule-2)";});
+  var h="";Object.keys(D.scen).forEach(function(k){var s=D.scen[k],t=0;Object.keys(s).forEach(function(r){t+=s[r];});h+='<tr><td>'+k+'（'+t+'）</td><td class="n">'+s.A+'</td><td class="n">'+s.B+'</td><td class="n">'+s.C+'</td><td class="n">'+s.D+'</td><td class="n">'+s.E+'</td><td class="n">'+s.F+'</td></tr>';});
+  h+='<tr><td><b>合计</b></td><td class="n"><b>'+tot.A+'</b></td><td class="n"><b>'+tot.B+'</b></td><td class="n"><b>'+tot.C+'</b></td><td class="n"><b>'+tot.D+'</b></td><td class="n"><b>'+tot.E+'</b></td><td class="n"><b>'+tot.F+'</b></td></tr>';
+  $("#scenBody").innerHTML=h;
+  var MG={"财务":"FIN","目标":"GOAL","习惯":"HAB","想法":"THO","任务（单次）":"TASK","任务（重复）":"TASK","健康":"HEA","报告与记忆":"RPT","HoloAI":"AI","系统生态":"DEV"};
+  var mh="";D.modules.forEach(function(m){var c=MG[m[0]]?mc[MG[m[0]]]:"—";
+    mh+='<tr><td>'+m[0]+'</td><td>'+m[1]+'</td><td>'+m[2]+'</td><td>'+m[3]+'</td><td class="n">'+c+'</td><td>'+m[4]+'</td></tr>';});
+  $("#mdBody").innerHTML=mh;
+  var ch="";D.chains.forEach(function(c){var st=c[1],cls=st.indexOf("断")===0?"brk":(st.indexOf("✓")===0?"ok":"");
+    var ref=c[2]&&c[2]!=="—"?c[2].split(" / ").map(function(id){return byId[id]?'<a href="#" data-go="'+id+'">'+id+'</a>':id;}).join(" / "):"—";
+    ch+='<tr><td>'+c[0]+'</td><td class="'+cls+'">'+st+'</td><td>'+ref+'</td></tr>';});
+  $("#crBody").innerHTML=ch;
+  var rh="";D.roadmap.forEach(function(p){rh+='<li><h4>'+p[0]+'</h4><ul>'+p[1].map(function(x){var done=I.some(function(it){return it.status.indexOf("已处理")===0&&x.indexOf(it.id)>=0;});return '<li>'+esc(x)+(done?' <span class="ok">✓ 已处理</span>':'')+'</li>';}).join('')+'</ul></li>';});
+  $("#phBody").innerHTML=rh;
+  $("#listA").innerHTML=D.A.map(function(a){return '<li><a href="#" data-go="'+a[0]+'">'+a[0]+'</a> <span>'+esc(a[1])+'</span></li>';}).join('');
+  $("#listB").innerHTML=D.B.map(function(a){return '<li>'+esc(a[0])+' <span>成本 '+esc(a[1])+'</span></li>';}).join('');
+  $("#listC").innerHTML=D.C.map(function(a){return '<li>'+esc(a[0])+' <span>'+esc(a[1])+'</span></li>';}).join('');
+  document.addEventListener("click",function(e){var a=e.target.closest("[data-go]");if(a){e.preventDefault();select($("#tab-is"));showDet(a.dataset.go);}});
+}
+$$('main table').forEach(function(t){var w=document.createElement('div');w.className='tw';w.setAttribute('tabindex','0');w.setAttribute('role','region');w.setAttribute('aria-label','可横向滚动的表格');t.parentNode.insertBefore(w,t);w.appendChild(t);});
+buildFilters();overview();renderAcceptance();render();
+})();
+</script>
+</body>
+</html>
