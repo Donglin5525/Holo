@@ -204,12 +204,27 @@ struct VoiceInputSheet: View {
                 if !autoSubmitOnComplete,
                    (viewModel.state == .recording || viewModel.state == .paused),
                    !viewModel.liveTranscript.isEmpty {
-                    Text(viewModel.liveTranscript)
-                        .font(.system(size: 14))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                    ScrollViewReader { proxy in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 0) {
+                                Text(viewModel.liveTranscript)
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.holoToolTextSecondary)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity)
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("liveTranscriptBottom")
+                            }
+                        }
+                        .frame(maxHeight: 68)
                         .padding(.horizontal, 12)
+                        .onChange(of: viewModel.liveTranscript) { _, _ in
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                proxy.scrollTo("liveTranscriptBottom", anchor: .bottom)
+                            }
+                        }
+                    }
                 }
             }
 

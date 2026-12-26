@@ -52,8 +52,15 @@ extension StreamingSpeechRecognitionProvider {
 protocol SpeechRecognitionStreamingSession: AnyObject {
     var onPartialTranscript: ((String) -> Void)? { get set }
     func appendAudio(_ data: Data) async throws
+    func pause()
+    func resume()
     func finish() async throws -> SpeechRecognitionResult
     func cancel()
+}
+
+extension SpeechRecognitionStreamingSession {
+    func pause() {}
+    func resume() {}
 }
 
 struct SpeechRecognitionResult: Equatable {

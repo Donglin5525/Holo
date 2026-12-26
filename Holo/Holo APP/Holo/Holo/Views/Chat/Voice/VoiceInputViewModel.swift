@@ -271,7 +271,9 @@ final class VoiceInputViewModel: ObservableObject {
                 session.onPartialTranscript = { [weak self] partial in
                     Task { @MainActor [weak self] in
                         guard let self, self.state == .recording || self.state == .paused else { return }
-                        self.liveTranscript = partial
+                        let trimmed = partial.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !trimmed.isEmpty else { return }
+                        self.liveTranscript = trimmed
                     }
                 }
                 self.streamingSession = session
@@ -281,6 +283,9 @@ final class VoiceInputViewModel: ObservableObject {
                     try? await session.appendAudio(buffer)
                 }
                 self.pendingAudioBuffers.removeAll(keepingCapacity: true)
+                if self.state == .paused {
+                    session.pause()
+                }
                 self.isSessionReady = true
             } catch {
                 guard !Task.isCancelled else { return }
@@ -291,12 +296,17 @@ final class VoiceInputViewModel: ObservableObject {
     func pauseRecording() {
         guard state == .recording else { return }
         recordingService.pauseRecording()
+        streamingSession?.pause()
         state = .paused
     }
 
     func resumeRecording() {
         guard state == .paused || state == .interrupted else { return }
+        let wasPaused = (state == .paused)
         recordingService.resumeRecording()
+        if wasPaused {
+            streamingSession?.resume()
+        }
         state = .recording
         startDurationUpdates()
     }

@@ -251,11 +251,12 @@ struct ChatInputHoldToSpeakCard: View {
                     .foregroundColor(.holoToolTextSecondary)
             }
 
-            // 实时流式字幕
+            // 实时流式字幕（超 3 行时优先显示最新说出的内容，不隐藏刚说的话）
             Text(displayTranscript)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundColor(transcriptColor)
                 .lineLimit(3)
+                .truncationMode(.head)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(minHeight: 24, alignment: .leading)
 
