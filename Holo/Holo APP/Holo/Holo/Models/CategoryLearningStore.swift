@@ -48,11 +48,17 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         observeRemoteChanges()
     }
 
+    /// 持久库尚未挂载（如冷启动极早期、恢复模式或测试进程尚未加载真库）时跳过后台落库，
+    /// 避免向空 coordinator 调用 save() 抛出未捕获 ObjC NSInternalInconsistencyException 闪退。
+    private var hasPersistentStores: Bool {
+        !(context.persistentStoreCoordinator?.persistentStores.isEmpty ?? true)
+    }
+
     /// 全量拉取同步实体覆盖缓存。
     /// 写路径总是「先落库再 hydrate 覆盖」或「先改缓存再落库」，fetch 结果即最新真相，直接覆盖安全。
     private func hydrateFromStore() {
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             let mappingRows = (try? self.context.fetch(CategoryMappingRecordEntity.fetchRequest())) ?? []
             let ruleRows = (try? self.context.fetch(CategoryInductionRuleEntity.fetchRequest())) ?? []
 
@@ -118,7 +124,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
 
         let keys = Array(entries.keys)
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             let request = CategoryMappingRecordEntity.fetchRequest()
             request.predicate = NSPredicate(format: "mappingKey IN %@", keys)
             let existing = (try? self.context.fetch(request)) ?? []
@@ -169,7 +175,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         lock.unlock()
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             let request = CategoryMappingRecordEntity.fetchRequest()
             request.predicate = NSPredicate(format: "mappingKey == %@", key)
             for row in (try? self.context.fetch(request)) ?? [] {
@@ -187,7 +193,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         lock.unlock()
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             for row in (try? self.context.fetch(CategoryMappingRecordEntity.fetchRequest())) ?? [] {
                 self.context.delete(row)
             }
@@ -213,7 +219,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         lock.unlock()
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             let request = CategoryInductionRuleEntity.fetchRequest()
             request.predicate = NSPredicate(
                 format: "pattern == %@ AND matchType == %@ AND transactionType == %@",
@@ -249,7 +255,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         lock.unlock()
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             for row in (try? self.context.fetch(CategoryInductionRuleEntity.fetchRequest())) ?? [] {
                 self.context.delete(row)
             }
@@ -268,7 +274,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         lock.unlock()
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             let request = CategoryInductionRuleEntity.fetchRequest()
             request.predicate = NSPredicate(format: "ruleKey == %@", ruleKey)
             for row in (try? self.context.fetch(request)) ?? [] {
@@ -306,7 +312,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         }
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
 
             // 映射：查已有行，仅补缺（云端可能已恢复出部分数据）
             let keys = Array(entries.keys)
@@ -391,7 +397,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
 
         let entries: [String: String] = await withCheckedContinuation { continuation in
             context.perform { [weak self] in
-                guard let self else {
+                guard let self, self.hasPersistentStores else {
                     continuation.resume(returning: [:])
                     return
                 }
@@ -480,7 +486,7 @@ nonisolated final class CategoryLearningStore: @unchecked Sendable {
         if cachedMappings()[key] == targetValue { return }
 
         context.perform { [weak self] in
-            guard let self else { return }
+            guard let self, self.hasPersistentStores else { return }
             let request = Transaction.fetchRequest()
             request.predicate = NSPredicate(
                 format: "deletedAt == nil AND type == %@ AND note != nil",
