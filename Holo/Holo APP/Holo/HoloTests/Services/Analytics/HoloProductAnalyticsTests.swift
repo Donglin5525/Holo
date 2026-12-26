@@ -246,6 +246,9 @@ final class HoloProductAnalyticsTests: XCTestCase {
             "screenshot_capture",
             // v2.8（2026-12-15）：月度积分撞线
             "quota_exceeded",
+            // v2.9（2026-12-22）：服务端全链路优化（后端 app.js 白名单同步）
+            "ai_chat_interrupted",
+            "receipt_first_editable",
         ]
         let actual = Set(HoloProductEventName.allCases.map(\.rawValue))
         XCTAssertEqual(actual, expected)

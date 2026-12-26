@@ -35,12 +35,14 @@ final class FullScreenCoverEdgeSwipeBackAuditTests: XCTestCase {
         "GoalDraftReviewView": "目标草稿确认页：有明确取消按钮的确认流程",
         "LifePlanReviewView": "周计划确认页：有明确取消按钮的确认流程",
         "TopicConfirmationQueueView": "主题确认队列页：批量确认流程",
-        "HoloPlusPaywallView": "付费墙营销页：模态性质，有明确关闭按钮",
         "HoloMembershipCenterView": "会员中心页：营销/管理流程页",
         "ChatLogView": "DEBUG 诊断日志页（#if DEBUG 块内，不随正式包分发）",
         "PhotoLibraryPickerView": "系统照片选择器（UIImagePickerController 包装）：系统自带取消与交互，不适用滑动退出（同 CameraView）",
         "UserAvatarCropView": "头像裁剪操作页：拖动/双指缩放调整裁剪框，右滑会与拖动手势冲突，走明确取消/确认按钮（同 ThoughtEditorView 逻辑）",
         "CloudRepullView": "iCloud 重新拉取确认流程页：有明确的开始/取消按钮与进度状态，多步流程走按钮退出（同 CSVQuickImportView）",
+        "ThoughtTextScannerView": "相机实时文字扫描页：系统 DataScanner 相机取景，严禁叠加手势层遮挡取景手势（同 CameraView）",
+        "VisualCameraCapture": "相机拍照取景页：系统相机交互，不适用滑动退出（同 CameraView）",
+        "ChatVisionFullImageViewer": "对话原图预览浮层：黑底看图模态，右上角提供明确「关闭」按钮",
     ]
 
     /// 需要右滑返回的全屏页（阅读/详情/检索类）。定义文件必须挂手势。
@@ -60,6 +62,7 @@ final class FullScreenCoverEdgeSwipeBackAuditTests: XCTestCase {
         "ReceiptGalleryView",      // 票根图片画廊（已挂 holoEdgeSwipeBack，与朋友圈式下拉关闭共存）
         "TagThoughtListView",      // 标签想法列表（已挂 holoEdgeSwipeBack）
         "TaskExperienceSearchView",// 任务体验搜索页（2026-10-07 收口补挂）
+        "HabitModuleContainer",    // 习惯模块全屏容器（已挂 swipeBackToDismiss）
     ]
 
     private static let auditFileName = "FullScreenCoverEdgeSwipeBackAuditTests.swift"
@@ -338,12 +341,17 @@ final class PhysicalDeleteAuditTests: XCTestCase {
             "<none>": "交互记录重建（系统维护）",
             "performAddNumericReceipt": "数值回执重建（系统维护）",
         ],
+        "AnniversaryRing.swift": [
+            "upsertRing": "清空某圈年轮文字与照片时撤回该年轮（用户主动置空）",
+            "deleteRings": "纪念日彻底清理辅助（常规删纪念日连同年轮进回收站，不调用本方法）",
+        ],
         "HabitRepository.swift": [
             "addNumericRecord": "数值记录替换旧值（行级）",
             "bridgeRecordsForTypeChange": "习惯类型切换重建（系统维护，行级记录）",
             // deleteHabit / deleteHabitById 曾在此登记「硬删级联全部记录」；
             // 2026-12-23「删除要进回收站」后改为带批次软删，本体与全部打卡记录进回收站
             "deleteHabit": "回收站删除保存失败时撤回本次新建的批次行（对象从未落库）",
+            "insertTodayCompletedCheckIn": "新建今日打卡保存失败时回滚未落库的临时行（对象从未上屏）",
             "<none>": "新建习惯 / 新建打卡记录保存失败时撤回未落库的行（对象从未上屏）",
             "simulateStreakAfterRetroactiveCheckIn": "补打卡模拟重建（系统维护）",
         ],
@@ -394,6 +402,9 @@ final class PhysicalDeleteAuditTests: XCTestCase {
         "TopicRepository.swift": [
             "delete": "存量债·低风险：话题删除（合并/清理场景，想法本体不受影响）；待评估回收站",
             "pruneEmptyPresetTopics": "空预设话题清理（系统维护）",
+        ],
+        "TransactionLineItemRepository.swift": [
+            "deleteRecordsInContext": "同笔交易小票重识别幂等覆写前清理旧明细行，及回收站永久清理入口（常规删交易进最近删除不调用）",
         ],
     ]
 

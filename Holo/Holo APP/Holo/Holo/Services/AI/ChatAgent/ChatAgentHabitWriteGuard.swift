@@ -196,9 +196,23 @@ nonisolated enum ChatAgentHabitWriteGuard {
     private static let digitCharacters: [Character] = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
     private static let digitPlaceValues: [(value: Int, character: Character)] = [(1000, "千"), (100, "百"), (10, "十")]
 
-    /// 数值在原话里出现过：阿拉伯数字（独立成数）或中文数字（零到九千九百九十九的常规写法，含「两」）
+    /// 数值在原话里出现过：阿拉伯数字（独立成数，整数优先按无小数点匹配）或中文数字（零到九千九百九十九的常规写法，含「两」）
     static func numberAppears(_ value: Double, in normalizedText: String) -> Bool {
-        if normalizedText.range(of: #"(^|[^0-9.])\#(value)([^0-9.]|$)"#, options: .regularExpression) != nil { return true }
+        var arabicCandidates: [String] = []
+        if value.isFinite, value.rounded() == value,
+           value >= Double(Int.min), value <= Double(Int.max) {
+            arabicCandidates.append(String(Int(value)))
+        }
+        let rawString = String(value)
+        if !arabicCandidates.contains(rawString) {
+            arabicCandidates.append(rawString)
+        }
+        for token in arabicCandidates {
+            let escaped = NSRegularExpression.escapedPattern(for: token)
+            if normalizedText.range(of: #"(^|[^0-9.])\#(escaped)([^0-9.]|$)"#, options: .regularExpression) != nil {
+                return true
+            }
+        }
         guard value >= 0, value.rounded() == value, value < 10000 else { return false }
         let integer = Int(value)
         if integer == 0 { return normalizedText.contains("零") }

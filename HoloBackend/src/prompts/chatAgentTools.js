@@ -314,6 +314,16 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             description:
               "仅当同一商品已存在不同日期的补货提醒、且用户明确同意改期时传 true；否则严禁静默改期。",
           },
+          inference_headline: {
+            type: "string",
+            description:
+              "可选（≤14字）：仅当本次归类/时间/关联确实借助了用户的个人档案、长期记忆或活跃上下文做出隐性推断时填写简短标题；常规直白记录必须留空。",
+          },
+          inference_reason: {
+            type: "string",
+            description:
+              "可选（≤45字）：与 inference_headline 成对填写，用一句自然中文说明依据与结论（严禁编造上下文未出现的事实）；常规直白记录必须留空。",
+          },
         },
         required: ["action"],
       },
@@ -487,6 +497,16 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
             type: "integer",
             description: "仅信用卡账户可选：每月还款日（1~31）。",
           },
+          inference_headline: {
+            type: "string",
+            description:
+              "可选（≤14字）：仅当本次归类/挂靠确实借助了用户的个人档案、长期记忆、活跃习惯或隐性语境（如认出「大福」是宠物而归入宠物）时填写简短点题词；常规直白记账（如午饭→餐饮）必须留空。",
+          },
+          inference_reason: {
+            type: "string",
+            description:
+              "可选（≤45字）：与 inference_headline 成对填写，一句自然中文说明为什么这样归类（只能引用上下文真实存在的事实，严禁编造细节）；常规直白记账必须留空。",
+          },
         },
         required: ["action"],
       },
@@ -657,6 +677,16 @@ export const CHAT_AGENT_TOOLS = Object.freeze([
           confirmed: {
             type: "boolean",
             description: "仅当用户明确二次确认删除习惯/目标/想法/纪念日时填 true；首次请求删除不要填 true。",
+          },
+          inference_headline: {
+            type: "string",
+            description:
+              "可选（≤14字）：仅当本次习惯打卡/生活记录确实借助了个人档案、长期记忆或隐性映射（如用户未提习惯原名却精准对应到活跃习惯）时填写；常规直白记录必须留空。",
+          },
+          inference_reason: {
+            type: "string",
+            description:
+              "可选（≤45字）：与 inference_headline 成对填写，一句自然中文说明推断依据（严禁编造未出现的事实）；常规直白记录必须留空。",
           },
         },
         required: ["action"],
