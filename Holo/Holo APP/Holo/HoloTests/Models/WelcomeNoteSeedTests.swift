@@ -229,4 +229,41 @@ final class WelcomeNoteSeedTests: XCTestCase {
 
         XCTAssertFalse(WelcomeNoteSeed.isNoteAlive(context: context), "删除后设置页入口应隐藏")
     }
+
+    // MARK: - 2026-12-26 审计回归：个人成果（我的积累 / 年鉴 / 案头书案）统一排除欢迎笔记
+
+    func test个人成果_仅存在欢迎笔记时归零_自写首条后变为一条() throws {
+        WelcomeNoteSeed.seedIfNeeded(context: context)
+        try context.save()
+
+        let now = Date()
+        let year = Calendar.current.component(.year, from: now)
+
+        // 1. 仅存在欢迎笔记：所有个人成果口径必须为 0
+        let growthEmpty = try HoloGrowthStore.load(context: context, now: now, persist: false)
+        XCTAssertEqual(growthEmpty.snapshot.recordedDays, 0, "我的积累记录天数不得计入欢迎笔记")
+        XCTAssertEqual(growthEmpty.snapshot.value(.thought).count, 0, "我的积累想法数不得计入欢迎笔记")
+
+        let archiveEmpty = HoloArchiveStore.fetchRawInput(context: context)
+        XCTAssertEqual(archiveEmpty.thoughts.count, 0, "案头书案字数与条数不得计入欢迎笔记")
+
+        let almanacEmpty = MemoryDayCountQuery.dayCounts(year: year, context: context)
+        XCTAssertTrue(almanacEmpty.isEmpty, "年鉴按天件数不得计入欢迎笔记")
+        XCTAssertNil(MemoryDayCountQuery.firstRecordDate(context: context), "开始记录日不得计入欢迎笔记")
+
+        // 2. 用户自写第一条想法后，跨口径一致变为 1
+        makeThought(content: "这是我真正写下的第一条想法", createdAt: now)
+        try context.save()
+
+        let growthAfter = try HoloGrowthStore.load(context: context, now: now, persist: false)
+        XCTAssertEqual(growthAfter.snapshot.recordedDays, 1)
+        XCTAssertEqual(growthAfter.snapshot.value(.thought).count, 1)
+
+        let archiveAfter = HoloArchiveStore.fetchRawInput(context: context)
+        XCTAssertEqual(archiveAfter.thoughts.count, 1)
+
+        let almanacAfter = MemoryDayCountQuery.dayCounts(year: year, context: context)
+        XCTAssertEqual(almanacAfter.values.reduce(0, +), 1)
+        XCTAssertNotNil(MemoryDayCountQuery.firstRecordDate(context: context))
+    }
 }

@@ -58,7 +58,10 @@ enum MemoryDayCountQuery {
         merge(into: &counts, fetchDayCounts(
             entityName: "Thought",
             key: "createdAt",
-            predicate: NSPredicate(format: "deletedAt == nil AND isArchived == NO AND createdAt >= %@ AND createdAt < %@", argumentArray: range),
+            predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                NSPredicate(format: "deletedAt == nil AND isArchived == NO AND createdAt >= %@ AND createdAt < %@", argumentArray: range),
+                WelcomeNoteSeed.exclusionPredicate
+            ]),
             context: context
         ))
         return counts
@@ -89,7 +92,10 @@ enum MemoryDayCountQuery {
                                predicate: NSPredicate(format: "deletedAt == nil AND archived == NO AND completed == YES AND completedAt != nil"),
                                context: context)
         candidates += earliest(entityName: "Thought", key: "createdAt",
-                               predicate: NSPredicate(format: "deletedAt == nil AND isArchived == NO"), context: context)
+                               predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                                   NSPredicate(format: "deletedAt == nil AND isArchived == NO"),
+                                   WelcomeNoteSeed.exclusionPredicate
+                               ]), context: context)
         return candidates.min()?.startOfDay
     }
 

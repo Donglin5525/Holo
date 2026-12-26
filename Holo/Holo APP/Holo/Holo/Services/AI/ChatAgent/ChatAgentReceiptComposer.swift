@@ -22,7 +22,14 @@ nonisolated enum ChatAgentReceiptComposer {
     }
 
     static func resolveReply(hadWriteAttempt: Bool, outcomes: [WriteOutcome], modelText: String) -> String {
-        guard hadWriteAttempt else { return modelText }
+        let trimmed = modelText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard hadWriteAttempt else {
+            // 未调用任何写工具时，绝不允许模型空口宣称「已经记下了 / 已经记住偏好」
+            if ChatAgentRuntime.looksLikeUnfoundedSuccessClaimWithoutTool(trimmed) {
+                return String(localized: "这次没有完成记录。")
+            }
+            return modelText
+        }
 
         let appliedSummaries = outcomes.filter(\.applied).compactMap(\.summary).filter { !$0.isEmpty }
         let failedNotes = outcomes.filter { !$0.applied }.compactMap(\.userMessage).filter { !$0.isEmpty }
@@ -36,7 +43,6 @@ nonisolated enum ChatAgentReceiptComposer {
             return parts.joined(separator: "\n")
         }
 
-        let trimmed = modelText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !failedNotes.isEmpty {
             // 工具已说明没写成；模型补充的追问在不构成成功声称时保留在后面
             if !trimmed.isEmpty, !ChatAgentRuntime.looksLikeHallucinatedWriteClaim(trimmed) {

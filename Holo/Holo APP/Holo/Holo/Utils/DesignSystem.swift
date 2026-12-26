@@ -1084,6 +1084,31 @@ struct HoloSheetShellModifier: ViewModifier {
     }
 }
 
+/// 「高度跟内容走」弹层的纯高度解算逻辑（便于单元测试验证防循环与去抖动）
+enum HoloContentFittedSheetLogic {
+    /// 解算目标弹层高度。
+    /// - 当 `measuresContent == false` 时只信任 `providedHeight`，即使为 `nil` 也绝不回退读 `measuredHeight`
+    ///   （避免 `List` / `ScrollView` 在空态或首帧时误挂载几何监听导致 detent 反馈死循环）。
+    static func resolveHeight(
+        measuresContent: Bool,
+        measuredHeight: CGFloat?,
+        providedHeight: CGFloat?,
+        topInset: CGFloat
+    ) -> CGFloat? {
+        let rawContent = measuresContent ? measuredHeight : providedHeight
+        guard let rawContent, rawContent.isFinite, rawContent > 0 else { return nil }
+        let total = ceil(rawContent + max(0, topInset))
+        return total > 0 ? total : nil
+    }
+
+    /// 过滤不足 1pt 的亚像素抖动，防止布局微调反复改写 presentationDetents selection
+    static func shouldApplyHeight(_ next: CGFloat?, lastApplied: CGFloat?) -> Bool {
+        guard let next, next.isFinite, next > 0 else { return false }
+        guard let lastApplied else { return true }
+        return abs(next - lastApplied) >= 1
+    }
+}
+
 /// 「高度跟内容走」弹层：把弹层开在「刚好装下内容」的那一档（最高到全屏）。
 /// 内容高度两种来法：量内容本身；或 List 这类量不到内容的容器，由调用方算好传进来。
 /// 内容在弹层开着时变高变矮（如选择态 → 确认态），弹层跟着变。
@@ -1099,8 +1124,12 @@ struct HoloContentFittedSheetModifier: ViewModifier {
     @State private var isKeyboardVisible = false
 
     private var height: CGFloat? {
-        let content = measuresContent ? measuredHeight : providedHeight
-        return content.flatMap { $0 > 0 ? $0 + topInset : nil }
+        HoloContentFittedSheetLogic.resolveHeight(
+            measuresContent: measuresContent,
+            measuredHeight: measuredHeight,
+            providedHeight: providedHeight,
+            topInset: topInset
+        )
     }
 
     func body(content: Content) -> some View {
@@ -1117,8 +1146,9 @@ struct HoloContentFittedSheetModifier: ViewModifier {
         content
             .modifier(HoloContentHeightReader(isEnabled: measuresContent) { measuredHeight = $0 })
             .onChange(of: height, initial: true) { _, newHeight in
-                // 同一高度不重复下发：用户手动拉到全屏后，不因无关的重绘被拽回贴合档
-                guard let newHeight, newHeight != lastAppliedHeight else { return }
+                // 同一高度（含亚像素抖动）不重复下发：用户手动拉到全屏后，不因无关重绘被拽回贴合档
+                guard HoloContentFittedSheetLogic.shouldApplyHeight(newHeight, lastApplied: lastAppliedHeight),
+                      let newHeight else { return }
                 lastAppliedHeight = newHeight
                 // 键盘开着时弹层保持全屏，否则贴合内容的小弹层会被键盘整个盖住
                 if !isKeyboardVisible { selection = .height(newHeight) }
@@ -1166,17 +1196,23 @@ extension View {
         modifier(HoloSheetShellModifier())
     }
 
-    /// 弹层高度跟着内容走：内容少就矮，内容多撑到全屏，仍放不下才在内部滚动。
-    /// 取代写死的 `.medium` / `.height(N)`——内容一旦高于写死高度，底部会被切掉，
-    /// 用户必须手动上拉弹层才点得到。
-    /// - Parameters:
-    ///   - navigationBar: 内容上方有系统导航栏（标题 + 关闭按钮）时传 true，导航栏高度一并算进弹层
-    ///   - contentHeight: 内容高度已知时直接传（套在 List 这类量不到内容的容器上），不传则套在自然高度的内容本身
-    func holoContentFittedSheet(navigationBar: Bool = false, contentHeight: CGFloat? = nil) -> some View {
+    /// 弹层高度跟着内容走（自动测量自然高度的内容，勿直接套在 List / ScrollView 自身）。
+    /// - Parameter navigationBar: 内容上方有系统导航栏（标题 + 关闭按钮）时传 true，导航栏高度一并算进弹层
+    func holoContentFittedSheet(navigationBar: Bool = false) -> some View {
+        modifier(HoloContentFittedSheetModifier(
+            topInset: navigationBar ? 44 : 0,
+            providedHeight: nil,
+            measuresContent: true
+        ))
+    }
+
+    /// 弹层高度跟着外部算好的内容高度走（适用于 List 等量不到自身内容的容器）。
+    /// 即使 `contentHeight` 暂为 `nil`，也绝不回退测量容器自身高度，彻底杜绝空列表反馈死循环。
+    func holoContentFittedSheet(navigationBar: Bool = false, contentHeight: CGFloat?) -> some View {
         modifier(HoloContentFittedSheetModifier(
             topInset: navigationBar ? 44 : 0,
             providedHeight: contentHeight,
-            measuresContent: contentHeight == nil
+            measuresContent: false
         ))
     }
 

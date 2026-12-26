@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "新建一个好习惯后，漏记的日子都可以在这里补录。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a positive habit first, and any missed days can be backfilled here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新建一个好习惯后，漏记的日子都可以在这里补录。"
+          }
+        }
+      }
+    },
+    "暂无可补录的习惯" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No habits available to backfill"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无可补录的习惯"
+          }
+        }
+      }
+    },
     "" : {
       "localizations" : {
         "en" : {

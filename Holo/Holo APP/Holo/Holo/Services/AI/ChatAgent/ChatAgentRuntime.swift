@@ -82,6 +82,14 @@ nonisolated struct PendingHabitCheckIn: Codable, Equatable, Sendable {
     let habitName: String
 }
 
+/// 高风险删除操作的跨轮确认凭据：绑定上一轮向用户展示的对象、工具与动作，防模型首轮自报 confirmed: true 或换对象删库
+nonisolated struct PendingDeleteConfirmation: Codable, Equatable, Sendable {
+    let toolName: String
+    let action: String
+    let targetKey: String
+    let turnId: UUID
+}
+
 nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
     var recentReceipts: [ChatAgentReceiptRef]
     var lockedTransactionId: String?
@@ -90,6 +98,8 @@ nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
     var pendingReplenishmentProposal: PendingReplenishmentProposal?
     /// 只在「刚问过的下一轮」有效：本轮没有新产生就随本轮结束清空
     var pendingHabitCheckIn: PendingHabitCheckIn?
+    /// 高风险删除待确认对象：只在下一轮用户明确确认且对象一致时放行，用完即弃
+    var pendingDeleteConfirmation: PendingDeleteConfirmation?
     var consumedProposalIds: [UUID]
 
     init(
@@ -99,6 +109,7 @@ nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
         lastMerchant: String? = nil,
         pendingReplenishmentProposal: PendingReplenishmentProposal? = nil,
         pendingHabitCheckIn: PendingHabitCheckIn? = nil,
+        pendingDeleteConfirmation: PendingDeleteConfirmation? = nil,
         consumedProposalIds: [UUID] = []
     ) {
         self.recentReceipts = recentReceipts
@@ -107,6 +118,7 @@ nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
         self.lastMerchant = lastMerchant
         self.pendingReplenishmentProposal = pendingReplenishmentProposal
         self.pendingHabitCheckIn = pendingHabitCheckIn
+        self.pendingDeleteConfirmation = pendingDeleteConfirmation
         self.consumedProposalIds = consumedProposalIds
     }
 
@@ -515,17 +527,49 @@ final class ChatAgentRuntime: Sendable {
         }
 
         let claimTokens = [
-            "已记录", "已记下", "已记账", "已入账", "已帮你记", "已为你记", "记下了", "记好了", "记上了",
+            "已记录", "已记下", "已经记下", "已记账", "已入账", "已帮你记", "已为你记", "已经帮你记", "已经为你记",
+            "记下了", "记下来了", "记好了", "记上了", "已记住", "已经记住", "帮你记住了", "为你记住了",
             "已创建", "已添加", "已新建", "已帮你建", "已为你建",
             "已更新", "已修改", "已调整", "已改到", "已排到", "已顺延", "已推迟", "改好了", "排好了",
-            "已将", "已把", "已帮你把", "已为你把", "已打卡", "已完成打卡", "已保存"
+            "已将", "已把", "已帮你把", "已为你把", "已打卡", "已完成打卡", "已保存", "已删除"
         ]
         if claimTokens.contains(where: { trimmed.contains($0) }) { return true }
         // 「已为「维生素」打卡」「给猫咪换水打卡完成」这类带宾语的句式，词表对不上，按句式认
         return trimmed.range(
-            of: #"(已|已经)(为|给|帮|替|把)?[^。！？\n]{0,24}(打卡|记录|记下|记了|创建|新建|添加|修改|更新|完成|取消|删除|设置|开启|关闭|补卡|签到)|(打卡|签到|补卡|记录)(成功|完成)|完成了?[^。！？\n]{0,12}打卡"#,
+            of: #"(已|已经)(为|给|帮|替|把)?[^。！？\n]{0,24}(打卡|记录|记下|记了|记住|创建|新建|添加|修改|更新|完成|取消|删除|设置|开启|关闭|补卡|签到)|(打卡|签到|补卡|记录)(成功|完成)|完成了?[^。！？\n]{0,12}打卡"#,
             options: .regularExpression
         ) != nil
+    }
+
+    /// 本轮未调用任何写工具时，检测无依据的写入/记忆成功承诺（如「已经记下了」「已经帮你记住微信偏好」），
+    /// 同时放行正常查询汇总（如「你本月已支出 1200 元」「今天共完成了 3 个任务」）。
+    nonisolated static func looksLikeUnfoundedSuccessClaimWithoutTool(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 120 else { return false }
+
+        let negationOrQuestionTokens = [
+            "未", "没有", "无法", "不能", "失败", "没找到", "暂不支持", "需要确认", "请确认", "取消", "？", "?"
+        ]
+        if negationOrQuestionTokens.contains(where: { trimmed.contains($0) }) {
+            return false
+        }
+
+        // 查询汇总特征：避免误伤正常查账/查任务回复
+        let querySummaryTokens = ["共", "合计", "总计", "汇总", "查询到", "找到", "你今天", "你昨天", "你本周", "你本月", "你今年"]
+        if querySummaryTokens.contains(where: { trimmed.contains($0) }) {
+            return false
+        }
+
+        let directWriteOrMemoryClaims = [
+            "已记录", "已记下", "已经记下", "记下了", "记下来了", "记好了", "记上了",
+            "已记账", "已入账", "已帮你记", "已为你记", "已经帮你记", "已经为你记",
+            "已记住", "已经记住", "帮你记住了", "为你记住了", "记住你的偏好", "记下了你的偏好",
+            "已保存", "已经保存", "已帮你保存", "已为你保存",
+            "已创建", "已经创建", "已帮你建", "已为你建",
+            "已更新", "已修改", "已删除", "已帮你删", "已为你删",
+            "已打卡", "已完成打卡", "已帮你打卡", "已为你打卡"
+        ]
+        return directWriteOrMemoryClaims.contains(where: { trimmed.contains($0) })
     }
 
     /// 检测「用户回复确认词后，模型 0 工具调用并重复反问」的死循环。
@@ -566,18 +610,30 @@ final class ChatAgentRuntime: Sendable {
         return actionTokens.contains(where: { lastAssistant.contains($0) })
     }
 
-    /// 同轮去重：相同工具名 + 相同参数的重复调用只保留第一条
+    /// 同轮去重：相同工具名 + 语义相同 JSON 参数（忽略空格与键序差异）的重复调用只保留第一条
     private static func deduplicateToolCalls(_ calls: [ChatAgentToolCall]) -> [ChatAgentToolCall] {
         var seen = Set<String>()
         var result: [ChatAgentToolCall] = []
         for call in calls {
-            let normalizedArgs = call.function.arguments.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalizedArgs = canonicalArgumentsKey(call.function.arguments)
             let key = "\(call.function.name)|\(normalizedArgs)"
             if seen.insert(key).inserted {
                 result.append(call)
             }
         }
         return result
+    }
+
+    nonisolated static func canonicalArgumentsKey(_ rawArguments: String) -> String {
+        let trimmed = rawArguments.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data),
+              JSONSerialization.isValidJSONObject(obj),
+              let canonicalData = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
+              let canonicalString = String(data: canonicalData, encoding: .utf8) else {
+            return trimmed
+        }
+        return canonicalString
     }
 
     /// 写工具未落库时提供给用户看的说明（与给模型的操作指令分开）

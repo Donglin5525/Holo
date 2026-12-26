@@ -115,7 +115,9 @@ struct HabitTodayView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: HoloSpacing.sm) {
-                    headerSection
+                    if !model.todayLights.isEmpty || hasRetroactiveEligibleHabits {
+                        headerSection
+                    }
 
                     if model.todayRows.isEmpty, model.folders.isEmpty {
                         emptyState
@@ -354,6 +356,11 @@ struct HabitTodayView: View {
         .modifier(HabitFocusSwipe(row: row, swipedId: $swipedFocusRowID, action: openFocusSheet(row)))
     }
 
+    /// 当前存在可补录的进行中好习惯时才展示「补录」入口（空库/仅坏习惯/全暂停时隐藏）
+    private var hasRetroactiveEligibleHabits: Bool {
+        model.todayRows.contains { !$0.isBadHabit }
+    }
+
     // MARK: 头部（日期已上移到页面头刊头；这里只留今日的灯 + 补录文字入口）
 
     private var headerSection: some View {
@@ -363,7 +370,9 @@ struct HabitTodayView: View {
             } else {
                 Spacer(minLength: 0)
             }
-            retroactiveLink
+            if hasRetroactiveEligibleHabits {
+                retroactiveLink
+            }
         }
     }
 
@@ -1003,6 +1012,21 @@ struct HabitMeasureInputSheet: View {
 
 // MARK: - 补录习惯选择
 
+/// 补录选择弹层的稳定高度解算：空态给固定安全高度，列表态先用估算行高占位，拿到真实首行高度后再贴合。
+enum HabitRetroactivePickerMetrics {
+    static let emptyStateContentHeight: CGFloat = 220
+    static let listVerticalPadding: CGFloat = 60
+    static let fallbackRowHeight: CGFloat = 58
+
+    static func contentHeight(rowCount: Int, measuredRowHeight: CGFloat) -> CGFloat {
+        guard rowCount > 0 else { return emptyStateContentHeight }
+        let effectiveRowHeight = (measuredRowHeight.isFinite && measuredRowHeight > 0)
+            ? measuredRowHeight
+            : fallbackRowHeight
+        return ceil(listVerticalPadding + effectiveRowHeight * CGFloat(rowCount))
+    }
+}
+
 /// 今天页补录入口：先选习惯，再进既有补签/补记弹层（V2 §5.2 统一入口文案「补录」）
 private struct RetroactiveHabitPicker: View {
 
@@ -1019,35 +1043,45 @@ private struct RetroactiveHabitPicker: View {
 
     var body: some View {
         NavigationStack {
-            List(eligibleRows) { row in
-                Button {
-                    dismiss()
-                    // 打开既有补签/补记弹层（模式/日期由既有弹层承载）
-                    PendingRetroactiveOpener.shared.open(habitId: row.id)
-                } label: {
-                    HStack(spacing: HoloSpacing.md) {
-                        row.iconImage(size: 15)
-                            .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.name)
-                                .foregroundColor(.holoToolText)
-                            Text(actionText(row))
-                                .font(.system(size: 12))
-                                .foregroundColor(.holoToolTextSecondary)
+            Group {
+                if eligibleRows.isEmpty {
+                    emptyPickerView
+                } else {
+                    List(eligibleRows) { row in
+                        Button {
+                            dismiss()
+                            // 打开既有补签/补记弹层（模式/日期由既有弹层承载）
+                            PendingRetroactiveOpener.shared.open(habitId: row.id)
+                        } label: {
+                            HStack(spacing: HoloSpacing.md) {
+                                row.iconImage(size: 15)
+                                    .foregroundColor(HoloEntityPalette.color(forHex: row.colorHex))
+                                    .frame(width: 28)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.name)
+                                        .foregroundColor(.holoToolText)
+                                    Text(actionText(row))
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.holoToolTextSecondary)
+                                }
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
                         }
-                        Spacer()
+                        .buttonStyle(.plain)
+                        .listRowBackground(Color.holoToolSurface)
+                        // List 量不到自身内容高度：量首行高度，行数 × 行高交给弹层
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { newHeight in
+                            if newHeight.isFinite, newHeight > 0, abs(newHeight - rowHeight) >= 1 {
+                                rowHeight = newHeight
+                            }
+                        }
                     }
-                    .contentShape(Rectangle())
+                    .holoFormSurface()
                 }
-                .buttonStyle(.plain)
-                .listRowBackground(Color.holoToolSurface)
-                // List 量不到自身内容高度：量首行高度，行数 × 行高交给弹层
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
             }
-            .holoFormSurface()
             .presentationBackground(Color.holoToolBackground)
-            // 习惯多时不再卡在半屏、最后一个习惯被切掉：弹层高度 = 列表上下留白 + 行数 × 行高
+            // 始终使用稳定外部高度，绝不触发 List 自测死循环；空态与非空态均可顺畅关闭或下拉退出
             .holoContentFittedSheet(navigationBar: true, contentHeight: pickerContentHeight)
             .navigationTitle(String(localized: "选择要补录的习惯"))
             #if canImport(UIKit)
@@ -1067,10 +1101,40 @@ private struct RetroactiveHabitPicker: View {
         }
     }
 
-    /// 列表内容高度（insetGrouped 列表上下各约 30pt 留白）
-    private var pickerContentHeight: CGFloat? {
-        guard rowHeight > 0 else { return nil }
-        return 60 + rowHeight * CGFloat(eligibleRows.count)
+    private var emptyPickerView: some View {
+        VStack(spacing: HoloSpacing.md) {
+            Text(String(localized: "暂无可补录的习惯"))
+                .font(.holoBody)
+                .foregroundColor(.holoToolText)
+            Text(String(localized: "新建一个好习惯后，漏记的日子都可以在这里补录。"))
+                .font(.system(size: 13))
+                .foregroundColor(.holoToolTextSecondary)
+                .multilineTextAlignment(.center)
+            Button {
+                dismiss()
+            } label: {
+                Text(String(localized: "关闭"))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.holoToolText)
+                    .padding(.horizontal, HoloSpacing.xl)
+                    .padding(.vertical, HoloSpacing.sm)
+                    .background(Color.holoToolSurface)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(HoloPressStyle())
+            .padding(.top, HoloSpacing.xs)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, HoloSpacing.xl)
+        .background(Color.holoToolBackground)
+    }
+
+    /// 列表内容高度（空态固定安全高度；有数据时先用估算行高，拿到实测首行高度后平滑更新）
+    private var pickerContentHeight: CGFloat {
+        HabitRetroactivePickerMetrics.contentHeight(
+            rowCount: eligibleRows.count,
+            measuredRowHeight: rowHeight
+        )
     }
 
     /// 实际动作按既有资格区分（V2 §5.2：入口统一叫补录，动作再分补签/补记）

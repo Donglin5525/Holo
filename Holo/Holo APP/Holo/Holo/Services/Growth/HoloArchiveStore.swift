@@ -74,7 +74,10 @@ final class HoloArchiveStore: ObservableObject {
 
     private nonisolated static func fetchThoughts(context: NSManagedObjectContext) -> [HoloArchiveRawThought] {
         let request = NSFetchRequest<Thought>(entityName: "Thought")
-        request.predicate = NSPredicate(format: "deletedAt == nil AND isSoftDeleted == NO")
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "deletedAt == nil AND isSoftDeleted == NO"),
+            WelcomeNoteSeed.exclusionPredicate
+        ])
         request.relationshipKeyPathsForPrefetching = ["tags", "topics"]
         let rows = (try? context.fetch(request)) ?? []
         var seen = Set<UUID>()

@@ -3258,5 +3258,147 @@ final class ChatAgentNoteUpdateSafetyTests: XCTestCase {
         XCTAssertEqual(copyTagNames, ["工作"], "只带用户自己的标签，AI 自动标签不随副本走")
         XCTAssertEqual(try recycleBatches().first?.summary?.hasSuffix("复盘：这次发布最稳的一步是灰度"), true)
     }
+
+    // MARK: - 2026-12-26 审计回归：写入可信度、删除确认门控、同轮参数去重与查询范围校验
+
+    func testReceiptComposerBlocksUnfoundedSuccessClaimsWithoutWriteTool() {
+        // HALLU-02 / HALLU-03：未调用写工具时，空口宣称「已经记下了 / 已记住偏好」必须被拦截
+        XCTAssertEqual(
+            ChatAgentReceiptComposer.resolveReply(hadWriteAttempt: false, outcomes: [], modelText: "已经记下了！"),
+            String(localized: "这次没有完成记录。")
+        )
+        XCTAssertEqual(
+            ChatAgentReceiptComposer.resolveReply(hadWriteAttempt: false, outcomes: [], modelText: "好的，已经帮你记住默认用微信支付了。"),
+            String(localized: "这次没有完成记录。")
+        )
+        // 正常查询汇总必须原样放行
+        let querySummary = "你本月已支出 1,280 元，共 12 笔。"
+        XCTAssertEqual(
+            ChatAgentReceiptComposer.resolveReply(hadWriteAttempt: false, outcomes: [], modelText: querySummary),
+            querySummary
+        )
+    }
+
+    func testCanonicalArgumentsKeyDeduplicatesWhitespaceAndKeyOrder() {
+        let a = #"{"amount": 30, "note": "咖啡"}"#
+        let b = #"{"note":"咖啡","amount":30}"#
+        XCTAssertEqual(
+            ChatAgentRuntime.canonicalArgumentsKey(a),
+            ChatAgentRuntime.canonicalArgumentsKey(b)
+        )
+    }
+
+    func testDeleteConfirmationGateBlocksFirstTurnSelfConfirmedTargetSwitchCancelAndReplay() async {
+        var receivedConfirmedFlags: [Bool] = []
+        let makeWriteHandler: ChatAgentLocalToolDispatcher.WriteHandler = { _, args, _ in
+            let confirmed = (args["confirmed"] as? Bool) ?? false
+            receivedConfirmedFlags.append(confirmed)
+            if confirmed {
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: #"{"status":"applied","action":"delete"}"#,
+                    didApplyWrite: true
+                )
+            } else {
+                return ChatAgentToolExecutionOutput(
+                    modelResultJSON: #"{"status":"awaiting_user_confirmation","action":"delete"}"#,
+                    didApplyWrite: false
+                )
+            }
+        }
+
+        let deleteCallA = ChatAgentToolCall(
+            id: "del_a",
+            name: "manage_tasks",
+            arguments: #"{"action":"delete","target_keyword":"任务A","confirmed":true}"#
+        )
+        let deleteCallB = ChatAgentToolCall(
+            id: "del_b",
+            name: "manage_tasks",
+            arguments: #"{"action":"delete","target_keyword":"任务B","confirmed":true}"#
+        )
+
+        // 1) 首轮模型自报 confirmed: true → 必须强制降级为 confirmed: false 并登记待确认对象
+        let turn1 = ChatAgentLocalToolDispatcher(
+            writeHandler: makeWriteHandler,
+            currentUserInput: "帮我删掉任务A"
+        )
+        let out1 = await turn1.execute(toolCall: deleteCallA)
+        XCTAssertFalse(out1.didApplyWrite)
+        XCTAssertEqual(receivedConfirmedFlags.last, false)
+        let ctxAfterTurn1 = out1.receiptContextUpdate
+        XCTAssertEqual(ctxAfterTurn1?.pendingDeleteConfirmation?.targetKey, "任务a")
+
+        // 2) 下一轮用户确认，但模型试图偷换目标为「任务B」→ 必须拦截
+        let turnSwitch = ChatAgentLocalToolDispatcher(
+            writeHandler: makeWriteHandler,
+            currentUserInput: "确认删除",
+            initialReceiptContext: ctxAfterTurn1
+        )
+        let outSwitch = await turnSwitch.execute(toolCall: deleteCallB)
+        XCTAssertFalse(outSwitch.didApplyWrite)
+        XCTAssertEqual(receivedConfirmedFlags.last, false)
+
+        // 3) 下一轮用户说「算了别删」→ 必须拦截
+        let turnCancel = ChatAgentLocalToolDispatcher(
+            writeHandler: makeWriteHandler,
+            currentUserInput: "算了别删",
+            initialReceiptContext: ctxAfterTurn1
+        )
+        let outCancel = await turnCancel.execute(toolCall: deleteCallA)
+        XCTAssertFalse(outCancel.didApplyWrite)
+        XCTAssertEqual(receivedConfirmedFlags.last, false)
+
+        // 4) 下一轮用户明确确认同一对象「任务A」→ 放行一次，且同轮不可重放
+        let turnConfirm = ChatAgentLocalToolDispatcher(
+            writeHandler: makeWriteHandler,
+            currentUserInput: "确认删除",
+            initialReceiptContext: ctxAfterTurn1
+        )
+        let outConfirm = await turnConfirm.execute(toolCall: deleteCallA)
+        XCTAssertTrue(outConfirm.didApplyWrite)
+        XCTAssertEqual(receivedConfirmedFlags.last, true)
+
+        let outReplay = await turnConfirm.execute(toolCall: deleteCallA)
+        XCTAssertFalse(outReplay.didApplyWrite)
+        XCTAssertEqual(receivedConfirmedFlags.last, false)
+    }
+
+    func testQueryDateWindowSupportsNaturalScopesAndRejectsUnknownScope() async {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        cal.firstWeekday = 2
+        let ref = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 21, minute: 30))!
+        let fmt = DateFormatter()
+        fmt.calendar = cal
+        fmt.timeZone = cal.timeZone
+        fmt.dateFormat = "yyyy-MM-dd"
+
+        let q3m = ChatAgentLocalToolDispatcher.tryResolveDateWindow(timeScope: "last_3_months", now: ref, calendar: cal)
+        XCTAssertEqual(q3m?.start.map { fmt.string(from: $0) }, "2026-09-22")
+
+        let qLastQuarter = ChatAgentLocalToolDispatcher.tryResolveDateWindow(timeScope: "last_quarter", now: ref, calendar: cal)
+        XCTAssertEqual(qLastQuarter?.start.map { fmt.string(from: $0) }, "2026-07-01")
+        XCTAssertEqual(qLastQuarter.map { fmt.string(from: $0.end) }, "2026-09-30")
+
+        let qWeekBeforeLast = ChatAgentLocalToolDispatcher.tryResolveDateWindow(timeScope: "week_before_last", now: ref, calendar: cal)
+        XCTAssertEqual(qWeekBeforeLast?.start.map { fmt.string(from: $0) }, "2026-12-07")
+        XCTAssertEqual(qWeekBeforeLast.map { fmt.string(from: $0.end) }, "2026-12-13")
+
+        let qLastYearSame = ChatAgentLocalToolDispatcher.tryResolveDateWindow(timeScope: "last_year_same_period", now: ref, calendar: cal)
+        XCTAssertEqual(qLastYearSame?.start.map { fmt.string(from: $0) }, "2025-12-01")
+        XCTAssertEqual(qLastYearSame.map { fmt.string(from: $0.end) }, "2025-12-22")
+
+        // 未知范围返回 nil，且通过工具入口调用必须返回明确错误，绝不静默退回近 30 天
+        XCTAssertNil(ChatAgentLocalToolDispatcher.tryResolveDateWindow(timeScope: "sometime_weird_scope", now: ref, calendar: cal))
+
+        let dispatcher = ChatAgentLocalToolDispatcher(nowProvider: { ref })
+        let unknownOut = await dispatcher.execute(toolCall: ChatAgentToolCall(
+            id: "q_unknown",
+            name: "query_life_data",
+            arguments: #"{"domain":"finance","time_scope":"sometime_weird_scope"}"#
+        ))
+        XCTAssertTrue(unknownOut.isError)
+        XCTAssertTrue(unknownOut.modelResultJSON.contains("unsupported_time_scope"))
+    }
 }
 

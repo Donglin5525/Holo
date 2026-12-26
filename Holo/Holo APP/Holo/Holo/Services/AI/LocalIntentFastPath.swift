@@ -531,11 +531,27 @@ enum LocalIntentFastPath {
     ]
     private static let blockedCreateTaskTokens = [
         "安排一下", "帮我安排", "规划", "计划一下", "有什么", "有哪些", "看看", "查一下",
-        "昨天", "前天", "刚才", "刚刚", "已经", "花了", "买了", "消费", "付了", "收入", "报销", "退款", "¥", "￥", "块钱"
+        "昨天", "前天", "大前天", "刚才", "刚刚", "已经", "花了", "买了", "消费", "付了", "收入", "报销", "退款", "¥", "￥", "块钱",
+        // 否定、暂缓与状态陈述（绝不在本地快通道抢答建任务）
+        "先别", "别记", "不用记", "不要记", "先不", "没空", "没时间", "不去了", "算了", "不用了", "不用提醒", "取消"
     ]
     private static let reminderPrefixes = ["帮我提醒我", "请提醒我", "提醒我", "帮我提醒"]
     private static let createTaskPrefixes = reminderPrefixes + [
-        "记得", "待办：", "待办:", "待办 ", "建个任务", "加个待办", "新建任务"
+        "记得", "待办：", "待办:", "待办 ", "建个任务", "加个待办", "新建任务",
+        "记一下：", "记一下:", "记一下 "
+    ]
+    /// 剥离时间表达后若仅剩空壳提醒词（如「明天下午三点提醒我」→「提醒我」），说明缺事项内容，必须回退云端追问
+    private static let emptyTaskContentTokens: Set<String> = [
+        "提醒我", "提醒", "帮我提醒", "帮我提醒我", "请提醒我", "叫我", "通知我",
+        "记得", "记一下", "待办", "任务", "一下", "我"
+    ]
+    /// 无显式建任务前缀、无具体钟点且不含未来日期词时，纯时段词多为当日记账/心情陈述（如「早上买包子豆浆12」）
+    private static let bareTodayPeriodTokens = ["早上", "上午", "中午", "下午", "傍晚", "晚上", "夜里", "清晨"]
+    private static let futureDayTokens = [
+        "明天", "明日", "明儿", "明早", "明晚", "后天", "后儿", "大后天",
+        "下周", "下个周", "下星期", "下个星期", "下礼拜", "下个礼拜", "下下",
+        "周一", "周二", "周三", "周四", "周五", "周六", "周日", "周天",
+        "星期", "礼拜", "月", "月底"
     ]
 
     private static let existingTaskReferenceTokens = ["任务", "待办", "日程", "事项"]
@@ -580,10 +596,16 @@ enum LocalIntentFastPath {
         }
 
         // 若没有显式前缀，必须同时有明确的未来/今日日期或时段，避免把普通陈述句误建成任务；
-        // 且「今天/今日/今早/今晚」无具体钟点时多为打卡/心情/陈述，必须回退云端 AI 结合习惯目录判断。
+        // 且「今天/今日/今早/今晚」或仅含今日时段词（「早上/中午/晚上」）而无具体钟点与未来日期词时，
+        // 多为记账/打卡/心情陈述（如「早上买包子豆浆12」），必须回退云端 AI 判断。
         if !hasExplicitPrefix {
             guard parsedDate != nil || timeWindow != .unspecified else { return nil }
             if !hasExplicitClock && todayAmbiguousDayTokens.contains(where: { body.contains($0) }) {
+                return nil
+            }
+            if !hasExplicitClock
+                && bareTodayPeriodTokens.contains(where: { body.contains($0) })
+                && !futureDayTokens.contains(where: { body.contains($0) }) {
                 return nil
             }
         }
@@ -603,6 +625,10 @@ enum LocalIntentFastPath {
         var title = stripTimeExpression(from: body)
         if !hasReminderRequest, parsedDate != nil {
             for prefix in reminderPrefixes {
+                if title == prefix {
+                    // 纯「时间 + 提醒我」没有事项内容，交云端追问「提醒你做什么」
+                    return nil
+                }
                 if let rest = stripPrefix(title, prefix: prefix) {
                     title = rest
                     hasReminderRequest = true
@@ -612,14 +638,17 @@ enum LocalIntentFastPath {
         }
         // 有多个钟点时交给完整解析区分截止时间和提醒时间。
         if hasExplicitClock, NLDateParser.hasExplicitClock(title) { return nil }
+        guard !emptyTaskContentTokens.contains(title) else { return nil }
         guard title.count >= 2, title.count <= 20 else { return nil }
 
-        // 无显式建任务前缀时，严防把「修改/排期已有任务」或「习惯打卡」误判成新建任务：
+        // 无显式建任务前缀时，严防把「修改/排期已有任务」「习惯打卡」或「消费记录」误判成新建任务：
         // 1) 标题含「任务/待办/日程/事项」等指代词；2) 剥离时间后以介词/动补残缺结尾；
-        // 3) 与已有未完成任务标题重叠；4) 与已有活跃习惯名称重叠（如「给猫换水」↔「猫咪换水」）。
+        // 3) 像消费记录（「买包子豆浆12」「午饭35」）；
+        // 4) 与已有未完成任务标题重叠；5) 与已有活跃习惯名称重叠（如「给猫换水」↔「猫咪换水」）。
         if !hasExplicitPrefix {
             if existingTaskReferenceTokens.contains(where: { title.contains($0) }) { return nil }
             if incompleteActionSuffixes.contains(where: { title.hasSuffix($0) }) { return nil }
+            if parseSimpleExpensePattern(title) != nil { return nil }
             if overlapsExistingTask(title, activeTasks: snapshot.activeTasks) { return nil }
             if overlapsExistingHabit(title, activeHabits: snapshot.activeHabits) { return nil }
         }
@@ -636,7 +665,12 @@ enum LocalIntentFastPath {
                     data["reminderDate"] = clock
                 }
             } else {
-                data["dueDate"] = dueDayFormatter.string(from: date)
+                let dayStr = dueDayFormatter.string(from: date)
+                data["dueDate"] = dayStr
+                if hasReminderRequest {
+                    // 显式「提醒我 + 未来日期（无具体钟点）」默认保留当天 09:00 提醒时刻
+                    data["reminderDate"] = "\(dayStr) 09:00"
+                }
             }
         }
 
@@ -654,8 +688,8 @@ enum LocalIntentFastPath {
     private static func stripTimeExpression(from text: String) -> String {
         var result = text
         let patterns = [
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|[一二两三四五六七八九十]{1,3}\s*点(?:\s*半)?)"#,
-            #"(?:大后天|后天|明天|明日|今天|今日|下周[一二三四五六日天]|本周[一二三四五六日天]|周[一二三四五六日天]|星期[一二三四五六日天])\s*(?:凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
+            #"(?:大后天|后天|后儿|明天|明日|明儿|今天|今日|下下个?(?:周|星期|礼拜)[一二三四五六日天]|下个?(?:周|星期|礼拜)[一二三四五六日天]|(?:本|这)个?(?:周|星期|礼拜)[一二三四五六日天]|(?:周|星期|礼拜)[一二三四五六日天])?\s*(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?\s*(?:\#(NLDateParser.colonClockPattern)|\#(NLDateParser.pointClockPattern)|\#(NLDateParser.chinesePointClockPattern))"#,
+            #"(?:大后天|后天|后儿|明天|明日|明儿|今天|今日|下下个?(?:周|星期|礼拜)[一二三四五六日天]|下个?(?:周|星期|礼拜)[一二三四五六日天]|(?:本|这)个?(?:周|星期|礼拜)[一二三四五六日天]|(?:周|星期|礼拜)[一二三四五六日天])\s*(?:凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)?"#,
             #"(?:今早|明早|今晚|明晚|凌晨|午夜|半夜|深夜|清晨|黎明|早上|上午|中午|下午|傍晚|晚上|夜里)"#
         ]
 

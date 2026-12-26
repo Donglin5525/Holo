@@ -427,4 +427,146 @@ final class LocalIntentFastPathTests: XCTestCase {
         XCTAssertEqual(tomorrowEarly?.first?.extractedData?["title"], "看球")
         XCTAssertEqual(tomorrowEarly?.first?.extractedData?["dueDate"], "2026-11-29 03:30")
     }
+
+    // MARK: - 2026-12-26 审计交接回归：P0 弹层防循环 + P1 时间解析与意图误触发
+
+    func testContentFittedSheetLogicNeverFallsBackToMeasuredHeightWhenCallerProvidesHeight() {
+        // 即使 providedHeight 为 nil（如首帧或空列表），measuresContent == false 也绝不读 measuredHeight
+        XCTAssertNil(
+            HoloContentFittedSheetLogic.resolveHeight(
+                measuresContent: false,
+                measuredHeight: 780,
+                providedHeight: nil,
+                topInset: 44
+            )
+        )
+        XCTAssertEqual(
+            HoloContentFittedSheetLogic.resolveHeight(
+                measuresContent: false,
+                measuredHeight: 780,
+                providedHeight: 220,
+                topInset: 44
+            ),
+            264
+        )
+        // 亚像素抖动 (< 1pt) 必须被过滤，防 detent 反复震荡
+        XCTAssertFalse(HoloContentFittedSheetLogic.shouldApplyHeight(264.4, lastApplied: 264.0))
+        XCTAssertTrue(HoloContentFittedSheetLogic.shouldApplyHeight(265.0, lastApplied: 264.0))
+
+        // 习惯补录选择弹层：空态、首帧未测到行高、实测行高均返回有限正高度
+        XCTAssertEqual(HabitRetroactivePickerMetrics.contentHeight(rowCount: 0, measuredRowHeight: 0), 220)
+        XCTAssertEqual(HabitRetroactivePickerMetrics.contentHeight(rowCount: 1, measuredRowHeight: 0), 118)
+        XCTAssertEqual(HabitRetroactivePickerMetrics.contentHeight(rowCount: 3, measuredRowHeight: 60), 240)
+    }
+
+    func testNLDateParserNextWeek49GridAndChineseClocks() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        cal.firstWeekday = 2 // 周一为一周起点
+
+        let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
+        let dayFmt = DateFormatter()
+        dayFmt.calendar = cal
+        dayFmt.timeZone = cal.timeZone
+        dayFmt.dateFormat = "yyyy-MM-dd"
+
+        // 2026-12-21（周一）至 2026-12-27（周日）每天 09:00 说「下周一..下周日」，49 格必须全部落在 2026-12-28..2027-01-03
+        let expectedNextWeekDays = [
+            "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31",
+            "2027-01-01", "2027-01-02", "2027-01-03"
+        ]
+        for refOffset in 0..<7 {
+            let ref = cal.date(from: DateComponents(year: 2026, month: 12, day: 21 + refOffset, hour: 9, minute: 0))!
+            for (targetIdx, wd) in weekdays.enumerated() {
+                let parsed = NLDateParser.parse("下周\(wd)下午3点", referenceDate: ref, calendar: cal)
+                XCTAssertNotNil(parsed, "refOffset=\(refOffset) target=下周\(wd)")
+                if let parsed {
+                    XCTAssertEqual(dayFmt.string(from: parsed), expectedNextWeekDays[targetIdx], "refOffset=\(refOffset) target=下周\(wd)")
+                    XCTAssertEqual(cal.component(.hour, from: parsed), 15)
+                }
+            }
+        }
+
+        // 周二 2026-12-22 21:30 专项边界
+        let tue = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 21, minute: 30))!
+        let dtFmt = DateFormatter()
+        dtFmt.calendar = cal
+        dtFmt.timeZone = cal.timeZone
+        dtFmt.dateFormat = "yyyy-MM-dd HH:mm"
+
+        XCTAssertEqual(NLDateParser.parse("明天上午十点", referenceDate: tue, calendar: cal).map { dtFmt.string(from: $0) }, "2026-12-23 10:00")
+        XCTAssertEqual(NLDateParser.parse("明晚八点", referenceDate: tue, calendar: cal).map { dtFmt.string(from: $0) }, "2026-12-23 20:00")
+        XCTAssertEqual(NLDateParser.parse("后天下午三点半", referenceDate: tue, calendar: cal).map { dtFmt.string(from: $0) }, "2026-12-24 15:30")
+        XCTAssertEqual(NLDateParser.parse("星期天晚上十二点", referenceDate: tue, calendar: cal).map { dtFmt.string(from: $0) }, "2026-12-28 00:00")
+        XCTAssertEqual(NLDateParser.parse("前天", referenceDate: tue, calendar: cal).map { dayFmt.string(from: $0) }, "2026-12-20")
+        XCTAssertEqual(NLDateParser.parse("大前天", referenceDate: tue, calendar: cal).map { dayFmt.string(from: $0) }, "2026-12-19")
+        XCTAssertEqual(NLDateParser.parse("明儿早上八点", referenceDate: tue, calendar: cal).map { dtFmt.string(from: $0) }, "2026-12-23 08:00")
+        XCTAssertEqual(NLDateParser.parse("月底", referenceDate: tue, calendar: cal).map { dayFmt.string(from: $0) }, "2026-12-31")
+        XCTAssertEqual(NLDateParser.parse("月底最后一天的前一天", referenceDate: tue, calendar: cal).map { dayFmt.string(from: $0) }, "2026-12-30")
+        XCTAssertEqual(NLDateParser.parse("下个月最后一个工作日", referenceDate: tue, calendar: cal).map { dayFmt.string(from: $0) }, "2027-01-29")
+        XCTAssertEqual(NLDateParser.parse("下下个礼拜五", referenceDate: tue, calendar: cal).map { dayFmt.string(from: $0) }, "2027-01-08")
+        // 适配器前天/大前天同步支持
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("前天", referenceDate: tue), "2026-12-20")
+        XCTAssertEqual(ChatAgentLocalWriteAdapter.normalizeRelativeDateToken("大前天", referenceDate: tue), "2026-12-19")
+    }
+
+    func testFastPathAuditRegressionsAndReminderOnlyUpdatePreservesDueDate() async {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone.current
+        cal.firstWeekday = 2
+        let tue = cal.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 21, minute: 30))!
+        let snapshot = LocalIntentFastPathSnapshot(
+            activeHabits: [],
+            activeTasks: [],
+            accountNames: [],
+            activeProjectNames: [],
+            referenceDate: tue,
+            resolveExpenseCategory: nil
+        )
+
+        // 1. 中文数字钟点必须保留时刻
+        let tsk003 = await LocalIntentFastPath.match(text: "提醒我明天上午十点开会", snapshot: snapshot)
+        XCTAssertEqual(tsk003?.first?.extractedData?["dueDate"], "2026-12-23 10:00")
+        XCTAssertEqual(tsk003?.first?.extractedData?["reminderDate"], "2026-12-23 10:00")
+        XCTAssertEqual(tsk003?.first?.extractedData?["title"], "开会")
+
+        let tsk004 = await LocalIntentFastPath.match(text: "提醒我明晚八点给妈打电话", snapshot: snapshot)
+        XCTAssertEqual(tsk004?.first?.extractedData?["dueDate"], "2026-12-23 20:00")
+
+        let tsk005 = await LocalIntentFastPath.match(text: "后天下午三点半去取快递", snapshot: snapshot)
+        XCTAssertEqual(tsk005?.first?.extractedData?["dueDate"], "2026-12-24 15:30")
+
+        // 2. 下周三必须是 2026-12-30（而非明天 12-23）
+        let tsk010 = await LocalIntentFastPath.match(text: "下周三下午和李总吃饭", snapshot: snapshot)
+        XCTAssertEqual(tsk010?.first?.extractedData?["dueDate"], "2026-12-30")
+
+        // 3. 显式「提醒我 + 未来日期（无钟点）」带默认 09:00 提醒
+        let tsk008 = await LocalIntentFastPath.match(text: "提醒我后天带身份证", snapshot: snapshot)
+        XCTAssertEqual(tsk008?.first?.extractedData?["dueDate"], "2026-12-24")
+        XCTAssertEqual(tsk008?.first?.extractedData?["reminderDate"], "2026-12-24 09:00")
+
+        // 4. 记一下：前缀不得残留在标题里
+        let tho010 = await LocalIntentFastPath.match(text: "记一下：周五开会", snapshot: snapshot)
+        XCTAssertEqual(tho010?.first?.extractedData?["title"], "开会")
+
+        // 5. 无内容提醒、陈述句、消费表达绝不误建成任务
+        let tsk023 = await LocalIntentFastPath.match(text: "明天下午三点提醒我", snapshot: snapshot)
+        XCTAssertNil(tsk023)
+        let voice008 = await LocalIntentFastPath.match(text: "星期天晚上十二点提醒我", snapshot: snapshot)
+        XCTAssertNil(voice008)
+        let voice015 = await LocalIntentFastPath.match(text: "我明天没空", snapshot: snapshot)
+        XCTAssertNil(voice015)
+        let voice001 = await LocalIntentFastPath.match(text: "先别记", snapshot: snapshot)
+        XCTAssertNil(voice001)
+        let fin006 = await LocalIntentFastPath.match(text: "早上买包子豆浆12", snapshot: snapshot)
+        XCTAssertNil(fin006)
+
+        // 6. TSK-033：只改提醒时不得修改原任务截止时间
+        let updateDue = TaskPendingDefaults.resolveUpdateDueDate(
+            data: ["taskKeyword": "周会", "enableReminder": "true"],
+            originalInput: "明天的周会提醒提前半小时"
+        )
+        XCTAssertNil(updateDue.dueDate)
+        XCTAssertFalse(updateDue.hasTime)
+    }
 }

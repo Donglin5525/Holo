@@ -61,7 +61,7 @@ enum WelcomeNoteSeed {
 
     /// 预置欢迎笔记的排除谓词：挂到「用户记录信号」的取数源头
     /// （激活判定/统计聚合/AI 整理入队/情境萃取），预置内容不冒充用户生活。
-    static var exclusionPredicate: NSPredicate {
+    nonisolated static var exclusionPredicate: NSPredicate {
         NSPredicate(format: "id != %@", noteId as CVarArg)
     }
 

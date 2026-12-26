@@ -123,10 +123,14 @@ struct TasksView: View {
             #endif
 
             // 新增主行动（2026-10-12 视觉改版）：本模块唯一橙色焦点，
-            // 独立悬浮右下，不再作为第 4 槽嵌进底部 Tab 栏
+            // 独立悬浮右下，不再作为第 4 槽嵌进底部 Tab 栏。
+            // 统计页为只读分析视图，收起悬浮加号避免遮挡右侧图例（与财务统计页口径一致）。
             // macOS：新建走侧边栏底部按钮与 ⌘N，不在内容区再悬一个加号
             #if !os(macOS)
-            addButtonFAB
+            if selectedTab != .stats {
+                addButtonFAB
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.86).combined(with: .opacity))
+            }
             #endif
         }
         .swipeBackToDismiss(isResidentScreenRoot: true) { close() }

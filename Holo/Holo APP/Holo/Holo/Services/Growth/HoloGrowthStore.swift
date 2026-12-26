@@ -35,7 +35,9 @@ nonisolated enum HoloGrowthStore {
                                   allowsCelebration: row["importBatchId"] == nil && row["importSource"] == nil)
         }
         facts[.thought] = try rows("Thought", columns: ["createdAt", "isSoftDeleted"], context: context).compactMap { row in
-            guard let id = row["id"] as? UUID, let date = row["createdAt"] as? Date,
+            guard let id = row["id"] as? UUID,
+                  id != WelcomeNoteSeed.noteId,
+                  let date = row["createdAt"] as? Date,
                   (row["isSoftDeleted"] as? Bool) != true else { return nil }
             return HoloGrowthFact(id: id, date: date, recordedAt: date, allowsCelebration: true)
         }

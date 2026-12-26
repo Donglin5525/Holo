@@ -1612,8 +1612,8 @@ final class IntentRouter {
         // 时间解析复用 create_task 同款解析（含原文兜底），
         // 解决「明晚」「今晚10点」等相对时间 LLM 漏填时间时的解析问题。
         // 用户没提到时间时 dueDateText 为 nil，返回 (nil, false)，不会误改原时间。
-        let (dueDate, hasTime) = TaskPendingDefaults.resolveDueDate(
-            dueDateText: data["dueDate"] ?? data["reminderDate"],
+        let (dueDate, hasTime) = TaskPendingDefaults.resolveUpdateDueDate(
+            data: data,
             originalInput: originalInput
         )
 
@@ -2523,6 +2523,17 @@ nonisolated enum TaskPendingDefaults {
             return (user.date, user.hasTime)
         }
         return resolveDueDate(dueDateText: data["dueDate"] ?? data["reminderDate"], originalInput: originalInput)
+    }
+
+    /// 更新任务的截止时间解析：只有上游明确传了 `dueDate` 时才修改截止时间。
+    /// 仅改提醒/优先级/象限/标题时，`originalInput` 中的日期多为定位目标任务的定语（如「明天的周会提醒提前半小时」），
+    /// 绝不从原话兜底覆盖原任务的截止日与具体时刻。
+    static func resolveUpdateDueDate(data: [String: String], originalInput: String?) -> (dueDate: Date?, hasTime: Bool) {
+        let explicitDue = data["dueDate"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let explicitDue, !explicitDue.isEmpty else {
+            return (nil, false)
+        }
+        return resolveDueDate(dueDateText: explicitDue, originalInput: originalInput)
     }
 
     /// AI 通道的截止时间解析：LLM 值直接采用；缺时间时用原话兜底合并

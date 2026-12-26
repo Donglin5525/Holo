@@ -148,7 +148,9 @@ final class WeeklyReviewAggregator {
         calendar: Calendar
     ) -> WeeklyReviewSnapshot.PeriodCounts {
         let transactionCount = finance.getStatisticsTransactionCount(from: range.start, to: range.end)
-        let thoughtCount = (try? thoughts.fetchThoughts(from: range.start, to: range.end))?.count ?? 0
+        let thoughtCount = (try? thoughts.fetchThoughts(from: range.start, to: range.end))?
+            .filter { $0.id != WelcomeNoteSeed.noteId }
+            .count ?? 0
         let completedTaskCount = todos.getTasks(completedFrom: range.start, completedTo: range.end).count
         let completedHabitRecords = habits.getRecords(from: range.start, to: range.end)
             .filter(\.isCompleted)

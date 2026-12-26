@@ -112,7 +112,7 @@ struct AccountListView: View {
                     backReturnsToShellRoot: true
                 ) {
                     FinanceHeaderAddButton(
-                        accessibilityLabelText: pageMode == .accounts ? "添加账户" : "新建项目",
+                        accessibilityLabelText: pageMode == .accounts ? "新建账户" : "新建项目",
                         accessibilityId: pageMode == .accounts ? "finance.addAccount" : "finance.addProject"
                     ) {
                         if pageMode == .accounts {

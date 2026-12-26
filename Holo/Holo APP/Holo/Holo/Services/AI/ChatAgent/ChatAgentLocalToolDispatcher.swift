@@ -41,6 +41,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     private var consumedProposalIds: Set<UUID>
     /// 上一轮助手刚问过「要给这个习惯打卡吗」：本轮用户明确答复时才用，用完即弃
     private var carriedHabitConfirmation: PendingHabitCheckIn?
+    /// 上一轮向用户展示的待确认删除对象：仅本轮用户明确确认且对象一致时放行，用完即弃
+    private var carriedDeleteConfirmation: PendingDeleteConfirmation?
 
     init(
         writeHandler: WriteHandler? = nil,
@@ -66,9 +68,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         self.turnId = turnId
         self.enforceReplenishmentConfirmationGate = enforceReplenishmentConfirmationGate
         var ctx = initialReceiptContext ?? ChatAgentReceiptContextState()
-        // 待确认习惯只活一轮：先取出来备用，本轮对外发布的上下文只带本轮新产生的
+        // 待确认习惯/删除只活一轮：先取出来备用，本轮对外发布的上下文只带本轮新产生的
         carriedHabitConfirmation = ctx.pendingHabitCheckIn
         ctx.pendingHabitCheckIn = nil
+        carriedDeleteConfirmation = ctx.pendingDeleteConfirmation
+        ctx.pendingDeleteConfirmation = nil
         if let initialPendingReplenishmentProposal {
             ctx.pendingReplenishmentProposal = initialPendingReplenishmentProposal
         }
@@ -233,6 +237,15 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         // 补货提醒强绑定确认门控（不信任模型 confirmed: true 布尔值）
         if Self.isReplenishmentAction(toolName: toolName, args: args) {
             return await executeReplenishmentWriteWithGate(
+                writeHandler: writeHandler,
+                toolName: toolName,
+                args: args,
+                toolCall: toolCall
+            )
+        }
+        // 高风险删除操作确认门控（对话轮次内绝不信任模型首轮自报 confirmed: true 或换对象删除）
+        if Self.isDestructiveDeleteAction(toolName: toolName, args: args) {
+            return await executeDeleteWriteWithGate(
                 writeHandler: writeHandler,
                 toolName: toolName,
                 args: args,
@@ -452,6 +465,109 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         )
     }
 
+    /// 判定是否为高风险删除/遗忘写动作
+    private static func isDestructiveDeleteAction(toolName: ChatAgentToolName, args: [String: Any]) -> Bool {
+        let action = ((args["action"] as? String) ?? "").lowercased()
+        let destructiveActions: Set<String> = [
+            "delete", "delete_task", "batch_delete",
+            "delete_transaction", "delete_project", "delete_account", "delete_budget",
+            "delete_habit", "delete_goal", "delete_note", "delete_anniversary",
+            "delete_focus", "forget_memory"
+        ]
+        return destructiveActions.contains(action)
+    }
+
+    private static func deleteTargetKey(args: [String: Any]) -> String {
+        let candidateKeys = [
+            "target_task_id", "transaction_id", "memory_id", "habit_id", "goal_id", "note_id", "id",
+            "target_keyword", "title", "name", "keyword"
+        ]
+        for key in candidateKeys {
+            if let value = args[key] as? String {
+                let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !normalized.isEmpty { return normalized }
+            }
+        }
+        return ""
+    }
+
+    private static func isExplicitDeleteConfirmation(_ input: String) -> Bool {
+        let trimmed = input.trimmingCharacters(in: CharacterSet(charactersIn: "。！!.,，？? \t\n"))
+        guard !trimmed.isEmpty, trimmed.count <= 24 else { return false }
+        let cancelTokens = ["算了", "取消", "别删", "不要", "不删", "不用了", "先别", "保留", "不行", "不对"]
+        if cancelTokens.contains(where: { trimmed.contains($0) }) { return false }
+        let confirmTokens = ["确认删除", "确定删除", "确认", "确定", "是的", "对的", "删吧", "删掉吧", "好", "好的", "可以", "嗯", "行"]
+        return confirmTokens.contains(where: {
+            trimmed == $0 || trimmed.hasPrefix($0)
+        })
+    }
+
+    /// 高风险删除门控：有用户对话输入时，严格校验「上一轮展示过同一对象 + 本轮用户明确确认」才允许 confirmed=true；
+    /// 首次自报 confirmed=true、切换对象、取消后重试均强制降级为未确认预览，并登记待确认对象。
+    private func executeDeleteWriteWithGate(
+        writeHandler: WriteHandler,
+        toolName: ChatAgentToolName,
+        args: [String: Any],
+        toolCall: ChatAgentToolCall
+    ) async -> ChatAgentToolExecutionOutput {
+        let action = ((args["action"] as? String) ?? "delete").lowercased()
+        let targetKey = Self.deleteTargetKey(args: args)
+        var gatedArgs = args
+
+        if let userInput = currentUserInput {
+            let canProceed: Bool
+            if let carried = carriedDeleteConfirmation,
+               carried.turnId != turnId,
+               carried.toolName == toolName.rawValue,
+               carried.action == action,
+               (carried.targetKey.isEmpty || carried.targetKey == targetKey),
+               Self.isExplicitDeleteConfirmation(userInput) {
+                canProceed = true
+                // 一次性消费，防止同轮或后续轮重放
+                carriedDeleteConfirmation = nil
+            } else {
+                canProceed = false
+                carriedDeleteConfirmation = nil
+            }
+
+            if canProceed {
+                gatedArgs["confirmed"] = true
+            } else {
+                gatedArgs["confirmed"] = false
+            }
+        }
+
+        let output = await writeHandler(toolName, gatedArgs, toolCall)
+        let status = Self.jsonStatus(output.modelResultJSON)
+        let awaitingConfirmation = output.dangerConfirm != nil
+            || status == "awaiting_user_confirmation"
+            || status == "pending_confirmation"
+        if awaitingConfirmation {
+            receiptContextState.pendingDeleteConfirmation = PendingDeleteConfirmation(
+                toolName: toolName.rawValue,
+                action: action,
+                targetKey: targetKey,
+                turnId: turnId
+            )
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: output.modelResultJSON,
+                paperCard: output.paperCard,
+                writtenAction: output.writtenAction,
+                focusCard: output.focusCard,
+                actionReceipt: output.actionReceipt,
+                dangerConfirm: output.dangerConfirm,
+                deepAnalysisRequest: output.deepAnalysisRequest,
+                receiptContextUpdate: receiptContextState,
+                stepDetail: output.stepDetail,
+                dataSource: output.dataSource,
+                recalledMemories: output.recalledMemories,
+                isError: output.isError,
+                didApplyWrite: output.didApplyWrite
+            )
+        }
+        return output
+    }
+
     private func consumeProposal(_ proposalId: UUID) {
         consumedProposalIds.insert(proposalId)
         if receiptContextState.pendingReplenishmentProposal?.proposalId == proposalId {
@@ -510,6 +626,33 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let rawTxId = Self.cleanOptionalArg(args["transaction_id"])
         let transactionId = rawTxId.flatMap(UUID.init(uuidString:))
         let receiptScope = Self.cleanOptionalArg(args["receipt_scope"])?.lowercased()
+
+        // 严格校验时间范围：未知 scope 不静默退回近 30 天，明确返回错误让模型改写为具体区间或向用户确认
+        let now = nowProvider()
+        let cal = Calendar.current
+        if Self.tryResolveDateWindow(timeScope: timeScope, now: now, calendar: cal) == nil {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "error",
+                    "code": "unsupported_time_scope",
+                    "time_scope": timeScope,
+                    "message": "不支持的时间范围「\(timeScope)」，请改用标准区间 YYYY-MM-DD..YYYY-MM-DD（或 today/this_week/last_week/week_before_last/this_month/last_month/this_quarter/last_quarter/last_3_months/last_year_same_period 等受支持范围），或向用户确认具体起止日期。",
+                ]),
+                isError: true
+            )
+        }
+        if let compareScope,
+           Self.tryResolveDateWindow(timeScope: compareScope, now: now, calendar: cal) == nil {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: Self.encodeJSON([
+                    "status": "error",
+                    "code": "unsupported_compare_scope",
+                    "compare_scope": compareScope,
+                    "message": "不支持的对比时间范围「\(compareScope)」，请改用标准区间 YYYY-MM-DD..YYYY-MM-DD 或受支持的时间范围。",
+                ]),
+                isError: true
+            )
+        }
 
         switch domain {
         case "tasks":
@@ -2441,14 +2584,16 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let label: String
     }
 
-    static func resolveDateWindow(
+    /// 严格时间窗口解析：仅解析已支持的范围表达；未知表达返回 nil，绝不静默退回近 30 天。
+    static func tryResolveDateWindow(
         timeScope: String,
         now: Date = Date(),
         calendar: Calendar = .current
-    ) -> ResolvedDateWindow {
+    ) -> ResolvedDateWindow? {
         let todayStart = calendar.startOfDay(for: now)
         let todayEnd = calendar.date(byAdding: .day, value: 1, to: todayStart)?.addingTimeInterval(-1) ?? now
         let trimmed = timeScope.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return nil }
 
         // 支持日期区间 YYYY-MM-DD..YYYY-MM-DD 或 YYYY-MM-DD~YYYY-MM-DD
         if let rangeWindow = Self.parseISODateRange(trimmed, calendar: calendar) {
@@ -2490,6 +2635,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             let thisWeekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? todayStart
             let lastWeekStart = calendar.date(byAdding: .day, value: -7, to: thisWeekStart) ?? thisWeekStart
             return ResolvedDateWindow(start: lastWeekStart, end: thisWeekStart.addingTimeInterval(-1), label: "上周")
+        case "week_before_last":
+            let thisWeekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start ?? todayStart
+            let start = calendar.date(byAdding: .day, value: -14, to: thisWeekStart) ?? thisWeekStart
+            let end = (calendar.date(byAdding: .day, value: -7, to: thisWeekStart) ?? thisWeekStart).addingTimeInterval(-1)
+            return ResolvedDateWindow(start: start, end: end, label: "上上周")
         case "next_week":
             let thisWeekEnd = calendar.dateInterval(of: .weekOfYear, for: now)?.end ?? todayStart
             let nextWeekEnd = calendar.date(byAdding: .day, value: 7, to: thisWeekEnd)?.addingTimeInterval(-1) ?? thisWeekEnd
@@ -2501,6 +2651,17 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             let thisMonthStart = calendar.dateInterval(of: .month, for: now)?.start ?? todayStart
             let lastMonthStart = calendar.date(byAdding: .month, value: -1, to: thisMonthStart) ?? thisMonthStart
             return ResolvedDateWindow(start: lastMonthStart, end: thisMonthStart.addingTimeInterval(-1), label: "上个月")
+        case "this_quarter":
+            let comps = calendar.dateComponents([.year, .month], from: now)
+            let qStartMonth = (((comps.month ?? 1) - 1) / 3) * 3 + 1
+            let start = calendar.date(from: DateComponents(year: comps.year, month: qStartMonth, day: 1)) ?? todayStart
+            return ResolvedDateWindow(start: start, end: now, label: "本季度")
+        case "last_quarter":
+            let comps = calendar.dateComponents([.year, .month], from: now)
+            let thisQStartMonth = (((comps.month ?? 1) - 1) / 3) * 3 + 1
+            let thisQStart = calendar.date(from: DateComponents(year: comps.year, month: thisQStartMonth, day: 1)) ?? todayStart
+            let lastQStart = calendar.date(byAdding: .month, value: -3, to: thisQStart) ?? thisQStart
+            return ResolvedDateWindow(start: lastQStart, end: thisQStart.addingTimeInterval(-1), label: "上季度")
         case "recent_7d":
             let start = calendar.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
             return ResolvedDateWindow(start: start, end: now, label: "近 7 天")
@@ -2510,9 +2671,12 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         case "recent_90d":
             let start = calendar.date(byAdding: .day, value: -89, to: todayStart) ?? todayStart
             return ResolvedDateWindow(start: start, end: now, label: "近 90 天")
-        case "recent_3m":
+        case "recent_3m", "last_3_months":
             let start = calendar.date(byAdding: .month, value: -3, to: todayStart) ?? todayStart
             return ResolvedDateWindow(start: start, end: now, label: "近 3 个月")
+        case "recent_6m", "last_6_months":
+            let start = calendar.date(byAdding: .month, value: -6, to: todayStart) ?? todayStart
+            return ResolvedDateWindow(start: start, end: now, label: "近 6 个月")
         case "this_year":
             let yearStart = calendar.dateInterval(of: .year, for: now)?.start ?? todayStart
             return ResolvedDateWindow(start: yearStart, end: now, label: "今年")
@@ -2520,17 +2684,31 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             let thisYearStart = calendar.dateInterval(of: .year, for: now)?.start ?? todayStart
             let lastYearStart = calendar.date(byAdding: .year, value: -1, to: thisYearStart) ?? thisYearStart
             return ResolvedDateWindow(start: lastYearStart, end: thisYearStart.addingTimeInterval(-1), label: "去年")
+        case "last_year_same_period":
+            let thisMonthStart = calendar.dateInterval(of: .month, for: now)?.start ?? todayStart
+            let start = calendar.date(byAdding: .year, value: -1, to: thisMonthStart) ?? thisMonthStart
+            let end = calendar.date(byAdding: .year, value: -1, to: now) ?? now
+            return ResolvedDateWindow(start: start, end: end, label: "去年同期")
         case "all":
             return ResolvedDateWindow(start: nil, end: Date.distantFuture, label: "全部时间")
         case "overdue":
             return ResolvedDateWindow(start: nil, end: todayStart.addingTimeInterval(-1), label: "已逾期")
         default:
-            if let dynamic = Self.parseDynamicRecentScope(trimmed, todayStart: todayStart, now: now, calendar: calendar) {
-                return dynamic
-            }
-            let start = calendar.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
-            return ResolvedDateWindow(start: start, end: now, label: "近期")
+            return Self.parseDynamicRecentScope(trimmed, todayStart: todayStart, now: now, calendar: calendar)
         }
+    }
+
+    static func resolveDateWindow(
+        timeScope: String,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> ResolvedDateWindow {
+        if let resolved = tryResolveDateWindow(timeScope: timeScope, now: now, calendar: calendar) {
+            return resolved
+        }
+        let todayStart = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
+        return ResolvedDateWindow(start: start, end: now, label: "近期")
     }
 
     // MARK: - 序列化与匹配 Helpers
@@ -2862,15 +3040,39 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         now: Date,
         calendar: Calendar
     ) -> ResolvedDateWindow? {
-        guard text.hasPrefix("recent_"), text.count > 8 else { return nil }
-        let body = String(text.dropFirst(7))
-        if body.hasSuffix("d"), let days = Int(body.dropLast()), (1...730).contains(days) {
-            let start = calendar.date(byAdding: .day, value: -(days - 1), to: todayStart) ?? todayStart
-            return ResolvedDateWindow(start: start, end: now, label: "近 \(days) 天")
+        if text.hasPrefix("recent_"), text.count > 8 {
+            let body = String(text.dropFirst(7))
+            if body.hasSuffix("d"), let days = Int(body.dropLast()), (1...730).contains(days) {
+                let start = calendar.date(byAdding: .day, value: -(days - 1), to: todayStart) ?? todayStart
+                return ResolvedDateWindow(start: start, end: now, label: "近 \(days) 天")
+            }
+            if body.hasSuffix("m"), let months = Int(body.dropLast()), (1...24).contains(months) {
+                let start = calendar.date(byAdding: .month, value: -months, to: todayStart) ?? todayStart
+                return ResolvedDateWindow(start: start, end: now, label: "近 \(months) 个月")
+            }
+            if body.hasSuffix("w"), let weeks = Int(body.dropLast()), (1...104).contains(weeks) {
+                let start = calendar.date(byAdding: .day, value: -(weeks * 7 - 1), to: todayStart) ?? todayStart
+                return ResolvedDateWindow(start: start, end: now, label: "近 \(weeks) 周")
+            }
         }
-        if body.hasSuffix("m"), let months = Int(body.dropLast()), (1...24).contains(months) {
-            let start = calendar.date(byAdding: .month, value: -months, to: todayStart) ?? todayStart
-            return ResolvedDateWindow(start: start, end: now, label: "近 \(months) 个月")
+        // 兼容自然表达 last_<N>_days / last_<N>_weeks / last_<N>_months
+        if text.hasPrefix("last_") {
+            let parts = text.split(separator: "_")
+            if parts.count == 3, let count = Int(parts[1]) {
+                switch parts[2] {
+                case "day", "days" where (1...730).contains(count):
+                    let start = calendar.date(byAdding: .day, value: -(count - 1), to: todayStart) ?? todayStart
+                    return ResolvedDateWindow(start: start, end: now, label: "近 \(count) 天")
+                case "week", "weeks" where (1...104).contains(count):
+                    let start = calendar.date(byAdding: .day, value: -(count * 7 - 1), to: todayStart) ?? todayStart
+                    return ResolvedDateWindow(start: start, end: now, label: "近 \(count) 周")
+                case "month", "months" where (1...24).contains(count):
+                    let start = calendar.date(byAdding: .month, value: -count, to: todayStart) ?? todayStart
+                    return ResolvedDateWindow(start: start, end: now, label: "近 \(count) 个月")
+                default:
+                    break
+                }
+            }
         }
         return nil
     }

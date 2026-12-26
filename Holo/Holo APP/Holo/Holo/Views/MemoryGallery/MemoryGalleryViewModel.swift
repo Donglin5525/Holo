@@ -523,7 +523,10 @@ class MemoryGalleryViewModel: ObservableObject {
         let taskCount = (try? context.count(for: taskRequest)) ?? 0
 
         let thoughtRequest = Thought.fetchRequest()
-        thoughtRequest.predicate = NSPredicate(format: "deletedAt == nil AND isArchived == NO")
+        thoughtRequest.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "deletedAt == nil AND isArchived == NO"),
+            WelcomeNoteSeed.exclusionPredicate
+        ])
         let thoughtCount = (try? context.count(for: thoughtRequest)) ?? 0
 
         var allDates = Set<Date>()
@@ -549,7 +552,10 @@ class MemoryGalleryViewModel: ObservableObject {
         allDates.formUnion(fetchUniqueDates(
             entityName: "Thought",
             key: "createdAt",
-            predicate: NSPredicate(format: "deletedAt == nil AND isArchived == NO"),
+            predicate: NSCompoundPredicate(andPredicateWithSubpredicates: [
+                NSPredicate(format: "deletedAt == nil AND isArchived == NO"),
+                WelcomeNoteSeed.exclusionPredicate
+            ]),
             context: context
         ))
 

@@ -922,6 +922,10 @@ enum ChatAgentLocalWriteAdapter {
             resolvedDay = calendar.date(byAdding: .day, value: 1, to: todayStart)
         case "yesterday", "昨天":
             resolvedDay = calendar.date(byAdding: .day, value: -1, to: todayStart)
+        case "day_before_yesterday", "前天":
+            resolvedDay = calendar.date(byAdding: .day, value: -2, to: todayStart)
+        case "大前天":
+            resolvedDay = calendar.date(byAdding: .day, value: -3, to: todayStart)
         case "day_after_tomorrow", "后天":
             resolvedDay = calendar.date(byAdding: .day, value: 2, to: todayStart)
         case "大后天":
@@ -980,7 +984,7 @@ enum ChatAgentLocalWriteAdapter {
                 return d
             }
         }
-        return nil
+        return NLDateParser.parse(trimmed, referenceDate: referenceDate)
     }
 
     nonisolated private static func resolveEnglishWeekdayToken(
