@@ -246,7 +246,11 @@ final class HabitModuleViewModel: ObservableObject {
             return
         }
 
-        let allIds = (repository.activeHabits + repository.pausedHabits).map(\.id)
+        let activeHabits = repository.activeHabits.renderable
+        let pausedHabits = repository.pausedHabits.renderable
+        let archivedHabits = repository.fetchArchivedHabits().renderable
+
+        let allIds = (activeHabits + pausedHabits).map(\.id)
         let windows = repository.pauseWindowsByIds(allIds)
         let data = HabitPresentationProjector.buildData(
             records: facts,
@@ -256,13 +260,13 @@ final class HabitModuleViewModel: ObservableObject {
             calendar: calendar
         )
 
-        todayRows = repository.activeHabits.map { habit in
+        todayRows = activeHabits.map { habit in
             HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .active, data: data)
         }
-        pausedRows = repository.pausedHabits.map { habit in
+        pausedRows = pausedHabits.map { habit in
             HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .paused, data: data)
         }
-        archivedRows = repository.fetchArchivedHabits().map { habit in
+        archivedRows = archivedHabits.map { habit in
             HabitPresentationProjector.rowSnapshot(habit: habit, lifecycle: .archived, data: data)
         }
 

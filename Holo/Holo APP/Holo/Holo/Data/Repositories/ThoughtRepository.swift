@@ -1457,10 +1457,16 @@ class ThoughtRepository {
 
     /// 「AI 分析范围」子页的标签行数据
     struct AIScopeTagInfo: Identifiable {
+        let id: UUID
         let tag: ThoughtTag
         /// 用户关联（manual/inline/confirmedAI）想法数，与排除判定同口径
         let userThoughtCount: Int
-        var id: UUID { tag.id }
+
+        init(tag: ThoughtTag, userThoughtCount: Int) {
+            self.id = tag.id
+            self.tag = tag
+            self.userThoughtCount = userThoughtCount
+        }
     }
 
     /// 「AI 分析范围」子页数据源：用户标签 + 用户关联想法数，按关联数降序。
@@ -1470,7 +1476,7 @@ class ThoughtRepository {
         request.predicate = NSPredicate(format: "deletedAt == nil")
         let tags = DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
         let userSources = ThoughtAIAudience.userAssociationSources
-        return tags.compactMap { tag -> AIScopeTagInfo? in
+        return tags.renderable.compactMap { tag -> AIScopeTagInfo? in
             let assignments = (tag.assignments as? Set<ThoughtTagAssignment>) ?? []
             var thoughtIDs = Set<UUID>()
             for assignment in assignments

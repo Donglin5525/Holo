@@ -229,14 +229,14 @@ struct HabitSourceDetailView: View {
     }
 
     private struct Usage: Identifiable {
+        let id: UUID
         let goal: Goal
         let detail: String
-        var id: UUID { goal.id }
     }
     /// 反向关联只读当前版本，不为了展示来源页给其他目标新建计划。
     private var usages: [Usage] {
         goals.goals.compactMap { goal in
-            guard !goal.isDeleted, goal.deletedAt == nil else { return nil }
+            guard goal.isRenderable, goal.deletedAt == nil else { return nil }
             let payload: GoalPlanPayloadV2
             if let row = GoalPlanRevisionStore.latestRevisionRow(goalID: goal.id, in: CoreDataStack.shared.viewContext) {
                 switch row.planPayloadDecodeResult {
@@ -248,7 +248,7 @@ struct HabitSourceDetailView: View {
             guard let binding = GoalPlanResolver.resolveBindings(goal: goal, payload: payload, at: Date()).first(where: {
                 $0.binding.entityType == .habit && $0.binding.entityID == route.habitID
             })?.binding else { return nil }
-            return Usage(goal: goal, detail: GoalPlanEditPresentation.summary(binding))
+            return Usage(id: goal.id, goal: goal, detail: GoalPlanEditPresentation.summary(binding))
         }
     }
 

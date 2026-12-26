@@ -1,0 +1,1649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>「我的积累」· 案头书案（支持累计至今 × 年度切换）</title>
+<style>
+  :root {
+    --canvas: #EAE3D7;
+    --paper: #FBF8F3;
+    --paper-warm: #F5EFE5;
+    --paper-desk: #F1E9DC;
+    --paper-card: #FFFDFA;
+    --ink: #1D1B18;
+    --ink-2: #544D44;
+    --ink-3: #8D8478;
+    --ink-4: #BAB1A4;
+    --vermilion: #DF532B;
+    --vermilion-soft: rgba(223, 83, 43, 0.11);
+    --moss: #4C755C;
+    --indigo: #496078;
+    --gold: #B68F52;
+    --wood-shadow: rgba(58, 45, 29, 0.14);
+    --serif: "Iowan Old Style", "Songti SC", "STSong", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ===== 顶部导览 ===== */
+  .hero {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 34px 28px 18px;
+  }
+  .hero-kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: var(--ink-3);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .hero h1 {
+    font-family: var(--serif);
+    font-size: 28px;
+    font-weight: 600;
+    color: var(--ink);
+    margin-bottom: 8px;
+  }
+  .hero p {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ink-2);
+    max-width: 820px;
+  }
+
+  .ctrl-wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 28px 26px;
+  }
+  .ctrl-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 11px 16px;
+    background: rgba(251, 248, 243, 0.88);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(29, 27, 24, 0.08);
+    border-radius: 16px;
+  }
+  .ctrl-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .ctrl-lbl { font-size: 13px; color: var(--ink-2); font-weight: 500; }
+  .seg {
+    display: inline-flex;
+    background: #E7DFD2;
+    padding: 3px;
+    border-radius: 10px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    padding: 6px 13px;
+    font-size: 13px;
+    color: var(--ink-2);
+    border-radius: 8px;
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: all 0.2s ease;
+  }
+  .seg button.active {
+    background: var(--paper-card);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(29, 27, 24, 0.08);
+  }
+  .ctrl-hint { font-size: 12px; color: var(--ink-3); }
+
+  /* ===== 主展台 ===== */
+  .layout {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 0 28px 68px;
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    gap: 40px;
+    align-items: start;
+  }
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; justify-items: center; }
+  }
+
+  /* ===== iPhone 真机框 ===== */
+  .phone {
+    width: 396px;
+    background: #1B1917;
+    border-radius: 52px;
+    padding: 12px;
+    box-shadow:
+      0 30px 64px rgba(29, 27, 24, 0.18),
+      0 6px 16px rgba(29, 27, 24, 0.08),
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.12);
+    position: sticky;
+    top: 20px;
+  }
+  .screen {
+    background: var(--paper);
+    border-radius: 40px;
+    overflow: hidden;
+    min-height: 836px;
+    display: flex;
+    flex-direction: column;
+  }
+  .statusbar {
+    height: 46px;
+    padding: 14px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: relative;
+  }
+  .sb-time { font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
+  .island {
+    width: 102px; height: 26px;
+    background: #141311; border-radius: 16px;
+    position: absolute; left: 50%; top: 10px; transform: translateX(-50%);
+  }
+  .sb-icons { display: flex; gap: 5px; font-size: 11px; font-weight: 600; }
+
+  .navbar {
+    height: 44px;
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nav-back { font-size: 15px; color: var(--ink-2); }
+  .nav-title { font-family: var(--serif); font-size: 16px; font-weight: 600; }
+  .nav-share {
+    font-size: 12.5px; font-weight: 500;
+    color: var(--ink);
+    background: var(--paper-warm);
+    border: 1px solid rgba(29, 27, 24, 0.08);
+    padding: 5px 12px; border-radius: 99px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .nav-share:hover { background: #EAE1D3; }
+
+  .body {
+    padding: 4px 18px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+
+  /* ===== 新增：App 内时间尺度切换条（累计至今 / 2026 / 2025 / 2024） ===== */
+  .scope-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: var(--paper-warm);
+    border: 1px solid rgba(29, 27, 24, 0.065);
+    border-radius: 12px;
+    padding: 3px;
+  }
+  .scope-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    padding: 6px 6px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    cursor: pointer;
+    font-family: var(--sans);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+  }
+  .scope-btn.active {
+    background: var(--paper-card);
+    color: var(--ink);
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(29, 27, 24, 0.08);
+  }
+
+  /* 刊头 */
+  .masthead {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 2px 2px 0;
+  }
+  .masthead-left .kicker {
+    font-size: 11px;
+    color: var(--ink-3);
+    letter-spacing: 0.04em;
+    margin-bottom: 2px;
+  }
+  .masthead-left .big-num {
+    font-family: var(--serif);
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .masthead-left .big-num span {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--ink-2);
+    margin-left: 4px;
+  }
+  .masthead-right { text-align: right; }
+  .masthead-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--ink-2);
+    background: var(--paper-warm);
+    padding: 3px 9px;
+    border-radius: 99px;
+  }
+  .masthead-sub {
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-top: 4px;
+  }
+
+  /* ===== 一体化书架 × 书案空间 ===== */
+  .studio-stage {
+    border-radius: 22px;
+    overflow: hidden;
+    border: 1px solid rgba(29, 27, 24, 0.085);
+    background: var(--paper-desk);
+    box-shadow: 0 4px 18px rgba(29, 27, 24, 0.045);
+  }
+
+  .shelf-niche {
+    background: linear-gradient(180deg, #EFE7DA 0%, #F7F2E9 75%, #F4EDE1 100%);
+    padding: 13px 14px 0;
+    position: relative;
+  }
+  .shelf-niche-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--ink-3);
+    margin-bottom: 6px;
+    padding: 0 2px;
+  }
+  .shelf-niche-hd strong { color: var(--ink-2); font-weight: 500; }
+
+  .shelf-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    min-height: 82px;
+    padding: 10px 4px 0;
+    position: relative;
+  }
+  .shelf-row.year-mode {
+    gap: 10px;
+    padding: 10px 8px 0;
+  }
+
+  /* 月度小书 */
+  .s-book {
+    position: relative;
+    border-radius: 2.5px 2.5px 0.5px 0.5px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 4px;
+    flex-shrink: 0;
+    box-shadow:
+      inset -2px 0 3px rgba(0, 0, 0, 0.16),
+      inset 1px 0 1px rgba(255, 255, 255, 0.2),
+      0 2px 3px rgba(29, 27, 24, 0.1);
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+    user-select: none;
+  }
+  .s-book:hover {
+    transform: translateY(-5px);
+    box-shadow: inset -2px 0 3px rgba(0, 0, 0, 0.16), 0 6px 10px rgba(29, 27, 24, 0.16);
+  }
+  .s-book-band { position: absolute; top: 6px; left: 0; right: 0; height: 4.5px; }
+  .s-book-lbl { font-family: var(--mono); font-size: 8.5px; line-height: 1; opacity: 0.9; }
+
+  /* 累计至今模式下的「年度精装合订大典」 */
+  .y-book {
+    position: relative;
+    border-radius: 4px 4px 1px 1px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 15px 4px 6px;
+    flex-shrink: 0;
+    box-shadow:
+      inset -3px 0 5px rgba(0, 0, 0, 0.2),
+      inset 1.5px 0 1px rgba(255, 255, 255, 0.22),
+      0 3px 6px rgba(29, 27, 24, 0.14);
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+    user-select: none;
+  }
+  .y-book:hover { transform: translateY(-6px); }
+  .y-book-band-top { position: absolute; top: 7px; left: 0; right: 0; height: 4px; opacity: 0.9; }
+  .y-book-band-bot { position: absolute; bottom: 20px; left: 0; right: 0; height: 2px; opacity: 0.45; }
+  .y-book-year {
+    font-family: var(--serif);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1;
+  }
+  .y-book-days {
+    font-family: var(--mono);
+    font-size: 9px;
+    opacity: 0.78;
+    line-height: 1;
+  }
+
+  /* 取出后的凹陷空位（兼容月书 & 年度大典） */
+  .s-slot-taken {
+    position: relative;
+    border-radius: 3px 3px 0 0;
+    border: 1px dashed rgba(223, 83, 43, 0.48);
+    border-bottom: none;
+    background: linear-gradient(180deg, rgba(223, 83, 43, 0.04) 0%, rgba(223, 83, 43, 0.09) 100%);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 5px;
+    flex-shrink: 0;
+    transition: background 0.2s ease;
+  }
+  .s-slot-taken:hover { background: rgba(223, 83, 43, 0.14); }
+  .s-slot-taken .slot-dot {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: var(--vermilion); margin-bottom: 4px;
+  }
+  .s-slot-taken .slot-num {
+    font-family: var(--mono); font-size: 8.5px;
+    color: var(--vermilion); font-weight: 600; line-height: 1;
+  }
+
+  .s-slot-future {
+    height: 50px;
+    width: 17px;
+    border: 1px dashed rgba(29, 27, 24, 0.13);
+    border-bottom: none;
+    border-radius: 2.5px 2.5px 0 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 4px;
+    font-family: var(--mono);
+    font-size: 8px;
+    color: var(--ink-4);
+    flex-shrink: 0;
+  }
+  .s-slot-future.year-future {
+    width: 46px;
+    height: 62px;
+    font-size: 10px;
+    padding-bottom: 6px;
+  }
+
+  .shelf-board {
+    height: 8px;
+    margin: 0 -14px;
+    background: linear-gradient(180deg, #E5DAC8 0%, #D3C4AC 55%, #C1AF93 100%);
+    box-shadow: 0 6px 12px var(--wood-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    position: relative;
+    z-index: 3;
+  }
+
+  .anchor-pointer { position: relative; height: 14px; pointer-events: none; }
+  .anchor-stem {
+    position: absolute; top: 0;
+    width: 1.5px; height: 14px;
+    background: linear-gradient(180deg, rgba(223, 83, 43, 0.55) 0%, rgba(223, 83, 43, 0) 100%);
+    transition: left 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+  }
+
+  /* 案头表面 */
+  .desk-surface {
+    background: linear-gradient(180deg, #F6F0E6 0%, #FBF8F3 100%);
+    padding: 4px 16px 16px;
+    position: relative;
+  }
+
+  .desk-notebook {
+    transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .desk-notebook.swapping {
+    opacity: 0.25;
+    transform: translateY(-6px) scale(0.985);
+  }
+
+  .nb-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding: 0 2px;
+    gap: 8px;
+  }
+  .nb-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .nb-month { font-family: var(--serif); font-size: 16.5px; font-weight: 600; color: var(--ink); line-height: 1.15; white-space: nowrap; }
+  .nb-count { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+  .nb-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .nb-drill {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--vermilion);
+    background: var(--vermilion-soft);
+    border: none;
+    border-radius: 99px;
+    padding: 4px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: opacity 0.15s;
+  }
+  .nb-drill:hover { opacity: 0.82; }
+  .nb-putback {
+    font-size: 11px;
+    color: var(--ink-3);
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 3px 4px;
+    white-space: nowrap;
+  }
+  .nb-putback:hover { color: var(--ink); }
+
+  /* 实体平放手账 */
+  .nb-physical {
+    position: relative;
+    width: 92%;
+    margin: 0 auto;
+    filter: drop-shadow(0 10px 16px rgba(29, 27, 24, 0.1));
+  }
+  .nb-cover {
+    position: relative;
+    height: 34px;
+    border-radius: 6px 5px 1.5px 2px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 13px 0 20px;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 2px rgba(0, 0, 0, 0.2), 0 2px 4px rgba(29, 27, 24, 0.12);
+    z-index: 3;
+  }
+  .nb-cover-crease {
+    position: absolute; left: 11px; top: 0; bottom: 0; width: 2px;
+    background: linear-gradient(90deg, rgba(0,0,0,0.22), rgba(255,255,255,0.16));
+  }
+  .nb-cover-obi { position: absolute; left: 0; top: 0; bottom: 0; width: 11px; }
+  .nb-cover-left { font-family: var(--serif); font-size: 12.5px; letter-spacing: 0.05em; font-weight: 500; }
+  .nb-cover-right { font-family: var(--mono); font-size: 10.5px; opacity: 0.85; }
+
+  .nb-block {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    padding-left: 10px;
+    margin-top: -1px;
+  }
+  .nb-spine-side {
+    position: absolute; left: 0; top: 0; bottom: -4px; width: 12px;
+    border-radius: 0 0 0 6px;
+    box-shadow: inset 2px 0 3px rgba(255, 255, 255, 0.16), inset -2px 0 3px rgba(0, 0, 0, 0.25);
+    z-index: 3;
+  }
+  .nb-pages-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5px;
+    padding: 2px 0 2px 2px;
+    background: #E8DFCF;
+    border-radius: 0 0 3px 0;
+    touch-action: none;
+  }
+  .nb-page {
+    position: relative;
+    height: 3.5px;
+    border-radius: 0 1px 1px 0;
+    cursor: pointer;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, box-shadow 0.2s ease;
+  }
+  .nb-page.near { transform: translateX(5px); }
+  .nb-page.active {
+    transform: translateX(15px);
+    background: #FFFDF9 !important;
+    box-shadow: 0 1px 5px rgba(29, 27, 24, 0.18);
+    z-index: 4;
+  }
+  .nb-tab {
+    position: absolute; right: -11px; top: -1px;
+    width: 10px; height: 5.5px;
+    border-radius: 0 3px 3px 0;
+    box-shadow: 1px 1px 2px rgba(29, 27, 24, 0.14);
+  }
+  .nb-backcover {
+    height: 4px;
+    margin-left: 10px;
+    border-radius: 0 0 4px 0;
+    opacity: 0.9;
+  }
+
+  .nb-scrub-hint {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--ink-3);
+    margin: 9px 4px 10px;
+  }
+
+  .nb-slip {
+    background: var(--paper-card);
+    border: 1px solid rgba(29, 27, 24, 0.075);
+    border-radius: 14px;
+    padding: 11px 13px;
+    box-shadow: 0 2px 8px rgba(29, 27, 24, 0.03);
+  }
+  .nb-slip-hd {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 5px;
+  }
+  .nb-slip-date {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--mono); font-size: 11px; color: var(--ink-3);
+  }
+  .nb-slip-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .nb-slip-tag { font-size: 11px; font-weight: 500; }
+  .nb-slip-text { font-size: 12.5px; line-height: 1.58; color: var(--ink); }
+  .nb-slip-foot {
+    margin-top: 8px; padding-top: 7px;
+    border-top: 1px dashed rgba(29, 27, 24, 0.08);
+    display: flex; gap: 12px; font-size: 11px; color: var(--ink-3);
+  }
+  .nb-slip-foot b { color: var(--ink-2); font-weight: 600; }
+
+  .desk-empty { text-align: center; padding: 26px 12px 16px; }
+  .desk-empty-title { font-family: var(--serif); font-size: 15px; color: var(--ink); margin-bottom: 5px; }
+  .desk-empty-sub { font-size: 12px; color: var(--ink-3); line-height: 1.6; }
+
+  /* 下方统计卡 */
+  .card {
+    background: var(--paper-card);
+    border: 1px solid rgba(29, 27, 24, 0.075);
+    border-radius: 20px;
+    padding: 15px 16px;
+  }
+  .card-soft {
+    background: var(--paper-warm);
+    border: 1px solid rgba(29, 27, 24, 0.06);
+    border-radius: 18px;
+    padding: 13px 16px;
+  }
+  .card-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
+  .card-hd h3 { font-family: var(--serif); font-size: 15px; font-weight: 600; }
+  .card-hd .meta { font-size: 11px; color: var(--ink-3); }
+
+  .mod-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .mod-cell {
+    background: var(--paper);
+    border: 1px solid rgba(29, 27, 24, 0.05);
+    border-radius: 12px;
+    padding: 10px 6px;
+    text-align: center;
+  }
+  .mod-dot { width: 6px; height: 6px; border-radius: 50%; margin: 0 auto 6px; }
+  .mod-val { font-family: var(--serif); font-size: 16.5px; font-weight: 600; line-height: 1.1; }
+  .mod-lbl { font-size: 10px; color: var(--ink-3); margin-top: 3px; }
+
+  .topic-list { display: flex; flex-wrap: wrap; gap: 7px; }
+  .topic-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 10px; border-radius: 99px;
+    background: var(--paper);
+    border: 1px solid rgba(29, 27, 24, 0.075);
+    font-size: 12px; color: var(--ink);
+  }
+  .topic-chip b { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--ink-3); }
+  .topic-chip.top {
+    background: var(--vermilion-soft);
+    border-color: rgba(223, 83, 43, 0.22);
+    color: #9C3518;
+  }
+  .topic-chip.top b { color: var(--vermilion); }
+
+  .return-strip { font-size: 12px; color: var(--ink-2); line-height: 1.55; }
+  .return-strip strong { font-family: var(--serif); font-size: 14px; color: var(--ink); display: block; margin-bottom: 2px; }
+
+  /* ===== 右侧解说 + 分享卡 ===== */
+  .side-col { display: flex; flex-direction: column; gap: 22px; }
+  .notes-card {
+    background: var(--paper-card);
+    border: 1px solid rgba(29, 27, 24, 0.08);
+    border-radius: 22px;
+    padding: 22px 24px;
+  }
+  .notes-card h2 { font-family: var(--serif); font-size: 18px; margin-bottom: 14px; }
+  .polish-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  @media (max-width: 680px) { .polish-list { grid-template-columns: 1fr; } }
+  .polish-item {
+    background: var(--paper);
+    border: 1px solid rgba(29, 27, 24, 0.06);
+    border-radius: 14px;
+    padding: 13px 14px;
+  }
+  .polish-num { font-family: var(--mono); font-size: 11px; color: var(--vermilion); font-weight: 600; margin-bottom: 4px; }
+  .polish-item h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .polish-item p { font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+
+  .share-panel {
+    background: var(--paper-card);
+    border: 1px solid rgba(29, 27, 24, 0.08);
+    border-radius: 22px;
+    padding: 22px 24px;
+  }
+  .share-panel-hd {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px; margin-bottom: 16px;
+  }
+  .share-panel-hd h2 { font-family: var(--serif); font-size: 18px; }
+  .share-panel-sub { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+
+  .poster-stage {
+    display: flex; justify-content: center;
+    padding: 20px; background: #ECE5D8; border-radius: 16px;
+  }
+  .poster {
+    width: 340px;
+    aspect-ratio: 4 / 5;
+    background: var(--paper);
+    border-radius: 16px;
+    padding: 24px 22px 18px;
+    box-shadow: 0 18px 40px rgba(29, 27, 24, 0.14);
+    border: 1px solid rgba(29, 27, 24, 0.07);
+    display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .poster-top { display: flex; align-items: baseline; justify-content: space-between; }
+  .poster-kicker { font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; color: var(--ink-3); }
+  .poster-year { font-family: var(--serif); font-size: 13px; color: var(--ink-2); }
+  .poster-big {
+    margin-top: 8px; font-family: var(--serif); font-size: 32px; font-weight: 600;
+    line-height: 1.05; letter-spacing: -0.02em;
+  }
+  .poster-big span { font-size: 14px; font-weight: 400; color: var(--ink-2); margin-left: 4px; }
+  .poster-sub { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+  .poster-visual {
+    margin: 12px 0; padding: 16px 14px 12px;
+    background: linear-gradient(180deg, #F4EDE1 0%, #FBF8F3 100%);
+    border-radius: 14px; border: 1px solid rgba(29, 27, 24, 0.06);
+  }
+  .poster-foot {
+    border-top: 1px solid rgba(29, 27, 24, 0.08);
+    padding-top: 12px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .poster-brand { font-family: var(--serif); font-size: 14px; font-weight: 600; }
+  .poster-slogan { font-size: 10.5px; color: var(--ink-3); margin-top: 2px; }
+  .poster-qr {
+    width: 34px; height: 34px; border-radius: 6px;
+    border: 1px solid rgba(29, 27, 24, 0.14); padding: 3px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5px; background: #FFFDF9;
+  }
+  .poster-qr i { display: block; background: var(--ink); border-radius: 0.5px; }
+  .poster-qr i.w { background: transparent; }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-kicker">HOLO · MY ARCHIVE · LIFETIME &amp; YEARLY SCALE · 2026-12-25</div>
+  <h1>「我的积累」· 案头书案（累计至今 × 今年 / 往年切换）</h1>
+  <p>在「书架 × 叠页」的物理逻辑上，打通了<strong>「累计至今」和「今年 / 往年」</strong>两层时间尺度：看「累计至今」时，书架上立着一本本沉甸甸的<strong>年度精装合订卷</strong>；点进某一年（或切到「2026 年」），书架原地展开成那一年的 <strong>12 册月度小书</strong>，下方所有统计与分享卡全程同步。</p>
+</header>
+
+<div class="ctrl-wrap">
+  <div class="ctrl-bar">
+    <div class="ctrl-left">
+      <span class="ctrl-lbl">模拟用户使用时长：</span>
+      <div class="seg" id="profile-seg">
+        <button data-profile="new">3 天 · 刚起步</button>
+        <button data-profile="one">218 天 · 用满一年</button>
+        <button data-profile="three" class="active">562 天 · 跨三年老用户</button>
+      </div>
+    </div>
+    <span class="ctrl-hint">先点手机顶部的「累计至今 / 2026 / 2025」，再点年度卷里的「翻看各月 →」感受钻取</span>
+  </div>
+</div>
+
+<main class="layout">
+  <!-- 左侧：真机原型 -->
+  <div class="phone">
+    <div class="screen">
+      <div class="statusbar">
+        <span class="sb-time">9:41</span>
+        <div class="island"></div>
+        <div class="sb-icons"><span>5G</span><span>100%</span></div>
+      </div>
+      <div class="navbar">
+        <span class="nav-back">‹ 我的</span>
+        <span class="nav-title">我的积累</span>
+        <button class="nav-share" id="btn-scroll-share" type="button">分享</button>
+      </div>
+
+      <div class="body">
+        <!-- App 内时间尺度切换条 -->
+        <div class="scope-bar" id="scope-bar"></div>
+
+        <!-- 刊头 -->
+        <div class="masthead">
+          <div class="masthead-left">
+            <div class="kicker" id="m-kicker">累计至今 · 2024.08 起</div>
+            <div class="big-num" id="m-days">562<span>天</span></div>
+          </div>
+          <div class="masthead-right">
+            <div class="masthead-pill" id="m-pill">已装订 3 卷年刊</div>
+            <div class="masthead-sub" id="m-sub">正在翻阅 2026 卷</div>
+          </div>
+        </div>
+
+        <!-- 一体化书架 × 书案 -->
+        <section class="studio-stage">
+          <div class="shelf-niche">
+            <div class="shelf-niche-hd">
+              <strong id="shelf-title">历年藏书架</strong>
+              <span id="shelf-hint">点空位放回 · 点他卷切换</span>
+            </div>
+            <div class="shelf-row" id="shelf-row"></div>
+            <div class="shelf-board"></div>
+          </div>
+
+          <div class="anchor-pointer">
+            <div class="anchor-stem" id="anchor-stem"></div>
+          </div>
+
+          <div class="desk-surface" id="desk-surface"></div>
+        </section>
+
+        <!-- 对应时间尺度的四模块统计 -->
+        <section class="card">
+          <div class="card-hd">
+            <h3 id="mods-title">累计都在记什么</h3>
+            <span class="meta" id="m-total">共 3,048 条记录</span>
+          </div>
+          <div class="mod-grid" id="m-mods"></div>
+        </section>
+
+        <!-- 对应时间尺度的常写话题 -->
+        <section class="card">
+          <div class="card-hd">
+            <h3>常写的话题</h3>
+            <span class="meta" id="topics-meta">累计至今 · 本地标签</span>
+          </div>
+          <div class="topic-list" id="m-topics"></div>
+        </section>
+
+        <!-- 停顿与回归 -->
+        <section class="card-soft">
+          <div class="return-strip" id="m-return"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右侧：交互逻辑说明 + 实时联动分享卡 -->
+  <div class="side-col">
+    <section class="notes-card">
+      <h2>「累计至今」与「今年 / 往年」怎么丝滑打通？</h2>
+      <div class="polish-list">
+        <div class="polish-item">
+          <div class="polish-num">01 · 顶部一眼切换</div>
+          <h3>累计至今｜2026｜2025</h3>
+          <p>不用藏进二级弹窗，直接放在页面最上方。点「累计至今」看从第一天至今的全部沉淀；点「2026 年」看今年每一月，老用户还能随时点回「2025 年」。</p>
+        </div>
+        <div class="polish-item">
+          <div class="polish-num">02 · 书架自然升维</div>
+          <h3>看累计是「年卷」，看今年是「月册」</h3>
+          <p>「累计至今」下，书架立着一本本<strong>年度精装合订大典</strong>（2024 / 2025 / 2026），每本厚度就是那一年记了多少天；切到某一年，大典原地拆开成那一年的 <strong>12 册月度小书</strong>。</p>
+        </div>
+        <div class="polish-item">
+          <div class="polish-num">03 · 案头一键钻取</div>
+          <h3>从年度厚本直接「翻看各月 →」</h3>
+          <p>在「累计至今」里把 2025 卷取到案头，既可以划过书口抽看 2025 年的年度里程碑，也可以点右上角<strong>「翻看 2025 各月 →」</strong>直接钻进那一年的 12 册月度书架。</p>
+        </div>
+        <div class="polish-item">
+          <div class="polish-num">04 · 新老用户都自然</div>
+          <h3>刚用 3 天也能顺畅切换</h3>
+          <p>切换顶部「3 天 · 刚起步」试试：新用户只有「累计至今」和「2026 年」两个选项，不会出现空年份，第一卷正在从 3 页开始慢慢长厚。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="share-panel" id="share-panel">
+      <div class="share-panel-hd">
+        <div>
+          <h2>同源分享卡（随左侧时间范围与选书联动）</h2>
+          <div class="share-panel-sub">你在左边切「累计至今」或点某年某月，分享卡自动匹配成「历年书架 / 年度卷 / 单月手账」</div>
+        </div>
+        <div class="seg" id="share-mode-seg">
+          <button data-mode="desk" class="active">案头这一册</button>
+          <button data-mode="shelf">整排书架</button>
+        </div>
+      </div>
+
+      <div class="poster-stage">
+        <div class="poster" id="poster"></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+// ===== 100% 虚构样例数据 =====
+const PALETTES = {
+  expense: { cover: '#2E2A25', text: '#F6F1E8', obi: '#DF532B', name: '记账' },
+  thought: { cover: '#C25130', text: '#FFF8F2', obi: '#2B2723', name: '想法' },
+  habit:   { cover: '#4F6A57', text: '#F4F7F4', obi: '#D9CEBC', name: '习惯' },
+  task:    { cover: '#475E75', text: '#F2F6FA', obi: '#C8B28B', name: '任务' },
+  light:   { cover: '#E6DDD0', text: '#2B2723', obi: '#4C755C', name: '综合' }
+};
+
+const MONTHS_2026 = [
+  { m: 1,  days: 21, words: 3400, bills: 48, habits: 19, tasks: 14, spine: 'expense', tag: '记账复盘', date: '1月18日', quote: '新年第一周开始认真记每一笔咖啡和小额支出，发现零散开销比想象中多。', midNote: '连续两周晚间复盘账单，砍掉了三笔冲动消费。' },
+  { m: 2,  days: 14, words: 1950, bills: 28, habits: 12, tasks: 8,  spine: 'light',   tag: '回来继续记', date: '2月11日', quote: '过年回家断记了几天，回来后没有焦虑，接着记就好。', midNote: '这个月虽然薄薄一册，但记下了和家里人吃年夜饭的画面。' },
+  { m: 3,  days: 24, words: 4600, bills: 52, habits: 22, tasks: 18, spine: 'task',    tag: '长想法', date: '3月22日', quote: '春天晚上散步回来写下 500 字，把工作里卡了一周的方案理顺了。', midNote: '三月份共写下 28 条想法，很多灵感来自晚饭后的散步。' },
+  { m: 4,  days: 22, words: 3900, bills: 45, habits: 20, tasks: 15, spine: 'thought', tag: '阅读摘录', date: '4月09日', quote: '读完《纳瓦尔宝典》，摘了三句关于长期复利的话。', midNote: '四月完成 15 项个人小目标，节奏很稳。' },
+  { m: 5,  days: 26, words: 5100, bills: 58, habits: 24, tasks: 21, spine: 'habit',   tag: '习惯里程碑', date: '5月27日', quote: '连续早起 21 天达成，清晨半小时看书成了最稳的一段空白。', midNote: '跨过今年第 100 个记录日，手账开始有了沉甸甸的感觉。' },
+  { m: 6,  days: 19, words: 2900, bills: 41, habits: 16, tasks: 13, spine: 'light',   tag: '月度整理', date: '6月15日', quote: '年中做了一次订阅清理，取消了 4 个没怎么用过的会员。', midNote: '六月记账占比最高，把上半年的固定支出理清了。' },
+  { m: 7,  days: 23, words: 4100, bills: 49, habits: 20, tasks: 17, spine: 'expense', tag: '旅行留痕', date: '7月19日', quote: '带爸妈去海边玩了四天，旅途账单和照片都收进了同一周。', midNote: '旅途中随手记下的几句对话，现在翻回来依然很有画面感。' },
+  { m: 8,  days: 20, words: 3500, bills: 44, habits: 18, tasks: 12, spine: 'light',   tag: '运动习惯', date: '8月24日', quote: '夏天夜跑 12 次，每次跑完顺手点一下打卡，很踏实。', midNote: '八月晚上 21 点以后是最常打开 Holo 的时段。' },
+  { m: 9,  days: 22, words: 3800, bills: 46, habits: 19, tasks: 19, spine: 'task',    tag: '清空清单', date: '9月14日', quote: '把换季清单拆成 9 件小事，周末两天全部清完。', midNote: '九月待办完成率达到今年最高。' },
+  { m: 10, days: 27, words: 6200, bills: 63, habits: 25, tasks: 22, spine: 'thought', tag: '全年最厚', date: '10月14日', quote: '今年最密的一个月，27 天都留下了痕迹，晚上十点半是最常写字的时候。', midNote: '10 月一共写下 6,200 字，记录密度创今年新高。' }
+];
+
+const MONTHS_2025 = [
+  { m: 1,  days: 22, words: 3100, bills: 45, habits: 20, tasks: 15, spine: 'expense', tag: '开年立账', date: '2025年1月12日', quote: '2025 年开始给每月餐饮设了一个温和的提醒线。', midNote: '一月稳稳记满 22 天。' },
+  { m: 2,  days: 19, words: 2800, bills: 38, habits: 17, tasks: 11, spine: 'light',   tag: '冬日阅读', date: '2025年2月19日', quote: '一口气读完两本传记，留了 12 条长想法。', midNote: '二月阅读主题占了一半。' },
+  { m: 3,  days: 25, words: 4200, bills: 54, habits: 23, tasks: 19, spine: 'habit',   tag: '跑步启动', date: '2025年3月28日', quote: '第一次跑完 5 公里不喘，回来记下配速和心情。', midNote: '三月开始养成隔天夜跑的习惯。' },
+  { m: 4,  days: 24, words: 3900, bills: 51, habits: 21, tasks: 16, spine: 'task',    tag: '项目收官', date: '2025年4月16日', quote: '把拖了两个月的个人作品集上线了。', midNote: '四月任务清零率很高。' },
+  { m: 5,  days: 26, words: 4500, bills: 57, habits: 24, tasks: 20, spine: 'thought', tag: '灵感井喷', date: '2025年5月08日', quote: '五一在苏州待了三天，回来写了整整三千字游记。', midNote: '五月想法数量创上半年新高。' },
+  { m: 6,  days: 23, words: 3600, bills: 49, habits: 21, tasks: 17, spine: 'expense', tag: '年中复盘', date: '2025年6月30日', quote: '上半年存下了计划里的 60%，比去年松弛很多。', midNote: '六月账单整整齐齐。' },
+  { m: 7,  days: 21, words: 3200, bills: 43, habits: 18, tasks: 14, spine: 'light',   tag: '夏日清淡', date: '2025年7月22日', quote: '天太热减少外出，自己做饭省下一笔。', midNote: '七月居家记录最多。' },
+  { m: 8,  days: 28, words: 5400, bills: 62, habits: 27, tasks: 23, spine: 'habit',   tag: '全年最满', date: '2025年8月29日', quote: '2025 年最稳的一个月，几乎每天睡前都会打开写两句。', midNote: '连续早起 30 天达成。' },
+  { m: 9,  days: 24, words: 4000, bills: 50, habits: 21, tasks: 18, spine: 'task',    tag: '秋季整顿', date: '2025年9月15日', quote: '整理书房和衣柜，把不再需要的东西都送了出去。', midNote: '九月清爽度拉满。' },
+  { m: 10, days: 25, words: 4400, bills: 55, habits: 22, tasks: 19, spine: 'thought', tag: '秋日长谈', date: '2025年10月19日', quote: '和老朋友聊了一整个下午，回来把几个启发记下来。', midNote: '十月有很多长段思考。' },
+  { m: 11, days: 23, words: 3800, bills: 58, habits: 20, tasks: 16, spine: 'expense', tag: '克制双十一', date: '2025年11月12日', quote: '只买了清单上的三样刚需，没被促销带跑。', midNote: '十一月记账很清醒。' },
+  { m: 12, days: 24, words: 4900, bills: 53, habits: 22, tasks: 21, spine: 'thought', tag: '岁末封卷', date: '2025年12月31日', quote: '翻完这一整年 284 天的记录，原来自己悄悄走了这么远。', midNote: '2025 卷圆满装订完毕。' }
+];
+
+const MONTHS_2024 = [
+  { m: 8,  days: 9,  words: 1200, bills: 18, habits: 7,  tasks: 6,  spine: 'light',   tag: '初次落笔', date: '2024年8月19日', quote: '第一次打开 Holo，试着把每天的零碎花销和念头放在同一个地方。', midNote: '从这里开始留下第一页。' },
+  { m: 9,  days: 12, words: 1600, bills: 24, habits: 10, tasks: 8,  spine: 'expense', tag: '慢慢顺手', date: '2024年9月14日', quote: '记账不再是负担，顺手两秒钟就能记完。', midNote: '九月记了 24 笔账。' },
+  { m: 10, days: 14, words: 2100, bills: 29, habits: 11, tasks: 9,  spine: 'thought', tag: '写下长文', date: '2024年10月22日', quote: '第一次在手机上写了超过 600 字的复盘。', midNote: '十月想法多起来了。' },
+  { m: 11, days: 11, words: 1500, bills: 22, habits: 9,  tasks: 7,  spine: 'habit',   tag: '早睡打卡', date: '2024年11月17日', quote: '开始试着把早睡放进习惯里。', midNote: '十一月很安静。' },
+  { m: 12, days: 14, words: 2300, bills: 31, habits: 12, tasks: 10, spine: 'task',    tag: '第一卷收尾', date: '2024年12月29日', quote: '用了 4 个多月，攒下了人生第一本 60 页的小手账。', midNote: '2024 卷顺利收尾。' }
+];
+
+const YEAR_VOLUMES_ALL = [
+  {
+    year: 2024, days: 60, monthsCount: 5, words: 8700, bills: 124, habits: 49, tasks: 40,
+    spine: 'light', tag: '起笔之年',
+    months: MONTHS_2024,
+    highlights: [
+      { pos: 0.15, color: '#475E75', date: '2024年12月', tag: '第一卷收尾', text: '从 8 月中旬起步，4 个多月攒下了人生第一本 60 页小手账。' },
+      { pos: 0.55, color: '#DF532B', date: '2024年10月', tag: '首次写下长想法', text: '第一次在手机里写下超过 600 字的工作复盘，找到了记录的松弛感。' },
+      { pos: 0.85, color: '#B68F52', date: '2024年8月19日', tag: '第 1 天', text: '第一次打开 Holo，留下第一笔午餐开销和睡前的一句随想。' }
+    ],
+    total: '共 278 条记录',
+    mods: [
+      { lbl: '记账笔', val: '124', color: '#2E2A25' },
+      { lbl: '想法条', val: '65',  color: '#DF532B' },
+      { lbl: '打卡天', val: '49',  color: '#4C755C' },
+      { lbl: '完成项', val: '40',  color: '#475E75' }
+    ],
+    topics: [
+      { name: '日常随想', count: 19, top: true },
+      { name: '饮食开销', count: 15 },
+      { name: '早睡', count: 9 },
+      { name: '工作复盘', count: 7 }
+    ],
+    returnHtml: '<strong>2024 年 · 慢慢养成习惯的一年</strong>8 月开始记录，哪怕偶尔忙到忘记，回来依然接着记。'
+  },
+  {
+    year: 2025, days: 284, monthsCount: 12, words: 47800, bills: 615, habits: 256, tasks: 215,
+    spine: 'habit', tag: '最满一卷 · 12 册全齐',
+    months: MONTHS_2025,
+    highlights: [
+      { pos: 0.12, color: '#DF532B', date: '2025年12月31日', tag: '12 册圆满封卷', text: '翻完这一整年 284 天的记录，12 个月无一缺席，原来自己悄悄走了这么远。' },
+      { pos: 0.44, color: '#4C755C', date: '2025年8月', tag: '全年最满 · 28 天', text: '2025 年最稳的一个月，连续早起 30 天达成，几乎每天睡前都会写两句。' },
+      { pos: 0.78, color: '#B68F52', date: '2025年3月', tag: '跨过第 100 天', text: '春风里跑完第一个 5 公里，同时跨过累计记录第 100 天。' }
+    ],
+    total: '共 1,652 条记录',
+    mods: [
+      { lbl: '记账笔', val: '615', color: '#2E2A25' },
+      { lbl: '想法条', val: '566', color: '#DF532B' },
+      { lbl: '打卡天', val: '256', color: '#4C755C' },
+      { lbl: '完成项', val: '215', color: '#475E75' }
+    ],
+    topics: [
+      { name: '阅读笔记', count: 68, top: true },
+      { name: '跑步与健身', count: 52, top: true },
+      { name: '产品思考', count: 44 },
+      { name: '财务复盘', count: 31 },
+      { name: '旅行见闻', count: 24 }
+    ],
+    returnHtml: '<strong>2025 年 · 12 个月全勤在架</strong>断过 3 次，最长只隔了 4 天，每次都稳稳接上。'
+  },
+  {
+    year: 2026, days: 218, monthsCount: 10, words: 39450, bills: 477, habits: 195, tasks: 160,
+    spine: 'thought', tag: '正在续写 · 已满 10 册',
+    months: MONTHS_2026,
+    highlights: [
+      { pos: 0.12, color: '#DF532B', date: '2026年10月', tag: '今年最厚 · 27 天', text: '今年最密的一个月，27 天都留下了痕迹，一共写下 6,200 字。' },
+      { pos: 0.52, color: '#4C755C', date: '2026年5月', tag: '连续早起 21 天', text: '清晨半小时看书成了最稳的一段空白，今年第 100 个记录日也落在这里。' },
+      { pos: 0.84, color: '#B68F52', date: '2026年1月', tag: '2026 卷起笔', text: '新年第一周开始认真记每一笔小额支出，给今年开了个踏实的头。' }
+    ],
+    total: '共 1,118 条记录',
+    mods: [
+      { lbl: '记账笔', val: '477', color: '#2E2A25' },
+      { lbl: '想法条', val: '286', color: '#DF532B' },
+      { lbl: '打卡天', val: '195', color: '#4C755C' },
+      { lbl: '完成项', val: '160', color: '#475E75' }
+    ],
+    topics: [
+      { name: '产品思考', count: 54, top: true },
+      { name: '阅读摘录', count: 39, top: true },
+      { name: '健身与跑步', count: 31 },
+      { name: '居家整理', count: 24 },
+      { name: '旅行见闻', count: 19 },
+      { name: '财务复盘', count: 16 }
+    ],
+    returnHtml: '<strong>2026 年断过 4 次，4 次都回来了</strong>哪怕隔了一周没打开，翻开下一页依然接着写。'
+  }
+];
+
+const PROFILES = {
+  new: {
+    startStr: '2026.10 起',
+    years: [
+      {
+        year: 2026, days: 3, monthsCount: 1, words: 480, bills: 7, habits: 3, tasks: 4,
+        spine: 'thought', tag: '刚刚起笔',
+        months: [
+          { m: 10, days: 3, words: 480, bills: 7, habits: 3, tasks: 4, spine: 'thought', tag: '第一页', date: '10月23日', quote: '第一天开始用 Holo，随手记了两笔午餐和睡前冒出来的一个点子。', midNote: '连续 3 天留下记录，第一册手账已经起头。' }
+        ],
+        highlights: [
+          { pos: 0.25, color: '#DF532B', date: '10月25日', tag: '第 3 天', text: '下午喝完手冲记了一笔，晚上写下了本周想做的两件小事。' },
+          { pos: 0.8,  color: '#B68F52', date: '10月23日', tag: '第一页', text: '第一天开始用 Holo，随手记了两笔午餐和睡前冒出来的一个点子。' }
+        ],
+        total: '共 18 条记录',
+        mods: [
+          { lbl: '记账笔', val: '7', color: '#2E2A25' },
+          { lbl: '想法条', val: '4', color: '#DF532B' },
+          { lbl: '打卡天', val: '3', color: '#4C755C' },
+          { lbl: '完成项', val: '4', color: '#475E75' }
+        ],
+        topics: [
+          { name: '日常随想', count: 3, top: true },
+          { name: '饮食开销', count: 5 },
+          { name: '早睡', count: 2 }
+        ],
+        returnHtml: '<strong>刚刚翻开第一册</strong>前 3 天每天都留下了痕迹，这一册手账正一点点变厚。'
+      }
+    ],
+    lifetime: {
+      days: 3, total: '共 18 条记录',
+      mods: [
+        { lbl: '记账笔', val: '7', color: '#2E2A25' },
+        { lbl: '想法条', val: '4', color: '#DF532B' },
+        { lbl: '打卡天', val: '3', color: '#4C755C' },
+        { lbl: '完成项', val: '4', color: '#475E75' }
+      ],
+      topics: [
+        { name: '日常随想', count: 3, top: true },
+        { name: '饮食开销', count: 5 },
+        { name: '早睡', count: 2 }
+      ],
+      returnHtml: '<strong>从 2026 年 10 月开始记录</strong>第一卷年刊刚刚翻开，未来还有一整排书架等你填满。'
+    }
+  },
+  one: {
+    startStr: '2026.01 起',
+    years: [YEAR_VOLUMES_ALL[2]],
+    lifetime: {
+      days: 218, total: '共 1,118 条记录',
+      mods: YEAR_VOLUMES_ALL[2].mods,
+      topics: YEAR_VOLUMES_ALL[2].topics,
+      returnHtml: '<strong>累计记录 218 天，断过 4 次全部回来了</strong>第一本年度精装卷已经攒下 10 册月度手账。'
+    }
+  },
+  three: {
+    startStr: '2024.08 起',
+    years: YEAR_VOLUMES_ALL,
+    lifetime: {
+      days: 562, total: '共 3,048 条记录',
+      mods: [
+        { lbl: '记账笔', val: '1,216', color: '#2E2A25' },
+        { lbl: '想法条', val: '917',   color: '#DF532B' },
+        { lbl: '打卡天', val: '500',   color: '#4C755C' },
+        { lbl: '完成项', val: '415',   color: '#475E75' }
+      ],
+      topics: [
+        { name: '阅读笔记', count: 107, top: true },
+        { name: '产品思考', count: 98,  top: true },
+        { name: '跑步与健身', count: 83 },
+        { name: '财务复盘', count: 47 },
+        { name: '旅行见闻', count: 43 },
+        { name: '居家整理', count: 31 }
+      ],
+      returnHtml: '<strong>三年走过 562 个记录日，每次停顿后都回来了</strong>从 2024 年第一本 60 页薄册，长成今天书架上的三卷合订本。'
+    }
+  }
+};
+
+let currentProfile = 'three';
+let currentScope = 'all'; // 'all' | 2026 | 2025 | 2024
+let takenIndex = 2;       // 当前取到案头的书索引（在 all 模式是年卷索引，在年份模式是月册索引）
+let activePageIdx = null;
+let shareMode = 'desk';   // 'desk' | 'shelf'
+
+function getProfile() { return PROFILES[currentProfile]; }
+
+function getYearObj(y) {
+  return getProfile().years.find(v => v.year === y) || getProfile().years[getProfile().years.length - 1];
+}
+
+function getSliceCount(days, isYearVolume) {
+  if (isYearVolume) {
+    return Math.max(4, Math.min(22, Math.round(days / 13)));
+  }
+  return Math.max(3, Math.min(20, Math.round(days * 0.72)));
+}
+
+function updateAnchorStem() {
+  const stem = document.getElementById('anchor-stem');
+  if (takenIndex === null) { stem.style.opacity = '0'; return; }
+  const slot = document.querySelector('#shelf-row .s-slot-taken');
+  const stage = document.querySelector('.studio-stage');
+  if (!slot || !stage) { stem.style.opacity = '0'; return; }
+  const sRect = slot.getBoundingClientRect();
+  const stRect = stage.getBoundingClientRect();
+  stem.style.left = `${(sRect.left - stRect.left) + sRect.width / 2}px`;
+  stem.style.opacity = '1';
+}
+
+function renderScopeBar() {
+  const prof = getProfile();
+  const bar = document.getElementById('scope-bar');
+  const yearsDesc = [...prof.years].reverse(); // 最新年份排在「累计至今」后面
+  const items = [
+    { key: 'all', label: '累计至今' },
+    ...yearsDesc.map(y => ({ key: String(y.year), label: y.year === 2026 ? '今年 · 2026' : `${y.year} 年` }))
+  ];
+  bar.innerHTML = items.map(it => `
+    <button class="scope-btn ${String(currentScope) === it.key ? 'active' : ''}" data-scope="${it.key}">${it.label}</button>
+  `).join('');
+
+  bar.querySelectorAll('.scope-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.scope;
+      currentScope = val === 'all' ? 'all' : Number(val);
+      if (currentScope === 'all') {
+        takenIndex = prof.years.length - 1;
+      } else {
+        takenIndex = getYearObj(currentScope).months.length - 1;
+      }
+      activePageIdx = null;
+      renderAll(true);
+    });
+  });
+}
+
+function renderHeaderAndShelf() {
+  const prof = getProfile();
+  const row = document.getElementById('shelf-row');
+  row.innerHTML = '';
+
+  if (currentScope === 'all') {
+    const vols = prof.years;
+    if (takenIndex !== null && takenIndex >= vols.length) takenIndex = vols.length - 1;
+
+    document.getElementById('m-kicker').textContent = `累计至今 · ${prof.startStr}`;
+    document.getElementById('m-days').innerHTML = `${prof.lifetime.days}<span>天</span>`;
+    document.getElementById('m-pill').textContent = `已装订 ${vols.length} 卷年刊`;
+    document.getElementById('m-sub').textContent = takenIndex === null
+      ? '全部年卷在架'
+      : `正在翻阅 ${vols[takenIndex].year} 卷`;
+
+    document.getElementById('shelf-title').textContent = '历年合订书架';
+    document.getElementById('shelf-hint').textContent = takenIndex === null
+      ? '点任意一卷取到案头'
+      : '点空位放回 · 点他卷切换';
+
+    row.classList.add('year-mode');
+
+    vols.forEach((v, idx) => {
+      const pal = PALETTES[v.spine] || PALETTES.expense;
+      // 跨年精装大典：厚度与当年记录天数直接成正比（60天瘦一点，284天厚厚一本）
+      const w = Math.max(42, Math.min(72, 36 + Math.round(v.days * 0.13)));
+      const h = Math.max(58, Math.min(76, 54 + Math.round(v.days * 0.08)));
+
+      if (idx === takenIndex) {
+        const slot = document.createElement('div');
+        slot.className = 's-slot-taken';
+        slot.style.width = `${w}px`;
+        slot.style.height = `${h}px`;
+        slot.innerHTML = `<span class="slot-dot"></span><span class="slot-num">${v.year}</span>`;
+        slot.addEventListener('click', () => { takenIndex = null; renderAll(true); });
+        row.appendChild(slot);
+      } else {
+        const bk = document.createElement('div');
+        bk.className = 'y-book';
+        bk.style.width = `${w}px`;
+        bk.style.height = `${h}px`;
+        bk.style.background = pal.cover;
+        bk.style.color = pal.text;
+        bk.innerHTML = `
+          <div class="y-book-band-top" style="background:${pal.obi}"></div>
+          <span class="y-book-year">${v.year}</span>
+          <div class="y-book-band-bot" style="background:${pal.obi}"></div>
+          <span class="y-book-days">${v.days}天</span>
+        `;
+        bk.addEventListener('click', () => {
+          takenIndex = idx;
+          activePageIdx = 1;
+          renderAll(true);
+        });
+        row.appendChild(bk);
+      }
+    });
+
+    // 留一个下一年的虚线卷位，传达“还会继续写下去”
+    const nextYear = vols[vols.length - 1].year + 1;
+    const fut = document.createElement('div');
+    fut.className = 's-slot-future year-future';
+    fut.textContent = nextYear;
+    row.appendChild(fut);
+
+  } else {
+    const yObj = getYearObj(currentScope);
+    const months = yObj.months;
+    if (takenIndex !== null && takenIndex >= months.length) takenIndex = months.length - 1;
+
+    document.getElementById('m-kicker').textContent = `${yObj.year} 年度藏书`;
+    document.getElementById('m-days').innerHTML = `${yObj.days}<span>天</span>`;
+    document.getElementById('m-pill').textContent = `已装订 ${months.length} / 12 册`;
+    document.getElementById('m-sub').textContent = takenIndex === null
+      ? '全年书册在架'
+      : `正在翻阅 ${months[takenIndex].m} 月册`;
+
+    document.getElementById('shelf-title').textContent = `${yObj.year} 全年书架`;
+    document.getElementById('shelf-hint').textContent = takenIndex === null
+      ? '点任意一册取到案头'
+      : '点空位放回 · 点他册切换';
+
+    row.classList.remove('year-mode');
+
+    months.forEach((mo, idx) => {
+      const pal = PALETTES[mo.spine] || PALETTES.expense;
+      const w = Math.max(18, Math.min(25, 15 + Math.round(mo.days * 0.36)));
+      const h = Math.max(46, Math.min(68, 40 + Math.round(mo.days * 1.0)));
+
+      if (idx === takenIndex) {
+        const slot = document.createElement('div');
+        slot.className = 's-slot-taken';
+        slot.style.width = `${w}px`;
+        slot.style.height = `${h}px`;
+        slot.innerHTML = `<span class="slot-dot"></span><span class="slot-num">${mo.m}</span>`;
+        slot.addEventListener('click', () => { takenIndex = null; renderAll(true); });
+        row.appendChild(slot);
+      } else {
+        const bk = document.createElement('div');
+        bk.className = 's-book';
+        bk.style.width = `${w}px`;
+        bk.style.height = `${h}px`;
+        bk.style.background = pal.cover;
+        bk.style.color = pal.text;
+        bk.innerHTML = `
+          <div class="s-book-band" style="background:${pal.obi}"></div>
+          <span class="s-book-lbl">${mo.m}</span>
+        `;
+        bk.addEventListener('click', () => {
+          takenIndex = idx;
+          activePageIdx = 1;
+          renderAll(true);
+        });
+        row.appendChild(bk);
+      }
+    });
+
+    const futureCount = Math.min(2, Math.max(0, 12 - months.length));
+    for (let g = 0; g < futureCount; g++) {
+      const nextM = (months[months.length - 1].m + g) % 12 + 1;
+      const f = document.createElement('div');
+      f.className = 's-slot-future';
+      f.textContent = nextM;
+      row.appendChild(f);
+    }
+  }
+
+  requestAnimationFrame(updateAnchorStem);
+}
+
+function renderDesk(animateSwap = false) {
+  const desk = document.getElementById('desk-surface');
+  const prof = getProfile();
+
+  if (takenIndex === null) {
+    desk.innerHTML = `
+      <div class="desk-empty">
+        <div class="desk-empty-title">${currentScope === 'all' ? '历年合订卷都已归位书架' : '所有月册都已归位书架'}</div>
+        <div class="desk-empty-sub">点击上方书架里的任意一${currentScope === 'all' ? '卷' : '册'}，就能把它取下来平放在案头，细看一页页叠起的厚度。</div>
+      </div>
+    `;
+    return;
+  }
+
+  const isYearMode = currentScope === 'all';
+  let title, countStr, coverLeft, coverRight, pal, sliceCount, keyMap, footHtml, rightTag, drillYear = null, totalDays;
+
+  if (isYearMode) {
+    const v = prof.years[takenIndex];
+    pal = PALETTES[v.spine] || PALETTES.expense;
+    title = `${v.year} 年卷`;
+    countStr = `${v.days} 页 · 含 ${v.monthsCount} 册月度手账`;
+    coverLeft = `${v.year} · 年度合订卷`;
+    coverRight = `${v.days} 天`;
+    sliceCount = getSliceCount(v.days, true);
+    rightTag = v.tag;
+    drillYear = v.year;
+    totalDays = v.days;
+    footHtml = `<span>记账 <b>${v.bills}</b> 笔</span><span>打卡 <b>${v.habits}</b> 天</span><span>完成 <b>${v.tasks}</b> 项</span>`;
+
+    keyMap = new Map();
+    v.highlights.forEach(h => {
+      const idx = Math.max(0, Math.min(sliceCount - 1, Math.round(h.pos * (sliceCount - 1))));
+      keyMap.set(idx, h);
+    });
+  } else {
+    const yObj = getYearObj(currentScope);
+    const mo = yObj.months[takenIndex];
+    pal = PALETTES[mo.spine] || PALETTES.expense;
+    title = `${mo.m} 月手账`;
+    countStr = `${mo.days} 页 · 约 ${mo.words} 字`;
+    coverLeft = `${yObj.year} · 第 ${String(mo.m).padStart(2, '0')} 册`;
+    coverRight = `${mo.days} 天`;
+    sliceCount = getSliceCount(mo.days, false);
+    rightTag = mo.tag;
+    totalDays = mo.days;
+    footHtml = `<span>记账 <b>${mo.bills}</b> 笔</span><span>打卡 <b>${mo.habits}</b> 天</span><span>完成 <b>${mo.tasks}</b> 项</span>`;
+
+    keyMap = new Map();
+    keyMap.set(Math.min(1, sliceCount - 1), { color: '#DF532B', tag: mo.tag, date: mo.date, text: mo.quote });
+    if (sliceCount >= 6) {
+      keyMap.set(Math.floor(sliceCount * 0.52), { color: '#4C755C', tag: '当月节奏', date: `${mo.m}月中旬`, text: mo.midNote });
+    }
+    if (sliceCount >= 12) {
+      keyMap.set(sliceCount - 3, { color: '#B68F52', tag: '月初起笔', date: `${mo.m}月02日`, text: `翻开 ${mo.m} 月第一页，记下月初的固定开销和这个月想做完的小事。` });
+    }
+  }
+
+  if (activePageIdx === null || activePageIdx >= sliceCount) {
+    activePageIdx = [...keyMap.keys()][0] ?? 0;
+  }
+
+  desk.innerHTML = `
+    <div class="desk-notebook ${animateSwap ? 'swapping' : ''}" id="desk-nb">
+      <div class="nb-topbar">
+        <div class="nb-title-group">
+          <span class="nb-month">${title}</span>
+          <span class="nb-count">${countStr}</span>
+        </div>
+        <div class="nb-actions">
+          ${drillYear ? `<button class="nb-drill" id="btn-drill" type="button">翻看各月 →</button>` : ''}
+          <button class="nb-putback" id="btn-putback" type="button">放回 ↑</button>
+        </div>
+      </div>
+
+      <div class="nb-physical">
+        <div class="nb-cover" style="background:${pal.cover};color:${pal.text}">
+          <div class="nb-cover-obi" style="background:${pal.obi}"></div>
+          <div class="nb-cover-crease"></div>
+          <span class="nb-cover-left">${coverLeft}</span>
+          <span class="nb-cover-right">${coverRight}</span>
+        </div>
+
+        <div class="nb-block">
+          <div class="nb-spine-side" style="background:${pal.obi}"></div>
+          <div class="nb-pages-wrap" id="nb-pages-wrap"></div>
+        </div>
+
+        <div class="nb-backcover" style="background:${pal.cover}"></div>
+      </div>
+
+      <div class="nb-scrub-hint">
+        <span>滑过纸页或点书签抽看</span>
+        <span>${rightTag}</span>
+      </div>
+
+      <div class="nb-slip" id="nb-slip"></div>
+    </div>
+  `;
+
+  if (animateSwap) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById('desk-nb');
+      if (el) el.classList.remove('swapping');
+    });
+  }
+
+  document.getElementById('btn-putback').addEventListener('click', () => {
+    takenIndex = null;
+    renderAll(true);
+  });
+
+  const drillBtn = document.getElementById('btn-drill');
+  if (drillBtn && drillYear) {
+    drillBtn.addEventListener('click', () => {
+      currentScope = drillYear;
+      takenIndex = getYearObj(drillYear).months.length - 1;
+      activePageIdx = null;
+      renderAll(true);
+    });
+  }
+
+  const wrap = document.getElementById('nb-pages-wrap');
+  const pageEls = [];
+
+  for (let i = 0; i < sliceCount; i++) {
+    const ratio = i / Math.max(1, sliceCount - 1);
+    const r = Math.round(250 - ratio * 13);
+    const g = Math.round(245 - ratio * 17);
+    const b = Math.round(236 - ratio * 23);
+
+    const p = document.createElement('div');
+    p.className = 'nb-page' + (i === activePageIdx ? ' active' : '');
+    p.style.background = `rgb(${r},${g},${b})`;
+    p.style.borderBottom = '1px solid rgba(29,27,24,0.06)';
+
+    const hit = keyMap.get(i);
+    if (hit) {
+      const tab = document.createElement('div');
+      tab.className = 'nb-tab';
+      tab.style.background = hit.color;
+      p.appendChild(tab);
+    }
+
+    p.addEventListener('click', () => {
+      activePageIdx = i;
+      updateSlip(pageEls, sliceCount, keyMap, pal, totalDays, footHtml, isYearMode);
+    });
+    wrap.appendChild(p);
+    pageEls.push(p);
+  }
+
+  wrap.addEventListener('mousemove', (e) => {
+    const rect = wrap.getBoundingClientRect();
+    const relY = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
+    const hovered = Math.min(sliceCount - 1, Math.floor((relY / rect.height) * sliceCount));
+    if (hovered !== activePageIdx) {
+      activePageIdx = hovered;
+      updateSlip(pageEls, sliceCount, keyMap, pal, totalDays, footHtml, isYearMode);
+    }
+  });
+
+  updateSlip(pageEls, sliceCount, keyMap, pal, totalDays, footHtml, isYearMode);
+}
+
+function updateSlip(pageEls, sliceCount, keyMap, pal, totalDays, footHtml, isYearMode) {
+  pageEls.forEach((el, idx) => {
+    el.classList.toggle('active', idx === activePageIdx);
+    el.classList.toggle('near', Math.abs(idx - activePageIdx) === 1);
+  });
+
+  const hit = keyMap.get(activePageIdx);
+  const pageNo = Math.max(1, totalDays - Math.round((activePageIdx / Math.max(1, sliceCount - 1)) * (totalDays - 1)));
+  const color = hit ? hit.color : pal.obi;
+  const date = hit ? hit.date : `第 ${pageNo} 页`;
+  const tag = hit ? hit.tag : (isYearMode ? '年度日常页' : '日常留痕');
+  const text = hit ? hit.text : `正是这 ${totalDays} 个平常日子的随手一记，把整本手账一页页叠出了现在的厚度。`;
+
+  const slip = document.getElementById('nb-slip');
+  if (!slip) return;
+  slip.innerHTML = `
+    <div class="nb-slip-hd">
+      <span class="nb-slip-date"><i class="nb-slip-dot" style="background:${color}"></i>${date}</span>
+      <span class="nb-slip-tag" style="color:${color}">${tag}</span>
+    </div>
+    <div class="nb-slip-text">${text}</div>
+    <div class="nb-slip-foot">${footHtml}</div>
+  `;
+}
+
+function renderArchiveMeta() {
+  const prof = getProfile();
+  const data = currentScope === 'all' ? prof.lifetime : getYearObj(currentScope);
+
+  document.getElementById('mods-title').textContent = currentScope === 'all' ? '累计都在记什么' : `${currentScope} 年都在记什么`;
+  document.getElementById('topics-meta').textContent = currentScope === 'all' ? '累计至今 · 本地标签' : `${currentScope} 年 · 本地标签`;
+  document.getElementById('m-total').textContent = data.total;
+
+  document.getElementById('m-mods').innerHTML = data.mods.map(m => `
+    <div class="mod-cell">
+      <div class="mod-dot" style="background:${m.color}"></div>
+      <div class="mod-val">${m.val}</div>
+      <div class="mod-lbl">${m.lbl}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('m-topics').innerHTML = data.topics.map(t => `
+    <span class="topic-chip ${t.top ? 'top' : ''}">#${t.name} <b>${t.count}</b></span>
+  `).join('');
+
+  document.getElementById('m-return').innerHTML = data.returnHtml;
+}
+
+function renderPoster() {
+  const prof = getProfile();
+  const poster = document.getElementById('poster');
+  const qrHtml = `
+    <div class="poster-qr">
+      <i></i><i></i><i class="w"></i><i></i>
+      <i></i><i class="w"></i><i></i><i class="w"></i>
+      <i class="w"></i><i></i><i></i><i></i>
+      <i></i><i class="w"></i><i></i><i></i>
+    </div>
+  `;
+
+  if (shareMode === 'shelf') {
+    if (currentScope === 'all') {
+      const booksHtml = prof.years.map(v => {
+        const pal = PALETTES[v.spine] || PALETTES.expense;
+        const w = Math.max(38, Math.min(64, 34 + Math.round(v.days * 0.1)));
+        const h = Math.max(58, Math.min(78, 54 + Math.round(v.days * 0.08)));
+        return `
+          <div style="position:relative;width:${w}px;height:${h}px;background:${pal.cover};color:${pal.text};border-radius:3px 3px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:13px 2px 5px;box-shadow:inset -2px 0 4px rgba(0,0,0,0.18)">
+            <span style="position:absolute;top:5px;left:0;right:0;height:3.5px;background:${pal.obi}"></span>
+            <span style="font-family:var(--serif);font-size:11px;font-weight:600">${v.year}</span>
+            <span style="font-family:var(--mono);font-size:8.5px;opacity:0.8">${v.days}天</span>
+          </div>
+        `;
+      }).join('');
+
+      poster.innerHTML = `
+        <div>
+          <div class="poster-top">
+            <span class="poster-kicker">HOLO · LIFETIME ARCHIVE</span>
+            <span class="poster-year">${prof.startStr}</span>
+          </div>
+          <div class="poster-big">${prof.lifetime.days}<span>天累计</span></div>
+          <div class="poster-sub">${prof.lifetime.total} · 已装订 ${prof.years.length} 卷年刊</div>
+        </div>
+        <div class="poster-visual" style="min-height:175px;display:flex;flex-direction:column;justify-content:flex-end">
+          <div style="display:flex;align-items:flex-end;justify-content:center;gap:10px;padding:12px 4px 0">${booksHtml}</div>
+          <div style="height:6px;background:linear-gradient(180deg,#E2D6C3,#C3B195);border-radius:3px;box-shadow:0 4px 8px rgba(58,45,29,0.14)"></div>
+          <div style="text-align:center;font-size:10.5px;color:var(--ink-3);margin-top:10px">默认隐藏原文 · 只展示记录厚度</div>
+        </div>
+        <div class="poster-foot">
+          <div><div class="poster-brand">Holo</div><div class="poster-slogan">记账 · 想法 · 习惯 · 任务</div></div>
+          ${qrHtml}
+        </div>
+      `;
+    } else {
+      const yObj = getYearObj(currentScope);
+      const booksHtml = yObj.months.map(mo => {
+        const pal = PALETTES[mo.spine] || PALETTES.expense;
+        const w = Math.max(15, Math.min(22, 13 + Math.round(mo.days * 0.3)));
+        const h = Math.max(46, Math.min(72, 40 + Math.round(mo.days * 1.1)));
+        return `
+          <div style="position:relative;width:${w}px;height:${h}px;background:${pal.cover};color:${pal.text};border-radius:2px 2px 0 0;display:flex;align-items:flex-end;justify-content:center;padding-bottom:4px;box-shadow:inset -1.5px 0 2px rgba(0,0,0,0.16)">
+            <span style="position:absolute;top:5px;left:0;right:0;height:4px;background:${pal.obi}"></span>
+            <span style="font-family:var(--mono);font-size:8px;opacity:0.9">${mo.m}</span>
+          </div>
+        `;
+      }).join('');
+
+      poster.innerHTML = `
+        <div>
+          <div class="poster-top">
+            <span class="poster-kicker">HOLO · ${yObj.year} BOOKSHELF</span>
+            <span class="poster-year">已装订 ${yObj.months.length} 册</span>
+          </div>
+          <div class="poster-big">${yObj.days}<span>天记录</span></div>
+          <div class="poster-sub">${yObj.total} · 一年慢慢长成一排书</div>
+        </div>
+        <div class="poster-visual" style="min-height:175px;display:flex;flex-direction:column;justify-content:flex-end">
+          <div style="display:flex;align-items:flex-end;justify-content:center;gap:3px;padding:12px 4px 0">${booksHtml}</div>
+          <div style="height:6px;background:linear-gradient(180deg,#E2D6C3,#C3B195);border-radius:3px;box-shadow:0 4px 8px rgba(58,45,29,0.14)"></div>
+          <div style="text-align:center;font-size:10.5px;color:var(--ink-3);margin-top:10px">默认隐藏原文 · 只展示记录厚度</div>
+        </div>
+        <div class="poster-foot">
+          <div><div class="poster-brand">Holo</div><div class="poster-slogan">记账 · 想法 · 习惯 · 任务</div></div>
+          ${qrHtml}
+        </div>
+      `;
+    }
+    return;
+  }
+
+  // 案头这一册（年度大卷 或 单月手账）
+  const isYear = currentScope === 'all';
+  const item = isYear
+    ? prof.years[takenIndex !== null ? takenIndex : prof.years.length - 1]
+    : getYearObj(currentScope).months[takenIndex !== null ? takenIndex : getYearObj(currentScope).months.length - 1];
+  const pal = PALETTES[item.spine] || PALETTES.expense;
+  const slices = getSliceCount(item.days, isYear);
+
+  let pagesHtml = '';
+  for (let i = 0; i < slices; i++) {
+    const ratio = i / Math.max(1, slices - 1);
+    const r = Math.round(250 - ratio * 13);
+    const g = Math.round(245 - ratio * 17);
+    const b = Math.round(236 - ratio * 23);
+    const hasTab = i === 1 || i === Math.floor(slices * 0.55);
+    const tabColor = i === 1 ? '#DF532B' : '#4C755C';
+    pagesHtml += `<div style="position:relative;height:3px;background:rgb(${r},${g},${b});border-bottom:1px solid rgba(29,27,24,0.06)">${hasTab ? `<span style="position:absolute;right:-8px;top:-1px;width:7px;height:4.5px;border-radius:0 2px 2px 0;background:${tabColor}"></span>` : ''}</div>`;
+  }
+
+  poster.innerHTML = `
+    <div>
+      <div class="poster-top">
+        <span class="poster-kicker">${isYear ? 'HOLO · ANNUAL VOLUME' : 'HOLO · MONTHLY VOLUME'}</span>
+        <span class="poster-year">${isYear ? `${item.year} 年度卷` : `${currentScope} 年 ${item.m} 月`}</span>
+      </div>
+      <div class="poster-big">${item.days}<span>页手账</span></div>
+      <div class="poster-sub">记账 ${item.bills} 笔 · 约 ${item.words} 字 · 打卡 ${item.habits} 天</div>
+    </div>
+
+    <div class="poster-visual" style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:175px">
+      <div style="width:86%;filter:drop-shadow(0 8px 14px rgba(29,27,24,0.12))">
+        <div style="position:relative;height:30px;border-radius:5px 4px 1px 1px;background:${pal.cover};color:${pal.text};display:flex;align-items:center;justify-content:space-between;padding:0 11px 0 18px;font-size:11px;overflow:hidden">
+          <span style="position:absolute;left:0;top:0;bottom:0;width:9px;background:${pal.obi}"></span>
+          <span style="font-family:var(--serif)">${isYear ? `${item.year} · 年度合订卷` : `${currentScope} · 第 ${String(item.m).padStart(2,'0')} 册`}</span>
+          <span style="font-family:var(--mono);opacity:0.85">${item.days} 页</span>
+        </div>
+        <div style="position:relative;padding-left:9px;background:#E8DFCF">
+          <span style="position:absolute;left:0;top:0;bottom:-3.5px;width:10px;background:${pal.obi};border-radius:0 0 0 4px;z-index:2"></span>
+          <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 2px 2px">${pagesHtml}</div>
+        </div>
+        <div style="height:3.5px;margin-left:9px;background:${pal.cover};border-radius:0 0 3px 0;opacity:0.9"></div>
+      </div>
+    </div>
+
+    <div class="poster-foot">
+      <div><div class="poster-brand">Holo</div><div class="poster-slogan">记账 · 想法 · 习惯 · 任务</div></div>
+      ${qrHtml}
+    </div>
+  `;
+}
+
+function renderAll(animateSwap = false) {
+  renderScopeBar();
+  renderHeaderAndShelf();
+  renderDesk(animateSwap);
+  renderArchiveMeta();
+  renderPoster();
+}
+
+document.querySelectorAll('#profile-seg button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#profile-seg button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentProfile = btn.dataset.profile;
+    currentScope = 'all';
+    takenIndex = getProfile().years.length - 1;
+    activePageIdx = 1;
+    renderAll(true);
+  });
+});
+
+document.querySelectorAll('#share-mode-seg button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#share-mode-seg button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    shareMode = btn.dataset.mode;
+    renderPoster();
+  });
+});
+
+document.getElementById('btn-scroll-share').addEventListener('click', () => {
+  document.getElementById('share-panel').scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+
+window.addEventListener('resize', updateAnchorStem);
+
+renderAll(false);
+</script>
+</body>
+</html>
