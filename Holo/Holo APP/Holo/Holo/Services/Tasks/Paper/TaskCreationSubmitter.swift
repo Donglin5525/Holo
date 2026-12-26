@@ -68,15 +68,15 @@ struct TaskCreationSubmitter {
                 type: repeatConfig.type,
                 for: task,
                 weekdays: repeatConfig.type == .custom ? Array(repeatConfig.weekdays) : nil,
-                untilDate: repeatConfig.endCondition == .onDate ? repeatConfig.endDate : nil
+                untilDate: repeatConfig.endCondition == .onDate ? repeatConfig.endDate : nil,
+                untilCount: repeatConfig.endCondition == .afterCount ? repeatConfig.endCount : nil
             )
             if repeatConfig.type == .monthly, let rule = task.repeatRule {
                 try repository.updateRepeatRuleMonthlyParams(
                     rule,
                     monthDay: repeatConfig.monthlyMode == .dayOfMonth ? repeatConfig.monthDay : nil,
                     monthWeekOrdinal: repeatConfig.monthlyMode == .nthWeekday ? repeatConfig.monthWeekOrdinal : nil,
-                    monthWeekday: repeatConfig.monthlyMode == .nthWeekday ? repeatConfig.monthWeekday : nil,
-                    untilCount: repeatConfig.endCondition == .afterCount ? repeatConfig.endCount : nil
+                    monthWeekday: repeatConfig.monthlyMode == .nthWeekday ? repeatConfig.monthWeekday : nil
                 )
             }
         }

@@ -71,7 +71,7 @@ struct FocusStatsView: View {
                 hero(r)
                 #if os(macOS)
                 // Mac 宽窗口：走势+时段在左，来源+洞察在右；窄窗退回单栏
-                HoloMacTwoColumn(spacing: 32) {
+                HoloAdaptiveTwoColumn(spacing: 32) {
                     VStack(alignment: .leading, spacing: 0) {
                         section { trend(r) }
                         section { hours(r) }
@@ -81,6 +81,26 @@ struct FocusStatsView: View {
                         section { sources(r) }
                         insight
                     }
+                }
+                #elseif os(iOS)
+                // iPad 宽屏：走势+来源在左，时段+洞察在右；窄屏退回单栏时上下顺序与手机一致
+                if HoloAdaptiveLayout.isPadDevice {
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            section { trend(r) }
+                            section { sources(r) }
+                        }
+                    } right: {
+                        VStack(alignment: .leading, spacing: 0) {
+                            section { hours(r) }
+                            insight
+                        }
+                    }
+                } else {
+                    section { trend(r) }
+                    section { sources(r) }
+                    section { hours(r) }
+                    insight
                 }
                 #else
                 section { trend(r) }

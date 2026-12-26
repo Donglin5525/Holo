@@ -28,6 +28,9 @@ final class HealthInsightScheduler {
     /// 页面显示用的最新快照（缓存种子或最近一次生成结果），@Observable 驱动页面实时更新。
     private(set) var snapshot: GeneratedHealthInsightSnapshot?
 
+    /// 是否有生成在飞。页面「分析中」态只认这个真实任务状态——任务一结束必离开该态，不会停在转圈。
+    private(set) var isGenerating = false
+
     private let service: HealthInsightGenerationService
     private let cache: HealthInsightCache
     private let defaults: UserDefaults
@@ -109,6 +112,7 @@ final class HealthInsightScheduler {
 
     private func startGeneration(ignoreFreshness: Bool) {
         guard generationTask == nil else { return }
+        isGenerating = true
         backgroundLease = HoloBackgroundTaskLease(name: "com.holo.healthInsight.generation") { [weak self] in
             // 系统后台时限到期：取消在飞生成（视为取消不记失败），下次回前台重试
             self?.generationTask?.cancel()
@@ -121,6 +125,7 @@ final class HealthInsightScheduler {
     private func runGeneration(ignoreFreshness: Bool) async {
         defer {
             generationTask = nil
+            isGenerating = false
             backgroundLease?.end()
             backgroundLease = nil
         }

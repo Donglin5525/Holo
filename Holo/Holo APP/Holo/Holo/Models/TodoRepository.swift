@@ -58,14 +58,23 @@ class TodoRepository: ObservableObject {
     /// flatMap listsArray 拼接会把同 id 副本行拼出重复项（2026-09-10 任务筛选菜单实锤）。
     func allActiveLists() -> [TodoList] {
         var lists = unfiledLists
-        lists.append(contentsOf: folders.flatMap { $0.listsArray })
+        lists.append(contentsOf: listsInFolders)
         return DuplicateRowFilter.deduplicatingCopies(lists)
+    }
+
+    /// 文件夹下仍在用的清单。已软删的清单（如「删除清单」整批进了回收站）留在原处等恢复，
+    /// 但不再参与任何界面与匹配——从关系里读得到，必须按 deletedAt 过滤。
+    private var listsInFolders: [TodoList] {
+        folders.flatMap { $0.listsArray }.filter { $0.deletedAt == nil }
     }
 
     // MARK: - Properties
 
     /// 测试可注入独立上下文；生产单例始终使用 CoreDataStack 的主上下文。
     private let contextOverride: NSManagedObjectContext?
+
+    /// 强提醒开关库（按任务 id 记在本机）。默认全局单例；测试注入独立实例，不碰真实登记。
+    private let strongReminderStore: StrongReminderStore
 
     /// 主上下文（主线程）
     var context: NSManagedObjectContext {
@@ -78,11 +87,19 @@ class TodoRepository: ObservableObject {
     /// 所有数据操作延迟到 setup() 中执行
     private init() {
         contextOverride = nil
+        strongReminderStore = .shared
     }
 
     /// 模块内测试入口，避免测试读写真实数据库。
     init(context: NSManagedObjectContext) {
         contextOverride = context
+        strongReminderStore = .shared
+    }
+
+    /// 同时注入强提醒开关库的测试入口：测试不读写真实的强提醒登记。
+    init(context: NSManagedObjectContext, strongReminderStore: StrongReminderStore) {
+        contextOverride = context
+        self.strongReminderStore = strongReminderStore
     }
 
     /// 延迟初始化：加载所有数据
@@ -228,13 +245,12 @@ class TodoRepository: ObservableObject {
     }
 
     private func existingListNamesForResolution() -> [String] {
-        let lists = folders.flatMap { $0.listsArray } + unfiledLists
-        return lists.map(\.name)
+        listsInFolders.map(\.name) + unfiledLists.map(\.name)
     }
 
     private func matchList(for resolution: TodoListNameResolver.Resolution) -> TodoList? {
         guard let matchedName = resolution.matchedExistingName else { return nil }
-        let lists = folders.flatMap { $0.listsArray } + unfiledLists
+        let lists = listsInFolders + unfiledLists
         return lists.first(where: { $0.name == matchedName })
     }
 
@@ -295,14 +311,55 @@ class TodoRepository: ObservableObject {
         notifyDataChange()
     }
 
-    /// 删除清单（级联删除所有任务）
+    /// 删除清单：清单下所有未在回收站的任务（含已完成、已归档）与清单本体同批软删进回收站，
+    /// 30 天内整批恢复（东林 2026-12-22 拍板；替代原来的级联硬删——历史完成记录、回收站里的
+    /// 任务会被一并永久删光且提醒不取消，2026-12-22 审计 H-006）。
+    /// 任务对清单的归属原样保留，恢复时清单与任务一起回来；已在回收站里的任务保持原批次不动。
     func deleteList(_ list: TodoList) throws {
-        let taskIds = collectTaskIdsInList(list)
-        context.delete(list)
+        let now = Date()
+        let tasks = listTasksNotInRecycleBin(list)
+        let name = list.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shortName = name.count > 16 ? String(name.prefix(16)) + "…" : name
+        let batch = RecycleBinService.makeSingleItemBatch(
+            module: .task,
+            summary: String(localized: "删除清单 · \(shortName.isEmpty ? String(localized: "无标题") : shortName)"),
+            context: context,
+            now: now
+        )
+        for task in tasks {
+            task.deletedFlag = true
+            task.markDeleted(batchId: batch.id, at: now)
+            task.updatedAt = now
+        }
+        list.markDeleted(batchId: batch.id, at: now)
         try context.save()
-        AttachmentFileManager.deleteAttachmentDirectories(for: taskIds)
+
+        cancelReminders(taskIDs: tasks.map(\.id))
         loadFolders()
+        loadActiveTasks()
+        loadTrashedTasks()
         notifyDataChange()
+        for task in tasks {
+            notifyTaskChange(.deleted, taskId: task.id)
+        }
+    }
+
+    /// 按任务 id 批量取消待发提醒（删除清单、收回下一期时用）。
+    /// 真实通知中心需要系统授权才能验证，测试可覆写本方法记录「对哪些任务发起了取消」。
+    func cancelReminders(taskIDs: [UUID]) {
+        RecycleBinService.cancelTaskNotifications(taskIds: taskIDs)
+    }
+
+    /// 删除清单确认框文案：写明将移除的任务数与其中已完成数（口径与 deleteList 一致，不含已在回收站的）
+    func listDeletionConfirmation(for list: TodoList) -> String {
+        let tasks = listTasksNotInRecycleBin(list)
+        let completedCount = tasks.filter(\.completed).count
+        return String(localized: "确定要删除清单「\(list.name)」吗？将移除 \(tasks.count) 个任务（含 \(completedCount) 个已完成），可在回收站恢复。")
+    }
+
+    /// 清单下尚未进回收站的任务（含已完成、已归档）
+    private func listTasksNotInRecycleBin(_ list: TodoList) -> [TodoTask] {
+        (list.tasks?.allObjects as? [TodoTask] ?? []).filter { $0.deletedAt == nil }
     }
 
     // MARK: - Task CRUD
@@ -360,7 +417,7 @@ class TodoRepository: ObservableObject {
 
         // 若创建时已明确开启强提醒，先落库开关再调度，避免后台 Task 抢先排普通推送造成重复提醒
         if strongReminder && StrongReminderScheduler.isPlatformSupported {
-            StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
+            strongReminderStore.setTaskEnabled(task.id, enabled: true)
         }
 
         // 调度提醒通知（绝对提醒不需要截止日期，scheduleReminder 内部按模式分别处理）
@@ -533,44 +590,43 @@ class TodoRepository: ObservableObject {
         }
     }
 
-    /// 切换任务完成状态
+    /// 切换任务完成状态：未完成 → 完成（重复任务生成下一期）；已完成 → 取消完成（重复任务收回下一期）
     @discardableResult
     func toggleTaskCompletion(_ task: TodoTask) throws -> Bool {
-        let becameCompleted = try TodoCompletionCore.toggle(task, in: context, sourceSurface: "app.repository")
-        HoloProductAnalytics.shared.track(becameCompleted ? .taskCompleted : .taskReopened)
-        loadActiveTasks()
-        notifyDataChange()
-
-        if becameCompleted {
-            TodoNotificationService.shared.removeReminders(for: task)
-        } else {
-            rescheduleRemindersIfNeeded(for: task)
+        if task.completed {
+            try uncomplete(task)
+            notifyTaskChange(.completionReverted, taskId: task.id)
+            return false
         }
-        notifyTaskChange(becameCompleted ? .completed : .completionReverted, taskId: task.id)
-        return becameCompleted
+        _ = try completeTask(task)
+        return true
     }
 
-    /// 完成任务
-    func completeTask(_ task: TodoTask) throws {
-        let wasCompleted = task.completed
-        try TodoCompletionCore.complete(task, in: context, sourceSurface: "app.repository")
-        if !wasCompleted { HoloProductAnalytics.shared.track(.taskCompleted) }
+    /// 完成任务（统一完成入口）：重复任务生成下一期并接力下一期提醒，普通任务直接完成；
+    /// 是否重复由 TodoCompletionCore 分流，调用方不需要、也不应该自己判断 repeatRule
+    /// （2026-12-22 审计 H-007：此前判断散在调用方，7 个旁路入口漏判，重复任务完成一次就断掉）。
+    /// - Returns: 是否生成了下一期；任务本已完成时不做任何动作，返回 false
+    @discardableResult
+    func completeTask(_ task: TodoTask) throws -> Bool {
+        guard !task.completed else { return false }
+        let next = try TodoCompletionCore.complete(task, in: context, sourceSurface: "app.repository")
+        HoloProductAnalytics.shared.track(.taskCompleted)
         loadActiveTasks()
         notifyDataChange()
         notifyTaskChange(.completed, taskId: task.id)
 
+        // 取消当前任务的通知，为新任务接力提醒
         TodoNotificationService.shared.removeReminders(for: task)
+        if let next {
+            inheritStrongReminder(from: task, to: next)
+            rescheduleRemindersIfNeeded(for: next)
+        }
+        return next != nil
     }
 
-    /// 取消完成任务
+    /// 取消完成任务（统一完成入口）：重复任务收回规则与下一期
     func uncompleteTask(_ task: TodoTask) throws {
-        let wasCompleted = task.completed
-        try TodoCompletionCore.uncomplete(task, in: context)
-        if wasCompleted { HoloProductAnalytics.shared.track(.taskReopened) }
-        loadActiveTasks()
-        notifyDataChange()
-
-        rescheduleRemindersIfNeeded(for: task)
+        try uncomplete(task)
     }
 
     /// 记录任务实际用时（分钟）：完成带时间段任务时可选确认，供计划 vs 实际对比
@@ -584,25 +640,14 @@ class TodoRepository: ObservableObject {
     // MARK: - 全局完成撤回
 
     /// 完成撤回流程已上移到 HoloTaskCompletionCoordinator（动效融合 G1 完成契约）：
-    /// 本仓库只保留 completeTask / completeRepeatingTask / toggleTaskCompletion 等原子操作。
+    /// 本仓库只保留 completeTask / toggleTaskCompletion 等原子操作。
 
-    /// 完成重复任务并生成下一个实例
+    /// 完成重复任务并生成下一个实例（已带重复判断的旧调用方入口；与 completeTask 同一条路）
     /// - Parameter task: 要完成的重复任务
     /// - Returns: 是否生成了下一个任务实例
     @discardableResult
     func completeRepeatingTask(_ task: TodoTask) throws -> Bool {
-        let wasCompleted = task.completed
-        let nextTask = try TodoCompletionCore.completeRepeating(task, in: context)
-        if !wasCompleted { HoloProductAnalytics.shared.track(.taskCompleted) }
-        loadActiveTasks()
-        notifyDataChange()
-
-        // 取消当前任务的通知，为新任务调度通知
-        TodoNotificationService.shared.removeReminders(for: task)
-        if let nextTask {
-            rescheduleRemindersIfNeeded(for: nextTask)
-        }
-        return nextTask != nil
+        try completeTask(task)
     }
 
     /// 软删除任务（进入回收站）
@@ -680,6 +725,29 @@ class TodoRepository: ObservableObject {
     }
 
     // MARK: - Reminder Helpers
+
+    /// 取消完成的共用落库与副作用（toggleTaskCompletion / uncompleteTask 共用）
+    private func uncomplete(_ task: TodoTask) throws {
+        let wasCompleted = task.completed
+        let removedNextID = try TodoCompletionCore.uncomplete(task, in: context)
+        if wasCompleted { HoloProductAnalytics.shared.track(.taskReopened) }
+        loadActiveTasks()
+        notifyDataChange()
+
+        rescheduleRemindersIfNeeded(for: task)
+        // 重复任务收回了下一期：下一期已排的提醒与强提醒登记一并撤掉
+        if let removedNextID {
+            cancelReminders(taskIDs: [removedNextID])
+            strongReminderStore.setTaskEnabled(removedNextID, enabled: false)
+        }
+    }
+
+    /// 下一期接力当前期的强提醒开关：强提醒按任务 id 记在本机，新 id 不重新登记下一期就不会响
+    private func inheritStrongReminder(from task: TodoTask, to next: TodoTask) {
+        guard StrongReminderScheduler.isPlatformSupported,
+              strongReminderStore.isTaskEnabled(task.id) else { return }
+        strongReminderStore.setTaskEnabled(next.id, enabled: true)
+    }
 
     /// 任务恢复活跃状态时，重新调度提醒
     /// （绝对提醒不需要截止日期；相对提醒需有截止日期才有效，scheduleReminder 内部会跳过无效项）
@@ -865,6 +933,7 @@ class TodoRepository: ObservableObject {
     // MARK: - RepeatRule CRUD
 
     /// 创建重复规则
+    /// - Parameter untilCount: 结束条件「重复 N 次」的 N（含当前期在内共出现多少期）；nil 表示不按次数结束
     @discardableResult
     func createRepeatRule(
         type: RepeatType,
@@ -872,7 +941,8 @@ class TodoRepository: ObservableObject {
         weekdays: [Weekday]? = nil,
         interval: Int = 1,
         monthDay: Int? = nil,
-        untilDate: Date? = nil
+        untilDate: Date? = nil,
+        untilCount: Int? = nil
     ) throws -> RepeatRule {
         // R05（2026-10-04 体检）：写入入口统一验证——手动 UI 有界，此为兜底；
         // AI/导入入口已在建任务前整单验证。非法即抛，不产生半成品规则。
@@ -886,6 +956,9 @@ class TodoRepository: ObservableObject {
         if let monthDay {
             try RepeatRuleContract.validatedMonthDay(monthDay)
         }
+        if let untilCount {
+            try RepeatRuleContract.validatedUntilCount(untilCount)
+        }
         let rule = RepeatRule.create(in: context, type: type, task: task)
 
         if let weekdays = weekdays {
@@ -896,6 +969,9 @@ class TodoRepository: ObservableObject {
             rule.monthDay = Int16(monthDay)
         }
         rule.untilDate = untilDate
+        if let untilCount {
+            rule.untilCount = Int16(untilCount)
+        }
 
         task.repeatRule = rule
         try context.save()
@@ -1161,7 +1237,7 @@ class TodoRepository: ObservableObject {
 
     // MARK: - Attachment Helpers
 
-    /// 收集清单内所有任务的 ID（用于 deleteList 前收集附件目录）
+    /// 收集清单内所有任务的 ID（用于 deleteFolder 前收集附件目录）
     private func collectTaskIdsInList(_ list: TodoList) -> [UUID] {
         (list.tasks?.allObjects as? [TodoTask] ?? []).map { $0.id }
     }

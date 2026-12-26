@@ -25,6 +25,8 @@ struct ChatView: View {
     @Environment(\.holoDismiss) private var holoDismiss
     /// 统一关闭入口：优先 holoDismiss，否则 dismiss。
     private var close: () -> Void { holoDismiss ?? { dismiss() } }
+    /// iPad 侧边栏形态：常驻全宽时左上「×」与侧栏「今天」是同一个出口，不再重复放
+    @Environment(\.holoSidebarVisibility) private var sidebarVisibility
     @StateObject private var viewModel = ChatViewModel()
     /// 非 @ObservedObject 持有滚动控制器：切断 viewport 翻转对 ChatView 整页的无效重绘
     @StateObject private var scrollControllerHolder = ChatScrollControllerHolder()
@@ -400,7 +402,8 @@ struct ChatView: View {
             let canShowPageTabs = consent.isGranted
                 && (viewModel.isConfigured || !viewModel.hasFinishedSetup || viewModel.didTimeoutLoadingConfig)
             ChatNavBar(
-                showsCloseButton: showsCloseButton,
+                showsCloseButton: showsCloseButton
+                    && !HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: sidebarVisibility),
                 showsPageTabs: canShowPageTabs,
                 selectedPageTab: $selectedPageTab,
                 showsReportDot: reportViewModel.hasUnreadReport,

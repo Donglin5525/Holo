@@ -176,6 +176,6 @@ private struct HabitRowLifecycleMenuModifier: ViewModifier {
         if pendingAction == .archive {
             return String(localized: "归档「\(row.name)」后，它会从今天隐藏，历史记录全部保留。")
         }
-        return String(localized: "删除「\(row.name)」及全部记录？这项删除无法恢复。")
+        return String(localized: "删除「\(row.name)」及全部记录？删除后 30 天内可在「设置 → 最近删除」恢复。")
     }
 }

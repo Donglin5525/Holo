@@ -188,13 +188,8 @@ final class HoloTaskCompletionCoordinator: ObservableObject {
         }
 
         do {
-            let generatedNext: Bool
-            if task.repeatRule != nil {
-                generatedNext = try repo.completeRepeatingTask(task)
-            } else {
-                try repo.completeTask(task)
-                generatedNext = false
-            }
+            // 是否重复任务由仓库统一入口分流，这里不各自判断 repeatRule
+            let generatedNext = try repo.completeTask(task)
             pending = nil
             lastConfirmed = ConfirmedCompletion(
                 taskID: completing.taskID,

@@ -19,23 +19,14 @@ struct OverviewTabView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            #if os(macOS)
-            // Mac 宽窗口：汇总+趋势在左，分类排行在右；窄于 880pt 自动退回单栏
-            HoloMacTwoColumn {
+            // 宽屏：汇总+趋势在左，分类排行在右；窄于 880pt 自动退回单栏（手机即原单列）
+            HoloAdaptiveTwoColumn {
                 VStack(alignment: .leading, spacing: 0) { primaryBlocks }
             } right: {
                 VStack(alignment: .leading, spacing: 0) { secondaryBlocks(topCategoryPadding: 0) }
             }
             .padding(.horizontal, HoloSpacing.page)
             .padding(.bottom, HoloSpacing.xxl)
-            #else
-            VStack(alignment: .leading, spacing: 0) {
-                primaryBlocks
-                secondaryBlocks(topCategoryPadding: 26)
-            }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.bottom, HoloSpacing.xxl)
-            #endif
         }
         .background(Color.holoToolBackground)
     }

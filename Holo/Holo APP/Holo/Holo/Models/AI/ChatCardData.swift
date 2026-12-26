@@ -204,6 +204,7 @@ nonisolated enum ChatCardData: Equatable {
             card.pendingConflictMoveLabel = TaskPendingDefaults.pendingConflictMove(data: data)?.label
             card.strongReminderEnabled = data["strongReminderEnabled"] == "true"
             card.strongReminderPermissionNeeded = data["strongReminderPermissionNeeded"] == "true"
+            card.strongReminderSuggested = data["strongReminderSuggested"] == "true"
             card.plannedTimeRangeText = data["plannedTimeRangeText"]
             card.extraRemindersSummary = data["extraRemindersSummary"]
             return .task(card)
@@ -785,6 +786,8 @@ nonisolated struct TaskCardData: Equatable {
     /// 强提醒与计划时间段扩展展示（2026-12-17）
     var strongReminderEnabled: Bool = false
     var strongReminderPermissionNeeded: Bool = false
+    /// 原话表达了「很重要」但未开强提醒：卡片上追问要不要开
+    var strongReminderSuggested: Bool = false
     var plannedTimeRangeText: String? = nil
     var extraRemindersSummary: String? = nil
 

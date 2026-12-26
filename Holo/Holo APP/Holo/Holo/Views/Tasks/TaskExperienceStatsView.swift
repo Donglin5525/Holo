@@ -113,6 +113,23 @@ struct TaskExperienceStatsView: View {
     /// 左右滑动切换周期的实时手势状态（与账本共用同一个滑动容器）
     @State private var periodSwipeState = DaySwipeGestureState()
 
+    /// iPad 交错配对用的卡片书写顺序：与手机单栏顺序完全一致
+    /// （趋势 → 节奏 → 时刻 / 清单 / 事项，或合并空态 → Today 计划）
+    private enum StatsCard: Hashable {
+        case trend, heat, completedEmpty, hour, list, matter, todayPlan
+    }
+
+    private func statsCards(_ analytics: TaskAnalyticsSnapshot) -> [StatsCard] {
+        var cards: [StatsCard] = [.trend, .heat]
+        if analytics.completedCount == 0 {
+            cards.append(.completedEmpty)
+        } else {
+            cards.append(contentsOf: [.hour, .list, .matter])
+        }
+        cards.append(.todayPlan)
+        return cards
+    }
+
     private var statsScroll: some View {
         ScrollView {
             VStack(spacing: HoloSpacing.lg) {
@@ -151,24 +168,26 @@ struct TaskExperienceStatsView: View {
                     periodBar(analytics)
                     overviewCard(analytics)
                     if HoloAdaptiveLayout.isPadDevice {
-                        // iPad 宽屏：卡片两列并排（窄于 880pt 自动退回单栏，堆叠顺序与手机一致）
-                        HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
-                            VStack(spacing: HoloSpacing.lg) {
-                                trendCard(analytics)
-                                heatCard(analytics)
-                                if analytics.completedCount == 0 {
+                        // iPad：宽屏用与 Mac 相同的左右配对（左：趋势 / 时刻 / 事项，右：节奏 / 清单 / 计划），
+                        // 窄于 880pt 退回单栏时按书写顺序堆叠，顺序与手机一致（见 HoloAdaptivePairedColumns）。
+                        HoloAdaptivePairedColumns(spacing: HoloSpacing.lg) {
+                            ForEach(statsCards(analytics), id: \.self) { card in
+                                switch card {
+                                case .trend:
+                                    trendCard(analytics)
+                                case .heat:
+                                    heatCard(analytics)
+                                case .completedEmpty:
                                     completedEmptyCard
-                                } else {
+                                case .hour:
                                     hourCard(analytics)
+                                case .list:
                                     listBreakdownCard(analytics)
-                                }
-                            }
-                        } right: {
-                            VStack(spacing: HoloSpacing.lg) {
-                                if analytics.completedCount != 0 {
+                                case .matter:
                                     matterCard(analytics)
+                                case .todayPlan:
+                                    todayPlanCard(startingOn: analytics.start)
                                 }
-                                todayPlanCard(startingOn: analytics.start)
                             }
                         }
                     } else {

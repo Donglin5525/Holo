@@ -232,4 +232,53 @@ final class InstallmentAccessPolicyTests: XCTestCase {
         XCTAssertEqual(groups.first?.groupId, kept[0].installmentGroupId)
         XCTAssertEqual(groups.first?.dueDates.count, 3)
     }
+
+    // MARK: - 分期金额口径（2026-12-22 全局审计 H-013：编辑分期时金额框是「每期」，预览与保存必须同一口径）
+
+    /// 审计场景：12 期 × 500 的分期改成 18 期。金额框里是每期 500，预览与落库都应是每期 500、总价 9000
+    /// （此前预览按「总额」算成每期 27.78，实际却存成每期 500）
+    func test_editingInstallment_amountBoxMeansPerPeriod_forPreviewAndSave() {
+        let breakdown = InstallmentAmountSemantics.breakdown(amountInBox: 500, feePerPeriod: 0, periods: 18, isEditingInstallment: true)
+        XCTAssertEqual(breakdown.paidPerPeriod, 500, "预览里的每期金额")
+        XCTAssertEqual(breakdown.totalBase, 9000, "交给仓库的本金总额")
+        XCTAssertEqual(breakdown.totalFee, 0)
+        XCTAssertEqual(breakdown.totalPaid, 9000, "预览里的实际总支出 = 落库总额")
+
+        // 改少期数同理：每期不变，总价跟着期数走
+        XCTAssertEqual(InstallmentAmountSemantics.breakdown(amountInBox: 500, feePerPeriod: 0, periods: 6, isEditingInstallment: true).totalBase, 3000)
+        // 编辑态新填的手续费按每期叠加
+        let withFee = InstallmentAmountSemantics.breakdown(amountInBox: 500, feePerPeriod: 2, periods: 12, isEditingInstallment: true)
+        XCTAssertEqual(withFee.paidPerPeriod, 502)
+        XCTAssertEqual(withFee.totalFee, 24)
+        XCTAssertEqual(withFee.totalPaid, 6024)
+    }
+
+    func test_creatingInstallment_amountBoxMeansTotal() {
+        let breakdown = InstallmentAmountSemantics.breakdown(amountInBox: 6000, feePerPeriod: 2, periods: 18, isEditingInstallment: false)
+        XCTAssertEqual(breakdown.totalBase, 6000, "新建态总额原样不变，不做先除后乘")
+        XCTAssertEqual(breakdown.paidPerPeriod, Decimal(6000) / Decimal(18) + 2)
+        XCTAssertEqual(breakdown.totalFee, 36)
+        XCTAssertEqual(breakdown.totalPaid, 6036)
+    }
+
+    /// 仓库层落库结果与预览一致：编辑态按「每期 × 期数」更新整组
+    func test_updateInstallmentGroup_editingUsesPerPeriodTimesPeriods() async throws {
+        let group = try await repo.addInstallmentTransactions(
+            totalAmount: 6000, feePerPeriod: 0, periods: 12, type: .expense, category: category,
+            account: account, startDate: now, note: "相机"
+        )
+        let edited = group[0]
+        let saved = InstallmentAmountSemantics.breakdown(
+            amountInBox: edited.amountAsDecimal, feePerPeriod: 0, periods: 18, isEditingInstallment: true
+        )
+
+        let updated = try await repo.updateInstallmentTransactions(
+            groupId: edited.installmentGroupId!, totalAmount: saved.totalBase, feePerPeriod: 0, periods: 18,
+            type: .expense, category: category, account: account, startDate: now, note: "相机"
+        )
+
+        XCTAssertEqual(updated.count, 18)
+        XCTAssertTrue(updated.allSatisfy { $0.amountAsDecimal == saved.paidPerPeriod }, "每期落库金额 = 预览的每期金额")
+        XCTAssertEqual(updated.reduce(Decimal(0)) { $0 + $1.amountAsDecimal }, saved.totalPaid, "落库总额 = 预览的实际总支出")
+    }
 }

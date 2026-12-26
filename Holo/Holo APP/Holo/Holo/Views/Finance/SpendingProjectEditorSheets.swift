@@ -388,6 +388,9 @@ struct SpendingProjectEndConditionSheet: View {
     @State private var selectedAccount: Account?
     @State private var accounts: [Account] = []
     @State private var errorMessage: String?
+    /// 把开始日往后调会移除新开始日之前已入账的账单：提交前先让用户确认
+    @State private var showRemovalConfirm = false
+    @State private var removalCount = 0
 
     init(project: SpendingProject, onSaved: @escaping () -> Void) {
         self.project = project
@@ -488,11 +491,20 @@ struct SpendingProjectEndConditionSheet: View {
             .onAppear {
                 accounts = FinanceRepository.shared.getAccounts()
             }
+            .holoBottomConfirm(
+                isPresented: $showRemovalConfirm,
+                title: String(localized: "调整开始日期"),
+                message: String(localized: "将移除 \(removalCount) 笔已入账账单，可在回收站恢复。"),
+                confirmTitle: String(localized: "继续保存")
+            ) {
+                save(removalConfirmed: true)
+            }
             .presentationBackground(Color.holoToolBackground)
         }
     }
 
-    private func save() {
+    /// - Parameter removalConfirmed: 用户已在确认框里同意移除新开始日之前的账单，不再预检
+    private func save(removalConfirmed: Bool = false) {
         guard let value = Decimal(string: amount), value > 0 else {
             errorMessage = String(localized: "请输入有效每期金额")
             return
@@ -502,6 +514,17 @@ struct SpendingProjectEndConditionSheet: View {
         if mode == .occurrenceCount, maxOccurrences <= 0 {
             errorMessage = String(localized: "请输入有效总期数")
             return
+        }
+        // 新开始日之前已有入账账单时，保存会把它们移进回收站：先确认再落库
+        if !removalConfirmed {
+            let removedCount = SpendingProjectRepository.shared.postedOccurrenceCount(
+                of: project, before: startDate.startOfDay
+            )
+            if removedCount > 0 {
+                removalCount = removedCount
+                showRemovalConfirm = true
+                return
+            }
         }
         do {
             try SpendingProjectRepository.shared.updateRecurringProject(

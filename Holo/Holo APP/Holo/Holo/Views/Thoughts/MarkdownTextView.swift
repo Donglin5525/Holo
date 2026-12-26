@@ -164,6 +164,9 @@ struct MarkdownTextView: UIViewRepresentable {
     var showHighlight: Bool = true
     /// 新建想法时自动进入输入状态；编辑已有想法不自动弹键盘，先保证阅读连续性。
     var autoFocus: Bool = false
+    /// 自动聚焦后的光标落点（全文 UTF-16 偏移）。右栏阅读态点正文进编辑时，光标落在点的位置；
+    /// nil = 不干预（系统默认位置）。只在 autoFocus 生效的那一次挂载时消费。
+    var initialCaretOffset: Int? = nil
     /// UIKit 文本容器内边距，便于外层悬浮按钮预留空间
     var textContainerInset: UIEdgeInsets = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
     /// 编辑已有想法时的结构化内容（恢复 Token；nil=纯文本）
@@ -385,6 +388,7 @@ struct MarkdownTextView: UIViewRepresentable {
             // makeUIView 返回时 SwiftUI 可能尚未把 UITextView 挂入窗口，交给 UIKit
             // 的 didMoveToWindow 在真正可交互后聚焦，避免新建入口“看起来打开了但不能直接打字”。
             textView.autoFocusWhenAttached = true
+            textView.initialCaretOffset = initialCaretOffset
         }
 
         context.coordinator.presentationStyle = presentationStyle
@@ -4561,6 +4565,8 @@ private final class SelfSizingTextView: UITextView {
     var onFormatCommand: ((MarkdownEditorAction) -> Void)?
     /// 新建想法只在首次挂入窗口后自动聚焦一次，避免 makeUIView 时机过早导致请求丢失。
     var autoFocusWhenAttached = false
+    /// 自动聚焦后要把光标放到的位置（全文 UTF-16 偏移）；nil = 不干预。用一次即清。
+    var initialCaretOffset: Int?
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -4570,6 +4576,10 @@ private final class SelfSizingTextView: UITextView {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.window != nil else { return }
             self.becomeFirstResponder()
+            if let offset = self.initialCaretOffset {
+                self.initialCaretOffset = nil
+                self.selectedRange = NSRange(location: max(0, min(offset, self.attributedText.length)), length: 0)
+            }
         }
     }
 

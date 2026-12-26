@@ -13,6 +13,11 @@
 
 import Foundation
 import os.log
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// 用户分类学习服务
 /// 当用户将「待分类」交易改为具体分类时，自动记录映射关系
@@ -428,9 +433,44 @@ enum CategoryLearnedMapping {
 
     // MARK: 归纳触发
 
+    /// 归纳调度器：决定这次要不要发、什么时候发（2026-12-22 P2-08）。全局唯一，
+    /// 同一分类的在途请求在这里合并，失败退避与前后台判断也在这里。
+    private static let inductionScheduler = CategoryInductionScheduler(dependencies: .init(
+        isApplicationActive: { Self.isApplicationActive() },
+        isTargetValid: { target in Self.isInductionTargetValid(target) },
+        perform: { samples, target in
+            try await performInduction(samples: samples, target: target)
+        }
+    ))
+
+    /// 归纳触发与执行情况的计数（不含任何分类名或样本）；诊断时读
+    static func inductionStatistics() -> CategoryInductionScheduler.Statistics {
+        inductionScheduler.statistics
+    }
+
+    private static func isApplicationActive() -> Bool {
+        #if canImport(UIKit)
+        return UIApplication.shared.applicationState == .active
+        #elseif canImport(AppKit)
+        return NSApp?.isActive == true
+        #else
+        return true
+        #endif
+    }
+
+    /// 目标分类此刻仍然存在、名字没变：一级分类同名同类型；二级分类同名且仍挂在该一级分类下
+    private static func isInductionTargetValid(_ target: CategoryInductionScheduler.Target) -> Bool {
+        let categories = FinanceRepository.shared.getAllCategoriesSync()
+        let sameType = categories.filter { $0.type == target.transactionType.rawValue }
+        let primary = sameType.first { $0.name == target.targetPrimary }
+        if target.targetSub == target.targetPrimary { return primary != nil }
+        guard let primary else { return false }
+        return sameType.contains { $0.name == target.targetSub && $0.parentId == primary.id }
+    }
+
     /// 检查并触发归纳
-    /// 当某个 (targetSub, transactionType) 组合的样本数 ≥ 阈值时触发
-    /// 返回 true 表示触发了归纳
+    /// 当某个 (targetSub, transactionType) 组合的样本数 ≥ 阈值时交给调度器决定是否发出
+    /// 返回 true 表示这次触发安排了归纳（立刻发出）
     @discardableResult
     static func tryTriggerInduction(
         targetPrimary: String,
@@ -462,56 +502,41 @@ enum CategoryLearnedMapping {
         if hasRule { return false }
 
         logger.info("触发归纳：\(matchingSamples.count) 个样本 → \(targetPrimary)/\(targetSub)")
-
-        // 异步触发 LLM 归纳
-        Task {
-            await performInduction(
-                samples: matchingSamples,
-                targetPrimary: targetPrimary,
-                targetSub: targetSub,
-                transactionType: transactionType
-            )
-        }
-
-        return true
+        let target = CategoryInductionScheduler.Target(
+            targetPrimary: targetPrimary, targetSub: targetSub, transactionType: transactionType)
+        return inductionScheduler.trigger(target, samples: matchingSamples.map {
+            .init(candidate: $0.candidate, targetSub: $0.targetSub)
+        })
     }
 
-    /// 执行 LLM 归纳
+    /// 执行 LLM 归纳：组 prompt、调模型、解析；只有目标分类仍然有效时才保存规则
     private static func performInduction(
-        samples: [InductionSample],
-        targetPrimary: String,
-        targetSub: String,
-        transactionType: TransactionType
-    ) async {
+        samples: [CategoryInductionScheduler.InductionSampleRef],
+        target: CategoryInductionScheduler.Target
+    ) async throws -> CategoryInductionScheduler.Outcome {
         let prompt = buildInductionPrompt(
             samples: samples,
-            targetPrimary: targetPrimary,
-            targetSub: targetSub
+            targetPrimary: target.targetPrimary,
+            targetSub: target.targetSub
         )
 
-        do {
-            let provider = HoloBackendAIProvider(baseURL: HoloBackendEnvironment.baseURL)
-            let messages = [ChatMessageDTO(role: "user", content: prompt)]
-            let response = try await provider.chat(
-                messages: messages,
-                purpose: .categoryPatternInduction
-            )
+        let provider = HoloBackendAIProvider(baseURL: HoloBackendEnvironment.baseURL)
+        let messages = [ChatMessageDTO(role: "user", content: prompt)]
+        let response = try await provider.chat(
+            messages: messages,
+            purpose: .categoryPatternInduction
+        )
 
-            try parseAndSaveInductionRule(
-                response: response,
-                targetPrimary: targetPrimary,
-                targetSub: targetSub,
-                transactionType: transactionType,
-                sampleCount: samples.count
-            )
-        } catch {
-            logger.error("归纳学习失败：\(error.localizedDescription)")
-        }
+        return parseAndSaveInductionRule(
+            response: response,
+            target: target,
+            sampleCount: samples.count
+        )
     }
 
     /// 构建归纳 Prompt
     private static func buildInductionPrompt(
-        samples: [InductionSample],
+        samples: [CategoryInductionScheduler.InductionSampleRef],
         targetPrimary: String,
         targetSub: String
     ) -> String {
@@ -529,23 +554,20 @@ enum CategoryLearnedMapping {
         """
     }
 
-    /// 解析 LLM 响应并保存归纳规则
+    /// 解析 LLM 响应并保存归纳规则。置信度不足、无法解析、或分类已被改名 / 删除时都不保存规则
     private static func parseAndSaveInductionRule(
         response: String,
-        targetPrimary: String,
-        targetSub: String,
-        transactionType: TransactionType,
+        target: CategoryInductionScheduler.Target,
         sampleCount: Int
-    ) throws {
+    ) -> CategoryInductionScheduler.Outcome {
         // 从响应中提取 JSON（找第一个 { 到最后一个 } 之间的内容）
         guard let firstBrace = response.firstIndex(of: "{"),
               let lastBrace = response.lastIndex(of: "}") else {
-            logger.warning("归纳响应中未找到 JSON：\(response.prefix(200))")
-            return
+            logger.warning("归纳响应中未找到 JSON")
+            return .noRule
         }
         let jsonStr = String(response[firstBrace...lastBrace])
 
-        // 尝试解析 JSON
         struct InductionResult: Codable {
             let pattern: String
             let matchType: String
@@ -554,25 +576,33 @@ enum CategoryLearnedMapping {
 
         guard let jsonData = jsonStr.data(using: .utf8),
               let result = try? JSONDecoder().decode(InductionResult.self, from: jsonData),
-              result.confidence >= 0.7 else {
-            logger.warning("归纳结果解析失败或置信度不足：\(jsonStr.prefix(200))")
-            return
+              result.confidence >= 0.7,
+              !result.pattern.trimmingCharacters(in: .whitespaces).isEmpty else {
+            logger.warning("归纳结果解析失败或置信度不足")
+            return .noRule
+        }
+
+        // 规则算出来了，但等结果期间分类被改名或删除：不把规则存到已不存在的分类上
+        guard isInductionTargetValid(target) else {
+            logger.info("归纳完成但目标分类已变更，规则不保存")
+            return .noRule
         }
 
         let matchType = MatchType(rawValue: result.matchType) ?? .contains
         let rule = InductionRule(
             pattern: result.pattern.trimmingCharacters(in: .whitespaces).lowercased(),
             matchType: matchType,
-            targetPrimary: targetPrimary,
-            targetSub: targetSub,
-            transactionType: transactionType.rawValue,
+            targetPrimary: target.targetPrimary,
+            targetSub: target.targetSub,
+            transactionType: target.transactionType.rawValue,
             sampleCount: sampleCount,
             createdAt: Date()
         )
 
         CategoryLearningStore.shared.upsertRule(rule)
 
-        logger.info("归纳规则已保存：\(rule.matchType.rawValue) \"\(rule.pattern)\" → \(targetPrimary)/\(targetSub)（置信度 \(result.confidence)，基于 \(sampleCount) 个样本）")
+        logger.info("归纳规则已保存：\(rule.matchType.rawValue)，置信度 \(result.confidence)，基于 \(sampleCount) 个样本")
+        return .ruleSaved
     }
 
     // MARK: 模式匹配
@@ -659,6 +689,8 @@ enum CategoryLearnedMapping {
 
     /// 清除所有归纳规则
     static func removeAllInductionRules() {
+        // 在途与推迟的归纳一并取消：用户清空规则后，迟到的结果不得再把规则写回来
+        inductionScheduler.cancel()
         CategoryLearningStore.shared.removeAllRules()
         logger.info("已清除所有归纳规则")
     }
@@ -672,6 +704,7 @@ enum CategoryLearnedMapping {
 
     /// 清除所有归纳样本
     static func removeAllInductionSamples() {
+        inductionScheduler.cancel()
         UserDefaults.standard.removeObject(forKey: inductionSamplesKey)
         logger.info("已清除所有归纳样本")
     }

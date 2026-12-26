@@ -524,7 +524,7 @@ struct ThoughtInsightSheet: View {
 enum SemanticSearchHelper {
 
     /// 语义召回：查询词脱敏 → 后端 embedding（一次最小请求）→ 本机索引 topK
-    /// → 过滤有效（未删未归档）想法。离线/未索引/后端不可用返回 nil（调用方
+    /// → 校准相似度门槛 → 过滤有效（未删未归档）想法。离线/未索引/后端不可用返回 nil（调用方
     /// 回落纯关键词，离线搜索照常）。
     static func search(query: String, topK: Int = 20) async -> [UUID: Float]? {
         guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -537,7 +537,12 @@ enum SemanticSearchHelper {
               let raw = vectors.first, !raw.isEmpty else { return nil }
         let vector = SemanticVectorMath.normalized(raw.map(Float.init))
 
-        let neighbors = (try? await index.search(vector: vector, topK: topK, filter: nil)) ?? []
+        // 与「相关旧想法」同一道校准门槛：近邻查询不管像不像都会返回 topK，
+        // 不设门槛时任何关键词（哪怕是乱码）都会带出一批无关想法，「没有找到相关想法」的空态永远出不来
+        // （2026-12-23 审计整改冒烟实锤）
+        let (calibration, _) = ThoughtSemanticCalibration.current()
+        let neighbors = ((try? await index.search(vector: vector, topK: topK, filter: nil)) ?? [])
+            .filter { $0.similarity >= calibration.recallMinCosine }
         guard !neighbors.isEmpty else { return [:] }
 
         // 有效性过滤（软删/归档不出现）

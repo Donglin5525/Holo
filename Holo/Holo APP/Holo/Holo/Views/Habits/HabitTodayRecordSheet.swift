@@ -1011,7 +1011,7 @@ struct HabitTodayRecordSheet: View {
         if pendingLifecycleAction == .archive {
             return String(localized: "归档「\(name)」后，它会从今天隐藏，历史记录全部保留。")
         }
-        return String(localized: "删除「\(name)」及全部记录？这项删除无法恢复。")
+        return String(localized: "删除「\(name)」及全部记录？删除后 30 天内可在「设置 → 最近删除」恢复。")
     }
 
     // MARK: 数据加载与快照构建

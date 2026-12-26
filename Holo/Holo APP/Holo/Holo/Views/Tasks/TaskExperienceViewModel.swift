@@ -34,8 +34,18 @@ final class TaskExperienceViewModel: ObservableObject {
 
     /// 全量任务快照（唯一计算链的源）
     @Published private(set) var snapshots: [TaskRecordSnapshot] = [] {
-        didSet { pruneSettlingCompletions() }
+        didSet {
+            pruneSettlingCompletions()
+            // 重复任务的未来期是快照的派生展示值：随快照一起刷新。它不进 snapshots，
+            // 所以范围计数、四象限、统计这些只读 snapshots 的口径一概不受影响
+            projectedOccurrences = RepeatOccurrenceProjector.futureOccurrences(
+                of: snapshots, now: now, calendar: calendar
+            )
+        }
     }
+
+    /// 重复任务按规则推算出的未来期（今天起往后 8 周）。只读展示用，不是真实记录
+    private(set) var projectedOccurrences: [RepeatOccurrence] = []
     @Published private(set) var isLoading: Bool = true
     @Published private(set) var loadFailed: Bool = false
 
@@ -520,6 +530,17 @@ final class TaskExperienceViewModel: ObservableObject {
             members.append(pending)
         }
         return members
+    }
+
+    /// 日历里展示的重复任务未来期：清单筛选口径与真实成员一致（按所属任务的清单归属）
+    func calendarProjectedOccurrences(listFilter: TaskCalendarListFilter) -> [RepeatOccurrence] {
+        projectedOccurrences.filter { occurrence in
+            switch listFilter {
+            case .all: return true
+            case .inbox: return occurrence.listID == nil
+            case .list(let listID): return occurrence.listID == listID
+            }
+        }
     }
 
     // MARK: - 范围数量提示（范围菜单用）

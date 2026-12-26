@@ -299,6 +299,50 @@ final class ScheduleStore: ObservableObject {
         return await fetchItems(from: start, to: end, store: store)
     }
 
+    // MARK: - HoloAI 只读读取（含 Holo 专属日历）
+
+    /// 日历接入状态
+    enum AccessState: Equatable {
+        case available
+        /// 设置里未开启日历
+        case disabled
+        /// 未授权，或授权被收回
+        case unauthorized
+    }
+
+    var accessState: AccessState {
+        guard isEnabled else { return .disabled }
+        guard authorizationStatus == .fullAccess, eventStore != nil else { return .unauthorized }
+        return .available
+    }
+
+    /// 读取 [start, end) 内的日程：用户勾选的日历 ∪ Holo 专属日历。
+    /// Holo 专属日历恒并入——它是任务镜像事件的落点，AI 判断「这条事件能否调整」不应被展示用的勾选影响。
+    func fetchEventsIncludingHoloCalendar(from start: Date, to end: Date) async -> [ScheduleItem] {
+        guard accessState == .available, let store = eventStore else { return [] }
+        let selected = await fetchItems(from: start, to: end, store: store)
+        let holoCalendars = store.calendars(for: .event).filter { Self.isHoloCalendar($0) }
+        guard !holoCalendars.isEmpty else { return selected }
+        let holoEvents = await Task.detached(priority: .userInitiated) {
+            let predicate = store.predicateForEvents(withStart: start, end: end, calendars: holoCalendars)
+            return store.events(matching: predicate).map(ScheduleItem.init)
+        }.value
+        let selectedIdentifiers = Set(selected.map(\.eventIdentifier))
+        return (selected + holoEvents.filter { !selectedIdentifiers.contains($0.eventIdentifier) })
+            .sorted { $0.startDate < $1.startDate }
+    }
+
+    /// Holo 专属日历判定（与同步引擎找日历、设置页标注同一口径）
+    static func isHoloCalendar(_ calendar: EKCalendar) -> Bool {
+        calendar.title == ScheduleSyncEngine.holoCalendarTitle && calendar.allowsContentModifications
+    }
+
+    /// 当前 Holo 专属日历的标识集合（直接问 EventKit，不依赖设置页刷新过的缓存）
+    func holoCalendarIdentifiers() -> Set<String> {
+        guard let store = eventStore else { return [] }
+        return Set(store.calendars(for: .event).filter { Self.isHoloCalendar($0) }.map(\.calendarIdentifier))
+    }
+
     private func fetchItems(from start: Date, to end: Date, store: EKEventStore) async -> [ScheduleItem] {
         let calendars = selectedEKCalendars
         return await Task.detached(priority: .userInitiated) {

@@ -189,7 +189,7 @@ struct TaskDetailListPickerSheet: View {
             message: {
                 switch itemToDelete {
                 case .list(let list):
-                    return String(localized: "确定要删除清单「\(list.name)」吗？该清单下的所有任务都将被删除。")
+                    return repository.listDeletionConfirmation(for: list)
                 case nil:
                     return nil
                 }

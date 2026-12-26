@@ -65,6 +65,16 @@ final class IntentRouter {
         }
     }
 
+    /// 习惯打卡被原句核对拦下：库内无变化，并说明是否需要向用户确认
+    struct BlockedHabitCheckIn: Equatable, Sendable {
+        let habitId: UUID
+        let habitName: String
+        let verdict: ChatAgentHabitWriteGuard.CheckInVerdict
+
+        /// 只有「原话里找不到依据」和「在问要不要打卡」才需要确认；没做、之后才做如实说明即可
+        var needsUserConfirmation: Bool { verdict == .unverified || verdict == .questioned }
+    }
+
     /// 路由结果
     struct RouteResult {
         let text: String
@@ -80,6 +90,8 @@ final class IntentRouter {
         let matchedSubCategory: String?
         let status: AIExecutionStatus
         let habitCheckIn: HabitCheckInReceipt?
+        /// 习惯打卡被原句核对拦下（库内无变化）
+        let blockedHabitCheckIn: BlockedHabitCheckIn?
         let savedQuantity: AIQuantityInput.SavedValue?
         let pendingQuantity: QuantityTarget?
         let quantityIssue: AIQuantityInput.Issue?
@@ -99,6 +111,7 @@ final class IntentRouter {
             matchedSubCategory: String? = nil,
             status: AIExecutionStatus = .success,
             habitCheckIn: HabitCheckInReceipt? = nil,
+            blockedHabitCheckIn: BlockedHabitCheckIn? = nil,
             savedQuantity: AIQuantityInput.SavedValue? = nil,
             pendingQuantity: QuantityTarget? = nil,
             taskQueryPayloadJSON: String? = nil,
@@ -117,6 +130,7 @@ final class IntentRouter {
             self.matchedSubCategory = matchedSubCategory
             self.status = status
             self.habitCheckIn = habitCheckIn
+            self.blockedHabitCheckIn = blockedHabitCheckIn
             self.savedQuantity = savedQuantity
             self.pendingQuantity = pendingQuantity
             self.quantityIssue = quantityIssue
@@ -940,21 +954,65 @@ final class IntentRouter {
             matchedHabit = matches.count == 1 ? matches.first : nil
         } else {
             let input = originalInput?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            matchedHabit = habits.count == 1 && ["打卡", "打卡了", "签到", "签到啦", "check in"].contains(input.lowercased())
+            matchedHabit = habits.count == 1 && ChatAgentHabitWriteGuard.isBareCheckInCommand(input)
                 ? habits.first : nil
         }
         if let habit = matchedHabit {
+            // 写入前核对原句：找不到「完成了这个习惯」的依据就不写（否定 / 计划 / 疑问 / 对象或行为对不上）
+            let confirmedHabitID = result.extractedData?["confirmedHabitId"].flatMap(UUID.init(uuidString:))
+            let verdict: ChatAgentHabitWriteGuard.CheckInVerdict
+            if habit.isNumericType {
+                // 数值型习惯保留逐笔语义：对象由模型按语义归位，这里核对数值与否定、计划、疑问。
+                // 模型没带数值时不在这里下结论，交给下面原有的「追问数值」流程（不会写入）。
+                let valueText = result.extractedData?["habitValue"] ?? result.extractedData?["value"]
+                let numericVerdict = ChatAgentHabitWriteGuard.numericRecordVerdict(
+                    valueText: valueText,
+                    userText: originalInput ?? "",
+                    contextConfirmed: confirmedHabitID == habit.id
+                )
+                verdict = (numericVerdict == .unverified && valueText == nil) ? .confirmed : numericVerdict
+            } else {
+                verdict = ChatAgentHabitWriteGuard.checkInVerdict(
+                    habitName: habit.name,
+                    userText: originalInput ?? "",
+                    contextConfirmed: confirmedHabitID == habit.id,
+                    isOnlyActiveHabit: habits.count == 1
+                )
+            }
+            guard verdict == .confirmed else {
+                return RouteResult(
+                    text: ChatAgentHabitWriteGuard.blockedMessage(verdict: verdict, habitName: habit.name),
+                    status: verdict == .unverified || verdict == .questioned ? .skipped : .failed,
+                    blockedHabitCheckIn: BlockedHabitCheckIn(habitId: habit.id, habitName: habit.name, verdict: verdict)
+                )
+            }
             if habit.isNumericType {
                 return try recordNumericHabit(habit, result: result, originalInput: originalInput, habitRepo: habitRepo)
             }
             let note = Self.habitRecordNote(originalInput: originalInput, habitNames: [habit.name], removableTokens: [])
-            let completed = try habitRepo.toggleCheckIn(for: habit, note: note, analyticsSource: "ai")
-            return RouteResult(
-                text: completed ? "\(habit.name) 打卡成功" : "\(habit.name) 已取消打卡",
-                habitId: habit.id,
-                linkedEntity: LinkedEntity(type: .habit, id: habit.id),
-                habitCheckIn: HabitCheckInReceipt(name: habit.name, completed: completed)
-            )
+            let outcome = try habitRepo.setCheckInCompleted(for: habit, note: note, analyticsSource: "ai")
+            switch outcome {
+            case .none:
+                return RouteResult(
+                    text: String(localized: "「\(habit.name)」当前不能打卡（已暂停或已删除），这次没有记录。"),
+                    status: .failed
+                )
+            case .some(false):
+                // 今天已经打过卡：如实说明，不翻转、不重复写
+                return RouteResult(
+                    text: String(localized: "「\(habit.name)」今天已经打过卡了"),
+                    habitId: habit.id,
+                    linkedEntity: LinkedEntity(type: .habit, id: habit.id),
+                    habitCheckIn: HabitCheckInReceipt(name: habit.name, completed: true)
+                )
+            case .some(true):
+                return RouteResult(
+                    text: "\(habit.name) 打卡成功",
+                    habitId: habit.id,
+                    linkedEntity: LinkedEntity(type: .habit, id: habit.id),
+                    habitCheckIn: HabitCheckInReceipt(name: habit.name, completed: true)
+                )
+            }
         }
 
         if let habitName, !habitName.isEmpty {
@@ -1518,15 +1576,25 @@ final class IntentRouter {
     // MARK: - Update Task
 
     private func handleUpdateTask(_ result: ParsedResult, originalInput: String? = nil) throws -> RouteResult {
-        guard let data = result.extractedData,
-              let keyword = data["taskKeyword"], !keyword.isEmpty else {
+        guard let data = result.extractedData else {
             return RouteResult(text: "请告诉我要修改哪个任务")
         }
 
-        let matches = searchTasks(keyword: keyword)
+        // 按任务 ID 精确锁定（HoloAI 调整日历镜像事件时由 target_task_id 传入）：不经过关键词匹配，同名任务不会歧义
+        let lookupDescription = data["taskKeyword"] ?? data["taskId"] ?? ""
+        let matches: [TodoTask]
+        if let taskID = data["taskId"].flatMap(UUID.init(uuidString:)),
+           let lockedTask = TodoRepository.shared.findTask(by: taskID) {
+            matches = [lockedTask]
+        } else {
+            guard let keyword = data["taskKeyword"], !keyword.isEmpty else {
+                return RouteResult(text: "请告诉我要修改哪个任务")
+            }
+            matches = searchTasks(keyword: keyword)
+        }
 
         if matches.isEmpty {
-            return RouteResult(text: "未找到匹配「\(keyword)」的任务，请说得更具体一些")
+            return RouteResult(text: "未找到匹配「\(lookupDescription)」的任务，请说得更具体一些")
         }
         if matches.count > 1 {
             let list = matches.prefix(5).enumerated().map { (i, task) in
@@ -2259,8 +2327,24 @@ nonisolated enum TaskPendingDefaults {
         if negations.contains(where: { raw.contains($0) }) {
             return false
         }
-        let positives = ["强提醒", "闹钟提醒", "响铃提醒", "全屏提醒", "设个闹钟", "定个闹钟"]
+        // 「抢提醒」= 输入法把 qiang 选成「抢」的同音误写，与「强提醒」同义（2026-12-22）
+        let positives = ["强提醒", "抢提醒", "闹钟提醒", "响铃提醒", "全屏提醒", "设个闹钟", "定个闹钟"]
         return positives.contains(where: { raw.contains($0) })
+    }
+
+    /// 判断原话是否表达了「这件事很重要」——没点名强提醒，但值得在卡片上追问一句要不要开
+    /// （2026-12-22 东林口径：识别到重要信号应主动咨询，而不是只能手动开）。
+    /// 只认明确的词；「别忘了 / 记得」太日常，不触发。
+    static func suggestsStrongReminder(in text: String?) -> Bool {
+        guard var raw = text?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return false
+        }
+        for negated in ["不重要", "不是很重要", "不算重要", "没那么重要", "不怎么重要"] {
+            raw = raw.replacingOccurrences(of: negated, with: "")
+        }
+        if requestsStrongReminder(in: raw) { return false }
+        let markers = ["重要", "关键", "千万别忘", "一定别忘", "千万记得", "务必", "必须", "千万", "不能忘", "一定要"]
+        return markers.contains(where: { raw.contains($0) })
     }
 
     /// 剥离标题首尾残留的「强提醒 / 闹钟提醒 / 响铃提醒 / 全屏提醒」修饰短语；
@@ -2270,7 +2354,7 @@ nonisolated enum TaskPendingDefaults {
         guard !original.isEmpty else { return original }
         var cleaned = original
         let wrapSeparators = #"[\s,，:：、\-—–（）()\[\]【】]*"#
-        let directiveGroup = #"(?:强提醒|闹钟提醒|响铃提醒|全屏提醒)"#
+        let directiveGroup = #"(?:强提醒|抢提醒|闹钟提醒|响铃提醒|全屏提醒)"#
         let leadingPattern = #"^\#(wrapSeparators)\#(directiveGroup)\#(wrapSeparators)"#
         let trailingPattern = #"\#(wrapSeparators)\#(directiveGroup)\#(wrapSeparators)$"#
         if let regex = try? NSRegularExpression(pattern: leadingPattern) {

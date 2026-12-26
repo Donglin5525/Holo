@@ -56,6 +56,10 @@ struct HealthView: View {
     @State private var routineReview: HealthRoutineReview?
     @State private var showRoutineDetail = false
     @State private var showHealthSettingsGuide = false
+    /// 周期段 AI 洞察的页面状态。进页触发挂在本页 .task 上而不是卡片自身：
+    /// 洞察卡在首屏折叠线以下，卡片自己的出现回调要等滚到可见才触发（2026-12-25 模拟器实测），
+    /// 挂在卡上会一直停在「正在分析」、迟迟不开始生成。
+    @State private var insightViewModel = HealthInsightViewModel()
     /// 日期数据加载代数（R10，2026-10-04 体检）：快速切天时旧请求不得覆盖新日期
     @State private var dateLoadGeneration = 0
 
@@ -152,6 +156,8 @@ struct HealthView: View {
                 selectedMetric = .sleep
                 onInitialSleepConsumed?()
             }
+            // 洞察先播种（有缓存立即显示）并发起后台按需生成，不等它；再刷新健康数据
+            insightViewModel.load()
             await refreshAll()
         }
         .onChange(of: motionScenePhase) { _, phase in
@@ -282,7 +288,7 @@ struct HealthView: View {
     }
 
     /// 宽屏双栏：左栏为日期段（今天 + 身体负荷 + 数据源，随切天滑动）；
-    /// 右栏上部日期段（趋势）+ 下部周期段（作息回顾 + 页脚，不随日期滑动）
+    /// 右栏上部日期段（趋势）+ 下部周期段（AI 洞察 + 作息回顾 + 页脚，不随日期滑动）
     private var expandedColumns: some View {
         HStack(alignment: .top, spacing: HoloSpacing.md) {
             dateSwipeSection(anchor: healthDateTopAnchorID) {
@@ -309,10 +315,13 @@ struct HealthView: View {
         .padding(.vertical, HoloSpacing.md)
     }
 
-    /// 周期段：近期作息回顾是截至昨天的周期结论，与所选日期无关，
-    /// 不挂 .id 不参与切天过渡（方案甲：切天时只有日期段滑动）
+    /// 周期段：AI 洞察与近期作息回顾都是跨天的周期结论，与所选日期无关，
+    /// 不挂 .id 不参与切天过渡（方案甲：切天时只有日期段滑动）。
+    /// AI 洞察卡组紧跟趋势卡（11-10 健康页方案 A 拍板③「洞察卡挪到趋势之后」；
+    /// 11-11 整改「周期洞察卡拆出日期流原地不动、带真实日期范围徽章」），作息回顾卡排在其后。
     private var periodSection: some View {
         VStack(spacing: HoloSpacing.md) {
+            HealthInsightCards(viewModel: insightViewModel)
             routineReviewCard
         }
     }
@@ -397,7 +406,8 @@ struct HealthView: View {
                 title: "健康",
                 style: .large,
                 kicker: HoloPageHeaderKicker.date(selectedDate),
-                onBack: { close() }
+                onBack: { close() },
+                backReturnsToShellRoot: true
             ) {
                 syncButton
             }

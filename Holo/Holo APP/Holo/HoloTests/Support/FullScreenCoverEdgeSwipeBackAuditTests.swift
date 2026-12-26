@@ -321,12 +321,14 @@ final class PhysicalDeleteAuditTests: XCTestCase {
         "FinanceRepository.swift": [
             "detachReceipt": "票据解除挂靠（行级附件数据）",
             "purgeReceiptBookingReceipts": "票据缓存清理（系统维护）",
-            "syncRecurringProjects": "周期补账对账（系统维护）",
+            // syncRecurringProjects 曾在此登记（周期补账物理删除开始日之前的流水）；
+            // 2026-12-22 全局审计 H-004 后改为带批次软删，已无物理删除，条目按规矩移除
         ],
         "GoalRepository.swift": [
             "<none>": "目标保存失败回滚（save 前回滚，对象从未上屏）",
             "addMetricLog": "手动记录保存失败回滚（save 失败即删，对象从未上屏）",
-            "deleteGoal": "存量债·中风险：硬删级联 MetricLog；待按软删路线迁移",
+            // deleteGoal 曾在此登记（硬删目标创建的习惯、级联打卡记录）；
+            // 2026-12-23「删除要进回收站」后目标连同专属任务/习惯整批软删进回收站，已无物理删除
             "deleteMetricLog": "手动记录行级删除",
         ],
         "GoalWorkshopStore.swift": [
@@ -339,9 +341,10 @@ final class PhysicalDeleteAuditTests: XCTestCase {
         "HabitRepository.swift": [
             "addNumericRecord": "数值记录替换旧值（行级）",
             "bridgeRecordsForTypeChange": "习惯类型切换重建（系统维护，行级记录）",
-            "deleteHabit": "存量债·高风险：硬删级联全部记录，习惯视图持有面广（列表/今日/详情/统计）；最优先迁移",
-            "deleteHabitById": "存量债·高风险：同上（dismiss 后延迟删除是历史时序绕行补丁）",
-            "<none>": "存量债·高风险：与 deleteHabit 同族的内部物理删除",
+            // deleteHabit / deleteHabitById 曾在此登记「硬删级联全部记录」；
+            // 2026-12-23「删除要进回收站」后改为带批次软删，本体与全部打卡记录进回收站
+            "deleteHabit": "回收站删除保存失败时撤回本次新建的批次行（对象从未落库）",
+            "<none>": "新建习惯 / 新建打卡记录保存失败时撤回未落库的行（对象从未上屏）",
             "simulateStreakAfterRetroactiveCheckIn": "补打卡模拟重建（系统维护）",
         ],
         "LifePlanRepository.swift": [
@@ -372,6 +375,9 @@ final class PhysicalDeleteAuditTests: XCTestCase {
             "replaceUnconfirmedAITagAssignments": "AI 标签替换（系统维护）",
             "normalizeExistingTags": "标签归一化（系统维护）",
         ],
+        "TodoCompletionCore.swift": [
+            "reclaimNextOccurrence": "取消完成时收回「本次完成自动生成的下一期」（2026-12-23 审计 H-028）：删的是系统生成、且与生成时完全一致的一条空壳——更新时间未变、备注与附件未变、子任务逐条同上一期且未勾未等待；用户动过就不收回，所以物理删不丢用户数据（进回收站只会制造噪音）。已知边界：下一期若已被排进今日计划不检测，收回后该计划项失效",
+        ],
         "TodoRepository+Attachments.swift": [
             "deleteAttachment": "任务附件行级删除（文件同步删）",
         ],
@@ -380,7 +386,8 @@ final class PhysicalDeleteAuditTests: XCTestCase {
             "clearTrash": "回收站终清（设计内）",
             "deleteCheckItem": "行级勾选项（2026-08 已修调用方时序；CheckItem 无独立详情页，持有面窄）",
             "deleteFolder": "存量债·中高风险：级联删清单全部任务；待按软删路线迁移",
-            "deleteList": "存量债·中高风险：同上",
+            // deleteList 曾在此登记「存量债·中高风险：级联删清单全部任务」；
+            // 2026-12-23「删除要进回收站」后清单下任务与清单本体整批软删进回收站，已无物理删除
             "deleteRepeatRule": "重复规则（行级配置）",
             "permanentlyDeleteTask": "回收站「彻底删除」入口（用户明示永久删，语义正当；视图持有风险随迁移评估）",
         ],

@@ -397,7 +397,8 @@ struct AddTransactionSheet: View {
             .holoBottomConfirm(
                 isPresented: $showDeleteConfirm,
                 title: String(localized: "确认删除"),
-                message: String(localized: "删除后会移入回收站，30 天内可恢复。"),
+                // 有退款的原消费：文案写明退款会一起进回收站（与仓库层同批次软删同一口径）
+                message: editingTransaction.map { FinanceRepository.shared.transactionDeletionConfirmMessage(for: $0) },
                 confirmTitle: String(localized: "删除这笔交易")
             ) {
                 deleteTransaction()

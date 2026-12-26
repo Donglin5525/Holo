@@ -290,6 +290,86 @@ final class HealthPhase2WalkthroughUITests: XCTestCase {
             "边缘右滑返回不应顺带切换日期"
         )
     }
+
+    // MARK: - AI 洞察卡组接回健康页（2026-12-25）
+    // 背景：11-18 起洞察卡与「健康页出现即生成」一并退出，App 内再无入口而无人察觉——
+    // 这里把「卡出现在周期段」与「点卡开依据弹层」钉成契约。
+    // 授权走启动参数覆盖 UserDefaults（-holo_ai_dataProcessingConsentGranted），不加 App 内调试入口。
+
+    /// 带 AI 数据处理授权覆盖地启动（简体中文）并进入健康看板
+    private func launchHealthDashboard(consentGranted: Bool) {
+        app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                               "-holo_ai_dataProcessingConsentGranted", consentGranted ? "YES" : "NO"]
+        app.launch()
+        openHealthDashboard()
+    }
+
+    /// 周期段洞察卡组可能出现的三张卡：现状卡 / 核心洞察卡 / 生活闭环卡
+    private func insightCardElements() -> [XCUIElement] {
+        ["health.insight.status", "health.insight.core", "health.insight.loops"]
+            .map { app.descendants(matching: .any).matching(identifier: $0).firstMatch }
+    }
+
+    /// 把洞察卡滚到可见（卡组在周期段、首屏折叠线以下）
+    private func scrollIntoView(_ element: XCUIElement, maxSwipes: Int = 3) {
+        var swipes = 0
+        while !element.isHittable && swipes < maxSwipes {
+            app.scrollViews.firstMatch.swipeUp()
+            swipes += 1
+        }
+    }
+
+    func test_insight_cardGroupAppearsWhenConsentGranted() throws {
+        launchHealthDashboard(consentGranted: true)
+        let cards = insightCardElements()
+        let deadline = Date().addingTimeInterval(12)
+        while Date() < deadline && !cards.contains(where: { $0.exists }) {
+            usleep(200_000)
+        }
+        XCTAssertTrue(
+            cards.contains(where: { $0.exists }),
+            "已授权 AI 数据处理：健康页周期段应出现洞察卡（现状卡 / 核心洞察卡 / 生活闭环卡任一）"
+        )
+
+        // 进页即开始分析，不等卡片滚到可见：首轮无论成功、失败还是数据不足，都应在有限时间内
+        // 离开「正在分析」占位。2026-12-25 实测把触发挂在卡片自身时，卡在折叠线以下会永远停在占位上。
+        let analyzing = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '正在分析'")).firstMatch
+        let analyzingDeadline = Date().addingTimeInterval(30)
+        while Date() < analyzingDeadline && analyzing.exists {
+            usleep(300_000)
+        }
+        XCTAssertFalse(analyzing.exists, "进页后洞察应自动开始并结束首轮分析，不应停在「正在分析」")
+
+        scrollIntoView(cards.first(where: { $0.exists }) ?? cards[0])
+        sleep(1)
+        attach("20_insight_card_group")
+    }
+
+    func test_insight_cardGroupHiddenWhenConsentNotGranted() throws {
+        launchHealthDashboard(consentGranted: false)
+        sleep(2)
+        XCTAssertTrue(insightCardElements().allSatisfy { !$0.exists }, "未授权 AI 数据处理：洞察卡组整组不出现")
+    }
+
+    func test_insight_tappingCoreCardOpensEvidenceSheet() throws {
+        launchHealthDashboard(consentGranted: true)
+        let coreCard = app.descendants(matching: .any).matching(identifier: "health.insight.core").firstMatch
+        // 折叠线以下的元素也在无障碍树里：不必滚动即可等待；留足首轮生成的时间
+        guard coreCard.waitForExistence(timeout: 30) else {
+            throw XCTSkip("当前环境没有可展示的核心洞察（无缓存且本轮未生成通过校验的洞察），点卡开依据的链路本次不验")
+        }
+        scrollIntoView(coreCard)
+        sleep(1)
+        attach("21_insight_cards_content")
+        coreCard.tap()
+        XCTAssertTrue(
+            anyElement(labelContains: ["为什么这么说"]).waitForExistence(timeout: 8),
+            "点核心洞察卡应打开「为什么这么说」依据弹层"
+        )
+        sleep(1)
+        attach("22_insight_evidence_sheet")
+    }
 }
 
 /// 精修专项：隔离数据下验证真实热区、日期布局与稀疏/空态入口。

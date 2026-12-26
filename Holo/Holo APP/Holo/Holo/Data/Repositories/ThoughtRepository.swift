@@ -429,6 +429,94 @@ class ThoughtRepository {
         return thought
     }
 
+    // MARK: - AI 改写（覆盖前留旧值）
+
+    /// AI 改写想法的专用入口：覆盖前先把「修改前的这条想法」另存一条进回收站，再改写原想法。
+    ///
+    /// 另存的那条带独立回收站批次（摘要「AI 修改前的想法 · 首行」），可在「设置 → 回收站」查看，
+    /// 或恢复成一条独立的想法；原想法保留原 id 与全部链接关系（任务来源、引用、附件、话题都不受影响）。
+    /// 另存与改写落在同一次 save：要么旧值已留存且已改写，要么两者都没发生。
+    /// 调用方须保证 content / mood / tags 至少一项非 nil（没有要改的内容就不该走到这里）。
+    ///
+    /// 改写正文时一并清掉结构化内容（richContentJSON）：编辑器优先按它渲染，不清会出现
+    /// 「列表是新正文、编辑器打开还是旧内容」的两套事实。
+    /// - Parameters:
+    ///   - id: 想法 ID
+    ///   - content: 新正文；nil 表示不改正文
+    ///   - mood: 新心情；nil 表示不改心情
+    ///   - tags: 新标签；nil 表示不改标签
+    /// - Returns: 改写后的想法，以及另存进回收站的「修改前原文」
+    @discardableResult
+    func updateKeepingPreviousVersionInRecycleBin(
+        _ id: UUID,
+        content: String? = nil,
+        mood: String? = nil,
+        tags: [String]? = nil
+    ) throws -> (updated: Thought, previousVersion: Thought) {
+        guard let thought = try fetchById(id) else {
+            throw ThoughtError.notFound
+        }
+
+        let previousVersion = archiveAsPreviousVersion(thought)
+        // 改了正文 → 清掉结构化内容，纯文本成为唯一事实源；没改正文 → 不动
+        let richContentJSON: String?? = content == nil ? nil : .some(nil)
+        let updated = try update(
+            id,
+            content: content,
+            mood: mood,
+            tags: tags,
+            richContentJSON: richContentJSON
+        )
+        return (updated, previousVersion)
+    }
+
+    /// 把想法的现状复制成一条独立记录并直接软删进回收站（不 save，由调用方与后续改写同一次提交）。
+    ///
+    /// 保留原创建时间：恢复后它回到当初写下的那天，而不是混进今天。
+    /// 只带用户自己关联的标签（手动 / 行内 / 已确认的 AI 标签），与 AI 可见性判定同口径；
+    /// 直接复用原标签对象而不走 getOrCreateTag，避免刷新标签的使用次数与最近使用时间。
+    private func archiveAsPreviousVersion(_ source: Thought) -> Thought {
+        let now = Date()
+        let sourceFirstLine = source.firstLine ?? RichContentSerializer.firstLine(fromPlainText: source.content)
+        let batch = RecycleBinService.makeSingleItemBatch(
+            module: .thought,
+            summary: String(localized: "AI 修改前的想法 · \(shortTitle(for: sourceFirstLine))"),
+            context: context,
+            now: now
+        )
+
+        let copy = Thought(context: context)
+        copy.id = UUID()
+        copy.content = source.content
+        copy.firstLine = sourceFirstLine
+        copy.createdAt = source.createdAt
+        copy.updatedAt = now
+        copy.mood = source.mood
+        copy.orderIndex = source.orderIndex
+        copy.imageData = source.imageData
+        copy.isSoftDeleted = true
+        copy.createdDeviceId = source.createdDeviceId
+        copy.richContentJSON = source.richContentJSON
+        copy.appearanceRaw = source.appearanceRaw
+        copy.organizedStatus = ThoughtAIClassificationPolicy.initialStatus(
+            contentLength: source.content.count,
+            isEnabled: ThoughtAIClassificationPolicy.isEnabled()
+        )
+        copy.markDeleted(batchId: batch.id, at: now)
+
+        if let assignments = source.tagAssignments as? Set<ThoughtTagAssignment> {
+            for assignment in assignments {
+                guard assignment.rejectedAt == nil,
+                      ThoughtAIAudience.userAssociationSources.contains(assignment.source),
+                      let sourceKind = ThoughtTagAssignment.Source(rawValue: assignment.source),
+                      let tag = assignment.tag else { continue }
+                copy.addTags(tag)
+                createAssignmentInternal(thought: copy, tag: tag, source: sourceKind, confidence: assignment.confidence)
+            }
+        }
+        return copy
+    }
+
     // MARK: - Delete Operations
 
     /// 删除想法（软删除）

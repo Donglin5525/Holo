@@ -573,8 +573,8 @@ class DataImportService {
      - Parameters:
        - raw: 原始金额字符串
      - Returns: (绝对值, 是否为负数)，nil 表示无法解析
-     */
-    private func cleanAmount(_ raw: String) -> (value: Double, isNegative: Bool)? {
+    */
+    private func cleanAmount(_ raw: String) -> (value: Decimal, isNegative: Bool)? {
         var s = raw.trimmingCharacters(in: .whitespaces)
         guard !s.isEmpty else { return nil }
 
@@ -628,7 +628,11 @@ class DataImportService {
             }
         }
 
-        guard let value = Double(s) else { return nil }
+        // 合法性仍由 Double 判定（"12.3.4" 这类残缺串 Decimal 会静默截成 12.3，Double 才会拒绝）；
+        // 金额本体必须从字符串精确构造：Decimal(Double) 带的是二进制近似值
+        // （19.99 → 19.98999999999999488），肉眼看不见，却会让导入账单的全额退款被拒、
+        // 与手动记录的重复检测失效
+        guard let parsed = Double(s), parsed.isFinite, let value = Decimal(string: s) else { return nil }
         return (abs(value), isNegative)
     }
     
@@ -650,7 +654,7 @@ class DataImportService {
      */
     private func normalizeTransactionType(
         _ typeStr: String,
-        rawAmount: Double,
+        rawAmount: Decimal,
         template: ImportTemplate
     ) -> TransactionType {
         let lower = typeStr.lowercased().trimmingCharacters(in: .whitespaces)
@@ -710,7 +714,8 @@ class DataImportService {
         // 银行账单的「收/支分列金额」格式：收入列与支出列各有值时按非空列决定金额与类型
         var typeOverride: TransactionType?
         let amount: Decimal
-        let originalDouble: Double
+        // 用于类型推断的带符号金额：括号负数 / 后缀负号 / 前缀负号 都视为负
+        let signedAmount: Decimal
 
         if mapping.amountIndex == nil,
            let incomeIdx = mapping.incomeAmountIndex,
@@ -718,12 +723,12 @@ class DataImportService {
             let incomeRaw = row[safe: incomeIdx] ?? ""
             let expenseRaw = row[safe: expenseIdx] ?? ""
             if let cleaned = cleanAmount(incomeRaw), cleaned.value > 0 {
-                amount = Decimal(cleaned.value)
-                originalDouble = cleaned.value
+                amount = cleaned.value
+                signedAmount = cleaned.value
                 typeOverride = .income
             } else if let cleaned = cleanAmount(expenseRaw), cleaned.value > 0 {
-                amount = Decimal(cleaned.value)
-                originalDouble = cleaned.value
+                amount = cleaned.value
+                signedAmount = cleaned.value
                 typeOverride = .expense
             } else {
                 throw ImportError.invalidValue("收支金额列均为空或为零")
@@ -741,9 +746,8 @@ class DataImportService {
             guard cleaned.value > 0 else {
                 throw ImportError.invalidValue("金额为零")
             }
-            amount = Decimal(cleaned.value)
-            // 用于类型推断的带符号金额：括号负数 / 后缀负号 / 前缀负号 都视为负
-            originalDouble = cleaned.isNegative ? -cleaned.value : cleaned.value
+            amount = cleaned.value
+            signedAmount = cleaned.isNegative ? -cleaned.value : cleaned.value
         }
         
         // --- 日期解析 ---
@@ -765,7 +769,7 @@ class DataImportService {
         
         // --- 类型解析（分列金额直接定类型；否则智能同义词匹配 + 金额正负回退） ---
         let typeStr = mapping.typeIndex.flatMap { row[safe: $0] } ?? ""
-        let txType = typeOverride ?? normalizeTransactionType(typeStr, rawAmount: originalDouble, template: template)
+        let txType = typeOverride ?? normalizeTransactionType(typeStr, rawAmount: signedAmount, template: template)
         
         // --- 分类解析（默认值：根据类型填充） ---
         let rawPrimary = mapping.primaryCategoryIndex.flatMap { row[safe: $0] }?.trimmingCharacters(in: .whitespaces) ?? ""

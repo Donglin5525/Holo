@@ -55,9 +55,8 @@ struct HabitReviewView: View {
                 if model.reviewLoadFailed {
                     loadFailedState
                 } else if let snapshot {
-                    #if os(macOS)
-                    // Mac 宽窗口：月份与汇总在左，各习惯的积累在右；窄窗退回单栏
-                    HoloMacTwoColumn(spacing: 36) {
+                    // 宽屏：月份与汇总在左，各习惯的积累在右；窄屏退回单栏（手机顺序同原单列）
+                    HoloAdaptiveTwoColumn(spacing: 36) {
                         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
                             monthNav
                             scopeLine
@@ -69,15 +68,6 @@ struct HabitReviewView: View {
                     } right: {
                         reviewResultBlock(snapshot)
                     }
-                    #else
-                    monthNav
-                    scopeLine
-                    if !isCurrentMonth {
-                        backToCurrentMonth
-                    }
-                    summaryCards(snapshot)
-                    reviewResultBlock(snapshot)
-                    #endif
                 } else if model.isLoading {
                     ProgressView()
                         .frame(maxWidth: .infinity)

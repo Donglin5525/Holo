@@ -119,6 +119,9 @@ struct SettingsView: View {
     @State private var showDeleteAccountDataConfirmation = false
     @State private var isDeletingAccountData = false
     @State private var accountDataDeletionMessage: String?
+    /// Apple 登录授权撤销未确认时给出重试入口（P1-05）；确认或无需撤销时不显示
+    @State private var appleRevocationNeedsUserAction = false
+    @State private var lastDeletedObjectCount = 0
     @State private var showAbout = false
     @State private var showFeedback = false
     @State private var showAppLockUnavailableAlert = false
@@ -1120,6 +1123,20 @@ struct SettingsView: View {
             }
             .buttonStyle(PlainButtonStyle())
             .disabled(isDeletingAccountData)
+
+            if appleRevocationNeedsUserAction {
+                Button {
+                    Task { await retryAppleRevocation() }
+                } label: {
+                    HoloSettingsRow(icon: "arrow.clockwise", iconColor: .holoToolTextSecondary,
+                                    title: AccountDeletionFeedback.retryButtonTitle) {
+                        if isDeletingAccountData { ProgressView() }
+                    }
+                    .padding(.horizontal, HoloSpacing.md)
+                }
+                .buttonStyle(PlainButtonStyle())
+                .disabled(isDeletingAccountData)
+            }
         }
     }
 
@@ -1132,13 +1149,28 @@ struct SettingsView: View {
         do {
             // 1. 清除本地数据（Core Data → iCloud 同步删除、文件、Keychain、UserDefaults）
             let result = try await AccountDataDeletionService.shared.deleteAccountAndLocalData()
-            // 2. 撤销 Apple 凭证并清除内存中的登录态
-            await authService.markAccountDeleted()
+            // 2. 撤销 Apple 登录授权并清除内存中的登录态；撤销结果与文案两处设置入口共用一套
+            let revocation = await authService.completeAccountDeletion()
             UserAvatarRepository.shared.resetPublishedStateAfterAccountDeletion()
-            accountDataDeletionMessage = String(localized: "已删除 \(result.deletedObjectCount) 条本机记录；iCloud 删除同步由系统继续处理。")
+            lastDeletedObjectCount = result.deletedObjectCount
+            appleRevocationNeedsUserAction = revocation.needsUserAction
+            accountDataDeletionMessage = AccountDeletionFeedback.message(
+                deletedObjectCount: result.deletedObjectCount, revocation: revocation)
         } catch {
             accountDataDeletionMessage = String(localized: "删除失败：\(error.localizedDescription)")
+            appleRevocationNeedsUserAction = false
         }
+    }
+
+    /// 删除后重试撤销 Apple 登录授权：重新走一次系统授权拿新鲜凭证（本机数据已经清完，不会重来）。
+    private func retryAppleRevocation() async {
+        guard !isDeletingAccountData else { return }
+        isDeletingAccountData = true
+        defer { isDeletingAccountData = false }
+        let revocation = await authService.retryAppleRevocationAfterDeletion()
+        appleRevocationNeedsUserAction = revocation.needsUserAction
+        accountDataDeletionMessage = AccountDeletionFeedback.message(
+            deletedObjectCount: lastDeletedObjectCount, revocation: revocation)
     }
 
     // MARK: - 开发者选项内用行（独立小卡样式，与折叠区一致）

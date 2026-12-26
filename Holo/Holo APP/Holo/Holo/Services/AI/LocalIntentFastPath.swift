@@ -525,8 +525,9 @@ enum LocalIntentFastPath {
     // MARK: - P1-C 简单建任务
 
     private static let repeatTaskTokens = ["每天", "每日", "每周", "每月", "每年", "工作日", "每隔", "重复"]
+    /// 「抢提醒」= 输入法把 qiang 选成「抢」的同音误写，与「强提醒」同义（2026-12-22）
     private static let strongReminderTokens = [
-        "强提醒", "闹钟提醒", "设个闹钟", "定个闹钟", "响铃提醒", "全屏提醒", "叫醒我", "闹钟"
+        "强提醒", "抢提醒", "闹钟提醒", "设个闹钟", "定个闹钟", "响铃提醒", "全屏提醒", "叫醒我", "闹钟"
     ]
     private static let blockedCreateTaskTokens = [
         "安排一下", "帮我安排", "规划", "计划一下", "有什么", "有哪些", "看看", "查一下",

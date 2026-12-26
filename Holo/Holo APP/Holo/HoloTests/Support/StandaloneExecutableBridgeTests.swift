@@ -86,7 +86,7 @@ func test_012_HealthSleepScoreTests() async throws {
     try StandaloneSuites.skipIfListed("HealthSleepScoreTests")
     HealthSleepScoreTests.main()
 }
-}
+
 func test_013_HealthSleepSessionSplitterTests() async throws {
     // 来源：Models/HealthSleepSessionSplitterTests.swift
     // 已知失败的套件登记在 StandaloneSuites.knownFailing（HoloTests/Support/StandaloneSuiteBridge.swift）：默认跳过并显式可见

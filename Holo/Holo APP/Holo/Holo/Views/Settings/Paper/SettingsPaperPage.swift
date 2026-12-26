@@ -36,6 +36,9 @@ struct SettingsPaperPage: View {
     var accountErrorText: String?
     var accountDataDeletionMessage: String?
     var accountDataDeletionFailed: Bool = false
+    /// Apple 登录授权撤销未确认时显示重试入口（P1-05，与另一处设置入口共用同一套结果）
+    var appleRevocationNeedsUserAction: Bool = false
+    var onRetryAppleRevocation: (() -> Void)?
 
     @Binding var showsThoughtExcerpt: Bool
 
@@ -299,6 +302,17 @@ struct SettingsPaperPage: View {
                     .font(.system(size: 12))
                     .foregroundStyle(accountDataDeletionFailed ? Color.holoToolError : Color.holoToolTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            if appleRevocationNeedsUserAction, let onRetryAppleRevocation {
+                Button(action: onRetryAppleRevocation) {
+                    Text(AccountDeletionFeedback.retryButtonTitle)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color.holoInkDeep)
+                        .frame(minHeight: HoloPaperMetrics.hitTarget, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(HoloPressStyle())
+                .padding(.vertical, -15)
             }
         }
         .padding(.top, 20)

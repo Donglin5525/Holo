@@ -108,7 +108,8 @@ struct AccountListView: View {
                 HoloPageHeader(
                     title: pageMode == .accounts ? String(localized: "账户") : String(localized: "项目"),
                     style: .compact,
-                    onBack: onBack
+                    onBack: onBack,
+                    backReturnsToShellRoot: true
                 ) {
                     FinanceHeaderAddButton(
                         accessibilityLabelText: pageMode == .accounts ? "添加账户" : "新建项目",
@@ -356,9 +357,8 @@ struct AccountListView: View {
 
     @ViewBuilder
     private var accountsContent: some View {
-        #if os(macOS)
-        // Mac 宽窗口：净资产卡在左、账户列表在右；窄于 880pt 自动退回单栏
-        HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+        // 宽屏：净资产卡在左、账户列表在右；窄于 880pt 自动退回单栏（手机顺序同原单列）
+        HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
             netWorthCard
         } right: {
             VStack(spacing: HoloSpacing.md) {
@@ -372,19 +372,6 @@ struct AccountListView: View {
                 }
             }
         }
-        #else
-        netWorthCard
-
-        if items.isEmpty {
-            emptyStateView
-        } else {
-            accountListSection
-        }
-
-        if !archivedItems.isEmpty {
-            archivedSection
-        }
-        #endif
     }
 
     // MARK: - 净资产卡（暖深褐材质 + 品牌橙负债比例条）

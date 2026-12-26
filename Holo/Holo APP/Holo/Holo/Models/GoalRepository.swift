@@ -435,67 +435,68 @@ final class GoalRepository: ObservableObject {
         return OwnedEntityImpact(ownedHabits: habits, ownedTasks: tasks)
     }
 
-    /// 删除目标；deletingOwnedEntities = true 时连同目标创建的习惯（硬删，记录级联）
-    /// 与任务（软删进回收站，30 天可恢复）一起删除，其余关联实体仅解除关联。
-    /// 全程在同一 context 事务内完成；保存成功后再发各模块通知。
+    /// 删除目标：进回收站（东林 2026-12-23 拍板「删除要进回收站」）。
+    /// 目标本体 + 进度记录同一条回收站批次，30 天内可在「设置 → 最近删除」整批恢复。
+    /// - Parameter deletingOwnedEntities: true 时，目标创建的任务与习惯（习惯连同全部打卡记录）
+    ///   随目标进同一批次，恢复时连同归属关系整批回来；false 时它们保留。
+    ///   手动挂进来的旧任务 / 旧习惯不在其中——它们有自己的生活，只解除关联。
+    /// 全程在同一 context 事务内完成；保存成功后再取消提醒、发各模块通知。
     func deleteGoal(_ goal: Goal, deletingOwnedEntities: Bool) throws {
         guard goal.deletedAt == nil else { return }
         let now = Date()
         let impact = deletingOwnedEntities ? ownedEntityImpact(of: goal) : nil
-        // 目标创建的任务：整批一个回收站批次（软删标记，与任务模块单删同链路可恢复）
-        if let impact, !impact.ownedTasks.isEmpty {
-            let title = goal.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let shortTitle = title.count > 16 ? String(title.prefix(16)) + "…" : title
-            let batch = RecycleBinService.makeSingleItemBatch(
-                module: .task,
-                summary: String(localized: "删除目标 · \(shortTitle.isEmpty ? String(localized: "无标题") : shortTitle)"),
-                context: context,
-                now: now
-            )
+        let ownedTaskIDs = (impact?.ownedTasks ?? []).map(\.id)
+        let ownedHabitIDs = (impact?.ownedHabits ?? []).map(\.id)
+
+        // 一次删除事件一条批次：目标、进度记录、连带删除的专属任务与习惯（含打卡记录）
+        var deleted: [SoftDeletable] = [goal]
+        deleted += getMetricLogs(for: goal)
+        var modules: Set<RecycleBinModule> = [.goal]
+        if let impact {
+            if !impact.ownedTasks.isEmpty { modules.insert(.task) }
+            if !impact.ownedHabits.isEmpty { modules.insert(.habit) }
             for task in impact.ownedTasks {
-                // 打软删标记后 goal.sortedTasks（过滤 deletedAt）就看不到它了，解绑必须在这里一并做
-                task.goal = nil
                 task.deletedFlag = true
-                task.markDeleted(batchId: batch.id)
                 task.updatedAt = now
+                deleted.append(task)
+            }
+            for habit in impact.ownedHabits {
+                deleted += try HabitRepository.softDeleteGroup(for: habit, in: context)
             }
         }
-        // 单条软删（deletedAt != nil, deletedBatchId == nil）：
-        // 避免在 NavigationStack 退栈动画完成前 context.delete 触发 Core Data 悬空崩溃，并对齐全库 SoftDeletable 规范。
-        for log in getMetricLogs(for: goal) {
-            log.deletedAt = now
-            log.deletedBatchId = nil
-        }
+        let title = goal.title.holoRecycleBinItemTitle
+        RecycleBinService.softDeleteWithBatch(
+            deleted,
+            modules: modules,
+            summary: String(localized: "删除目标 · \(title.isEmpty ? String(localized: "无标题") : title)"),
+            in: context,
+            now: now
+        )
+        goal.updatedAt = now
+
+        // 解除「留下来的」任务与习惯的关联。专属实体上面已打软删标记，不在 sortedTasks /
+        // sortedHabits 里（两者只列未删除的），归属关系原样保留，恢复时随目标一起回来
         for task in goal.sortedTasks {
             task.goal = nil
         }
         for habit in goal.sortedHabits {
             habit.goal = nil
         }
-        // 目标创建的习惯硬删（与习惯模块单删同语义：记录随 Habit→HabitRecord 级联规则带走）
-        var deletedHabitIDs: [UUID] = []
-        if let impact {
-            for habit in impact.ownedHabits {
-                deletedHabitIDs.append(habit.id)
-                context.delete(habit)
-            }
-        }
         if UserDefaults.standard.string(forKey: "holo.today.focusGoalID") == goal.id.uuidString {
             UserDefaults.standard.removeObject(forKey: "holo.today.focusGoalID")
         }
-        goal.deletedAt = now
-        goal.deletedBatchId = nil
-        goal.updatedAt = now
         try context.save()
         loadGoals()
         TodoRepository.shared.loadActiveTasks()
         HabitRepository.shared.loadActiveHabits()
-        for habitID in deletedHabitIDs {
+        for habitID in ownedHabitIDs {
             HabitRepository.shared.notifyDataChange(habitId: habitID)
         }
-        for taskID in impact?.ownedTasks.map(\.id) ?? [] {
+        for taskID in ownedTaskIDs {
             TodoRepository.shared.notifyTaskChange(.deleted, taskId: taskID)
         }
+        // 连带删除的任务提醒随之取消（通知 id 以任务 UUID 开头）
+        RecycleBinService.cancelTaskNotifications(taskIds: ownedTaskIDs)
     }
 
     func deleteGoal(id: UUID, deletingOwnedEntities: Bool = false) throws {

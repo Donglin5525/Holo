@@ -253,7 +253,8 @@ struct MemoryGalleryView: View {
         HoloPageHeader(
             title: String(localized: "记忆长廊"),
             style: .compact,
-            onBack: { close() }
+            onBack: { close() },
+            backReturnsToShellRoot: true
         ) {
             if selectedTab == .insight {
                 MemoryViewToggleSwitch(selectedTab: $selectedTab)

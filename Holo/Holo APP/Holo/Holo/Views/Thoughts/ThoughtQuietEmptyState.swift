@@ -19,15 +19,32 @@ struct ThoughtQuietEmptyState: View {
     let onRecord: () -> Void
     /// 首次 iCloud 同步未完成时显示恢复提示
     let showsRestoreHint: Bool
+    /// 已归档想法里提到当前关键词的条数。当前浏览范围不含已归档，搜不到时容易被当成丢了——
+    /// 大于 0 时搜索空态如实报出条数并给「去已归档里查看」入口（2026-12-22 功能完整性审计 THO-003）
+    var archivedMatchCount: Int = 0
+    /// 切到「已归档」范围（关键词保留）
+    var onOpenArchived: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: HoloSpacing.md) {
             if isSearching {
-                HoloQuietEmptyState(
-                    line: "没有找到相关想法",
-                    byline: Self.byline(String(localized: "换个关键词试试")),
-                    topSpacing: .flexible
-                )
+                if archivedMatchCount > 0 {
+                    HoloQuietEmptyState(
+                        line: "没有找到相关想法",
+                        byline: Self.byline(String(localized: "已归档的想法里有 \(archivedMatchCount) 条提到它")),
+                        actionTitle: "去已归档里查看",
+                        actionStyle: .ink,
+                        action: { onOpenArchived?() },
+                        actionIdentifier: "thoughtSearch.openArchived",
+                        topSpacing: .flexible
+                    )
+                } else {
+                    HoloQuietEmptyState(
+                        line: "没有找到相关想法",
+                        byline: Self.byline(String(localized: "换个关键词试试")),
+                        topSpacing: .flexible
+                    )
+                }
             } else if isFiltering {
                 HoloQuietEmptyState(
                     line: "该范围内暂无想法",

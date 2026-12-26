@@ -28,6 +28,8 @@ struct TaskCalendarView: View {
     @State private var showOverdueSheet = false
     @State private var isAllDayExpanded = false
     @State private var selectedSheetDay: Date? = nil
+    /// 某一期后续期的只读详情（单日时间轴「全天」条点开；月 / 周视图走当天抽屉的内嵌详情）
+    @State private var occurrenceDetail: RepeatOccurrence?
     @State private var hourSlotSelection: HourSlotSelection? = nil
     @State private var slotScheduleTarget: SlotScheduleTarget? = nil
     @State private var timelineScrollProxy: ScrollViewProxy? = nil
@@ -63,6 +65,25 @@ struct TaskCalendarView: View {
         return TaskCalendarProjection.unplannedMembers(from: active, now: model.now, calendar: calendar)
     }
 
+    /// 重复任务按规则推算出的后续期（今天起往后 8 周；清单筛选与真实成员同口径）。
+    /// 不是真实记录：三个视图里只读展示，不进 members，勾选 / 安排 / 待安排这些动作都碰不到它
+    private var projected: [RepeatOccurrence] {
+        model.calendarProjectedOccurrences(listFilter: session.calendarListFilter)
+    }
+
+    private var projectedByDay: [Date: [RepeatOccurrence]] {
+        RepeatOccurrenceProjector.occurrencesByDay(projected, calendar: calendar)
+    }
+
+    /// 关掉当前弹层后再打开真实任务详情（同一挂载点同一时刻只能有一个弹层）
+    private func openTaskDetailAfterSheetCloses(_ taskID: UUID) {
+        selectedSheetDay = nil
+        occurrenceDetail = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            onOpenDetail(taskID)
+        }
+    }
+
     var body: some View {
         Group {
             if TaskPaperFlag.isEnabled {
@@ -85,14 +106,19 @@ struct TaskCalendarView: View {
                 day: item.day,
                 isToday: calendar.isDate(item.day, inSameDayAs: model.now),
                 members: proj.members,
+                projectedOccurrences: projectedByDay[calendar.startOfDay(for: item.day)] ?? [],
                 isCompleting: { model.isCompletionInFlight($0) },
                 calendar: calendar,
+                sourceTask: { taskID in model.snapshots.first { $0.id == taskID } },
                 onToggleCompletion: { actions.onToggleCompletion($0) },
                 onOpenDetail: { member in
                     selectedSheetDay = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         onOpenDetail(member.id)
                     }
+                },
+                onJumpToTask: { occurrence in
+                    openTaskDetailAfterSheetCloses(occurrence.taskID)
                 },
                 onEnterDayTimeline: {
                     let targetDay = item.day
@@ -110,6 +136,15 @@ struct TaskCalendarView: View {
                     }
                 },
                 onClose: { selectedSheetDay = nil }
+            )
+        }
+        .sheet(item: $occurrenceDetail) { occurrence in
+            let source = model.snapshots.first { $0.id == occurrence.taskID }
+            TaskRepeatOccurrenceDetailSheet(
+                occurrence: occurrence,
+                sourceTask: source,
+                onClose: { occurrenceDetail = nil },
+                onJumpToTask: source == nil ? nil : { openTaskDetailAfterSheetCloses(occurrence.taskID) }
             )
         }
         .sheet(item: $hourSlotSelection) { slot in
@@ -188,6 +223,10 @@ struct TaskCalendarView: View {
             guard session.calendarMode == .day else { return }
             scrollToDayStart()
         }
+        #if DEBUG
+        // 走查数据播种：仅 DEBUG + 启动参数 UITEST_SEED_CALENDAR_REPEAT，生产包里没有这段
+        .task { await TaskCalendarRepeatUITestSeeder.seedIfNeeded(repository: repository) }
+        #endif
     }
 
     // MARK: - 纸感日 / 周 / 月主体
@@ -206,6 +245,7 @@ struct TaskCalendarView: View {
                     selectedDay: session.selectedDay,
                     today: model.now,
                     members: members,
+                    projectedOccurrences: projected,
                     now: model.now,
                     calendar: calendar,
                     onTapDayColumn: { day in
@@ -226,6 +266,7 @@ struct TaskCalendarView: View {
                     selectedDay: session.selectedDay,
                     today: model.now,
                     members: members,
+                    projectedOccurrences: projected,
                     now: model.now,
                     calendar: calendar,
                     onSelectDay: { day in
@@ -349,13 +390,16 @@ struct TaskCalendarView: View {
         let projection = dayProjection
         let weekDays = TaskCalendarGridModel.weekDays(around: session.selectedDay, calendar: calendar)
         let counts = TaskCalendarProjection.dayCounts(days: weekDays, members: members, calendar: calendar)
+        // 周条上的圆点：这一天有真实任务、或有重复任务的后续期，都点亮
+        let stripCounts = counts.merging(projectedByDay.mapValues(\.count)) { $0 + $1 }
+        let upcoming = projectedByDay[calendar.startOfDay(for: session.selectedDay)] ?? []
 
         return VStack(spacing: 0) {
             Rectangle()
                 .fill(Color.holoRule)
                 .frame(height: 0.5)
 
-            paperSlimWeekStrip(days: weekDays, dayCounts: counts)
+            paperSlimWeekStrip(days: weekDays, dayCounts: stripCounts)
                 .padding(.horizontal, 12)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 50)
@@ -372,8 +416,8 @@ struct TaskCalendarView: View {
                 .fill(Color.holoRule)
                 .frame(height: 0.5)
 
-            if !projection.dueOnlyMembers.isEmpty {
-                allDayFoldSection(dues: projection.dueOnlyMembers)
+            if !projection.dueOnlyMembers.isEmpty || !upcoming.isEmpty {
+                allDayFoldSection(dues: projection.dueOnlyMembers, upcoming: upcoming)
             }
 
             ScrollView {
@@ -388,7 +432,8 @@ struct TaskCalendarView: View {
                         onOpenDetail: onOpenDetail,
                         onTapEmptyHour: { hour in
                             hourSlotSelection = HourSlotSelection(hour: hour)
-                        }
+                        },
+                        hasUpcomingOccurrences: !upcoming.isEmpty
                     )
                     .padding(.horizontal, HoloSpacing.page)
                     .padding(.top, 10)
@@ -455,10 +500,13 @@ struct TaskCalendarView: View {
         .padding(.vertical, 3)
     }
 
-    private func allDayFoldSection(dues: [TaskRecordSnapshot]) -> some View {
-        let previewText = dues.count == 1
-            ? dues[0].title
-            : String(localized: "\(dues[0].title) 等 \(dues.count) 项")
+    /// 「全天」折叠条：当日截止但当天没有时间块的任务；重复任务的后续期排在它们之后，只读
+    private func allDayFoldSection(dues: [TaskRecordSnapshot], upcoming: [RepeatOccurrence]) -> some View {
+        let totalCount = dues.count + upcoming.count
+        let firstTitle = dues.first?.title ?? upcoming.first?.title ?? ""
+        let previewText = totalCount == 1
+            ? firstTitle
+            : String(localized: "\(firstTitle) 等 \(totalCount) 项")
 
         return VStack(spacing: 0) {
             Button {
@@ -530,6 +578,17 @@ struct TaskCalendarView: View {
                             HoloHairlineDivider()
                         }
                     }
+
+                    if !dues.isEmpty, !upcoming.isEmpty {
+                        HoloHairlineDivider()
+                    }
+
+                    ForEach(upcoming) { occurrence in
+                        upcomingFoldRow(occurrence)
+                        if occurrence.id != upcoming.last?.id {
+                            HoloHairlineDivider()
+                        }
+                    }
                 }
                 .padding(.horizontal, HoloSpacing.page)
                 .padding(.bottom, 6)
@@ -540,6 +599,38 @@ struct TaskCalendarView: View {
                 .frame(height: 0.5)
         }
         .background(Color.holoPaperWarm)
+    }
+
+    /// 折叠条里的重复任务后续期：占着勾选圈的位置让标题左缘对齐；只读，点开看只读详情
+    private func upcomingFoldRow(_ occurrence: RepeatOccurrence) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "repeat")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .frame(width: 16, height: 16)
+                .padding(.leading, -12)
+                .accessibilityHidden(true)
+
+            Button {
+                occurrenceDetail = occurrence
+            } label: {
+                HStack {
+                    Text(occurrence.title)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Color.holoInkDeep)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(RepeatOccurrenceText.timeText(occurrence))
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.holoInkSoft)
+                }
+                .frame(minHeight: 36)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "\(occurrence.repeatLabel)，\(occurrence.title)"))
+        }
     }
 
     private func dueLabel(_ member: TaskRecordSnapshot) -> String {

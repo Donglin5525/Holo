@@ -14,8 +14,9 @@ struct MemoryAchievementSnapshot {
     let completedToday: Set<UUID>
 
     init(context: NSManagedObjectContext, now: Date = Date()) {
+        // 回收站里的软删习惯不参与成就（记录侧同样过滤，两侧口径一致）
         let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "isArchived == NO")
+        request.predicate = NSPredicate(format: "isArchived == NO AND deletedAt == nil")
         let habits = DuplicateRowFilter.deduplicatingCopies((try? context.fetch(request)) ?? [])
         let records = NSFetchRequest<NSDictionary>(entityName: "HabitRecord")
         records.resultType = .dictionaryResultType

@@ -133,7 +133,7 @@ struct AddAnniversarySheet: View {
             isPresented: $showDeleteAlert,
             title: String(localized: "删除纪念日"),
             message: linkedTaskCount > 0
-                ? String(localized: "这个纪念日已生成 \(linkedTaskCount) 条关联任务，你想如何处理？")
+                ? String(localized: "这个纪念日已生成 \(linkedTaskCount) 条关联任务，你想如何处理？删除后可在「设置 → 最近删除」中整批恢复。")
                 : String(localized: "删除后可在「设置 → 最近删除」中恢复。")
         ) {
             let count = linkedTaskCount
@@ -855,15 +855,13 @@ struct AddAnniversarySheet: View {
             || reminderEnabled
     }
 
-    /// 删除（软删进入回收站），可选同时软删已生成的关联任务 —— 与列表页删除行为一致
+    /// 删除（进回收站），可选连同已生成的关联任务——与列表页删除行为一致；
+    /// 两者同一次保存进同一批次，恢复时一并回来
     private func performDelete(deleteTasks: Bool) {
         guard let item = editingAnniversary, !isSaving else { return }
         isSaving = true
         Task {
-            if deleteTasks {
-                await AnniversaryTaskGenerator.shared.deleteTasks(for: item.id)
-            }
-            try? await repository.softDeleteAnniversary(item)
+            try? await repository.softDeleteAnniversary(item, deletingLinkedTasks: deleteTasks)
             isSaving = false
             dismiss()
         }

@@ -85,49 +85,28 @@ struct AccountDetailView: View {
         Group {
             if account.isRenderable {
                 ScrollView(showsIndicators: false) {
-            #if os(macOS)
-            // Mac 宽窗口：账户概况与预算在左、交易流水在右（与账户页签「总资产卡 + 账户清单」同构），
-            // 不再把一串卡片拉成整窗宽；窄窗自动上下堆叠
-            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
-                VStack(spacing: HoloSpacing.md) {
-                    accountHeader
-                    if account.accountType.isCreditCard {
-                        creditCardStatementCard
+                    // 宽屏：账户概况与预算在左、交易流水在右（与账户页签「总资产卡 + 账户清单」同构），
+                    // 不再把一串卡片拉成整窗宽；窄屏自动上下堆叠（手机顺序与原单列一致）
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                        VStack(spacing: HoloSpacing.md) {
+                            accountHeader
+                            if account.accountType.isCreditCard {
+                                creditCardStatementCard
+                            }
+                            monthlyStatsCard
+                            budgetCard
+                            categoryBudgetSection
+                        }
+                    } right: {
+                        transactionListSection
                     }
-                    monthlyStatsCard
-                    budgetCard
-                    categoryBudgetSection
-                }
-            } right: {
-                transactionListSection
-            }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.vertical, HoloSpacing.md)
-            .holoDashboardColumn()
-            #else
-            LazyVStack(spacing: HoloSpacing.md) {
-                // 账户信息头部
-                accountHeader
-
-                // 信用卡本期账单（仅信用卡）
-                if account.accountType.isCreditCard {
-                    creditCardStatementCard
-                }
-
-                // 本月收支：核心回顾信息，排在管理工具（预算）之前
-                monthlyStatsCard
-
-                // 月度预算卡片
-                budgetCard
-
-                // 分类预算列表
-                categoryBudgetSection
-
-                // 交易历史
-                transactionListSection
-            }
-            .padding(HoloSpacing.lg)
-            #endif
+                    #if os(macOS)
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.vertical, HoloSpacing.md)
+                    #else
+                    .padding(HoloSpacing.lg)
+                    #endif
+                    .holoDashboardColumn()
                 }
             } else {
                 Color.holoBackground.ignoresSafeArea()

@@ -405,6 +405,9 @@ final class LocalIntentFastPathTests: XCTestCase {
         XCTAssertNil(strong1)
         let strong2 = await LocalIntentFastPath.match(text: "明天早上7点闹钟提醒我起床", snapshot: eveningSnapshot)
         XCTAssertNil(strong2)
+        // 输入法同音误写「抢提醒」同样放行，不许被本地通道当成任务名
+        let strong3 = await LocalIntentFastPath.match(text: "今天早上8:50提醒我带耳机去公司抢提醒", snapshot: eveningSnapshot)
+        XCTAssertNil(strong3)
 
         // 无强提醒但含「今天凌晨 12:20」→ 剥离时间词并顺延到次日 00:20
         let rolled = await LocalIntentFastPath.match(text: "提醒我今天凌晨 12:20 下楼充电", snapshot: eveningSnapshot)

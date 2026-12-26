@@ -81,9 +81,9 @@ struct HighlightDetector {
         var results: [(date: Date, data: HighlightData)] = []
         let calendar = Calendar.current
 
-        // 获取所有活跃习惯
+        // 获取所有活跃习惯（回收站里的软删习惯不参与：它们连同意图都已从列表消失）
         let habitRequest = Habit.fetchRequest()
-        habitRequest.predicate = NSPredicate(format: "isArchived == NO")
+        habitRequest.predicate = NSPredicate(format: "isArchived == NO AND deletedAt == nil")
         guard let habits = try? context.fetch(habitRequest) else { return results }
 
         for habit in habits {
@@ -174,7 +174,8 @@ struct HighlightDetector {
     /// 检测习惯全勤日（当日所有习惯全部完成）
     /// 批量口径：一次拉窗口内已完成打卡两列（habitId/date）建集合，
     /// 内存逐日判全勤，替代原「每日期 × 每习惯一次查询」。
-    /// 谓词口径与原实现一致（isCompleted == YES，不带 deletedAt 过滤）。
+    /// 习惯与打卡都排除软删：删除进回收站后记录仍在库里（最长 30 天），
+    /// 不过滤会让已删习惯继续参与「N 个习惯全部完成」的判定。
     private static func detectHabitPerfectDays(
         for dates: [Date],
         context: NSManagedObjectContext,
@@ -184,7 +185,7 @@ struct HighlightDetector {
 
         // 获取所有活跃习惯
         let habitRequest = Habit.fetchRequest()
-        habitRequest.predicate = NSPredicate(format: "isArchived == NO")
+        habitRequest.predicate = NSPredicate(format: "isArchived == NO AND deletedAt == nil")
         guard let habits = try? context.fetch(habitRequest) else { return results }
         guard !habits.isEmpty else { return results }
 
@@ -195,7 +196,7 @@ struct HighlightDetector {
 
         let recordRequest = NSFetchRequest<NSDictionary>(entityName: "HabitRecord")
         recordRequest.predicate = NSPredicate(
-            format: "date >= %@ AND date < %@ AND isCompleted == YES",
+            format: "date >= %@ AND date < %@ AND isCompleted == YES AND deletedAt == nil",
             dayRange.min as NSDate,
             windowEnd as NSDate
         )

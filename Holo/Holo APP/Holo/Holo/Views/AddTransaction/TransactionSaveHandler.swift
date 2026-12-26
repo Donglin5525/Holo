@@ -136,8 +136,14 @@ extension AddTransactionSheet {
                                 value: -(originalIndex - 1),
                                 to: selectedDate
                             ) ?? selectedDate
-                            let newTotal = amount * Decimal(installmentPeriods)
+                            // 编辑态金额框 = 每期；仓库接口收总额 = 每期 × 期数（与预览同一份算法）
                             let fee = Decimal(string: feePerPeriod) ?? 0
+                            let newTotal = InstallmentAmountSemantics.breakdown(
+                                amountInBox: amount,
+                                feePerPeriod: fee,
+                                periods: installmentPeriods,
+                                isEditingInstallment: true
+                            ).totalBase
                             let updated = try await repository.updateInstallmentTransactions(
                                 groupId: groupId,
                                 totalAmount: newTotal,
@@ -336,8 +342,14 @@ extension AddTransactionSheet {
                             value: -(originalIndex - 1),
                             to: selectedDate
                         ) ?? selectedDate
-                        let newTotal = amount * Decimal(installmentPeriods)
+                        // 编辑态金额框 = 每期；仓库接口收总额 = 每期 × 期数（与预览同一份算法）
                         let fee = Decimal(string: feePerPeriod) ?? 0
+                        let newTotal = InstallmentAmountSemantics.breakdown(
+                            amountInBox: amount,
+                            feePerPeriod: fee,
+                            periods: installmentPeriods,
+                            isEditingInstallment: true
+                        ).totalBase
                         let updated = try await repository.updateInstallmentTransactions(
                             groupId: groupId,
                             totalAmount: newTotal,
@@ -513,7 +525,7 @@ extension AddTransactionSheet {
     func saveFailureMessage(for error: Error) -> String {
         if let financeError = error as? FinanceError {
             switch financeError {
-            case .refundExceedsOriginal, .originalBelowRefunded:
+            case .refundExceedsOriginal, .originalBelowRefunded, .typeChangeWithRefunds:
                 return financeError.localizedDescription
             default:
                 break

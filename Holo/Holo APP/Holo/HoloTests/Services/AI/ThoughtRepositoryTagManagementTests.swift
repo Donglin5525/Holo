@@ -406,4 +406,40 @@ final class ThoughtTagManagementServiceTests: XCTestCase {
             XCTAssertTrue(service.loadRejectedTagNames().contains("工作事业"))
         }
     }
+
+    // MARK: - 已归档关键词匹配计数（THO-003：当前范围搜不到时，提示去已归档里找）
+
+    func test_已归档关键词计数_只数已归档且正文或标签命中() async throws {
+        try await runOnMainActor {
+            let (repo, ctx) = try makeRepo()
+
+            @discardableResult
+            func make(_ content: String, archived: Bool = false, deleted: Bool = false) throws -> UUID {
+                let thought = ctx.insertTestObject(Thought.self)
+                let id = UUID()
+                thought.id = id
+                thought.content = content
+                thought.createdAt = Date()
+                thought.updatedAt = Date()
+                thought.orderIndex = 0
+                thought.organizedStatus = "organized"
+                thought.isArchived = archived
+                thought.deletedAt = deleted ? Date() : nil
+                try ctx.save()
+                return id
+            }
+
+            _ = try make("飞书多维表格可以当轻量 CRM", archived: true)   // 正文命中
+            let tagged = try make("今天的安排", archived: true)
+            try repo.createTagAssignment(thoughtId: tagged, tagName: "飞书", source: .manual, confidence: 1)
+            _ = try make("飞书真好玩")                                    // 未归档：不算
+            _ = try make("飞书 旧文", archived: true, deleted: true)      // 已归档但已删除：不算
+
+            XCTAssertEqual(repo.archivedKeywordMatchCount(for: "飞书"), 2, "正文命中 1 + 标签命中 1")
+            XCTAssertEqual(repo.archivedKeywordMatchCount(for: " 飞书 "), 2, "首尾空白不影响")
+            XCTAssertEqual(repo.archivedKeywordMatchCount(for: "飞"), 0, "不足两个字不扫，避免单字噪声")
+            XCTAssertEqual(repo.archivedKeywordMatchCount(for: "多维表格"), 1, "正文子串命中")
+            XCTAssertEqual(repo.archivedKeywordMatchCount(for: "完全没提过"), 0)
+        }
+    }
 }

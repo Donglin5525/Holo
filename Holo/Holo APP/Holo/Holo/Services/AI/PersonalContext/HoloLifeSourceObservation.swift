@@ -215,13 +215,17 @@ struct HoloHabitContextSourcePaging: HoloContextSourcePaging {
         limit: Int,
         baseline: Date?
     ) async throws -> (sources: [HoloContextSourceSnapshot], nextCursor: HoloContextSourceCursor?) {
+        // 回收站里的软删习惯与其打卡不再作为「现有数据」被观察：删除后它们最长 30 天仍在库里，
+        // 不过滤会继续被萃取进长期记忆；已观察过的来源由 currentRevisionDigests 回查
+        // deleted 哨兵触发失效传播
         let habitRequest = Habit.fetchRequest()
-        habitRequest.predicate = NSPredicate(format: "isArchived == NO")
+        habitRequest.predicate = NSPredicate(format: "isArchived == NO AND deletedAt == nil")
         habitRequest.sortDescriptors = [
             NSSortDescriptor(key: "updatedAt", ascending: true),
             NSSortDescriptor(key: "id", ascending: true)
         ]
         let recordRequest = HabitRecord.fetchRequest()
+        recordRequest.predicate = NSPredicate(format: "deletedAt == nil")
         recordRequest.sortDescriptors = [
             NSSortDescriptor(key: "createdAt", ascending: true),
             NSSortDescriptor(key: "id", ascending: true)
@@ -533,7 +537,10 @@ enum HoloLifeSourceObservation {
                     let request = HabitRecord.fetchRequest()
                     request.predicate = NSPredicate(format: "id == %@", uuid as CVarArg)
                     if let record = (try? context.fetch(request))?.first {
-                        revisions[sourceKey] = HoloHabitContextSourcePaging.checkinRevisionDigest(record)
+                        // 业务删除（软删进回收站，行仍在库里）视同来源消失：回查 deleted 哨兵触发失效传播
+                        revisions[sourceKey] = record.deletedAt == nil
+                            ? HoloHabitContextSourcePaging.checkinRevisionDigest(record)
+                            : "deleted"
                     } else {
                         revisions[sourceKey] = "deleted"
                     }
@@ -541,7 +548,9 @@ enum HoloLifeSourceObservation {
                     let request = Habit.fetchRequest()
                     request.predicate = NSPredicate(format: "id == %@", uuid as CVarArg)
                     if let habit = (try? context.fetch(request))?.first {
-                        revisions[sourceKey] = HoloHabitContextSourcePaging.definitionRevisionDigest(habit)
+                        revisions[sourceKey] = habit.deletedAt == nil
+                            ? HoloHabitContextSourcePaging.definitionRevisionDigest(habit)
+                            : "deleted"
                     } else {
                         revisions[sourceKey] = "deleted"
                     }

@@ -183,9 +183,6 @@ final class BillDueReminderScheduler {
         reminderTime: (hour: Int, minute: Int) = (9, 0),
         calendar: Calendar = .current
     ) -> [UNNotificationRequest] {
-        let todayStart = calendar.startOfDay(for: now)
-        guard let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) else { return [] }
-
         var requests: [UNNotificationRequest] = []
         for project in projects {
             guard project.isRecurring,
@@ -199,39 +196,44 @@ final class BillDueReminderScheduler {
             let remainingCap: Int? = project.maxOccurrences > 0
                 ? max(0, Int(project.maxOccurrences - project.occurrencesGenerated))
                 : nil
+            // 第 0 期用存储的下次到期日；第 1 期从项目开始日起算，不拿第 0 期接着加
+            // （月末锚点链式相加会漂：月频开始日 1/31，到期日 2/28，接着加是 3/28，锚定算是 3/31）
+            let nextIndex = frequency.firstIndex(onOrAfter: firstDue, anchor: project.startDate, calendar: calendar)
 
-            var dueDate = firstDue
             for periodIndex in 0..<2 {
                 if let remainingCap, periodIndex >= remainingCap { break }
+                guard let dueDate = periodIndex == 0
+                    ? firstDue
+                    : frequency.occurrenceDate(anchor: project.startDate, index: nextIndex + periodIndex, calendar: calendar)
+                else { break }
                 if let endDate = project.endDate, dueDate > endDate { break }
 
                 let dueDayStart = calendar.startOfDay(for: dueDate)
-                if let reminderDayStart = calendar.date(byAdding: .day, value: -leadDays, to: dueDayStart),
-                   reminderDayStart >= tomorrowStart {
-                    var comps = calendar.dateComponents([.year, .month, .day], from: reminderDayStart)
-                    comps.hour = reminderTime.hour
-                    comps.minute = reminderTime.minute
+                guard let reminderDayStart = calendar.date(byAdding: .day, value: -leadDays, to: dueDayStart) else { continue }
 
-                    let content = UNMutableNotificationContent()
-                    content.title = Self.notificationTitle(name: project.name, leadDays: leadDays)
-                    content.body = Self.notificationBody(
-                        amount: project.amountDecimal,
-                        frequency: frequency,
-                        dueDay: dueDayStart,
-                        autoGenerateTransaction: project.autoGenerateTransaction
-                    )
-                    content.sound = .default
-                    content.categoryIdentifier = TodoNotificationCategory.billDue
+                var comps = calendar.dateComponents([.year, .month, .day], from: reminderDayStart)
+                comps.hour = reminderTime.hour
+                comps.minute = reminderTime.minute
+                // 判定看「提醒时刻」而不是「哪一天」：重排是「清旧 + 重排」，提醒日当天在提醒时刻之前
+                // 打开 App 也会触发它，若按天把当天还没到点的这条筛掉，今天的提醒就在打开 App 的瞬间被清掉。
+                guard let fireDate = calendar.date(from: comps), fireDate > now else { continue }
 
-                    requests.append(UNNotificationRequest(
-                        identifier: "\(Self.identifierPrefix)\(project.id.uuidString).\(periodIndex)",
-                        content: content,
-                        trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
-                    ))
-                }
+                let content = UNMutableNotificationContent()
+                content.title = Self.notificationTitle(name: project.name, leadDays: leadDays)
+                content.body = Self.notificationBody(
+                    amount: project.amountDecimal,
+                    frequency: frequency,
+                    dueDay: dueDayStart,
+                    autoGenerateTransaction: project.autoGenerateTransaction
+                )
+                content.sound = .default
+                content.categoryIdentifier = TodoNotificationCategory.billDue
 
-                guard let next = frequency.advancing(dueDate, by: 1, calendar: calendar) else { break }
-                dueDate = next
+                requests.append(UNNotificationRequest(
+                    identifier: "\(Self.identifierPrefix)\(project.id.uuidString).\(periodIndex)",
+                    content: content,
+                    trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)
+                ))
             }
         }
         return requests

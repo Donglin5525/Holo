@@ -27,6 +27,10 @@ struct HoloPageHeader<Trailing: View>: View {
     var backSystemName: String = "chevron.left"
     var backAccessibilityId: String = "page.back"
     var backAccessibilityLabel: String = String(localized: "返回")
+    /// 模块根页头（返回 = 回到首页 / 关闭模块）才开：iPad 常驻全宽侧边栏在位时，
+    /// 侧栏「今天」已经是同一个出口，页头不再放返回钮（图标条 / 抽屉形态照常显示）。
+    /// 二级页（返回 = 回上一级）不要开——那颗返回是唯一的上行入口。
+    var backReturnsToShellRoot: Bool = false
     var titleAccessibilityId: String = "page.title"
     /// 弹层内页头顶部额外呼吸留白（避免圆钮紧贴 sheet 大圆角曲率；全屏模块页默认 0）
     var topInset: CGFloat = 0
@@ -35,6 +39,13 @@ struct HoloPageHeader<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.holoSidebarVisibility) private var sidebarVisibility
+
+    /// 是否显示左上返回钮
+    private var showsBackButton: Bool {
+        onBack != nil && !(backReturnsToShellRoot
+            && HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: sidebarVisibility))
+    }
 
     var body: some View {
         switch style {
@@ -70,7 +81,7 @@ struct HoloPageHeader<Trailing: View>: View {
 
     private var actionRow: some View {
         HStack(spacing: 0) {
-            if onBack != nil { backButton }
+            if showsBackButton { backButton }
             Spacer(minLength: 0)
             trailing()
         }
@@ -92,7 +103,7 @@ struct HoloPageHeader<Trailing: View>: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier(titleAccessibilityId)
             HStack(spacing: 0) {
-                if onBack != nil { backButton }
+                if showsBackButton { backButton }
                 Spacer(minLength: 0)
                 trailing()
             }
@@ -154,6 +165,7 @@ extension HoloPageHeader where Trailing == EmptyView {
         backSystemName: String = "chevron.left",
         backAccessibilityId: String = "page.back",
         backAccessibilityLabel: String = String(localized: "返回"),
+        backReturnsToShellRoot: Bool = false,
         topInset: CGFloat = 0,
         backgroundColor: Color = .holoToolBackground
     ) {
@@ -165,6 +177,7 @@ extension HoloPageHeader where Trailing == EmptyView {
             backSystemName: backSystemName,
             backAccessibilityId: backAccessibilityId,
             backAccessibilityLabel: backAccessibilityLabel,
+            backReturnsToShellRoot: backReturnsToShellRoot,
             topInset: topInset,
             backgroundColor: backgroundColor,
             trailing: { EmptyView() }

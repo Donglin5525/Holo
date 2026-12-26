@@ -38,6 +38,11 @@ nonisolated struct ChatAgentTaskSnapshot: Sendable, Equatable {
     let tags: [String]
     let subtasks: [ChatAgentSubtaskSnapshot]
     let reminderSummary: String?
+    /// 计划时间段（带时间块的任务即「Holo 日历」上的镜像事件）
+    var plannedStart: Date? = nil
+    var plannedEnd: Date? = nil
+    /// 有计划时间段时才有值：该任务的变化是否会同步到日历事件（nil = 没有时间段，与日历无关）
+    var calendarSynced: Bool? = nil
 }
 
 nonisolated struct ChatAgentHabitCheckInSnapshot: Sendable, Equatable {
@@ -348,10 +353,16 @@ protocol ChatAgentLifeDataProviding: Sendable {
     func fetchTodayPlan(now: Date, calendar: Calendar) async -> ChatAgentTodayPlanSnapshot
     func fetchHealth(startDate: Date, endDate: Date, now: Date) async -> ChatAgentHealthSnapshot
     func fetchMatters() async -> [ChatAgentMatterSnapshot]
+    /// 系统日历事件（只读）；生产实现见 ChatAgentCalendarSupport
+    func fetchCalendarEvents(windowStart: Date, windowEnd: Date) async -> ChatAgentCalendarFetchResult
 }
 
 extension ChatAgentLifeDataProviding {
     func fetchMatters() async -> [ChatAgentMatterSnapshot] { [] }
+    /// 默认「日历未接入」：测试桩与无日历的环境拿不到任何事件
+    func fetchCalendarEvents(windowStart: Date, windowEnd: Date) async -> ChatAgentCalendarFetchResult {
+        ChatAgentCalendarFetchResult(availability: .disabled, events: [])
+    }
 }
 
 // MARK: - 真实本地数据提供者（连接全部 Holo Repository）
@@ -386,6 +397,11 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             }
         }
 
+        // 日历镜像状态一次取齐；只有带计划时间段的任务才与日历有关
+        let mirrorContext = allTasks.contains { $0.plannedStart != nil }
+            ? ChatAgentCalendarTaskLookup.mirrorContext()
+            : nil
+
         return allTasks.map { task in
             let subtasks: [ChatAgentSubtaskSnapshot] = ((task.checkItems as? Set<CheckItem>) ?? [])
                 .sorted { $0.order < $1.order }
@@ -401,6 +417,17 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                 return "普通"
             }()
 
+            let calendarSynced: Bool?
+            if task.hasPlannedTimeRange, let mirrorContext {
+                calendarSynced = mirrorContext.isMirrored(
+                    taskID: task.id,
+                    isCompleted: task.completed,
+                    isRemoved: task.archived
+                )
+            } else {
+                calendarSynced = nil
+            }
+
             return ChatAgentTaskSnapshot(
                 id: task.id,
                 title: task.title,
@@ -415,7 +442,10 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                 goalTitle: task.goal?.title,
                 tags: tagNames,
                 subtasks: subtasks,
-                reminderSummary: task.remindersArray.first?.displayTitle
+                reminderSummary: task.remindersArray.first?.displayTitle,
+                plannedStart: task.plannedStart,
+                plannedEnd: task.plannedEnd,
+                calendarSynced: calendarSynced
             )
         }
     }

@@ -762,7 +762,7 @@ final class GoalUIRedesignTests: XCTestCase {
         XCTAssertEqual(comps.day, 31)
     }
 
-    /// 删除目标使用单条软删（deletedAt != nil, deletedBatchId == nil），解除任务与习惯关联且不销毁内存对象
+    /// 删除目标进回收站（带批次软删，30 天内可恢复），解除留下来的任务与习惯的关联且不销毁内存对象
     func testDeleteGoalSoftDeletesAndUnlinksEntitiesWithoutInvalidation() throws {
         let goal = try makeGoal(title: "待删除目标", domain: .health)
         let task = TodoTask.create(in: context, title: "子任务")
@@ -787,12 +787,61 @@ final class GoalUIRedesignTests: XCTestCase {
         try repository.deleteGoal(goal)
 
         XCTAssertNotNil(goal.deletedAt, "软删除应写入 deletedAt")
-        XCTAssertNil(goal.deletedBatchId, "单条删除 deletedBatchId 应保持为 nil")
+        XCTAssertNotNil(goal.deletedBatchId, "删除进回收站：目标应挂在回收站批次上（可恢复）")
         XCTAssertFalse(goal.isDeleted, "软删不应立即销毁 NSManagedObject（防止退栈动画悬空崩溃）")
         XCTAssertNil(task.goal, "删除目标后关联任务应保留且解除归属")
         XCTAssertNil(habit.goal, "删除目标后关联习惯应保留且解除归属")
         XCTAssertFalse(repository.goals.contains(where: { $0.id == goal.id }), "软删后应从活跃目标列表隐藏")
         XCTAssertNil(UserDefaults.standard.string(forKey: "holo.today.focusGoalID"), "置顶关注该目标时应同步清除")
+    }
+
+    // MARK: - 删除目标进回收站（2026-12-23 东林拍板「删除要进回收站」）
+
+    /// 目标 + 进度记录同一条批次进回收站；恢复后进度记录、读取入口与删除前一致
+    func testDeleteGoalThenRestoreKeepsMetricLogs() throws {
+        let goal = try makeGoal(title: "今年跑 300 公里", domain: .health)
+        goal.goalKindEnum = .cumulative
+        goal.metricSourceEnum = .manual
+        goal.metricUnit = "公里"
+        goal.metricTargetValueDouble = 300
+        goal.baselineDate = Date()
+        try context.save()
+        let day = Calendar.current.startOfDay(for: Date())
+        let first = try repository.addMetricLog(for: goal, value: 5, date: day)
+        let second = try repository.addMetricLog(for: goal, value: 8, date: day.addingTimeInterval(60))
+        XCTAssertEqual(repository.getMetricLogs(for: goal).map(\.id), [second.id, first.id])
+
+        try repository.deleteGoal(goal)
+
+        let batchID = try XCTUnwrap(goal.deletedBatchId, "目标进回收站批次")
+        let deletedAt = try XCTUnwrap(goal.deletedAt)
+        XCTAssertEqual(first.deletedAt, deletedAt, "进度记录与目标同一时刻进回收站")
+        XCTAssertEqual(second.deletedAt, deletedAt)
+        XCTAssertEqual(first.deletedBatchId, batchID, "进度记录与目标同一批次")
+        XCTAssertEqual(second.deletedBatchId, batchID)
+        XCTAssertTrue(repository.getMetricLogs(for: goal).isEmpty, "删除后进度记录不再被读到")
+        XCTAssertNil(repository.findGoal(by: goal.id), "删除后按 id 取不到目标")
+
+        let result = try restoreBatch(batchID, modules: [.goal])
+
+        XCTAssertEqual(result.restored, 3, "目标 + 2 条进度记录")
+        XCTAssertEqual(result.linkedRestored, 0)
+        XCTAssertNil(goal.deletedAt)
+        XCTAssertNil(first.deletedAt)
+        XCTAssertNil(second.deletedAt)
+        XCTAssertEqual(repository.findGoal(by: goal.id)?.id, goal.id)
+        XCTAssertEqual(repository.getMetricLogs(for: goal).map(\.id), [second.id, first.id], "恢复后进度记录与删除前一致")
+        XCTAssertEqual(repository.getMetricLogs(for: goal).map(\.value), [8, 5])
+    }
+
+    /// 批次恢复：走回收站恢复引擎的同一套判定与落库（主线程入口只多接共享库、通知与广播）
+    private func restoreBatch(_ batchID: UUID, modules: [RecycleBinModule]) throws -> RecycleBinBatchRestoreResult {
+        let entityNames = modules.flatMap { RecycleBinModule.entityNamesForRestore(module: $0) }
+        let contents = try RecycleBinBatchContents(batchId: batchID, entityNames: entityNames, in: context)
+        let result = RecycleBinService.restore(contents, by: RecycleBinRestoreDecision(contents), in: context)
+        try context.save()
+        repository.loadGoals()
+        return result
     }
 
     // MARK: - 删除目标连带清理（2026-11-17 东林两 BUG 之二）
@@ -846,7 +895,7 @@ final class GoalUIRedesignTests: XCTestCase {
         XCTAssertEqual(impact.summaryText, "1 个习惯、1 个任务")
     }
 
-    /// 连带删除：专属习惯硬删（记录级联）、专属任务软删进回收站、复用习惯仅解除关联
+    /// 连带删除：目标、专属任务、专属习惯（连同打卡记录）同一条批次进回收站；复用习惯仅解除关联
     func testDeleteGoalCascadingOwnedEntities() throws {
         let goal = try commitGoalWithOwnedEntities()
         let reused = Habit.create(in: context, name: "旧习惯", icon: "leaf", color: "#987444",
@@ -857,29 +906,59 @@ final class GoalUIRedesignTests: XCTestCase {
         let ownedTask = repository.ownedEntityImpact(of: goal).ownedTasks[0]
         let record = HabitRecord.createNumeric(in: context, habit: ownedHabit, value: 72.5)
         try context.save()
-        let ownedHabitID = ownedHabit.id
-        let recordID = record.id
 
         try repository.deleteGoal(goal, deletingOwnedEntities: true)
         try context.save()
 
-        XCTAssertNotNil(goal.deletedAt, "目标本体软删")
-        // save 后 isDeleted 对已持久化删除不可靠，统一以重查计数断言硬删
-        let habitRequest = Habit.fetchRequest()
-        habitRequest.predicate = NSPredicate(format: "id == %@", ownedHabitID as CVarArg)
-        XCTAssertEqual(try context.fetch(habitRequest).count, 0, "目标创建的习惯应被硬删")
-        let recordRequest = HabitRecord.fetchRequest()
-        recordRequest.predicate = NSPredicate(format: "id == %@", recordID as CVarArg)
-        XCTAssertEqual(try context.fetch(recordRequest).count, 0, "习惯的记录应随级联规则删除")
+        let batchID = try XCTUnwrap(goal.deletedBatchId, "目标进回收站批次")
+        XCTAssertNotNil(goal.deletedAt, "目标本体进回收站")
+        XCTAssertFalse(goal.isDeleted, "不物理销毁对象（退栈动画期间仍可能被持有）")
+        XCTAssertNotNil(ownedHabit.deletedAt, "目标创建的习惯进回收站，不再硬删")
+        XCTAssertEqual(ownedHabit.deletedBatchId, batchID, "习惯与目标同一批次")
+        XCTAssertNotNil(record.deletedAt, "习惯的打卡记录随习惯进回收站")
+        XCTAssertEqual(record.deletedBatchId, batchID)
+        XCTAssertTrue(ownedTask.deletedFlag, "目标创建的任务进回收站")
+        XCTAssertEqual(ownedTask.deletedBatchId, batchID, "任务与目标同一批次（整批恢复）")
+        XCTAssertTrue(ownedTask.goal === goal, "连带删除的任务保留归属：恢复时随目标一起回来")
+        XCTAssertTrue(ownedHabit.goal === goal, "连带删除的习惯保留归属")
         XCTAssertFalse(reused.isDeleted, "复用挂进来的旧习惯必须存活")
+        XCTAssertNil(reused.deletedAt)
         XCTAssertNil(reused.goal, "旧习惯仅解除关联")
-        XCTAssertTrue(ownedTask.deletedFlag, "目标创建的任务应软删进回收站")
-        XCTAssertNotNil(ownedTask.deletedBatchId, "任务应挂在回收站批次上（可恢复）")
-        XCTAssertNil(ownedTask.goal, "任务归属解除")
 
-        let batchRequest = NSFetchRequest<RecycleBinBatch>(entityName: "RecycleBinBatch")
-        let batches = try context.fetch(batchRequest)
-        XCTAssertEqual(batches.count, 1, "整批任务共用一个回收站批次")
+        let batches = try context.fetch(NSFetchRequest<RecycleBinBatch>(entityName: "RecycleBinBatch"))
+        XCTAssertEqual(batches.count, 1, "目标与它创建的任务 / 习惯共用一个回收站批次")
+        XCTAssertEqual(batches.first?.moduleList, ["goal", "habit", "task"])
+    }
+
+    /// 连带删除后整批恢复：目标、专属任务、专属习惯与打卡记录、归属关系全部回来
+    func testDeleteGoalCascadingThenRestoreBringsBackOwnedEntities() throws {
+        let goal = try commitGoalWithOwnedEntities()
+        let impact = repository.ownedEntityImpact(of: goal)
+        let ownedHabit = impact.ownedHabits[0]
+        let ownedTask = impact.ownedTasks[0]
+        let record = HabitRecord.createNumeric(in: context, habit: ownedHabit, value: 72.5)
+        try context.save()
+
+        try repository.deleteGoal(goal, deletingOwnedEntities: true)
+        let batchID = try XCTUnwrap(goal.deletedBatchId)
+        XCTAssertTrue(repository.ownedEntityImpact(of: goal).isEmpty, "回收站里的专属任务 / 习惯不再计入影响清单")
+
+        let result = try restoreBatch(batchID, modules: [.goal, .habit, .task])
+
+        XCTAssertEqual(result.restored, 4, "目标 + 任务 + 习惯 + 1 条打卡记录")
+        XCTAssertEqual(result.skippedConflicts, 0)
+        XCTAssertEqual(result.restoredTaskIDs, [ownedTask.id], "恢复的任务需重排提醒")
+        XCTAssertNil(goal.deletedAt)
+        XCTAssertNil(ownedHabit.deletedAt)
+        XCTAssertNil(record.deletedAt)
+        XCTAssertNil(ownedTask.deletedAt)
+        XCTAssertFalse(ownedTask.deletedFlag, "旧版软删标记随恢复一并清除，否则任务列表与 AI 上下文仍把它当已删除")
+        XCTAssertTrue(ownedTask.goal === goal)
+        XCTAssertTrue(ownedHabit.goal === goal)
+        let restoredImpact = repository.ownedEntityImpact(of: goal)
+        XCTAssertEqual(restoredImpact.ownedHabits.map(\.id), [ownedHabit.id])
+        XCTAssertEqual(restoredImpact.ownedTasks.map(\.id), [ownedTask.id])
+        XCTAssertEqual(ownedHabit.recordsArray.map(\.id), [record.id], "习惯的打卡记录随恢复回来")
     }
 
     /// 默认删除（不连带）：所有习惯/任务存活，仅解除关联——旧行为不回归

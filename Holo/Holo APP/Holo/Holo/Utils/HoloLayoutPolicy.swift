@@ -63,6 +63,22 @@ enum HoloLayoutPolicy {
     /// 详情栏（detail）最小宽
     static let detailColumnMinWidth: CGFloat = 440
 
+    // MARK: - 画布型页面的栏宽（月历 / 时间轴）
+
+    /// 画布型页面（任务月历）的列表栏：画布要铺开看，比普通列表栏更宽。
+    /// 按 54% 起算，钳在 [480, 640]，并至少给右栏留 `canvasDetailMinWidth`。
+    /// 实测档位：11 寸横屏 969.5 → 523 + 446.5（原 426.6 + 542.9，月格每格只有 60pt）；
+    /// 13 寸横屏 1141.5 → 616.4 + 525.1；13 寸竖屏 1032 → 557.3 + 474.7；
+    /// 11 寸竖屏 834 → 474 + 360（先保右栏）；不足双栏线时返回整宽（单栏）。
+    static let canvasMasterMinWidth: CGFloat = 480
+    static let canvasMasterMaxWidth: CGFloat = 640
+    static let canvasDetailMinWidth: CGFloat = 360
+
+    static func canvasMasterColumnWidth(forSplitWidth width: CGFloat) -> CGFloat {
+        guard isSplitReady(contentWidth: width) else { return width }
+        return min(max(width * 0.54, canvasMasterMinWidth), canvasMasterMaxWidth, width - canvasDetailMinWidth)
+    }
+
     // MARK: - 侧边栏决策
 
     /// 窗口是否宽到默认常驻侧边栏（≥1100pt）

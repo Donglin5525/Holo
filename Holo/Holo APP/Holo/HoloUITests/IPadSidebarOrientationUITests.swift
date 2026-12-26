@@ -149,6 +149,171 @@ final class IPadSidebarOrientationUITests: XCTestCase {
         XCTAssertTrue(waitUntil { !self.quickCapture.exists }, "Esc 应收起抽屉浮层")
     }
 
+    // MARK: - 用例 5：从首页入口进模块，侧栏高亮跟随（2026-12-22）
+
+    /// 首页五入口进模块不经过侧栏点击，此前高亮一直停在「今天」；回首页应复位到「今天」。
+    func test_从首页入口进模块_侧栏高亮跟随_回首页复位() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅供 iPad 尺寸验收") }
+        app.launch()
+        rotate(to: .landscapeLeft, landscape: true)
+        XCTAssertTrue(sidebarToday.waitForExistence(timeout: 20))
+
+        // 首页「财务」入口：文字是「财务」但没有侧栏标识
+        let homeFinance = app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier == ''", "财务")
+        ).firstMatch
+        XCTAssertTrue(homeFinance.waitForExistence(timeout: 10), "首页应有「财务」入口")
+        homeFinance.tap()
+
+        let sidebarFinance = app.buttons["sidebar.finance"]
+        XCTAssertTrue(waitUntil(timeout: 10) { sidebarFinance.isSelected }, "进财务后侧栏应高亮「财务」")
+        XCTAssertFalse(sidebarToday.isSelected, "进财务后「今天」不应再高亮")
+        shoot("foundation-ipad13-landscape-finance-from-home")
+
+        sidebarToday.tap()
+        XCTAssertTrue(waitUntil(timeout: 10) { self.sidebarToday.isSelected }, "点「今天」应高亮回「今天」")
+        XCTAssertTrue(waitUntil(timeout: 10) { !sidebarFinance.isSelected }, "回首页后「财务」不应再高亮")
+    }
+
+    // MARK: - 用例 6：财务顶部页签条不压住页头（2026-12-22）
+
+    /// 页签条做成盖在内容上的避让层时，自带导航栈的三个页签（账户 / 固定支出 / 设置）页头被压到
+    /// 页签条底下：标题与返回钮看不见、右上「添加」只露半个。页头行必须整体落在页签条下方。
+    func test_财务宽屏顶部页签条_不压住账户页页头() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅供 iPad 尺寸验收") }
+        app.launch()
+        rotate(to: .landscapeLeft, landscape: true)
+        XCTAssertTrue(sidebarToday.waitForExistence(timeout: 20))
+        app.buttons["sidebar.finance"].tap()
+
+        // 顶部页签「账户」（模块内的账户/项目切换条带标识，文字相同但不是它）
+        let accountsTab = app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier == ''", "账户")
+        ).firstMatch
+        XCTAssertTrue(accountsTab.waitForExistence(timeout: 10), "财务顶部应有「账户」页签")
+        accountsTab.tap()
+
+        let addButton = app.buttons["finance.addAccount"]
+        let pageTitle = app.descendants(matching: .any).matching(identifier: "page.title").firstMatch
+        XCTAssertTrue(addButton.waitForExistence(timeout: 8), "账户页右上应有「添加」")
+        XCTAssertTrue(pageTitle.exists, "账户页页头应有标题")
+        // 页签条约 32–67pt（状态栏下 35pt）；页头行从它下面开始
+        XCTAssertGreaterThanOrEqual(addButton.frame.minY, 66, "「添加」不应被顶部页签条压住：\(addButton.frame)")
+        XCTAssertGreaterThanOrEqual(pageTitle.frame.minY, 66, "页头标题不应被顶部页签条压住：\(pageTitle.frame)")
+        // 2026-12-25：常驻全宽侧栏在位时，页头的「返回」与侧栏「今天」是同一出口，不再重复放
+        XCTAssertFalse(app.buttons["page.back"].exists, "常驻侧栏在位：账户页页头不应再有返回钮")
+        shoot("foundation-ipad13-landscape-finance-accounts-header")
+    }
+
+    // MARK: - 用例 7：任务月历栏按「画布」策略放宽（2026-12-23）
+
+    /// 月历是画布型页面：列表栏应明显宽于普通列表（11 寸横屏 427 → 523pt）。
+    /// 断言右栏占位文字的左缘到常驻侧栏右缘的距离 ≥ 480pt（普通列表栏上限是 480，月历要超过它才成立）。
+    func test_任务日历_月历栏宽于普通列表栏() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅供 iPad 尺寸验收") }
+        app.launch()
+        rotate(to: .landscapeLeft, landscape: true)
+        XCTAssertTrue(sidebarToday.waitForExistence(timeout: 20))
+        app.buttons["sidebar.tasks"].tap()
+
+        // 右栏占位文字在右栏里水平居中：同一个占位，左缘越靠右 = 左栏越宽。
+        // 先量「列表」视图（普通列表栏），再量「日历」视图（画布栏），后者必须明显更宽。
+        func viewSwitch(_ title: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+        }
+        let placeholder = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "还没有打开的任务")).firstMatch
+
+        let listSwitch = viewSwitch("列表")
+        XCTAssertTrue(listSwitch.waitForExistence(timeout: 10), "任务页应有「列表」视图切换")
+        listSwitch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: listSwitch.frame.width / 2, dy: 0)).tap()
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 10), "列表视图应有右栏占位")
+        let listPlaceholderLeft = placeholder.frame.minX
+
+        let calendarSwitch = viewSwitch("日历")
+        XCTAssertTrue(calendarSwitch.exists, "任务页应有「日历」视图切换")
+        calendarSwitch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: calendarSwitch.frame.width / 2, dy: 0)).tap()
+        XCTAssertTrue(waitUntil(timeout: 8) { abs(placeholder.frame.minX - listPlaceholderLeft) > 40 },
+                      "切到日历后右栏占位应明显右移：列表 \(listPlaceholderLeft)，日历 \(placeholder.frame.minX)")
+        sleep(2)
+        let calendarPlaceholderLeft = placeholder.frame.minX
+        // 13 寸实测 71pt（栏宽差 110pt，占位文字在右栏里居中会吃掉一部分）；普通列表栏与画布栏一致时差值为 0
+        XCTAssertGreaterThanOrEqual(calendarPlaceholderLeft - listPlaceholderLeft, 50,
+                                    "月历栏应比普通列表栏宽出至少 50pt：列表占位左缘 \(listPlaceholderLeft)，日历 \(calendarPlaceholderLeft)")
+        print("[IPAD] 右栏占位左缘：列表 \(listPlaceholderLeft) → 日历 \(calendarPlaceholderLeft)，窗口 \(app.frame.size)")
+        shoot("foundation-ipad13-landscape-task-calendar")
+    }
+
+    // MARK: - 用例 8：想法右栏先阅读、点正文才编辑（2026-12-25）
+
+    /// iPad 宽屏右栏此前一进来就是编辑器：图片右上挂着删除叉、底部挂着格式工具栏，左栏列表已在还多一颗「返回」。
+    /// 现在点开是阅读态；点正文进编辑；「完成」回到阅读态（想法还选着）。
+    func test_想法右栏_点开是阅读态_点正文进编辑_完成回阅读态() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅供 iPad 尺寸验收") }
+        // App 自带虚构剧本（仅模拟器）：保证有带图片的想法可看；已播种过的设备上是空操作
+        app.launchEnvironment["HOLO_APP_STORE_SCREENSHOT_MODE"] = "1"
+        app.launchEnvironment["HOLO_APP_STORE_SCREENSHOT_STORY"] = "life-flow"
+        app.launch()
+        rotate(to: .landscapeLeft, landscape: true)
+        XCTAssertTrue(sidebarToday.waitForExistence(timeout: 30))
+        app.buttons["sidebar.thoughts"].tap()
+
+        let readingPaper = app.descendants(matching: .any)
+            .matching(identifier: "thought.editor.readingPaper").firstMatch
+        XCTAssertTrue(readingPaper.waitForExistence(timeout: 15), "点开一条想法，右栏应是阅读态")
+        XCTAssertFalse(app.buttons["thought.editor.back"].exists, "右栏不应再有返回键（列表已在左边）")
+        XCTAssertFalse(app.buttons["thought.editor.done"].exists, "阅读态不应露出编辑工具栏")
+        XCTAssertFalse(app.buttons["移除图片"].firstMatch.exists, "阅读态图片上不应露出删除叉")
+        shoot("foundation-ipad-landscape-thought-reading")
+
+        // 点正文进入编辑
+        readingPaper.tap()
+        let done = app.buttons["thought.editor.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8), "点正文后应进入编辑态（出现完成键）")
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5), "编辑态应有正文编辑器")
+        // 横屏软键盘会盖住纸面底部的完成勾：右栏编辑态在导航栏另放一个「完成」，键盘弹着也点得到
+        let finish = app.buttons["thought.editor.finish"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 3), "右栏编辑态导航栏应有「完成」")
+        XCTAssertTrue(finish.isHittable, "导航栏「完成」不应被键盘挡住：\(finish.frame)")
+        sleep(1)
+        let token = "阅读态验收-\(UUID().uuidString.prefix(6))"
+        app.typeText(token)
+        sleep(3)
+        shoot("foundation-ipad-landscape-thought-editing")
+
+        finish.tap()
+        XCTAssertTrue(waitUntil(timeout: 8) { readingPaper.exists }, "点完成后应回到阅读态")
+        XCTAssertFalse(done.exists, "回到阅读态后工具栏应收起")
+        XCTAssertFalse(finish.exists, "回到阅读态后导航栏不再放「完成」")
+        XCTAssertTrue(
+            app.descendants(matching: .any)
+                .matching(NSPredicate(format: "value CONTAINS %@", token)).firstMatch.waitForExistence(timeout: 5),
+            "回到阅读态后应看到刚写进去的字")
+        shoot("foundation-ipad-landscape-thought-back-to-reading")
+    }
+
+    // MARK: - 用例 9：常驻侧栏在位时，模块根页头不再放返回（2026-12-25）
+
+    /// 常驻全宽侧栏的「今天」已经是同一个出口；竖屏抽屉形态不常驻，页内返回钮必须保留。
+    func test_常驻侧栏时根页头不出返回_竖屏抽屉态保留() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("仅供 iPad 尺寸验收") }
+        app.launch()
+        rotate(to: .landscapeLeft, landscape: true)
+        XCTAssertTrue(sidebarToday.waitForExistence(timeout: 20))
+        app.buttons["sidebar.memoryGallery"].tap()
+
+        let pageTitle = app.descendants(matching: .any).matching(identifier: "page.title").firstMatch
+        XCTAssertTrue(waitUntil(timeout: 10) { pageTitle.label.contains("记忆长廊") }, "应进入记忆长廊")
+        XCTAssertFalse(app.buttons["page.back"].exists, "常驻全宽侧栏在位：页头不应再放返回钮")
+        shoot("foundation-ipad13-landscape-gallery-no-back")
+
+        rotate(to: .portrait, landscape: false)
+        XCTAssertTrue(drawerTrigger.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil(timeout: 10) { pageTitle.label.contains("记忆长廊") }, "转竖屏后仍应停在记忆长廊")
+        XCTAssertTrue(app.buttons["page.back"].exists, "竖屏抽屉形态：页内返回钮应保留")
+        shoot("foundation-ipad13-portrait-gallery-keeps-back")
+    }
+
     // MARK: - 工具
 
     /// 旋转偶发失效（同 CalendarTimelineSmokeUITests 的经验）：设置后用窗口宽高校验，失败重试

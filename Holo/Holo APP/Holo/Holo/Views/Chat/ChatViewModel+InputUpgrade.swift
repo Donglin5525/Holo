@@ -119,7 +119,7 @@ extension ChatViewModel {
         if !pendingQueue.isEmpty {
             let nextText = pendingQueue.removeFirst()
             if isStreaming || hasActiveStreamingMessage {
-                cancelStreaming()
+                cancelStreaming(reason: .superseded)
             }
             inputText = nextText
             await sendMessage()
@@ -127,7 +127,7 @@ extension ChatViewModel {
         }
         let nextImg = pendingImageQueue.removeFirst()
         if isStreaming || hasActiveStreamingMessage {
-            cancelStreaming()
+            cancelStreaming(reason: .superseded)
         }
         if nextImg.images.count > 1 {
             await sendVisionMessages(rawImages: nextImg.images, caption: nextImg.caption)

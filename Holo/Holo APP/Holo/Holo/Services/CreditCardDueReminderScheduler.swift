@@ -147,8 +147,6 @@ final class CreditCardDueReminderScheduler {
     /// 排程范围 = 本期 + 下一期各一条，防长期不开 App 漏排。
     static func makeRequests(now: Date, accounts: [Account]) -> [UNNotificationRequest] {
         let calendar = Calendar.current
-        let todayStart = calendar.startOfDay(for: now)
-        guard let tomorrowStart = calendar.date(byAdding: .day, value: 1, to: todayStart) else { return [] }
 
         var requests: [UNNotificationRequest] = []
         for account in accounts {
@@ -169,13 +167,15 @@ final class CreditCardDueReminderScheduler {
                     cycleStart: cycleStart
                 )
                 let dueDayStart = calendar.startOfDay(for: dueDate)
-                // 提醒日 = 还款日 0 点 − 提前天数；今天或已过不追发（只排明天 0 点起）
-                guard let reminderDayStart = calendar.date(byAdding: .day, value: -leadDays, to: dueDayStart),
-                      reminderDayStart >= tomorrowStart else { continue }
+                // 提醒日 = 还款日 0 点 − 提前天数，提醒时刻固定早上 reminderHour；时刻已过的不追发。
+                // 判定看「提醒时刻」而不是「哪一天」：重排是「清旧 + 重排」，提醒日当天 9 点前打开 App
+                // 也会触发它，若按天把当天还没到点的这条筛掉，今天的提醒就在打开 App 的瞬间被清掉。
+                guard let reminderDayStart = calendar.date(byAdding: .day, value: -leadDays, to: dueDayStart) else { continue }
 
                 var comps = calendar.dateComponents([.year, .month, .day], from: reminderDayStart)
                 comps.hour = reminderHour
                 comps.minute = 0
+                guard let fireDate = calendar.date(from: comps), fireDate > now else { continue }
 
                 // 插值只放简单变量：函数调用进插值抽取不出词条键，翻译会丢
                 let cardName = account.name.holoTruncated()

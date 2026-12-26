@@ -207,3 +207,37 @@ enum HealthSleepScore {
         return nil
     }
 }
+
+enum HealthSleepScoreText {
+
+    /// 秒 → 本地化时长。秒位非零时显示到秒：展开复算时整分钟代入会算出不同分数，不能被显示掩盖。
+    static func durationText(seconds: TimeInterval) -> String {
+        let total = max(Int(seconds.rounded()), 0)
+        let hours = total / 3600
+        let minutes = total % 3600 / 60
+        let secs = total % 60
+        if hours > 0, minutes > 0 {
+            if secs > 0 { return String(localized: "\(hours)小时\(minutes)分\(secs)秒") }
+            return String(localized: "\(hours)小时\(minutes)分")
+        }
+        if hours > 0 {
+            if secs > 0 { return String(localized: "\(hours)小时\(secs)秒") }
+            return String(localized: "\(hours)小时")
+        }
+        if minutes > 0 {
+            if secs > 0 { return String(localized: "\(minutes)分钟\(secs)秒") }
+            return String(localized: "\(minutes)分钟")
+        }
+        return String(localized: "\(secs)秒")
+    }
+
+    /// 「主睡眠 7小时42分，中途清醒 18分钟」；完整分期内没有清醒记录时如实说记录到的情况
+    static func summaryText(for scored: HealthSleepScore.Scored) -> String {
+        let asleep = durationText(seconds: scored.asleepSeconds)
+        let asleepText = String(localized: "主睡眠 \(asleep)")
+        if scored.awakeSeconds > 0 {
+            return String(localized: "\(asleepText)，中途清醒 \(durationText(seconds: scored.awakeSeconds))")
+        }
+        return String(localized: "\(asleepText)，完整分期内未记录到中途清醒")
+    }
+}

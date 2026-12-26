@@ -490,11 +490,12 @@ class HabitRepository: ObservableObject {
     func resumeHabitById(_ habitId: UUID) throws {
         if !isReady { setup() }
         let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "id == %@", habitId as CVarArg)
+        // 回收站里的习惯不改状态（恢复后要和删除前一致），按编号也取不到它
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", habitId as CVarArg)
         request.fetchLimit = 1
 
         guard let habit = try context.fetch(request).first else {
-            return  // 习惯不存在
+            return  // 习惯不存在，或已在回收站
         }
 
         try resumeHabit(habit)
@@ -514,45 +515,70 @@ class HabitRepository: ObservableObject {
         return count
     }
 
-    /// 删除习惯（硬删除，会级联删除所有记录）
+    /// 删除习惯：进回收站（东林 2026-12-23 拍板「删除要进回收站，自带状态的进度不能直接丢」）。
+    /// 习惯本体与全部有效打卡记录打上同一批次号软删——记录随本体一起从所有读入口消失、
+    /// 一起恢复，30 天到期后由回收站一并物理清理。暂停状态、排序、文件夹归属原样保留。
+    /// 提醒不在这里单独取消：滚动调度器监听 habitDataDidChange 重排，数据源 getActiveHabits()
+    /// 已不含软删习惯（与归档 / 暂停同一机制）。
     func deleteHabit(_ habit: Habit) throws {
         if !isReady { setup() }
+        guard habit.deletedAt == nil else { return }
         let habitId = habit.id
-        context.delete(habit)
-        
-        try context.save()
+        let group = try Self.softDeleteGroup(for: habit, in: context)
+        let batch = RecycleBinBatch.softDeleting(
+            group,
+            modules: [RecycleBinBatch.ModuleCode.habit],
+            summary: String(localized: "删除习惯 · \(habit.name.holoRecycleBinItemTitle)"),
+            in: context
+        )
+
+        do {
+            try context.save()
+        } catch {
+            // 保存失败只还原本次的标记，不 rollback 共享 context（会抹掉其他模块待保存数据）
+            for object in group { object.clearDeletedMark() }
+            context.delete(batch)
+            throw error
+        }
         loadActiveHabits()
         notifyDataChange(habitId: habitId)
     }
-    
-    /// 通过 ID 删除习惯（安全方法，用于视图 dismiss 后的延迟删除）
+
+    /// 一次删除事件里随习惯本体一起进回收站的对象：本体 + 全部有效打卡记录。
+    /// 记录按 habitId 取（导入与旧记录可能没建关系）；已在回收站的记录保持原批次不动。
+    /// GoalRepository 连带删除目标创建的习惯时复用，口径只有这一处。
+    nonisolated static func softDeleteGroup(for habit: Habit, in context: NSManagedObjectContext) throws -> [SoftDeletable] {
+        let request = NSFetchRequest<HabitRecord>(entityName: "HabitRecord")
+        request.predicate = NSPredicate(format: "habitId == %@ AND deletedAt == nil", habit.id as CVarArg)
+        return [habit] + (try context.fetch(request))
+    }
+
+    /// 通过 ID 删除习惯（安全方法，用于视图 dismiss 后的延迟删除）；同样进回收站
     func deleteHabitById(_ habitId: UUID) throws {
         if !isReady { setup() }
         let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "id == %@", habitId as CVarArg)
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", habitId as CVarArg)
         request.fetchLimit = 1
-        
+
         guard let habit = try context.fetch(request).first else {
             return  // 习惯不存在，可能已被删除
         }
-        
-        context.delete(habit)
-        try context.save()
-        loadActiveHabits()
-        notifyDataChange(habitId: habitId)
+
+        try deleteHabit(habit)
     }
     
     /// 通过 ID 归档习惯（安全方法，用于视图 dismiss 后的延迟归档）
     func archiveHabitById(_ habitId: UUID) throws {
         if !isReady { setup() }
         let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "id == %@", habitId as CVarArg)
+        // 回收站里的习惯不改状态（恢复后要和删除前一致），按编号也取不到它
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", habitId as CVarArg)
         request.fetchLimit = 1
-        
+
         guard let habit = try context.fetch(request).first else {
-            return  // 习惯不存在
+            return  // 习惯不存在，或已在回收站
         }
-        
+
         habit.isArchived = true
         habit.updatedAt = Date()
         
@@ -611,6 +637,8 @@ class HabitRepository: ObservableObject {
     func toggleCheckIn(for habit: Habit, note: String? = nil, analyticsSource: String = "manual") throws -> Bool {
         if !isReady { setup() }
         guard habit.isCheckInType else { return false }
+        // 回收站里的习惯不再接新记录（旧硬删时代对象已销毁，软删后对象仍在，需显式挡住）
+        guard habit.deletedAt == nil else { return false }
         // 暂停期不打卡（详情页/磁贴/AI 工具/小组件共用此闸）；想打卡先恢复
         guard !habit.isPaused else { return false }
 
@@ -645,10 +673,36 @@ class HabitRepository: ObservableObject {
             }
             return existingRecord.isCompleted
         } else {
-            // 创建新记录（默认已完成）
-            let inserted = HabitRecord.createCheckIn(in: context, habit: habit, isCompleted: true, note: note)
+            try insertTodayCompletedCheckIn(for: habit, note: note, analyticsSource: analyticsSource)
+            return true
+        }
+    }
+
+    /// 打卡（打卡型习惯）- 确保「今日已完成」，不翻转
+    ///
+    /// AI 对话通道专用：用户说「吃了维生素」表达的是「已完成」，重复说一遍不能变成取消；
+    /// 取消走 cancel_check_in 等独立动作。手动点击磁贴仍走 `toggleCheckIn`。
+    /// - Returns: `true` 本次新增完成；`false` 今日原本已完成（库内无变化）；`nil` 该习惯当前不可打卡（非打卡型 / 已删除 / 暂停中）
+    func setCheckInCompleted(for habit: Habit, note: String? = nil, analyticsSource: String = "manual") throws -> Bool? {
+        if !isReady { setup() }
+        guard habit.isCheckInType, habit.deletedAt == nil, !habit.isPaused else { return nil }
+        if let existingRecord = findTodayCheckInRecord(for: habit) {
+            guard !existingRecord.isCompleted else { return false }
+            let oldCompleted = existingRecord.isCompleted, oldNote = existingRecord.note, oldDate = existingRecord.date
+            existingRecord.isCompleted = true
+            if !existingRecord.isRetroactive, existingRecord.date > Date() {
+                existingRecord.date = Date()
+            }
+            if let note, !note.isEmpty {
+                existingRecord.note = note
+            }
             do { try context.save() }
-            catch { context.delete(inserted); throw error }
+            catch {
+                existingRecord.isCompleted = oldCompleted
+                existingRecord.note = oldNote
+                existingRecord.date = oldDate
+                throw error
+            }
             notifyDataChange(habitId: habit.id)
             NotificationCenter.default.post(
                 name: .holoHabitCheckinDidRecord,
@@ -657,6 +711,21 @@ class HabitRepository: ObservableObject {
             )
             return true
         }
+        try insertTodayCompletedCheckIn(for: habit, note: note, analyticsSource: analyticsSource)
+        return true
+    }
+
+    /// 今日尚无记录时新建一条已完成记录（toggleCheckIn 与 setCheckInCompleted 共用）
+    private func insertTodayCompletedCheckIn(for habit: Habit, note: String?, analyticsSource: String) throws {
+        let inserted = HabitRecord.createCheckIn(in: context, habit: habit, isCompleted: true, note: note)
+        do { try context.save() }
+        catch { context.delete(inserted); throw error }
+        notifyDataChange(habitId: habit.id)
+        NotificationCenter.default.post(
+            name: .holoHabitCheckinDidRecord,
+            object: nil,
+            userInfo: ["kind": "check", "source": analyticsSource]
+        )
     }
     
     /// 添加数值记录（数值型习惯）
@@ -669,6 +738,7 @@ class HabitRepository: ObservableObject {
     func addNumericRecord(
         for habit: Habit, value: Double, note: String? = nil, analyticsSource: String = "manual", recordID: UUID? = nil
     ) throws -> HabitRecord {
+        guard habit.deletedAt == nil else { throw HabitError.notFound }
         // 暂停期不记数，与打卡型同一道闸
         guard !habit.isPaused else { throw HabitError.habitIsPaused }
         if let recordID {
@@ -943,9 +1013,11 @@ class HabitRepository: ObservableObject {
         }
     }
 
-    /// 该习惯是否支持补签：打卡型/数值型的好习惯（坏习惯不参与）
+    /// 该习惯是否支持补签：打卡型/数值型的好习惯（坏习惯不参与）。
+    /// 可补日列表、补签写入、窗口内已补录日三个入口共用这道闸——回收站里的习惯
+    /// 不接新记录（旧硬删时代对象已销毁，软删后对象仍在，需显式挡住）。
     private func retroactiveSupported(_ habit: Habit) -> Bool {
-        guard !habit.isBadHabit else { return false }
+        guard habit.deletedAt == nil, !habit.isBadHabit else { return false }
         return habit.isCheckInType || habit.isNumericType
     }
     

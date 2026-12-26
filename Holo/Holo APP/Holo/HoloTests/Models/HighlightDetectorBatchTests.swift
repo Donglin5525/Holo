@@ -175,6 +175,25 @@ final class HighlightDetectorBatchTests: XCTestCase {
         XCTAssertFalse(categories.contains(.habitPerfect), "isCompleted == NO 的记录不算完成，实际：\(categories)")
     }
 
+    /// 回收站里的软删习惯不参与全勤判定：删除进回收站后习惯与打卡仍在库里（最长 30 天），
+    /// 只剩的那个在用习惯今天已打卡 → 应判全勤，且人数不含已删习惯
+    func test_习惯全勤_回收站里的软删习惯不参与判定() throws {
+        let deleted = try addHabit(name: "已删除的习惯")
+        let alive = try addHabit(name: "在用的习惯")
+        try addHabitRecord(habitId: deleted.id, date: noon(0))
+        try addHabitRecord(habitId: alive.id, date: noon(0))
+        let repo = HabitRepository(context: context)
+        CoreDataTestSupport.retain(repo)
+        repo.setup()
+        try repo.deleteHabit(deleted)
+
+        let categories = categories(on: dayStart(0))
+        XCTAssertTrue(categories.contains(.habitPerfect), "只剩在用的那个习惯且已打卡，应检出全勤日，实际：\(categories)")
+        let results = HighlightDetector.detectBatch(for: [dayStart(0)], context: context)
+        let perfect = (results[dayStart(0)] ?? []).first { $0.category == .habitPerfect }
+        XCTAssertEqual(perfect?.subtitle, "1 个习惯全部完成", "已删习惯不计入人数")
+    }
+
     // MARK: - 重要任务完成
 
     func test_重要任务_high优先级完成检出() throws {

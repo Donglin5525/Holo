@@ -42,28 +42,23 @@ struct FinanceProjectDetailView: View {
         Group {
             if project.isRenderable {
                 ScrollView(showsIndicators: false) {
-            #if os(macOS)
-            // Mac 宽窗口：项目概况与分类在左、交易在右（与账户详情同构）；窄窗自动堆叠
-            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
-                VStack(spacing: HoloSpacing.md) {
-                    headerCard
-                    categorySection
-                }
-            } right: {
-                transactionSection
-            }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.vertical, HoloSpacing.md)
-            .holoDashboardColumn()
-            #else
-            LazyVStack(spacing: HoloSpacing.md) {
-                headerCard
-                categorySection
-                transactionSection
-            }
-            .padding(.horizontal, HoloSpacing.lg)
-            .padding(.top, HoloSpacing.xs)
-            #endif
+                    // 宽屏：项目概况与分类在左、交易在右（与账户详情同构）；窄屏自动堆叠
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                        VStack(spacing: HoloSpacing.md) {
+                            headerCard
+                            categorySection
+                        }
+                    } right: {
+                        transactionSection
+                    }
+                    #if os(macOS)
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.vertical, HoloSpacing.md)
+                    #else
+                    .padding(.horizontal, HoloSpacing.lg)
+                    .padding(.top, HoloSpacing.xs)
+                    #endif
+                    .holoDashboardColumn()
                 }
             } else {
                 Color.holoToolBackground.ignoresSafeArea()
