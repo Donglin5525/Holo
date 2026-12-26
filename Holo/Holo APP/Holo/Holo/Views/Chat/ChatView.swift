@@ -836,11 +836,15 @@ struct ChatView: View {
             if let transaction = FinanceRepository.shared.findTransaction(by: entityId) {
                 Task {
                     try? await FinanceRepository.shared.deleteTransaction(transaction)
+                    await ChatMessageRepository.shared.prefillDeletionStates()
                 }
             }
         case .task:
             if let task = TodoRepository.shared.findTask(by: entityId) {
                 try? TodoRepository.shared.deleteTask(task)
+                Task {
+                    await ChatMessageRepository.shared.prefillDeletionStates()
+                }
             }
         default:
             break

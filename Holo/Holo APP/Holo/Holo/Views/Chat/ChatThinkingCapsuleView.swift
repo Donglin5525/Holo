@@ -2,12 +2,12 @@
 //  ChatThinkingCapsuleView.swift
 //  Holo
 //
-//  Holo AI 思考与记忆/数据调用胶囊（2026-12-15 东林拍板方案 A：暖纸嵌槽胶囊）。
+//  Holo AI 思考与记忆/数据调用胶囊（2026-12-26 东林拍板升级 B 方案：靛灰引文笺）。
 //  - 默认收起 1 行（全宽暖纸嵌槽胶囊，不抢正文焦点）；
 //  - 思考中展示四点靛灰呼吸矩阵 + 当前步骤文案 + 步骤进度；
-//  - 完成后自动收拢为 1 行精炼摘要，点按原地向下展开成同材质纸笺容器，
-//    清晰呈现「执行步骤 + 调用的记忆（可点看详情/纠偏）+ 个人档案参考 + 读取的生活数据」；
-//  - 历史对话持久保留、随时点开回看；纯闲聊自动退场。
+//  - 命中高价值隐性推断（记忆/档案/分类习惯/活跃习惯）时，收起态亮出极淡靛灰描边与两段式点题文案，
+//    展开态以靛灰左竖线 + 刊物衬线引文呈现「为什么这样判断」，下方挂可点击的记忆/规则/档案依据与纠偏入口；
+//  - 常规直白记录保持极简暖灰态，绝不对常识说废话；纯闲聊自动退场。
 //
 
 import SwiftUI
@@ -19,11 +19,27 @@ struct ChatThinkingCapsuleView: View {
     @State private var loadedMemories: [String: HoloMemoryRecord] = [:]
     @State private var removedMemoryIDs: Set<String> = []
     @State private var selectedMemoryRecord: HoloMemoryRecord?
+    @State private var showProfileEditor: Bool = false
+    @State private var editingTransaction: Transaction?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
+    private var activeInference: ChatThinkingInference? {
+        guard trace.status == .completed else { return nil }
+        return trace.inference
+    }
+
+    private var hasHighlightInference: Bool {
+        activeInference != nil
+    }
+
     var body: some View {
+        let cornerRadius: CGFloat = (isExpanded || hasHighlightInference) ? 16 : 18
+        let borderColor: Color = hasHighlightInference
+            ? Color.holoToolAI.opacity(0.26)
+            : Color.holoToolBorder
+
         VStack(alignment: .leading, spacing: 0) {
             triggerRow
 
@@ -37,14 +53,14 @@ struct ChatThinkingCapsuleView: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: isExpanded ? 16 : 18, style: .continuous)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Color.holoToolInset)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: isExpanded ? 16 : 18, style: .continuous)
-                .stroke(Color.holoToolBorder, lineWidth: 0.8)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .stroke(borderColor, lineWidth: 0.8)
         )
-        .clipShape(RoundedRectangle(cornerRadius: isExpanded ? 16 : 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .sheet(item: $selectedMemoryRecord) { record in
             NavigationStack {
                 HoloMemoryRecordDetailView(record: record, onChange: { change in
@@ -54,6 +70,14 @@ struct ChatThinkingCapsuleView: View {
                     }
                 })
             }
+        }
+        .sheet(isPresented: $showProfileEditor) {
+            NavigationStack {
+                HoloProfileEditorView()
+            }
+        }
+        .sheet(item: $editingTransaction) { transaction in
+            AddTransactionSheet(editingTransaction: transaction) { _ in }
         }
         .task(id: memoryLoadKey) {
             guard isExpanded else { return }
@@ -83,13 +107,17 @@ struct ChatThinkingCapsuleView: View {
             HStack(spacing: 8) {
                 leadingStatusIcon
 
-                Text(trace.collapsedSummaryText)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(trace.status == .running ? Color.holoToolText : Color.holoToolTextSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .id(trace.collapsedSummaryText)
-                    .transition(.opacity)
+                if let inference = activeInference {
+                    inferenceTriggerHeadline(inference)
+                } else {
+                    Text(trace.collapsedSummaryText)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(trace.status == .running ? Color.holoToolText : Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .id(trace.collapsedSummaryText)
+                        .transition(.opacity)
+                }
 
                 Spacer(minLength: 4)
 
@@ -109,12 +137,12 @@ struct ChatThinkingCapsuleView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .frame(minHeight: 36)
+            .frame(minHeight: hasHighlightInference ? 38 : 36)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!trace.hasExpandableDetail)
-        .accessibilityLabel(Text(trace.collapsedSummaryText))
+        .accessibilityLabel(Text(activeInference?.headline ?? trace.collapsedSummaryText))
         .accessibilityHint(
             Text(trace.hasExpandableDetail
                  ? (isExpanded ? "点按收起思考过程与调用依据" : "点按展开查看步骤、调用的记忆与数据")
@@ -130,12 +158,39 @@ struct ChatThinkingCapsuleView: View {
     }
 
     @ViewBuilder
+    private func inferenceTriggerHeadline(_ inference: ChatThinkingInference) -> some View {
+        HStack(spacing: 5) {
+            Text(inference.headline)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Color.holoToolAI)
+                .lineLimit(1)
+
+            if let badge = inference.resultBadge, !badge.isEmpty {
+                Text("· \(badge)")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+    }
+
+    @ViewBuilder
     private var leadingStatusIcon: some View {
         switch trace.status {
         case .running:
             HoloThinkingDotMatrix(animate: !reduceMotion && scenePhase == .active)
         case .completed:
-            if trace.steps.contains(where: { $0.state == .failed }) {
+            if activeInference != nil {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.holoToolAI.opacity(0.12))
+                        .frame(width: 16, height: 16)
+                    Circle()
+                        .fill(Color.holoToolAI)
+                        .frame(width: 6, height: 6)
+                }
+            } else if trace.steps.contains(where: { $0.state == .failed }) {
                 statusCircle(bg: Color.holoErrorLight, fg: Color.holoToolError, symbol: "exclamationmark")
             } else if !trace.steps.isEmpty && trace.steps.allSatisfy({ $0.detail == "等待确认" || $0.detail == "已有进行中专注" }) {
                 statusCircle(bg: Color.holoToolInset, fg: Color.holoToolTextSecondary, symbol: "ellipsis")
@@ -161,32 +216,216 @@ struct ChatThinkingCapsuleView: View {
     // MARK: - 展开后的同材质纸笺内容区
 
     private var expandedBody: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !trace.steps.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(trace.steps) { step in
-                        stepRow(step)
+        VStack(alignment: .leading, spacing: 11) {
+            if let inference = activeInference {
+                inferenceExpandedSection(inference)
+            } else {
+                if !trace.steps.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(trace.steps) { step in
+                            stepRow(step)
+                        }
                     }
                 }
-            }
 
-            if !trace.memoryReferences.isEmpty || trace.usedProfileBrief {
-                if !trace.steps.isEmpty {
-                    dashedDivider
+                if !trace.memoryReferences.isEmpty || trace.usedProfileBrief {
+                    if !trace.steps.isEmpty {
+                        dashedDivider
+                    }
+                    memoryAndProfileSection
                 }
-                memoryAndProfileSection
             }
 
             if !trace.dataSources.isEmpty {
-                if !trace.steps.isEmpty || !trace.memoryReferences.isEmpty || trace.usedProfileBrief {
+                if activeInference != nil || !trace.steps.isEmpty || !trace.memoryReferences.isEmpty || trace.usedProfileBrief {
                     dashedDivider
                 }
                 dataSourcesSection
             }
         }
         .padding(.horizontal, 12)
-        .padding(.top, 10)
+        .padding(.top, 11)
         .padding(.bottom, 12)
+    }
+
+    // MARK: - B 方案：靛灰引文笺展开区
+
+    @ViewBuilder
+    private func inferenceExpandedSection(_ inference: ChatThinkingInference) -> some View {
+        // 1. 左侧靛灰竖线 + 刊物衬线引文
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 1, style: .continuous)
+                .fill(Color.holoToolAI)
+                .frame(width: 2)
+
+            Text(inference.reason)
+                .font(.custom("HoloNoteSerif-Regular", fixedSize: 13))
+                .foregroundStyle(Color.holoToolText)
+                .lineSpacing(3.5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 2)
+
+        // 2. 来源依据标签行（本地规则 / 记忆 / 个人档案）
+        let hasSources = (inference.sourceLabel != nil && inference.sourceSummary != nil)
+            || !visibleMemoryReferences.isEmpty
+            || trace.usedProfileBrief
+        if hasSources {
+            VStack(alignment: .leading, spacing: 6) {
+                if let label = inference.sourceLabel, let summary = inference.sourceSummary,
+                   !label.isEmpty, !summary.isEmpty {
+                    inferenceSourceChipRow(
+                        tag: label,
+                        text: summary,
+                        interactive: resolvedAdjustmentTransaction(for: inference) != nil
+                    ) {
+                        if let tx = resolvedAdjustmentTransaction(for: inference) {
+                            HapticManager.selection()
+                            editingTransaction = tx
+                        }
+                    }
+                }
+
+                ForEach(visibleMemoryReferences) { ref in
+                    let record = loadedMemories[ref.id]
+                    let text = (record?.displaySummary.isEmpty == false ? record!.displaySummary : (ref.summary.isEmpty ? ref.title : ref.summary))
+                    inferenceSourceChipRow(
+                        tag: ref.title.isEmpty ? String(localized: "长期记忆") : ref.title,
+                        text: text,
+                        interactive: record != nil
+                    ) {
+                        if let record {
+                            HapticManager.selection()
+                            selectedMemoryRecord = record
+                        }
+                    }
+                }
+
+                if trace.usedProfileBrief {
+                    inferenceSourceChipRow(
+                        tag: String(localized: "个人档案"),
+                        text: String(localized: "已参考你的个人档案"),
+                        interactive: true
+                    ) {
+                        HapticManager.selection()
+                        showProfileEditor = true
+                    }
+                }
+            }
+        }
+
+        // 3. 底部执行摘要 + 快捷纠偏入口
+        HStack(spacing: 8) {
+            if let footerText = inferenceFooterSummary {
+                Text(footerText)
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if canAdjustInference(inference) {
+                Button {
+                    HapticManager.selection()
+                    triggerInferenceAdjustment(inference)
+                } label: {
+                    Text("推断不对？去调整")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .underline()
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func inferenceSourceChipRow(
+        tag: String,
+        text: String,
+        interactive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(tag)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolAI)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.holoToolAI.opacity(0.11))
+                    )
+
+                Text(text)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.holoToolText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if interactive {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.55))
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.holoToolSurface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.holoToolBorder, lineWidth: 0.5)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!interactive)
+    }
+
+    private var inferenceFooterSummary: String? {
+        guard let step = trace.steps.first else { return nil }
+        if let detail = step.detail, !detail.isEmpty {
+            return "\(step.title) · \(detail)"
+        }
+        return step.title
+    }
+
+    private func resolvedAdjustmentTransaction(for inference: ChatThinkingInference) -> Transaction? {
+        guard inference.targetEntityType == "transaction",
+              let idStr = inference.targetEntityId,
+              let txId = UUID(uuidString: idStr) else {
+            return nil
+        }
+        return FinanceRepository.shared.findTransaction(by: txId)
+    }
+
+    private func canAdjustInference(_ inference: ChatThinkingInference) -> Bool {
+        if resolvedAdjustmentTransaction(for: inference) != nil {
+            return true
+        }
+        if let firstMem = visibleMemoryReferences.first, loadedMemories[firstMem.id] != nil {
+            return true
+        }
+        return trace.usedProfileBrief
+    }
+
+    private func triggerInferenceAdjustment(_ inference: ChatThinkingInference) {
+        if let tx = resolvedAdjustmentTransaction(for: inference) {
+            editingTransaction = tx
+            return
+        }
+        if let firstMem = visibleMemoryReferences.first, let record = loadedMemories[firstMem.id] {
+            selectedMemoryRecord = record
+            return
+        }
+        if trace.usedProfileBrief {
+            showProfileEditor = true
+        }
     }
 
     private func stepRow(_ step: ChatThinkingStep) -> some View {
@@ -260,25 +499,34 @@ struct ChatThinkingCapsuleView: View {
             }
 
             if trace.usedProfileBrief {
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(Color.holoToolAI.opacity(0.65))
-                        .frame(width: 5, height: 5)
-                    Text("已参考你的个人档案")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                    Spacer(minLength: 0)
+                Button {
+                    HapticManager.selection()
+                    showProfileEditor = true
+                } label: {
+                    HStack(spacing: 7) {
+                        Circle()
+                            .fill(Color.holoToolAI.opacity(0.65))
+                            .frame(width: 5, height: 5)
+                        Text("已参考你的个人档案")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoToolTextSecondary)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.55))
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color.holoToolSurface)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(Color.holoToolBorder, lineWidth: 0.5)
+                    )
                 }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.holoToolSurface)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(Color.holoToolBorder, lineWidth: 0.5)
-                )
+                .buttonStyle(.plain)
             }
         }
     }

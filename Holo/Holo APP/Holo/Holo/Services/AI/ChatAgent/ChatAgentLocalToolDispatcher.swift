@@ -215,6 +215,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             stepDetail: output.stepDetail,
             dataSource: output.dataSource,
             recalledMemories: output.recalledMemories,
+            inference: output.inference,
             isError: output.isError,
             didApplyWrite: output.didApplyWrite
         )
@@ -447,6 +448,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             stepDetail: output.stepDetail,
             dataSource: output.dataSource,
             recalledMemories: output.recalledMemories,
+            inference: output.inference,
             isError: output.isError,
             didApplyWrite: output.didApplyWrite
         )
@@ -3467,6 +3469,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             stepDetail: detail,
             dataSource: dataSource,
             recalledMemories: output.recalledMemories,
+            inference: output.inference,
             isError: failed,
             didApplyWrite: output.didApplyWrite || (isWriteTool && status == "applied")
         )

@@ -2681,13 +2681,16 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
     // MARK: - Core Data Change Observation
 
-    /// 监听 CoreData 实体变更（删除/软删除），刷新受影响的卡片
+    /// 监听 CoreData 实体落盘保存（硬删/软删/编辑），刷新受影响的卡片。
+    /// 必须监听 NSManagedObjectContextDidSave 而非 ObjectsDidChange：
+    /// 软删除查询使用 dictionaryResultType（只读 SQLite 磁盘，忽略未保存的内存变更），
+    /// ObjectsDidChange 在 save() 前触发会导致查不到刚写入的 deletedAt，卡片永远不折叠为「已删除」。
     private func startObservingCoreDataChanges() {
         guard coreDataObserver == nil else { return }
         let context = CoreDataStack.shared.viewContext
 
         coreDataObserver = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name.NSManagedObjectContextObjectsDidChange,
+            forName: NSNotification.Name.NSManagedObjectContextDidSave,
             object: context,
             queue: .main
         ) { [weak self] notification in
@@ -2748,7 +2751,9 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 }
                 if let transaction = object as? Transaction {
                     affectedIds.insert(transaction.id)
-                    updatedFinanceIds.insert(transaction.id)
+                    if transaction.deletedAt == nil {
+                        updatedFinanceIds.insert(transaction.id)
+                    }
                 }
                 if let anniversary = object as? Anniversary {
                     affectedIds.insert(anniversary.id)
@@ -2762,12 +2767,13 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
         guard !affectedIds.isEmpty || !updatedFinanceIds.isEmpty || !updatedTaskIds.isEmpty || !updatedAnniversaryIds.isEmpty else { return }
 
-        // 命中受影响实体的消息：按全量实体 ID 匹配（多卡消息每张卡各一个 ID）
+        // 命中受影响实体的消息：直接以 chatRepo.messages 为真源（避免 Combine .receive(on: .main) 异步一帧延迟漏掉刚定稿消息）
+        let sourceMessages = chatRepo?.messages ?? messages
         var affectedMessageIDs: Set<UUID> = []
         var financeRefreshIDs: Set<UUID> = []
         var taskRefreshIDs: Set<UUID> = []
         var anniversaryRefreshIDs: Set<UUID> = []
-        for message in messages {
+        for message in sourceMessages {
             let financeIds = message.allLinkedEntityIds(for: .finance)
             let taskIds = message.allLinkedEntityIds(for: .task)
             let anniversaryIds = message.allLinkedEntityIds(for: .anniversary)

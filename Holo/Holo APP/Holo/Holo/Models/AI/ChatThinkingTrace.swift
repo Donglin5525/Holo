@@ -49,6 +49,48 @@ nonisolated struct ChatThinkingMemoryRef: Identifiable, Codable, Equatable, Hash
     let summary: String
 }
 
+/// 思考胶囊中的「高价值隐性推断」载荷（B 方案：靛灰引文笺）。
+/// 仅在系统真正借助长期记忆、个人档案、历史分类学习或活跃实体匹配做出归类/关联时生成；
+/// 常规直白记录保持为 nil，避免对常识说废话。
+nonisolated struct ChatThinkingInference: Codable, Equatable, Hashable, Sendable {
+    enum SourceKind: String, Codable, Equatable, Hashable, Sendable {
+        case memory
+        case learnedCategory
+        case activeHabit
+        case activeProject
+        case profile
+    }
+
+    let headline: String
+    let resultBadge: String?
+    let reason: String
+    let sourceKind: SourceKind
+    let sourceLabel: String?
+    let sourceSummary: String?
+    let targetEntityType: String?
+    let targetEntityId: String?
+
+    init(
+        headline: String,
+        resultBadge: String? = nil,
+        reason: String,
+        sourceKind: SourceKind,
+        sourceLabel: String? = nil,
+        sourceSummary: String? = nil,
+        targetEntityType: String? = nil,
+        targetEntityId: String? = nil
+    ) {
+        self.headline = headline
+        self.resultBadge = resultBadge
+        self.reason = reason
+        self.sourceKind = sourceKind
+        self.sourceLabel = sourceLabel
+        self.sourceSummary = sourceSummary
+        self.targetEntityType = targetEntityType
+        self.targetEntityId = targetEntityId
+    }
+}
+
 nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
     enum TraceStatus: String, Codable, Equatable, Hashable, Sendable {
         case running
@@ -64,6 +106,7 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
     var dataSources: [ChatThinkingDataSource]
     var memoryReferences: [ChatThinkingMemoryRef]
     var usedProfileBrief: Bool
+    var inference: ChatThinkingInference?
     var startedAt: Date
     var finishedAt: Date?
 
@@ -73,6 +116,7 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
         dataSources: [ChatThinkingDataSource] = [],
         memoryReferences: [ChatThinkingMemoryRef] = [],
         usedProfileBrief: Bool = false,
+        inference: ChatThinkingInference? = nil,
         startedAt: Date = Date(),
         finishedAt: Date? = nil
     ) {
@@ -81,22 +125,23 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
         self.dataSources = dataSources
         self.memoryReferences = memoryReferences
         self.usedProfileBrief = usedProfileBrief
+        self.inference = inference
         self.startedAt = startedAt
         self.finishedAt = finishedAt
     }
 
     /// 完成后是否值得在对话流中保留胶囊：
-    /// 纯闲聊（0 步骤、0 记忆、0 数据源且正常完成）自动退场不留空胶囊；
-    /// 只要调用过生活数据、引用过长期记忆、或异常中断，均持久保留供历史回看。
+    /// 纯闲聊（0 步骤、0 记忆、0 数据源、0 推断且正常完成）自动退场不留空胶囊；
+    /// 只要调用过生活数据、引用过长期记忆、存在高价值隐性推断、或异常中断，均持久保留供历史回看。
     var shouldDisplayWhenFinished: Bool {
         if status == .stopped || status == .failed {
-            return !steps.isEmpty || !dataSources.isEmpty || !memoryReferences.isEmpty
+            return !steps.isEmpty || !dataSources.isEmpty || !memoryReferences.isEmpty || inference != nil
         }
-        return !steps.isEmpty || !dataSources.isEmpty || !memoryReferences.isEmpty
+        return !steps.isEmpty || !dataSources.isEmpty || !memoryReferences.isEmpty || inference != nil
     }
 
     var hasExpandableDetail: Bool {
-        !steps.isEmpty || !dataSources.isEmpty || !memoryReferences.isEmpty || usedProfileBrief
+        !steps.isEmpty || !dataSources.isEmpty || !memoryReferences.isEmpty || usedProfileBrief || inference != nil
     }
 
     /// 运行中步骤进度文本（如 "1/3"）；无多步时返回 nil
@@ -222,7 +267,8 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
         detail: String?,
         dataSource: ChatThinkingDataSource?,
         recalledMemories: [ChatThinkingMemoryRef],
-        failed: Bool
+        failed: Bool,
+        inference: ChatThinkingInference? = nil
     ) {
         if let idx = steps.firstIndex(where: { $0.id == id }) {
             steps[idx].state = failed ? .failed : .done
@@ -233,6 +279,19 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
         }
         for mem in recalledMemories where !memoryReferences.contains(where: { $0.id == mem.id }) {
             memoryReferences.append(mem)
+        }
+        if let inference, !failed {
+            applyInference(inference)
+        }
+    }
+
+    mutating func applyInference(_ incoming: ChatThinkingInference) {
+        guard !incoming.headline.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !incoming.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return
+        }
+        if self.inference == nil {
+            self.inference = incoming
         }
     }
 

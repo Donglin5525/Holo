@@ -37,20 +37,351 @@ enum ChatAgentLocalWriteAdapter {
         toolCall: ChatAgentToolCall,
         originalInput: String?
     ) async -> ChatAgentToolExecutionOutput {
+        let output: ChatAgentToolExecutionOutput
         switch toolName {
         case .manageTasks:
-            return await handleManageTasks(args: args, originalInput: originalInput)
+            output = await handleManageTasks(args: args, originalInput: originalInput)
         case .manageFinance:
-            return await handleManageFinance(args: args, originalInput: originalInput)
+            output = await handleManageFinance(args: args, originalInput: originalInput)
         case .manageLifeRecords:
-            return await handleManageLifeRecords(args: args, originalInput: originalInput)
+            output = await handleManageLifeRecords(args: args, originalInput: originalInput)
         case .manageFocusAndContext:
-            return await handleManageFocusAndContext(args: args)
+            output = await handleManageFocusAndContext(args: args)
         case .queryLifeData, .launchDeepAnalysis:
             return ChatAgentToolExecutionOutput(
                 modelResultJSON: encodeJSON(["status": "error", "message": "非写操作工具"])
             )
         }
+        return await attachInferenceIfApplicable(
+            toolName: toolName,
+            args: args,
+            originalInput: originalInput,
+            output: output
+        )
+    }
+
+    // MARK: - 思考胶囊隐性推断依据装配（B 方案：靛灰引文笺）
+
+    @MainActor
+    static func attachInferenceIfApplicable(
+        toolName: ChatAgentToolName,
+        args: [String: Any],
+        originalInput: String?,
+        output: ChatAgentToolExecutionOutput
+    ) -> ChatAgentToolExecutionOutput {
+        guard !output.isError, (output.didApplyWrite || output.writtenAction != nil) else {
+            return output
+        }
+
+        let action = ((args["action"] as? String) ?? "").lowercased()
+        let linkedType = output.writtenAction?.linkedEntityType
+        let linkedId = output.writtenAction?.linkedEntityId
+
+        // 1. 本地确定性依据检测（分类学习规则 / 隐性习惯打卡），100% 实据不依赖云端
+        let localInference = detectLocalInference(
+            toolName: toolName,
+            action: action,
+            args: args,
+            originalInput: originalInput,
+            output: output,
+            linkedType: linkedType,
+            linkedId: linkedId
+        )
+
+        // 2. 云端模型显性回传的推断字段（基于个人档案/长期记忆/隐性语境）
+        if let modelInference = extractModelInference(
+            args: args,
+            action: action,
+            output: output,
+            localSupplement: localInference,
+            linkedType: linkedType,
+            linkedId: linkedId
+        ) {
+            return output.withInference(modelInference)
+        }
+
+        if let localInference {
+            return output.withInference(localInference)
+        }
+        return output
+    }
+
+    @MainActor
+    private static func extractModelInference(
+        args: [String: Any],
+        action: String,
+        output: ChatAgentToolExecutionOutput,
+        localSupplement: ChatThinkingInference?,
+        linkedType: String?,
+        linkedId: String?
+    ) -> ChatThinkingInference? {
+        let rawHeadline = ((args["inference_headline"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawReason = ((args["inference_reason"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawHeadline.isEmpty || !rawReason.isEmpty else { return nil }
+
+        let resultBadge: String? = {
+            if let sub = output.writtenAction?.renderData["subCategory"], !sub.isEmpty {
+                return String(localized: "归入\(sub)")
+            }
+            if let cat = output.writtenAction?.renderData["category"], !cat.isEmpty {
+                return String(localized: "归入\(cat)")
+            }
+            if action == "check_in_habit" {
+                return String(localized: "已自动打卡")
+            }
+            return localSupplement?.resultBadge
+        }()
+
+        let effectiveHeadline: String = {
+            if rawHeadline.count >= 2 {
+                return String(rawHeadline.prefix(24))
+            }
+            return String(rawReason.prefix(16))
+        }()
+        let effectiveReason: String = {
+            if rawReason.count >= 4 {
+                return String(rawReason.prefix(90))
+            }
+            if let badge = resultBadge, !badge.isEmpty {
+                return "\(effectiveHeadline)，因此\(badge)。"
+            }
+            return effectiveHeadline
+        }()
+        guard effectiveHeadline.count >= 2, effectiveReason.count >= 4 else { return nil }
+
+        return ChatThinkingInference(
+            headline: effectiveHeadline,
+            resultBadge: resultBadge,
+            reason: effectiveReason,
+            sourceKind: localSupplement?.sourceKind ?? .memory,
+            sourceLabel: localSupplement?.sourceLabel,
+            sourceSummary: localSupplement?.sourceSummary,
+            targetEntityType: linkedType,
+            targetEntityId: linkedId
+        )
+    }
+
+    @MainActor
+    private static func detectLocalInference(
+        toolName: ChatAgentToolName,
+        action: String,
+        args: [String: Any],
+        originalInput: String?,
+        output: ChatAgentToolExecutionOutput,
+        linkedType: String?,
+        linkedId: String?
+    ) -> ChatThinkingInference? {
+        // 场景 A：财务记账命中本地「分类学习」规则
+        if toolName == .manageFinance,
+           (action == "record_expense" || action == "record_income") {
+            let txType: TransactionType = (action == "record_income") ? .income : .expense
+            let note = ((args["note"] as? String) ?? output.writtenAction?.renderData["note"] ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let categoryArg = ((args["category"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let actualPrimary = output.writtenAction?.renderData["primaryCategory"] ?? ""
+            let actualSub = output.writtenAction?.renderData["subCategory"] ?? output.writtenAction?.renderData["category"] ?? ""
+
+            for term in [note, categoryArg] where !term.isEmpty {
+                if let learned = CategoryLearnedMapping.lookup(candidate: term, type: txType),
+                   !learned.sub.isEmpty,
+                   (actualSub.isEmpty || learned.sub == actualSub) {
+                    let targetDisplay = learned.primary.isEmpty ? learned.sub : "\(learned.primary) · \(learned.sub)"
+                    let shortTerm = String(term.prefix(10))
+                    return ChatThinkingInference(
+                        headline: String(localized: "按你的分类习惯"),
+                        resultBadge: "\(shortTerm) → \(learned.sub)",
+                        reason: String(localized: "你之前将「\(shortTerm)」归入「\(targetDisplay)」，本次已自动沿用你的偏好。"),
+                        sourceKind: .learnedCategory,
+                        sourceLabel: String(localized: "分类学习"),
+                        sourceSummary: "「\(shortTerm)」→ \(targetDisplay)",
+                        targetEntityType: linkedType ?? (linkedId != nil ? "transaction" : nil),
+                        targetEntityId: linkedId
+                    )
+                }
+            }
+            // 检查是否命中活跃财务项目
+            if let projectName = output.writtenAction?.renderData["financeProject"],
+               !projectName.isEmpty,
+               let input = originalInput,
+               !input.localizedCaseInsensitiveContains(projectName) {
+                return ChatThinkingInference(
+                    headline: String(localized: "关联进行中项目"),
+                    resultBadge: projectName,
+                    reason: String(localized: "结合你进行中的财务项目「\(projectName)」，已将这笔支出自动归入该项目统计。"),
+                    sourceKind: .activeProject,
+                    sourceLabel: String(localized: "财务项目"),
+                    sourceSummary: projectName,
+                    targetEntityType: linkedType ?? (linkedId != nil ? "transaction" : nil),
+                    targetEntityId: linkedId
+                )
+            }
+            // 检查是否与近 180 天同分类历史账单共享核心实词（如「大福治病」与「给大福买乳铁蛋白」共享「大福」）
+            if let txIdStr = linkedId,
+               let txId = UUID(uuidString: txIdStr),
+               let historyMatch = findSameCategoryHistoricalAnchor(
+                   currentTransactionId: txId,
+                   note: note,
+                   originalInput: originalInput,
+                   categoryName: actualSub
+               ) {
+                let catName = historyMatch.categoryName
+                return ChatThinkingInference(
+                    headline: String(localized: "延续「\(historyMatch.sharedTerm)」的\(catName)归类"),
+                    resultBadge: String(localized: "归入\(catName)"),
+                    reason: String(localized: "你之前在「\(catName)」下记过「\(historyMatch.matchedNote)」，已自动将本次开销归入「\(catName)」。"),
+                    sourceKind: .memory,
+                    sourceLabel: String(localized: "历史账单"),
+                    sourceSummary: "「\(historyMatch.matchedNote)」→ \(catName)",
+                    targetEntityType: linkedType ?? "transaction",
+                    targetEntityId: txIdStr
+                )
+            }
+            return nil
+        }
+
+        // 场景 B：习惯打卡时用户没直接说出习惯原名，隐性匹配到了活跃习惯
+        if toolName == .manageLifeRecords, action == "check_in_habit" {
+            let habitName = ((output.writtenAction?.renderData["habitName"])
+                ?? (args["title"] as? String)
+                ?? (args["target_keyword"] as? String)
+                ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !habitName.isEmpty,
+               let input = originalInput?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !input.isEmpty,
+               !input.localizedCaseInsensitiveContains(habitName) {
+                return ChatThinkingInference(
+                    headline: String(localized: "对应习惯「\(habitName)」"),
+                    resultBadge: String(localized: "已自动打卡"),
+                    reason: String(localized: "结合你正在坚持的「\(habitName)」活跃习惯，已直接完成今日打卡，未重复新建待办。"),
+                    sourceKind: .activeHabit,
+                    sourceLabel: String(localized: "活跃习惯"),
+                    sourceSummary: habitName,
+                    targetEntityType: linkedType ?? (linkedId != nil ? "habit" : nil),
+                    targetEntityId: linkedId
+                )
+            }
+        }
+
+        return nil
+    }
+
+    private struct HistoricalAnchorMatch {
+        let sharedTerm: String
+        let matchedNote: String
+        let categoryName: String
+    }
+
+    private static let historicalAnchorStopwords: Set<String> = [
+        "午饭", "午餐", "晚饭", "晚餐", "早饭", "早餐", "夜宵", "宵夜", "吃饭", "外卖",
+        "咖啡", "奶茶", "水果", "超市", "买菜", "零食", "饮料", "聚餐", "请客", "火锅",
+        "打车", "地铁", "公交", "停车", "加油", "高铁", "机票", "火车", "出行", "交通",
+        "购物", "日用", "超市", "快递", "充值", "话费", "水电", "房租", "物业", "医疗",
+        "医院", "药店", "理发", "电影", "酒店", "旅游", "红包", "转账", "支出", "消费",
+        "今天", "昨天", "前天", "刚才", "一笔", "花了", "买了", "给买", "记录", "记账"
+    ]
+
+    @MainActor
+    private static func findSameCategoryHistoricalAnchor(
+        currentTransactionId: UUID,
+        note: String,
+        originalInput: String?,
+        categoryName: String
+    ) -> HistoricalAnchorMatch? {
+        guard let currentTx = FinanceRepository.shared.findTransaction(by: currentTransactionId),
+              let category = currentTx.category else {
+            return nil
+        }
+        let resolvedCatName = category.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pendingName = String(localized: "待分类")
+        guard !resolvedCatName.isEmpty, resolvedCatName != pendingName else { return nil }
+
+        let sourceText = [note, originalInput ?? ""]
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidateTerms = extractDistinctiveTerms(from: sourceText, excludingCategory: resolvedCatName)
+        guard !candidateTerms.isEmpty else { return nil }
+
+        let since = Calendar.current.date(byAdding: .day, value: -180, to: Date()) ?? Date()
+        let request = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "category == %@", category),
+            NSPredicate(format: "deletedAt == nil"),
+            NSPredicate(format: "id != %@", currentTransactionId as CVarArg),
+            NSPredicate(format: "date >= %@", since as NSDate),
+            NSPredicate(format: "note != nil AND note != ''")
+        ])
+        request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
+        request.fetchLimit = 60
+
+        guard let history = try? CoreDataStack.shared.viewContext.fetch(request), !history.isEmpty else {
+            return nil
+        }
+
+        for term in candidateTerms {
+            if let hit = history.first(where: { tx in
+                guard let hNote = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !hNote.isEmpty else { return false }
+                return hNote.localizedCaseInsensitiveContains(term)
+            }), let hitNote = hit.note?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                return HistoricalAnchorMatch(
+                    sharedTerm: term,
+                    matchedNote: String(hitNote.prefix(16)),
+                    categoryName: resolvedCatName
+                )
+            }
+        }
+        return nil
+    }
+
+    private static func extractDistinctiveTerms(from text: String, excludingCategory: String) -> [String] {
+        // 抽取连续中文片段，再做 2~3 字核心词切片（优先保留 2 字人名/宠物名如「大福」）
+        let cleaned = text
+            .replacingOccurrences(of: "给", with: " ")
+            .replacingOccurrences(of: "买", with: " ")
+            .replacingOccurrences(of: "花", with: " ")
+            .replacingOccurrences(of: "了", with: " ")
+            .replacingOccurrences(of: "的", with: " ")
+            .replacingOccurrences(of: "块", with: " ")
+            .replacingOccurrences(of: "元", with: " ")
+            .replacingOccurrences(of: "一笔", with: " ")
+
+        var terms: [String] = []
+        var seen: Set<String> = []
+        let segments = cleaned.components(separatedBy: CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines).union(.decimalDigits))
+        for seg in segments {
+            let trimmed = seg.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 2 else { continue }
+            let chars = Array(trimmed)
+            // 先尝试完整短词（2~4字）
+            if chars.count <= 4 {
+                let word = trimmed
+                if isValidDistinctiveTerm(word, excludingCategory: excludingCategory), seen.insert(word).inserted {
+                    terms.append(word)
+                }
+            }
+            // 再切 2 字核心词（适配「大福乳铁蛋白」→「大福」等）
+            if chars.count >= 3 {
+                for i in 0...(chars.count - 2) {
+                    let sub = String(chars[i..<(i + 2)])
+                    if isValidDistinctiveTerm(sub, excludingCategory: excludingCategory), seen.insert(sub).inserted {
+                        terms.append(sub)
+                    }
+                }
+            }
+        }
+        return terms
+    }
+
+    private static func isValidDistinctiveTerm(_ term: String, excludingCategory: String) -> Bool {
+        guard term.count >= 2 else { return false }
+        if historicalAnchorStopwords.contains(term) { return false }
+        if term == excludingCategory || excludingCategory.contains(term) || term.contains(excludingCategory) {
+            return false
+        }
+        return true
     }
 
     // MARK: - 任务与日程（manage_tasks）
