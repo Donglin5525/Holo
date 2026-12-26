@@ -21,6 +21,9 @@ struct TaskPaperDayTimelineView: View {
     let repository: TodoRepository
     let onOpenDetail: (UUID) -> Void
     let onTapEmptyHour: (Int) -> Void
+    /// 当天只有重复任务的后续期（画在外层「全天」条里）时为 true：时间轴本身是空的，
+    /// 但不能说「这一天还很安静」
+    var hasUpcomingOccurrences: Bool = false
 
     @State private var conflictGroup: [TaskRecordSnapshot]?
     @ObservedObject private var completionCoordinator = HoloTaskCompletionCoordinator.shared
@@ -63,7 +66,7 @@ struct TaskPaperDayTimelineView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if projection.plannedMembers.isEmpty && projection.dueOnlyMembers.isEmpty {
+            if projection.plannedMembers.isEmpty && projection.dueOnlyMembers.isEmpty && !hasUpcomingOccurrences {
                 VStack(spacing: 6) {
                     Text(String(localized: "这一天还很安静。"))
                         .font(.holoEditorialSerifFixed(size: 18))

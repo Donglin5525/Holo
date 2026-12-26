@@ -64,6 +64,7 @@ test("CHAT_AGENT_TOOLS 真源包含 6 个合法扁平工具定义与全模块扩
     "focus",
     "memory",
     "matters",
+    "calendar",
     "overview",
     "all",
   ]);
@@ -72,6 +73,8 @@ test("CHAT_AGENT_TOOLS 真源包含 6 个合法扁平工具定义与全模块扩
   assert.ok(taskTool.function.parameters.properties.planned_start);
   assert.ok(taskTool.function.parameters.properties.action.enum.includes("postpone"));
   assert.ok(taskTool.function.parameters.properties.action.enum.includes("complete_item"));
+  // 系统日历（镜像事件可改）：按 ID 精确锁定入口与 iOS 端 ChatAgentToolCatalog 同步
+  assert.ok(taskTool.function.parameters.properties.target_task_id);
   const finTool = CHAT_AGENT_TOOLS.find((t) => t.function.name === "manage_finance");
   assert.ok(finTool.function.parameters.properties.action.enum.includes("record_refund"));
   assert.ok(finTool.function.parameters.properties.action.enum.includes("reconcile_account"));

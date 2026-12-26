@@ -152,7 +152,11 @@ struct ThoughtEditorPaperPhotos: View {
     let style: ThoughtStyle
     let onOpen: (UUID) -> Void
     let onRemove: (UUID) -> Void
+    /// 阅读态不露出删除角标：右栏只是翻看时，图片右上不该挂一个一点就删的「×」
+    var showsRemoveControl = true
     @State private var availableWidth: CGFloat = 1
+
+    private var remove: ((UUID) -> Void)? { showsRemoveControl ? onRemove : nil }
 
     var body: some View {
         Group {
@@ -161,13 +165,13 @@ struct ThoughtEditorPaperPhotos: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: HoloSpacing.md) {
                             ForEach(sources) { source in
-                                ThoughtPaperPhotos(sources: [source], style: .plain, width: 80, compact: true, onOpen: onOpen, onRemove: onRemove)
+                                ThoughtPaperPhotos(sources: [source], style: .plain, width: 80, compact: true, onOpen: onOpen, onRemove: remove)
                             }
                         }
                     }
                     .padding(HoloSpacing.md)
                 } else {
-                    ThoughtPaperPhotos(sources: sources, style: style, width: availableWidth, onOpen: onOpen, onRemove: onRemove)
+                    ThoughtPaperPhotos(sources: sources, style: style, width: availableWidth, onOpen: onOpen, onRemove: remove)
                         .padding(.leading, style.textInset)
                         .padding(.trailing, style.trailingInset)
                         .padding(.vertical, HoloSpacing.md)

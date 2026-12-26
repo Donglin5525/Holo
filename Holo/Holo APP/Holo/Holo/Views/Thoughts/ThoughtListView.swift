@@ -53,6 +53,8 @@ struct ThoughtListView: View {
     @State private var searchText: String = ""
     /// 语义搜索命中（id → 相似度；混合召回的语义半场）
     @State private var semanticSearchHits: [UUID: Float] = [:]
+    /// 已归档想法里提到当前搜索词的条数：当前范围搜不到时提示去已归档里找（THO-003）
+    @State private var archivedSearchMatchCount: Int = 0
     /// 语义搜索防抖任务
     @State private var semanticSearchTask: Task<Void, Never>?
     /// Cmd+F 聚焦搜索栏（硬件键盘快捷键）
@@ -518,6 +520,7 @@ struct ThoughtListView: View {
         }
         .onChange(of: searchText) { _, newValue in
             scheduleSemanticSearch(newValue)
+            updateArchivedSearchMatchCount(newValue)
         }
         .onChange(of: thoughts) { _, updatedThoughts in
             if let currentId = selectedThoughtId {
@@ -741,6 +744,16 @@ struct ThoughtListView: View {
                 }
             }
         }
+    }
+
+    /// 已归档想法里提到当前搜索词的条数：当前范围搜不到时提示去已归档里找（THO-003）。
+    /// 已在「已归档」范围时为 0，不提示；匹配口径在 ThoughtRepository.archivedKeywordMatchCount
+    private func updateArchivedSearchMatchCount(_ query: String) {
+        guard !isArchivedView else {
+            archivedSearchMatchCount = 0
+            return
+        }
+        archivedSearchMatchCount = thoughtRepository.archivedKeywordMatchCount(for: query)
     }
 
     // MARK: - 数据加载
@@ -1082,7 +1095,8 @@ struct ThoughtListView: View {
                 style: .large,
                 kicker: HoloPageHeaderKicker.date(Date()),
                 onBack: { onBack() },
-                backAccessibilityLabel: String(localized: "返回 Holo")
+                backAccessibilityLabel: String(localized: "返回 Holo"),
+                backReturnsToShellRoot: true
             ) {
                 HStack(spacing: HoloSpacing.xs) {
                     HoloIconButton(systemName: "sidebar.leading",
@@ -1861,7 +1875,9 @@ struct ThoughtListView: View {
                 || selectedTagName != nil
                 || (drawerSelection != nil && drawerSelection != .aiOrganize),
             onRecord: { showAddThought = true },
-            showsRestoreHint: ICloudSyncStatusService.shared.isInitialSyncPending
+            showsRestoreHint: ICloudSyncStatusService.shared.isInitialSyncPending,
+            archivedMatchCount: archivedSearchMatchCount,
+            onOpenArchived: { drawerSelection = .archived }
         )
     }
 }

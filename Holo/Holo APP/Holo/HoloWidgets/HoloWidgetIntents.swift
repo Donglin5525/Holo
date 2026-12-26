@@ -10,6 +10,7 @@
 import AppIntents
 import CoreData
 import OSLog
+import UserNotifications
 import WidgetKit
 
 private let widgetIntentLogger = Logger(subsystem: "com.holo.app", category: "HoloWidgetIntents")
@@ -239,25 +240,39 @@ struct HoloTodoToggleIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         guard let id = UUID(uuidString: taskID) else { return .result() }
-        try await MainActor.run {
+        let reminderTaskIDs: [UUID] = try await MainActor.run {
             let context = HoloWidgetDataStore.shared.viewContext
             let request = TodoTask.fetchRequest()
             // 桌面快照可能仍显示已进回收站的任务；软删任务不得被小组件翻转完成态（2026-10-31 审计 A2）
             request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", id as CVarArg)
             request.fetchLimit = 1
-            guard let task = try context.fetch(request).first else { return }
+            guard let task = try context.fetch(request).first else { return [] }
 
-            // 与 App 内完成口径一致：已完成→撤回；重复任务→完成并生成下一次；普通任务→完成
-            if task.completed {
-                try TodoCompletionCore.uncomplete(task, in: context)
-            } else if task.repeatRule != nil {
-                _ = try TodoCompletionCore.completeRepeating(task, in: context)
-            } else {
-                try TodoCompletionCore.complete(task, in: context, sourceSurface: "widget")
-            }
+            // 与 App 内完成口径一致（同一条统一入口）：已完成→撤回（重复任务收回下一期）；
+            // 未完成→完成（重复任务生成下一期）。是否重复由 TodoCompletionCore 分流，这里不判断。
+            let outcome = try TodoCompletionCore.toggle(task, in: context, sourceSurface: "widget")
             HoloWidgetHabitTodoSnapshotWriter.refreshTodoSnapshot(context: context)
+            switch outcome {
+            case .completed:
+                return [task.id]
+            case .uncompleted(let removedNextID):
+                return [removedNextID].compactMap { $0 }
+            }
         }
+        await Self.cancelPendingReminders(taskIDs: reminderTaskIDs)
         return .result()
+    }
+
+    /// 在小组件进程里直接取消这些任务的待发提醒：被勾掉的那条任务，或取消完成时被收回的下一期。
+    /// 通知标识以「任务UUID-」开头，与主 App TodoNotificationService 的生成规则一致
+    /// （任务提醒、子任务等待提醒、贪睡提醒都在这个前缀下）。
+    private static func cancelPendingReminders(taskIDs: [UUID]) async {
+        let prefixes = taskIDs.map { "\($0.uuidString)-" }
+        let center = UNUserNotificationCenter.current()
+        let identifiers = await center.pendingNotificationRequests().map(\.identifier)
+        center.removePendingNotificationRequests(
+            withIdentifiers: identifiers.filter { identifier in prefixes.contains { identifier.hasPrefix($0) } }
+        )
     }
 }
 

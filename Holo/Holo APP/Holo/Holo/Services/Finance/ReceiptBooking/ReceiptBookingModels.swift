@@ -232,6 +232,8 @@ nonisolated struct ReceiptReviewItemSnapshot: Sendable, Equatable {
     var transferKind: String? = nil
     var transferCounterparty: String? = nil
     var transferAwaitingReceipt = false
+    /// 独立标准物品词（2026-12-25）：仅单一明确日常物品消费携带，落账时静默沉淀
+    var canonicalItem: String? = nil
 }
 
 /// 待复核快照：一张图一个草案，内含全部待确认笔；只存必要纯值字段，
@@ -332,6 +334,8 @@ struct ResolvedTransactionDraft: Sendable, Equatable {
 
     /// 购物小账明细（一期 M2；可选附加，不影响主账单落账）
     var receiptDetail: HoloVisionReceiptDetail? = nil
+    /// 单品标准物品词（2026-12-25；无多件明细时静默沉淀，供跨时间物品分析与历史词库对齐）
+    var canonicalItem: String? = nil
 }
 
 // MARK: - 识图凭证自动归档（票根）

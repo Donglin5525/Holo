@@ -77,9 +77,10 @@ const PROMPT_VERSIONS = {
   // ②payment_screenshot 覆盖混合账单明细列表（微信零钱明细/支付宝账单），逐笔收录消费与个人转账/收款，
   //   个人转账/收款笔带 transfer 对象（understandingContract 同步在 payment_screenshot 下保留）；
   // ③新增混合账单明细少样本。
-  vision_extraction: 8,
-  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v2 2026-12-02 同步退款与名称优先级；v3 2026-12-04 同步转账收支与混合账单明细口径）
-  vision_capture: 3,
+  // v9（2026-12-25）：电商长标题去噪（展示名 note 压短保留辨识度，非标不硬砍）+ 独立标准物品词 canonicalItem（宁缺毋滥）+ 用户历史物品词对齐
+  vision_extraction: 9,
+  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v4 2026-12-25 同步电商长标题去噪与 canonicalItem）
+  vision_capture: 4,
   // 购物小账明细专路（方案 A 二阶段异步拆解，2026-12-20）
   vision_line_items: 1,
   // Matter「进行中的事」对账（2026-09-11 完整实施方案 §12）：typed proposal 契约首版

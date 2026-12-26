@@ -98,6 +98,8 @@ struct SettingsPaperHost: View {
     @State private var isDeletingAccountData = false
     @State private var accountDataDeletionMessage: String?
     @State private var accountDataDeletionFailed = false
+    @State private var appleRevocationNeedsUserAction = false
+    @State private var lastDeletedObjectCount = 0
 
     #if DEBUG
     init(
@@ -358,13 +360,28 @@ struct SettingsPaperHost: View {
 
         do {
             let result = try await AccountDataDeletionService.shared.deleteAccountAndLocalData()
-            await authService.markAccountDeleted()
+            let revocation = await authService.completeAccountDeletion()
             UserAvatarRepository.shared.resetPublishedStateAfterAccountDeletion()
-            accountDataDeletionMessage = String(localized: "已删除 \(result.deletedObjectCount) 条本机记录；iCloud 删除同步由系统继续处理。")
+            lastDeletedObjectCount = result.deletedObjectCount
+            appleRevocationNeedsUserAction = revocation.needsUserAction
+            accountDataDeletionMessage = AccountDeletionFeedback.message(
+                deletedObjectCount: result.deletedObjectCount, revocation: revocation)
         } catch {
             accountDataDeletionFailed = true
+            appleRevocationNeedsUserAction = false
             accountDataDeletionMessage = String(localized: "删除失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 删除后重试撤销 Apple 登录授权：重新走一次系统授权拿新鲜凭证（本机数据已经清完，不会重来）。
+    private func retryAppleRevocation() async {
+        guard !isDeletingAccountData else { return }
+        isDeletingAccountData = true
+        defer { isDeletingAccountData = false }
+        let revocation = await authService.retryAppleRevocationAfterDeletion()
+        appleRevocationNeedsUserAction = revocation.needsUserAction
+        accountDataDeletionMessage = AccountDeletionFeedback.message(
+            deletedObjectCount: lastDeletedObjectCount, revocation: revocation)
     }
 
     // MARK: - 纸本单列 / iPad 双栏布局
@@ -453,6 +470,8 @@ struct SettingsPaperHost: View {
                 : nil,
             accountDataDeletionMessage: accountDataDeletionMessage,
             accountDataDeletionFailed: accountDataDeletionFailed,
+            appleRevocationNeedsUserAction: appleRevocationNeedsUserAction,
+            onRetryAppleRevocation: { Task { await retryAppleRevocation() } },
             showsThoughtExcerpt: Binding(
                 get: { HoloWidgetPrivacySettings.showsThoughtExcerpt },
                 set: { visible in

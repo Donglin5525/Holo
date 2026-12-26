@@ -301,7 +301,9 @@ struct CategoryTabView: View {
 
     /// 当期构成（2026-11-26 原型 1:1：28pt 衬线主角大数字 + 10pt 全宽交互比例条）
     @ViewBuilder private var compositionBarPane: some View {
-        let positive = Array(currentAggregations.enumerated()).filter { $0.element.amount > 0 }
+        let positive = Array(currentAggregations.enumerated()).filter {
+            $0.element.amount > 0 && $0.element.category.isRenderable
+        }
         if positive.isEmpty {
             Text(String(localized: "暂无数据，这就开始记一笔吧！"))
                 .font(.caption)

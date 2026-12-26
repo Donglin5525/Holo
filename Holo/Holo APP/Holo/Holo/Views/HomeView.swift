@@ -209,8 +209,15 @@ struct HomeView: View {
                 .opacity(homePageIsOnTop ? 1 : 0)
                 .animation(.holoScreenTransition, value: homePageIsOnTop)
 
-            // 首页内容：activeScreen 非 nil 时隐藏（但保留在视图树以维持状态）
-            homeContent
+            // 首页内容：activeScreen 非 nil 时隐藏（但保留在视图树以维持状态）。
+            // 尺寸钉死为宿主实得大小：首页内容有最小高度（页头 + 主视觉 + 底部留白），
+            // mini 横屏（744pt 高）放不下时它会把这层 ZStack 撑到比窗口高约 40pt，
+            // 盖在上面的所有模块跟着变高——财务 / 任务的右下角悬浮加号被屏幕底边裁掉半个
+            // （2026-12-22 实测：加号 732–784pt，窗口只有 744pt）。高度够的设备上无任何变化。
+            GeometryReader { hostGeo in
+                homeContent
+                    .frame(width: hostGeo.size.width, height: hostGeo.size.height)
+            }
                 .environment(\.holoMotionSurfaceIsActive, homeMotionIsVisible)
                 .opacity(activeScreen == nil ? 1 : 0)
                 .allowsHitTesting(activeScreen == nil)
@@ -366,6 +373,16 @@ struct HomeView: View {
             // 进入任一模块时复位右滑标记，保证下次退出用默认的下滑转场
             if newValue != nil {
                 swipeDismissalActive = false
+            }
+            // iPad：从首页五入口、深链、模块间跳转进入模块时，侧边栏高亮跟着当前模块走。
+            // 此前只有点侧栏才会改选中态，从首页进模块后高亮一直停在「今天」。
+            // 只认有侧栏条目的模块；设置 / 个人页面层打开时高亮由它们自己持有。
+            if useIPadSidebar,
+               let screen = newValue,
+               !showSettingsPage, !showPersonalPage,
+               let destination = HoloSidebarDestination(rawValue: screen.rawValue),
+               sidebarSelection != destination {
+                sidebarSelection = destination
             }
             // 离开 AI 对话时清理一次性预填状态
             if newValue != .ai {
@@ -809,6 +826,9 @@ struct HomeView: View {
                 showSettingsPage = false
                 showPersonalPage = false
                 if let screen = destination.activeScreen {
+                    // 已经停在目的地模块上（侧栏高亮由 activeScreen 反向同步而来）：不重开根，
+                    // 否则会把「对话 → 财务」这类跨模块浏览链路压成单层
+                    guard activeScreen != screen else { return }
                     residentNavigation.openRoot(screen)
                 }
             }
@@ -1066,8 +1086,6 @@ struct HomeView: View {
             let slowArc = (t / 90.0).truncatingRemainder(dividingBy: 1.0) * 360.0
             let twinkle = 0.4 + 0.6 * (0.5 + 0.5 * sin(2 * .pi * t / 5.2))
             ZStack {
-                Color.holoPaper
-                    .ignoresSafeArea()
 
                 // 顶部极淡暖日光晕
                 Circle()
@@ -1118,6 +1136,10 @@ struct HomeView: View {
             .allowsHitTesting(false)
         }
         .scaleEffect(homeWidthTier == .expanded ? 1.6 : (homeWidthTier == .medium ? 1.25 : 1.0))
+        // 纸底不参与上面的放大：宽屏档放大 1.6 倍时，一块不透明的整幅底色会向四周各溢出约 300pt，
+        // 在 iPad 横屏把左侧常驻侧边栏整块盖住（2026-12-22 实测：首页与设置页上侧栏空白但点得到）。
+        // 底色单独铺在装饰层后面，只铺首页自己的范围。
+        .background(Color.holoPaper.ignoresSafeArea())
     }
 
     /// 盈亏月相环境光：晨昏雾感渐变 + 缓慢巡游呼吸星尘细点
@@ -1129,8 +1151,6 @@ struct HomeView: View {
             let twinkleA = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 4.8))
             let twinkleB = 0.35 + 0.65 * (0.5 + 0.5 * sin(2 * .pi * t / 6.2 + 1.4))
             ZStack {
-                Color.holoPaper
-                    .ignoresSafeArea()
 
                 // 中心柔和月雾光晕
                 Circle()
@@ -1173,6 +1193,10 @@ struct HomeView: View {
             .allowsHitTesting(false)
         }
         .scaleEffect(homeWidthTier == .expanded ? 1.6 : (homeWidthTier == .medium ? 1.25 : 1.0))
+        // 纸底不参与上面的放大：宽屏档放大 1.6 倍时，一块不透明的整幅底色会向四周各溢出约 300pt，
+        // 在 iPad 横屏把左侧常驻侧边栏整块盖住（2026-12-22 实测：首页与设置页上侧栏空白但点得到）。
+        // 底色单独铺在装饰层后面，只铺首页自己的范围。
+        .background(Color.holoPaper.ignoresSafeArea())
     }
 
     // MARK: - 子视图

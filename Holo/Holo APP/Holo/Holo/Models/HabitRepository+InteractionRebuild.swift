@@ -249,7 +249,7 @@ extension HabitRepository {
     func unarchiveHabitById(_ habitId: UUID) throws {
         if !isReady { setup() }
         let request = Habit.fetchRequest()
-        request.predicate = NSPredicate(format: "id == %@", habitId as CVarArg)
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", habitId as CVarArg)
         request.fetchLimit = 1
         guard let habit = try context.fetch(request).first else { return }
         habit.isArchived = false

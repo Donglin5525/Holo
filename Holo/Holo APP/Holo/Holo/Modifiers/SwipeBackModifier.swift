@@ -45,6 +45,7 @@ struct SwipeBackModifier: ViewModifier {
     @Environment(\.holoSwipeCloseMarker) private var swipeCloseMarker
     @Environment(\.holoContentWidth) private var contentWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     // MARK: - Init
 
@@ -99,11 +100,31 @@ struct SwipeBackModifier: ViewModifier {
                             } else {
                                 snapBack()
                             }
-                        }
+                        },
+                        // 手势层被中途拆除（见 dismantleUIView）：无动画静默归位
+                        onInterrupt: resetOffset
                     )
                     .frame(width: 20)
                 }
             }
+            // 中断复位（2026-12-22 东林实报「今天」页整页停在半路）：拖拽进行中只要页面
+            // 失活（切后台、控制中心、通知、截屏）或手势被停用，偏移一律归零，
+            // 不依赖识别器是否还送来结束事件。
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { resetOffset() }
+            }
+            .onChange(of: isEnabled) { _, enabled in
+                if !enabled { resetOffset() }
+            }
+    }
+
+    /// 无动画归位：中断场景下任何隐式动画都可能因页面失活被丢弃，直接写值
+    private func resetOffset() {
+        var tx = SwiftUI.Transaction(animation: nil)
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            offset = 0
+        }
     }
 
     // MARK: - 容器宽度
@@ -190,6 +211,14 @@ private struct EdgeGestureOverlay: UIViewRepresentable {
     let ignoreNavigationStack: Bool
     let onTranslate: (CGFloat) -> Void
     let onEnd: (CGFloat) -> Void
+    /// 手势层在拖拽进行中被拆除/失活时的复位回调
+    let onInterrupt: () -> Void
+
+    static func dismantleUIView(_ uiView: EdgeGestureHostView, coordinator: Coordinator) {
+        // 视图先脱离层级、识别器才收到取消：此时 view.superview 已为 nil，
+        // 旧实现在句首 guard 处直接 return，onEnd 永不触发 → 整页停在半路
+        coordinator.interrupt()
+    }
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -221,46 +250,106 @@ private struct EdgeGestureOverlay: UIViewRepresentable {
     class Coordinator {
         var parent: EdgeGestureOverlay
         weak var recognizer: UIScreenEdgePanGestureRecognizer?
-        private var gestureLock = HorizontalGestureLock()
+        private var session = SwipeBackDragSession()
 
         init(_ parent: EdgeGestureOverlay) {
             self.parent = parent
         }
 
+        /// 拖拽进行中被外部打断（手势层拆除）：复位并通知页面归位
+        func interrupt() {
+            guard session.isActive else { return }
+            session.interrupt()
+            parent.onInterrupt()
+        }
+
         @objc func handleGesture(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-            guard let view = recognizer.view?.superview else { return }
-            let translation = recognizer.translation(in: view)
-            let velocity = recognizer.velocity(in: view)
+            // 坐标系取识别器自身所在视图：结束时它可能已脱离层级（superview == nil）
+            guard let view = recognizer.view else {
+                interrupt()
+                return
+            }
 
             switch recognizer.state {
             case .began:
-                gestureLock.reset()
+                session.handle(.began)
             case .changed:
-                switch gestureLock.update(translation: translation) {
-                case .horizontal:
-                    break
-                case .vertical:
-                    parent.onTranslate(0)
-                    return
-                case .undecided:
-                    return
+                let translation = recognizer.translation(in: view)
+                if case .translate(let x) = session.handle(
+                    .changed(CGSize(width: translation.x, height: translation.y))
+                ) {
+                    parent.onTranslate(x)
                 }
-                parent.onTranslate(max(0, translation.x))
             case .ended:
-                guard gestureLock.axis == .horizontal else {
+                if case .dismiss(let velocity) = session.handle(.ended(recognizer.velocity(in: view).x)) {
+                    parent.onEnd(velocity)
+                } else {
                     parent.onEnd(0)
-                    gestureLock.reset()
-                    return
                 }
-                parent.onEnd(velocity.x)
-                gestureLock.reset()
-            case .cancelled:
-                parent.onEnd(0)
-                gestureLock.reset()
+            case .cancelled, .failed:
+                session.interrupt()
+                parent.onInterrupt()
             default:
                 break
             }
         }
+    }
+}
+
+// MARK: - 拖拽会话
+
+/// 右滑返回的一次拖拽会话（纯逻辑，可单测）。
+/// 任何结束路径——正常结束、系统取消、识别失败、手势层被拆除——都会把会话置回未激活，
+/// 页面偏移不可能在没有后续事件的情况下被留在半路。
+struct SwipeBackDragSession {
+    enum Event {
+        case began
+        case changed(CGSize)
+        case ended(CGFloat)
+    }
+
+    enum Step: Equatable {
+        /// 无动作
+        case none
+        /// 跟手偏移
+        case translate(CGFloat)
+        /// 松手，按速度决定关闭或回弹
+        case dismiss(CGFloat)
+    }
+
+    private(set) var isActive = false
+    private var lock = HorizontalGestureLock()
+
+    /// 是否握着一次进行中的拖拽
+    var isHorizontal: Bool { lock.axis == .horizontal }
+
+    mutating func handle(_ event: Event) -> Step {
+        switch event {
+        case .began:
+            lock.reset()
+            isActive = true
+            return .none
+        case .changed(let translation):
+            guard isActive else { return .none }
+            switch lock.update(translation: translation) {
+            case .horizontal:
+                return .translate(max(0, translation.width))
+            case .vertical:
+                return .translate(0)
+            case .undecided:
+                return .none
+            }
+        case .ended(let velocity):
+            defer { interrupt() }
+            guard isActive, isHorizontal else { return .none }
+            return .dismiss(velocity)
+        }
+    }
+
+    /// 外部打断：未激活则无事发生；进行中则归位（不关闭）
+    mutating func interrupt() {
+        isActive = false
+        lock.reset()
     }
 }
 

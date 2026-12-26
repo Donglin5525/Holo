@@ -133,6 +133,14 @@ nonisolated struct ChatMessageViewData: Identifiable, Equatable, Sendable, Hasha
         }
     }
 
+    /// 自动静默生成的周期回放归档消息（或老版本静默回填的无父气泡回放卡）：
+    /// 仅在「报告」Tab 档案展示，不插入「对话」流打断用户。
+    var isSilentPeriodReplayArchive: Bool {
+        guard messageType == .periodReplay, role == "assistant" else { return false }
+        if periodReplayJob?.isSilent == true { return true }
+        return parentMessageId == nil
+    }
+
     private nonisolated static func isStandaloneCardMessage(_ message: ChatMessageViewData) -> Bool {
         message.messageType == .periodReplay
             || message.messageType == .quotaExhausted

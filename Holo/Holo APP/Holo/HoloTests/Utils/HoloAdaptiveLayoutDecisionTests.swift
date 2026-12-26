@@ -43,4 +43,31 @@ final class HoloAdaptiveLayoutDecisionTests: XCTestCase {
         XCTAssertEqual(HoloAdaptiveLayout.anchoredPresentationStyle(isRegularWidth: true), .popover)
         XCTAssertEqual(HoloAdaptiveLayout.anchoredPresentationStyle(isRegularWidth: false), .sheet)
     }
+
+    // MARK: - 模块根页头的返回钮是否与侧边栏重复（2026-12-25）
+
+    func test_只有常驻全宽侧栏才算与根页头返回重复() {
+        XCTAssertTrue(HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: .persistent),
+                      "常驻全宽：侧栏「今天」已经是同一个出口")
+        XCTAssertFalse(HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: .rail),
+                       "图标条只有图标，页内返回钮保留")
+        XCTAssertFalse(HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: .drawer),
+                       "抽屉不常驻，页内返回钮保留")
+        XCTAssertFalse(HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: nil),
+                       "iPhone / Mac 没有侧边栏壳层")
+    }
+
+    // MARK: - 宽屏交错配对（任务统计 iPad 布局，2026-12-25）
+
+    func test_交错配对_宽屏按奇偶分左右_窄屏同栏顺排() {
+        let paired = (0..<6).map { HoloAdaptivePairedColumnsLayout.columnIndex(of: $0, isPaired: true) }
+        XCTAssertEqual(paired, [0, 1, 0, 1, 0, 1],
+                       "宽屏：第 1、3、5 张在左，第 2、4、6 张在右（与 Mac 配对一致）")
+        let stacked = (0..<6).map { HoloAdaptivePairedColumnsLayout.columnIndex(of: $0, isPaired: false) }
+        XCTAssertEqual(stacked, Array(repeating: 0, count: 6), "窄屏：全部同栏，按书写顺序堆叠")
+        XCTAssertEqual(HoloAdaptiveLayout.twoColumnMinimumWidth, 880)
+        XCTAssertEqual(HoloAdaptiveTwoColumn<EmptyView, EmptyView>.minimumWidth,
+                       HoloAdaptiveLayout.twoColumnMinimumWidth,
+                       "并排容器与交错配对容器用同一条并排线")
+    }
 }

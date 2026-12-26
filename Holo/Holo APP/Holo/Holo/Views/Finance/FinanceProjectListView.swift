@@ -11,10 +11,16 @@ import SwiftUI
 
 /// 项目列表行数据（金额在父视图统一取数，避免行内反复查询）
 struct FinanceProjectRowItem: Identifiable {
+    let id: UUID
     let project: FinanceProject
     let totalExpense: Decimal
 
-    var id: UUID { project.id }
+    init(project: FinanceProject, totalExpense: Decimal) {
+        // 创建行快照时固化 UUID，禁止在 Identifiable.id 中动态读取 project.id（删除瞬间会触发 SIGTRAP）
+        self.id = project.id
+        self.project = project
+        self.totalExpense = totalExpense
+    }
 
     /// 预算进度 0...1（无预算或预算≤0 返回 nil）
     var budgetProgress: Double? {
@@ -55,7 +61,7 @@ struct FinanceProjectListView: View {
             }
         }
         .navigationDestination(isPresented: $showDetail) {
-            if let project = detailProject {
+            if let project = detailProject.renderable {
                 FinanceProjectDetailView(project: project)
             }
         }
@@ -151,11 +157,12 @@ struct FinanceProjectListView: View {
 
     @ViewBuilder
     private var activeSection: some View {
-        if !activeItems.isEmpty {
+        let renderableActive = activeItems.filter { $0.project.isRenderable }
+        if !renderableActive.isEmpty {
             VStack(spacing: 0) {
-                ForEach(activeItems) { item in
+                ForEach(renderableActive) { item in
                     projectRow(item: item)
-                    if item.id != activeItems.last?.id {
+                    if item.id != renderableActive.last?.id {
                         Divider()
                             .background(Color.holoDivider.opacity(0.55))
                             .padding(.leading, 68)
@@ -173,12 +180,13 @@ struct FinanceProjectListView: View {
 
     @ViewBuilder
     private var completedSection: some View {
-        if !completedItems.isEmpty {
+        let renderableCompleted = completedItems.filter { $0.project.isRenderable }
+        if !renderableCompleted.isEmpty {
             VStack(spacing: 0) {
-                sectionHeader("已完结 · \(completedItems.count) 个")
-                ForEach(completedItems) { item in
+                sectionHeader("已完结 · \(renderableCompleted.count) 个")
+                ForEach(renderableCompleted) { item in
                     projectRow(item: item)
-                    if item.id != completedItems.last?.id {
+                    if item.id != renderableCompleted.last?.id {
                         Divider()
                             .background(Color.holoDivider.opacity(0.55))
                             .padding(.leading, 68)
@@ -196,13 +204,14 @@ struct FinanceProjectListView: View {
 
     @ViewBuilder
     private var archivedSection: some View {
-        if !archivedItems.isEmpty {
+        let renderableArchived = archivedItems.filter { $0.project.isRenderable }
+        if !renderableArchived.isEmpty {
             VStack(spacing: 0) {
                 Button {
                     withAnimation(HoloAnimation.standard) { showArchived.toggle() }
                 } label: {
                     HStack {
-                        Text("已归档 · \(archivedItems.count) 个")
+                        Text("已归档 · \(renderableArchived.count) 个")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.holoToolTextSecondary)
                         Spacer()
@@ -219,7 +228,7 @@ struct FinanceProjectListView: View {
                 .buttonStyle(.plain)
 
                 if showArchived {
-                    ForEach(archivedItems) { item in
+                    ForEach(renderableArchived) { item in
                         projectRow(item: item)
                     }
                 }
@@ -371,7 +380,7 @@ struct FinanceProjectListView: View {
 
     private func loadData() {
         let repo = FinanceProjectRepository.shared
-        let all = repo.allProjects()
+        let all = repo.allProjects().renderable
         func row(_ project: FinanceProject) -> FinanceProjectRowItem {
             FinanceProjectRowItem(project: project, totalExpense: repo.totalExpense(forProject: project.id))
         }

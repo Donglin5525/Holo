@@ -33,9 +33,8 @@ enum AnniversaryRingUITestSeeder {
         }
 
         // 农历走查数据只在单独指定时写入，原有走查数据保持不变
-        var lunarBirthday: Anniversary?
         if arguments.contains("UITEST_OPEN_LUNAR_ANNIVERSARY") {
-            lunarBirthday = existing(named: "验收·腊月初一", in: context) ?? {
+            _ = existing(named: "验收·腊月初一", in: context) ?? {
                 let born = calendar.date(from: DateComponents(year: 1991, month: 1, day: 16)) ?? now
                 return Anniversary.create(in: context, title: "验收·腊月初一", date: born, type: .birthday,
                                           repeatYearly: true, isLunar: true)
@@ -43,12 +42,17 @@ enum AnniversaryRingUITestSeeder {
         }
         try? context.save()
 
-        let opened = arguments.contains("UITEST_OPEN_ANNIVERSARY") ? together : lunarBirthday
-        if let opened {
-            let id = opened.id
+        if arguments.contains("UITEST_OPEN_ANNIVERSARY") {
+            let id = together.id
             Task {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 DeepLinkState.shared.navigate(to: .anniversaryDetail(anniversaryId: id))
+            }
+        } else if arguments.contains("UITEST_OPEN_LUNAR_ANNIVERSARY") {
+            // 农历走查要从列表进入；点名某一条的深链现在会直达详情，所以这里只落到纪念日页签
+            Task {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                DeepLinkState.shared.navigate(to: .anniversaries)
             }
         }
     }

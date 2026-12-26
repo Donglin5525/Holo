@@ -694,7 +694,8 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] messages in
                 guard let self else { return }
-                self.messages = Self.annotateTimestampSeparators(messages)
+                let visibleMessages = messages.filter { !$0.isSilentPeriodReplayArchive }
+                self.messages = Self.annotateTimestampSeparators(visibleMessages)
                 // 全局 isStreaming（输入锁语义）只由「当前请求」的生命周期管理
                 // （sendMessage 置 true / concludeStreamingSession 收尾），不得从消息级
                 // streaming 重建：Agent 等待网络/前台的消息会把它反复顶回 true，
@@ -2115,12 +2116,15 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
             } catch is CancellationError {
                 // 用户点击停止时已经同步关闭这条消息；旧 Task 晚返回不得覆盖后续请求。
                 if self.activeStreamingMessageID == aiMessageId {
+                    // 不是经停止键取消的：来源不明，如实记一笔
+                    self.trackChatInterruption(.cancelledUnknown)
                     self.chatRepo?.finishStreaming(aiMessageId, finalContent: self.streamingText)
                 }
             } catch {
                 // 这条请求已被用户停止，或已经有更新的请求接管输入栏。
                 // URLSession 取消偶尔会被上游包装成普通网络错误，不能再把旧错误写回界面。
                 guard self.activeStreamingMessageID == aiMessageId else { return }
+                self.trackChatInterruption(ChatInterruptionReason.classify(error: error))
                 self.logger.error("AI 处理失败：\(error.localizedDescription)")
 
                 // 配额耗尽走专属提示：档位限制不是系统错误，用 quotaExhausted 类型标记，
@@ -2422,9 +2426,10 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
     // MARK: - Cancel
 
-    func cancelStreaming() {
+    func cancelStreaming(reason: ChatInterruptionReason = .userStop) {
         let cancelledMessageID = activeStreamingMessageID
         let traceSnapshot = activeThinkingTrace
+        trackChatInterruption(reason)
         currentTask?.cancel()
         currentTask = nil
         streamingWatchdogTask?.cancel()
@@ -2600,6 +2605,16 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
         await sendMessage()
     }
 
+    /// 中断原因上报（2026-12-22 P2-08）：服务端只看得到连接断开，原因由这里给出。
+    /// 只上报受控枚举与「是否已收到内容」，不含对话内容。
+    private func trackChatInterruption(_ reason: ChatInterruptionReason) {
+        guard activeStreamingMessageID != nil else { return }
+        HoloProductAnalytics.shared.track(.aiChatInterrupted, [
+            "reason": reason.rawValue,
+            "received": streamingText.isEmpty ? "false" : "true",
+        ])
+    }
+
     // MARK: - Streaming Watchdog
 
     /// 流式守护分两段：90 秒未完成先提示「AI 还在工作」（不掐断，长分析回复常见超过 90s）；
@@ -2619,6 +2634,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
 
             self.logger.error("Streaming watchdog 触发：300 秒超时，强制终止")
 
+            self.trackChatInterruption(.clientTimeout)
             self.currentTask?.cancel()
             self.currentTask = nil
 
@@ -3560,6 +3576,19 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             }
                             ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
                         }
+                    } else if let tx = FinanceRepository.shared.findTransaction(by: txId),
+                              tx.transactionType == .expense, !tx.isTransfer, !tx.isRefund,
+                              let canonical = currentRenderData["canonicalItem"] {
+                        ReceiptLineItemAttachmentService.persistCanonicalItemIfNeeded(
+                            canonicalItem: canonical,
+                            rawDisplayName: tx.note,
+                            merchant: tx.tags?.first,
+                            amount: abs(tx.amount.decimalValue),
+                            forTransactionID: tx.id,
+                            parentCategoryID: tx.category?.id,
+                            purchasedAt: tx.date,
+                            postNotification: false
+                        )
                     }
                 }
                 if let primary = routeResult.matchedPrimaryCategory {
@@ -4011,6 +4040,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     }
                     ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
                 }
+            } else if tx.transactionType == .expense, !tx.isTransfer, !tx.isRefund,
+                      let canonical = renderData["canonicalItem"] {
+                ReceiptLineItemAttachmentService.persistCanonicalItemIfNeeded(
+                    canonicalItem: canonical,
+                    rawDisplayName: tx.note,
+                    merchant: tx.tags?.first,
+                    amount: abs(tx.amount.decimalValue),
+                    forTransactionID: tx.id,
+                    parentCategoryID: tx.category?.id,
+                    purchasedAt: tx.date,
+                    postNotification: false
+                )
             }
 
             // 标记为 AI 创建（分类学习仍使用 AI 最初识别的候选词）

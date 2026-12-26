@@ -22,10 +22,12 @@ private final class ChatAgentTurnUIState {
     var explicitDeepTrigger: ChatAgentDeepAnalysisTrigger?
     var latestReceiptContext: ChatAgentReceiptContextState?
     var deepSearchedMemories: [ChatThinkingMemoryRef] = []
-    var rawStreamBuffer: String = ""
-    var lastStreamFlush: ContinuousClock.Instant?
     var hadWriteToolAttempt = false
     var hadAppliedWrite = false
+    var writeOutcomes: [ChatAgentReceiptComposer.WriteOutcome] = []
+    var intercepts: [ChatAgentIntercept] = []
+    /// 本轮是否有工具更新过跨轮回执上下文（决定上一轮带来的待确认习惯是否继续保留）
+    var receivedReceiptContextUpdate = false
 
     init(startedAt: Date = Date()) {
         self.trace = ChatThinkingTrace(status: .running, startedAt: startedAt)
@@ -113,11 +115,16 @@ extension ChatViewModel {
         turnState.trace.usedProfileBrief = memoryContext.hasProfileBrief
         self.activeThinkingTrace = turnState.trace
 
+        // 「口头声称已记录」的纠偏只在用户原话确实表达了写入意图时允许，纯闲聊不触发
+        let activeHabitNames = HabitRepository.shared.activeHabits.map(\.name)
+        let userWriteIntentConfirmed = ChatAgentHabitWriteGuard.declaresWriteIntent(text, habitNames: activeHabitNames)
+
         let finalText = try await runtime.runTurn(
             historyMessages: history,
             userInput: text,
             usageActionId: usageActionId,
             memoryEnvelope: memoryContext.envelopeText.isEmpty ? nil : memoryContext.envelopeText,
+            userWriteIntentConfirmed: userWriteIntentConfirmed,
             onEvent: { [weak self] event in
                 await MainActor.run {
                     guard let self else { return }
@@ -147,11 +154,6 @@ extension ChatViewModel {
                         }
                         self.activeThinkingTrace = turnState.trace
 
-                    case .resetTextForNextRound:
-                        turnState.rawStreamBuffer = ""
-                        turnState.lastStreamFlush = nil
-                        self.streamingText = ""
-
                     case .paperCard(let card):
                         if !card.isEmpty {
                             turnState.latestPaperCard = card
@@ -176,32 +178,26 @@ extension ChatViewModel {
 
                     case .receiptContextUpdate(let ctx):
                         turnState.latestReceiptContext = ctx
+                        turnState.receivedReceiptContextUpdate = true
 
-                    case .writeToolResolved(let applied):
+                    case .intercepted(let kind):
+                        turnState.intercepts.append(kind)
+
+                    case .writeToolResolved(let outcome):
                         turnState.hadWriteToolAttempt = true
-                        if applied {
+                        turnState.writeOutcomes.append(outcome)
+                        if outcome.applied {
                             turnState.hadAppliedWrite = true
                         }
 
-                    case .textDelta(let delta):
-                        turnState.rawStreamBuffer += delta
-                        let now = ContinuousClock.now
-                        let isFirstFlush = turnState.lastStreamFlush == nil
-                        if isFirstFlush || (now - (turnState.lastStreamFlush ?? now)) >= .milliseconds(33) {
-                            let visible = HoloMemoryUsageMarker.visibleTextWhileStreaming(turnState.rawStreamBuffer)
+                    case .completed(let reply, _):
+                        let visible = HoloMemoryUsageMarker.visibleTextWhileStreaming(reply)
+                        if !visible.isEmpty {
                             self.streamingText = visible
-                            turnState.lastStreamFlush = now
-                            if !visible.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                               turnState.trace.status == .running {
+                            if turnState.trace.status == .running {
                                 turnState.trace.markStreamingTextArrived()
                                 self.activeThinkingTrace = turnState.trace.shouldDisplayWhenFinished ? turnState.trace : nil
                             }
-                        }
-
-                    case .completed:
-                        let visible = HoloMemoryUsageMarker.visibleTextWhileStreaming(turnState.rawStreamBuffer)
-                        if !visible.isEmpty {
-                            self.streamingText = visible
                         }
                     }
                 }
@@ -255,10 +251,16 @@ extension ChatViewModel {
             self.memoryNotice = String(localized: "Holo 参考了 \(memoryFinal.usedMemoryIDs.count) 条已记住的信息")
         }
 
-        let trimmedClean = memoryFinal.cleanText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 调过写工具的一轮：给用户看的话只由实际回执拼出，模型正文不能决定「什么已经记上了」
+        let receiptReply = ChatAgentReceiptComposer.resolveReply(
+            hadWriteAttempt: turnState.hadWriteToolAttempt,
+            outcomes: turnState.writeOutcomes,
+            modelText: memoryFinal.cleanText
+        )
+        let trimmedClean = receiptReply.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedContent: String
         if !trimmedClean.isEmpty {
-            resolvedContent = memoryFinal.cleanText
+            resolvedContent = receiptReply
         } else if let caption = turnState.latestPaperCard?.leadCaption, !caption.isEmpty {
             resolvedContent = caption
         } else {
@@ -316,12 +318,20 @@ extension ChatViewModel {
         if let danger = turnState.latestDangerConfirm, let dangerJSON = danger.toJSONString() {
             baseExtracted[ChatAgentInteractiveCardKeys.dangerConfirm] = dangerJSON
         }
+        // 待确认习惯只活一轮：本轮没有新的确认请求就清掉，避免之后的「好的」被误当成对它的答复
+        if !turnState.receivedReceiptContextUpdate {
+            turnState.latestReceiptContext?.pendingHabitCheckIn = nil
+        }
         if let receiptCtx = turnState.latestReceiptContext,
            let ctxJSON = receiptCtx.toJSONString() {
             baseExtracted[ChatAgentReceiptContextState.extractedDataKey] = ctxJSON
         }
         if turnState.hadAppliedWrite || !turnState.writtenActions.isEmpty || !turnState.actionReceipts.isEmpty {
             baseExtracted["chatAgentWriteApplied"] = "true"
+        }
+        // 脱敏观测：本轮运行时在哪一层拦过什么（只记类别，随消息本地留存，便于拿日志证据定位）
+        if !turnState.intercepts.isEmpty {
+            baseExtracted["chatAgentIntercepts"] = turnState.intercepts.map(\.rawValue).joined(separator: ",")
         }
         if turnState.writtenActions.isEmpty && turnState.latestPaperCard == nil,
            turnState.hadWriteToolAttempt || turnState.hadAppliedWrite
@@ -461,6 +471,11 @@ extension ChatViewModel {
             if entry.role == "user" {
                 conversationMsgs.append(.user(trimmed))
             } else if entry.role == "assistant" {
+                // 旧版本保存的内部独白不可作为示范，也不能把孤立的上一句当成新指令。
+                if ChatAgentRuntime.looksLikeInternalDraft(trimmed) {
+                    if conversationMsgs.last?.role == "user" { conversationMsgs.removeLast() }
+                    continue
+                }
                 let hasRealWriteIntent = entry.intent.map { writeIntents.contains($0) } ?? false
                 let hasPersistedArtifact = entry.hasExecutedBatch
                     || entry.hasAppliedWriteFlag

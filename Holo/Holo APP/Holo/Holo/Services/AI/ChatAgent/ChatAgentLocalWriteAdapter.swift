@@ -55,8 +55,31 @@ enum ChatAgentLocalWriteAdapter {
 
     // MARK: - 任务与日程（manage_tasks）
 
+    /// 统一入口：模型带 target_task_id 调整日历镜像事件时先在日历支持里归位（删除整条闭环、更新归一参数），
+    /// 其余走通用任务链路；跑完后再补日历事实（镜像事件是否真的改了 / 命中的是不是只读的日历事件）。
     @MainActor
     private static func handleManageTasks(args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
+        let action = ((args["action"] as? String) ?? "").lowercased()
+        TodoRepository.shared.setup()
+        let targeted = await ChatAgentCalendarWriteSupport.resolveTargetedRequest(action: action, args: args)
+        let effectiveArgs: [String: Any]
+        let plan: ChatAgentCalendarWriteSupport.TargetedUpdatePlan?
+        switch targeted {
+        case .handled(let output):
+            return output
+        case .continueUpdate(let normalizedArgs, let normalizedPlan):
+            effectiveArgs = normalizedArgs
+            plan = normalizedPlan
+        case .notTargeted:
+            effectiveArgs = args
+            plan = nil
+        }
+        let output = await handleManageTasksCore(args: effectiveArgs, originalInput: originalInput)
+        return await ChatAgentCalendarWriteSupport.annotated(action: action, args: effectiveArgs, plan: plan, output: output)
+    }
+
+    @MainActor
+    private static func handleManageTasksCore(args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
         let action = ((args["action"] as? String) ?? "").lowercased()
         TodoRepository.shared.setup()
 
@@ -121,12 +144,14 @@ enum ChatAgentLocalWriteAdapter {
                let id = UUID(uuidString: entityId),
                let task = TodoRepository.shared.findTask(by: id) {
                 let confirmed = (args["confirmed"] as? Bool) ?? false
+                // 镜像到日历的任务：删任务会连带移除日历事件，确认卡与回执上都要说明
+                let wasMirrored = ChatAgentCalendarWriteSupport.isMirrored(task)
                 if !confirmed {
                     let danger = ChatAgentDangerConfirmPayload(
                         actionKind: .deleteTask,
                         kicker: "删除确认 · 任务",
                         itemTitle: task.title,
-                        consequenceNote: "删除后 30 天内可在「设置 → 回收站」恢复。",
+                        consequenceNote: ChatAgentCalendarWriteSupport.deletionConsequence(mirrored: wasMirrored),
                         entityId: task.id.uuidString
                     )
                     return ChatAgentToolExecutionOutput(
@@ -145,11 +170,15 @@ enum ChatAgentLocalWriteAdapter {
                     return needsClarification(action: "delete", message: "请明确说明要删除哪一条任务，再进行确认。")
                 }
                 let deletedTitle = task.title
+                let deletedTaskID = task.id
                 do {
                     try TodoRepository.shared.deleteTask(task)
+                    let calendarSuffix = wasMirrored
+                        ? await ChatAgentCalendarWriteSupport.deletedEventSuffix(taskID: deletedTaskID)
+                        : ""
                     return applied(
                         action: "delete",
-                        summary: "已删除任务「\(deletedTitle)」（30 天内可在回收站恢复）"
+                        summary: "已删除任务「\(deletedTitle)」（30 天内可在回收站恢复）" + calendarSuffix
                     )
                 } catch {
                     return errorOutput(action: "delete", message: error.localizedDescription)
@@ -264,7 +293,13 @@ enum ChatAgentLocalWriteAdapter {
            let taskIdStr = baseOutput.writtenAction?.linkedEntityId,
            let taskId = UUID(uuidString: taskIdStr),
            let task = TodoRepository.shared.findTask(by: taskId) {
-            let extras = await applyTaskAdvancedAttributes(task: task, action: action, args: effectiveArgs)
+            var extras = await applyTaskAdvancedAttributes(task: task, action: action, args: effectiveArgs)
+            // 原话表达了「很重要」但没点名强提醒：卡片上追问一句要不要开
+            if action == "create", !wantsStrong,
+               TaskPendingDefaults.suggestsStrongReminder(in: originalInput),
+               StrongReminderScheduler.isPlatformSupported {
+                extras.cardRenderPatch["strongReminderSuggested"] = "true"
+            }
             if !extras.notes.isEmpty || !extras.cardRenderPatch.isEmpty {
                 let mergedSummary = (baseOutput.writtenAction?.summaryText ?? "") + (extras.notes.isEmpty ? "" : "（" + extras.notes.joined(separator: "，") + "）")
                 var resultDict: [String: Any] = [
@@ -302,6 +337,36 @@ enum ChatAgentLocalWriteAdapter {
         }
 
         return baseOutput
+    }
+
+    /// 为已落库的任务打开强提醒并排闹钟：没设提醒时按截止时刻（无截止则一小时后）补一条默认提醒，
+    /// 首次使用时顺带发起系统闹钟授权；排期成功后撤掉普通推送避免重复响。
+    @MainActor
+    static func enableStrongReminder(for task: TodoTask) async -> Bool {
+        if task.remindersArray.isEmpty {
+            let fallback: TaskReminder
+            if task.dueDate != nil {
+                fallback = TaskReminder(offsetMinutes: 0)
+            } else {
+                fallback = TaskReminder(triggerDate: Date().addingTimeInterval(3600))
+            }
+            try? TodoRepository.shared.updateTask(task, reminders: [fallback])
+        }
+        StrongReminderScheduler.shared.refreshAuthorizationStatus()
+        if StrongReminderScheduler.shared.authorizationStatus == .notDetermined {
+            await StrongReminderScheduler.shared.requestAuthorization()
+        }
+        StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
+        let scheduled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
+            taskID: task.id,
+            title: task.title,
+            dueDate: task.dueDate,
+            reminders: task.remindersArray
+        )
+        if scheduled {
+            await TodoNotificationService.shared.cancelLocalNotificationsOnly(taskIDs: [task.id])
+        }
+        return scheduled
     }
 
     /// 对新建或更新后的任务补充应用：计划时间段、多条/自定义提醒、移动清单、标签、强提醒
@@ -384,31 +449,11 @@ enum ChatAgentLocalWriteAdapter {
                     notes.append("强提醒仅支持 iOS 26 及以上系统")
                     metadata["strong_reminder_supported"] = false
                 } else {
-                    if task.remindersArray.isEmpty {
-                        let fallback: TaskReminder
-                        if task.dueDate != nil {
-                            fallback = TaskReminder(offsetMinutes: 0)
-                        } else {
-                            fallback = TaskReminder(triggerDate: Date().addingTimeInterval(3600))
-                        }
-                        try? todoRepo.updateTask(task, reminders: [fallback])
-                    }
-                    StrongReminderScheduler.shared.refreshAuthorizationStatus()
-                    if StrongReminderScheduler.shared.authorizationStatus == .notDetermined {
-                        await StrongReminderScheduler.shared.requestAuthorization()
-                    }
-                    StrongReminderStore.shared.setTaskEnabled(task.id, enabled: true)
-                    let scheduled = await StrongReminderScheduler.shared.scheduleTaskAlarms(
-                        taskID: task.id,
-                        title: task.title,
-                        dueDate: task.dueDate,
-                        reminders: task.remindersArray
-                    )
+                    let scheduled = await enableStrongReminder(for: task)
                     metadata["strong_reminder_enabled"] = true
                     metadata["strong_reminder_scheduled"] = scheduled
                     cardRenderPatch["strongReminderEnabled"] = "true"
                     if scheduled {
-                        await TodoNotificationService.shared.cancelReminders(for: task)
                         notes.append("已开启强提醒")
                     } else if !StrongReminderScheduler.shared.isAuthorized {
                         notes.append("已开启强提醒开关，需在系统设置中授权闹钟权限后生效")
@@ -846,6 +891,10 @@ enum ChatAgentLocalWriteAdapter {
             if reminder, let due = fields["dueDate"], due.contains(":") {
                 fields["reminderDate"] = due
             }
+        }
+        // 按任务 ID 精确锁定（HoloAI 调整日历镜像事件用的 target_task_id）：IntentRouter.handleUpdateTask 直接按 ID 取任务
+        if let taskID = (args["target_task_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !taskID.isEmpty {
+            fields["taskId"] = taskID
         }
         return fields
     }
@@ -1439,6 +1488,24 @@ enum ChatAgentLocalWriteAdapter {
                     return false
                 }
             }()
+            if let blocked = routeResult.blockedHabitCheckIn {
+                // 原句核对未通过：库内无变化。给用户的说明与给模型的指令分开，成功文案只认回执
+                var payload: [String: Any] = [
+                    "status": blocked.needsUserConfirmation ? "needs_clarification" : "not_written",
+                    "risk_tier": "green",
+                    "action": action,
+                    "persisted": false,
+                    "summary": routeResult.text,
+                    "message": blocked.needsUserConfirmation
+                        ? "未写入：无法从用户原话确认「\(blocked.habitName)」已经完成（可能是别名或指代）。请用一句话向用户确认是否要为它打卡；用户确认前严禁声称已打卡，也不要自行创建同名习惯。"
+                        : "未写入：用户原话说的是没做、之后才做或要取消「\(blocked.habitName)」。严禁声称已打卡，如实说明即可。",
+                    "user_message": routeResult.text,
+                ]
+                if blocked.needsUserConfirmation {
+                    payload["pending_habit_check_in"] = ["habit_id": blocked.habitId.uuidString, "name": blocked.habitName]
+                }
+                return ChatAgentToolExecutionOutput(modelResultJSON: encodeJSON(payload))
+            }
             let hasPersistedEntity = routeResult.linkedEntity != nil
                 || routeResult.transactionId != nil
                 || routeResult.taskId != nil
@@ -1485,6 +1552,14 @@ enum ChatAgentLocalWriteAdapter {
             ]
             if !didPersist {
                 payload["message"] = routeResult.text
+                // 数值型习惯追问「记多少」：下一轮用户的答复只对这个习惯有效
+                if intent == .checkIn, let pendingTarget = routeResult.pendingQuantity,
+                   pendingTarget.entity.type == .habit {
+                    payload["pending_habit_check_in"] = [
+                        "habit_id": pendingTarget.entity.id.uuidString,
+                        "name": pendingTarget.title,
+                    ]
+                }
             }
             return ChatAgentToolExecutionOutput(
                 modelResultJSON: encodeJSON(payload),

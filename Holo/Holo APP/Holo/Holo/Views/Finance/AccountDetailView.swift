@@ -82,50 +82,35 @@ struct AccountDetailView: View {
     @State private var editingCategoryBudget: Budget?
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            #if os(macOS)
-            // Mac 宽窗口：账户概况与预算在左、交易流水在右（与账户页签「总资产卡 + 账户清单」同构），
-            // 不再把一串卡片拉成整窗宽；窄窗自动上下堆叠
-            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
-                VStack(spacing: HoloSpacing.md) {
-                    accountHeader
-                    if account.accountType.isCreditCard {
-                        creditCardStatementCard
+        Group {
+            if account.isRenderable {
+                ScrollView(showsIndicators: false) {
+                    // 宽屏：账户概况与预算在左、交易流水在右（与账户页签「总资产卡 + 账户清单」同构），
+                    // 不再把一串卡片拉成整窗宽；窄屏自动上下堆叠（手机顺序与原单列一致）
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                        VStack(spacing: HoloSpacing.md) {
+                            accountHeader
+                            if account.accountType.isCreditCard {
+                                creditCardStatementCard
+                            }
+                            monthlyStatsCard
+                            budgetCard
+                            categoryBudgetSection
+                        }
+                    } right: {
+                        transactionListSection
                     }
-                    monthlyStatsCard
-                    budgetCard
-                    categoryBudgetSection
+                    #if os(macOS)
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.vertical, HoloSpacing.md)
+                    #else
+                    .padding(HoloSpacing.lg)
+                    #endif
+                    .holoDashboardColumn()
                 }
-            } right: {
-                transactionListSection
+            } else {
+                Color.holoBackground.ignoresSafeArea()
             }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.vertical, HoloSpacing.md)
-            .holoDashboardColumn()
-            #else
-            LazyVStack(spacing: HoloSpacing.md) {
-                // 账户信息头部
-                accountHeader
-
-                // 信用卡本期账单（仅信用卡）
-                if account.accountType.isCreditCard {
-                    creditCardStatementCard
-                }
-
-                // 本月收支：核心回顾信息，排在管理工具（预算）之前
-                monthlyStatsCard
-
-                // 月度预算卡片
-                budgetCard
-
-                // 分类预算列表
-                categoryBudgetSection
-
-                // 交易历史
-                transactionListSection
-            }
-            .padding(HoloSpacing.lg)
-            #endif
         }
         // 背景必须贯穿到导航栏/状态栏后面：否则 iOS 26 玻璃导航栏底下
         // 露出系统窗口黑底，页面顶部出现黑色片区
@@ -138,13 +123,13 @@ struct AccountDetailView: View {
             Color.clear.frame(height: 160)
         }
         #endif
-        .navigationTitle(account.name)
+        .navigationTitle(account.isRenderable ? account.name : "")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         #if os(macOS)
         // Mac：系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头（操作菜单迁到右侧）
-        .holoMacSubpage(account.name) {
+        .holoMacSubpage(account.isRenderable ? account.name : "") {
             accountActionsMenu {
                 HoloMacHeaderMenuGlyph()
             }
@@ -210,7 +195,7 @@ struct AccountDetailView: View {
         .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
             title: String(localized: "确认删除"),
-            message: String(localized: "确定要删除账户「\(account.name)」吗？"),
+            message: String(localized: "确定要删除账户「\(account.isRenderable ? account.name : "")」吗？"),
             confirmTitle: String(localized: "删除"),
             presentation: {
                 #if os(macOS)
@@ -761,7 +746,7 @@ struct AccountDetailView: View {
                 .padding(.vertical, HoloSpacing.lg)
             } else {
                 // 分类预算行
-                ForEach(categoryBudgetStatuses, id: \.budget.id) { item in
+                ForEach(categoryBudgetStatuses.filter { $0.budget.isRenderable }, id: \.budget.id) { item in
                     categoryBudgetRow(budget: item.budget, status: item.status)
                 }
             }
@@ -1453,13 +1438,13 @@ private extension AccountDetailView {
             switch self {
             case .editAccount: return "editAccount"
             case .adjustBalance: return "adjustBalance"
-            case .editFromReconcile(let a): return "reconcileEdit-\(a.id.uuidString)"
+            case .editFromReconcile(let a): return "reconcileEdit-\(a.safeObjectIdentifier)"
             case .budgetSettings: return "budgetSettings"
             case .categoryBudget: return "categoryBudget"
-            case .editTransaction(let tx): return "editTx-\(tx.id.uuidString)"
-            case .refundTarget(let tx): return "refund-\(tx.id.uuidString)"
-            case .refundEditing(let tx): return "refundEdit-\(tx.id.uuidString)"
-            case .copyTransaction(let tx): return "copyTx-\(tx.id.uuidString)"
+            case .editTransaction(let tx): return "editTx-\(tx.safeObjectIdentifier)"
+            case .refundTarget(let tx): return "refund-\(tx.safeObjectIdentifier)"
+            case .refundEditing(let tx): return "refundEdit-\(tx.safeObjectIdentifier)"
+            case .copyTransaction(let tx): return "copyTx-\(tx.safeObjectIdentifier)"
             case .transfer(let req): return "transfer-\(req.id.uuidString)"
             case .transferDetail(let gid): return "transferDetail-\(gid.uuidString)"
             }

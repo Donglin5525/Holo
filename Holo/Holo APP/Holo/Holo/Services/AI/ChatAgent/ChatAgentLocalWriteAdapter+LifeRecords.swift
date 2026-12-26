@@ -5,7 +5,8 @@
 //  manage_life_records 全模块写操作执行器：
 //  - 习惯：打卡、补卡、取消打卡、新建/编辑（含强提醒与独立提醒时间）、暂停/恢复、归档/删除
 //  - 目标：新建、修改（含重新激活 active 与主动推进提醒 proactiveNudge）、删除、关联与解绑任务/习惯、量化进度
-//  - 想法与情绪：新建（支持想法+心情+标签合一）、修改、归档、删除、从想法提取任务
+//  - 想法与情绪：新建（支持想法+心情+标签合一）、修改（黄灯：用户确认后才改写，修改前原文进回收站）、
+//    归档、删除、从想法提取任务（四个动作共用三态定位：命中唯一才执行，命中多条先让用户指明）
 //  - 纪念日：新建/修改（含提醒提前天数、自动生成准备任务、置顶、里程碑、备注）、删除、写年轮记录
 //
 
@@ -33,9 +34,9 @@ extension ChatAgentLocalWriteAdapter {
         case "delete_habit":
             return handleDeleteHabit(args: args)
         case "retroactive_check_in":
-            return handleRetroactiveCheckIn(args: args)
+            return handleRetroactiveCheckIn(args: args, originalInput: originalInput)
         case "cancel_check_in":
-            return handleCancelCheckIn(args: args)
+            return handleCancelCheckIn(args: args, originalInput: originalInput)
 
         // --- 目标 ---
         case "create_goal":
@@ -61,14 +62,8 @@ extension ChatAgentLocalWriteAdapter {
             if !parseStringArray(args["tags"]).isEmpty {
                 return handleCreateThoughtWithMood(args: args)
             }
-        case "update_note":
-            return handleUpdateNote(args: args)
-        case "archive_note":
-            return handleArchiveNote(args: args)
-        case "delete_note":
-            return handleDeleteNote(args: args)
-        case "extract_tasks_from_note":
-            return handleExtractTasksFromNote(args: args)
+        case "update_note", "archive_note", "delete_note", "extract_tasks_from_note":
+            return handleThoughtWrite(action: action, args: args, repository: ThoughtRepository())
 
         // --- 纪念日 ---
         case "delete_anniversary":
@@ -423,11 +418,24 @@ extension ChatAgentLocalWriteAdapter {
     }
 
     @MainActor
-    private static func handleRetroactiveCheckIn(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+    private static func handleRetroactiveCheckIn(args: [String: Any], originalInput: String? = nil) -> ChatAgentToolExecutionOutput {
         let kw = ((args["title"] as? String) ?? (args["target_keyword"] as? String) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else {
             return needsClarification(action: "retroactive_check_in", message: "请告诉我要补卡哪个习惯。")
+        }
+        // 补卡是独立动作：模型会把「今天没吃维生素」当成补卡，用户原话里明确说补卡才执行
+        guard ChatAgentHabitWriteGuard.userRequestedRetroactiveCheckIn(originalInput ?? "") else {
+            let message = String(localized: "你刚才没有说要补卡，所以没有改动。")
+            return ChatAgentToolExecutionOutput(modelResultJSON: encodeJSON([
+                "status": "not_written",
+                "risk_tier": "green",
+                "action": "retroactive_check_in",
+                "persisted": false,
+                "summary": message,
+                "message": "未执行补卡：用户原话里没有要补卡的意思（「没吃」是不打卡，不是补卡）。严禁声称已补卡，如实说明即可。",
+                "user_message": message,
+            ]))
         }
         guard let habit = matchHabit(keyword: kw) else {
             return notFound(action: "retroactive_check_in", message: "未找到习惯「\(kw)」。")
@@ -470,11 +478,24 @@ extension ChatAgentLocalWriteAdapter {
     }
 
     @MainActor
-    private static func handleCancelCheckIn(args: [String: Any]) -> ChatAgentToolExecutionOutput {
+    private static func handleCancelCheckIn(args: [String: Any], originalInput: String? = nil) -> ChatAgentToolExecutionOutput {
         let kw = ((args["title"] as? String) ?? (args["target_keyword"] as? String) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !kw.isEmpty else {
             return needsClarification(action: "cancel_check_in", message: "请告诉我要取消哪个习惯的今日打卡。")
+        }
+        // 取消是独立动作：用户原话里明确要取消/撤回才执行，模型不能把「重复说一遍打卡」当成取消
+        guard ChatAgentHabitWriteGuard.userRequestedCancel(originalInput ?? "") else {
+            let message = String(localized: "你刚才没有说要取消打卡，所以没有改动。")
+            return ChatAgentToolExecutionOutput(modelResultJSON: encodeJSON([
+                "status": "not_written",
+                "risk_tier": "green",
+                "action": "cancel_check_in",
+                "persisted": false,
+                "summary": message,
+                "message": "未执行取消：用户原话里没有要取消打卡的意思。请如实回复，严禁声称已取消。",
+                "user_message": message,
+            ]))
         }
         guard let habit = matchHabit(keyword: kw) else {
             return notFound(action: "cancel_check_in", message: "未找到习惯「\(kw)」。")
@@ -583,7 +604,7 @@ extension ChatAgentLocalWriteAdapter {
                 actionKind: .deleteGoal,
                 kicker: "删除确认 · 目标",
                 itemTitle: goal.title,
-                consequenceNote: "删除目标不会自动删除已关联的任务与习惯。",
+                consequenceNote: "删除目标不会自动删除已关联的任务与习惯，30 天内可在「设置 → 最近删除」恢复。",
                 entityId: goal.id.uuidString
             )
             return ChatAgentToolExecutionOutput(
@@ -694,45 +715,126 @@ extension ChatAgentLocalWriteAdapter {
         }
     }
 
+    /// 想法域写操作入口（修改 / 归档 / 删除 / 提取任务）。生产走主上下文仓库；
+    /// 单测注入内存仓库，验证「不确认不落库、修改前原文进回收站」而不碰真实数据。
     @MainActor
-    private static func handleUpdateNote(args: [String: Any]) -> ChatAgentToolExecutionOutput {
-        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    static func handleThoughtWrite(
+        action: String,
+        args: [String: Any],
+        repository: ThoughtRepository
+    ) -> ChatAgentToolExecutionOutput {
+        switch action {
+        case "update_note":
+            return handleUpdateNote(args: args, repo: repository)
+        case "archive_note":
+            return handleArchiveNote(args: args, repo: repository)
+        case "delete_note":
+            return handleDeleteNote(args: args, repo: repository)
+        case "extract_tasks_from_note":
+            return handleExtractTasksFromNote(args: args, repo: repository)
+        default:
+            return errorOutput(action: action, message: "不支持的想法操作：\(action)")
+        }
+    }
+
+    /// 改写想法（黄灯）：会覆盖用户亲手写下的内容，首次调用一律拦下、不落库，
+    /// 由模型把「改哪一条、改成什么」原样转述给用户；用户确认后带 confirmed: true 再来才执行。
+    /// 执行时修改前的原文进回收站（见 ThoughtRepository.updateKeepingPreviousVersionInRecycleBin）。
+    @MainActor
+    private static func handleUpdateNote(args: [String: Any], repo: ThoughtRepository) -> ChatAgentToolExecutionOutput {
+        let kw = noteTargetKeyword(args)
         guard !kw.isEmpty else {
             return needsClarification(action: "update_note", message: "请告诉我要修改哪一条想法。")
         }
-        guard let thought = matchThought(keyword: kw) else {
-            return notFound(action: "update_note", message: "未找到包含「\(kw)」的想法。")
-        }
+        // 传了空串视同不改（与改写前的口径一致）
         let newContent = (args["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let newMood = (args["mood"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let newTags = parseStringArray(args["tags"])
+
+        let thought: Thought
+        switch matchSingleThought(keyword: kw, includeArchived: false, repo: repo) {
+        case .notFound:
+            return notFound(action: "update_note", message: "未找到包含「\(kw)」的想法。")
+        case .ambiguous(let candidates):
+            return noteTargetAmbiguous(action: "update_note", keyword: kw, candidates: candidates)
+        case .matched(let matched):
+            thought = matched
+        }
+
+        var changes: [String] = []
+        if let newContent, !newContent.isEmpty {
+            changes.append("正文改为「\(thoughtSnippet(newContent))」")
+        }
+        if let newMood, !newMood.isEmpty {
+            changes.append("心情改为\(localizedMoodFallback(newMood))")
+        }
+        if !newTags.isEmpty {
+            changes.append("标签改为 \(newTags.joined(separator: "、"))")
+        }
+        let title = thoughtSnippet(thought)
+        guard !changes.isEmpty else {
+            return needsClarification(action: "update_note", message: "请告诉我要把想法「\(title)」的哪些内容改成什么。")
+        }
+
+        let confirmed = (args["confirmed"] as? Bool) ?? false
+        if !confirmed {
+            return ChatAgentToolExecutionOutput(
+                modelResultJSON: encodeJSON([
+                    "status": "awaiting_user_confirmation",
+                    "risk_tier": "yellow",
+                    "action": "update_note",
+                    "persisted": false,
+                    "card_rendered": false,
+                    "entity_id": thought.id.uuidString,
+                    "target_title": title,
+                    "changes": changes,
+                    "message": "改写想法会覆盖原文，已拦下、尚未修改。请向用户确认：要把想法「\(title)」\(changes.joined(separator: "，"))吗？本轮只用文字确认，不要再次调用本操作；用户明确同意后，再携带 confirmed: true 重新调用，切勿声称已修改。",
+                ])
+            )
+        }
+
         do {
-            let repo = ThoughtRepository()
-            _ = try repo.update(
+            let (updated, _) = try repo.updateKeepingPreviousVersionInRecycleBin(
                 thought.id,
                 content: (newContent?.isEmpty == false) ? newContent : nil,
                 mood: (newMood?.isEmpty == false) ? newMood : nil,
                 tags: newTags.isEmpty ? nil : newTags
             )
-            return applied(action: "update_note", summary: "已更新这条想法")
+            let receipt = ChatAgentActionReceiptPayload(
+                kicker: "修改想法 · 原文在回收站",
+                title: thoughtSnippet(updated),
+                valueText: "已修改",
+                valueStyle: .accent,
+                targetDomain: .thought,
+                entityId: updated.id.uuidString
+            )
+            return applied(
+                action: "update_note",
+                summary: "已修改想法「\(thoughtSnippet(updated))」：\(changes.joined(separator: "，"))（修改前的原文可在「设置 → 回收站」找回）",
+                actionReceipt: receipt
+            )
         } catch {
             return errorOutput(action: "update_note", message: error.localizedDescription)
         }
     }
 
     @MainActor
-    private static func handleArchiveNote(args: [String: Any]) -> ChatAgentToolExecutionOutput {
-        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func handleArchiveNote(args: [String: Any], repo: ThoughtRepository) -> ChatAgentToolExecutionOutput {
+        let kw = noteTargetKeyword(args)
         guard !kw.isEmpty else {
             return needsClarification(action: "archive_note", message: "请告诉我要归档哪一条想法。")
         }
-        guard let thought = matchThought(keyword: kw) else {
+        let thought: Thought
+        switch matchSingleThought(keyword: kw, includeArchived: false, repo: repo) {
+        case .notFound:
             return notFound(action: "archive_note", message: "未找到包含「\(kw)」的想法。")
+        case .ambiguous(let candidates):
+            return noteTargetAmbiguous(action: "archive_note", keyword: kw, candidates: candidates)
+        case .matched(let matched):
+            thought = matched
         }
         do {
-            try ThoughtRepository().archive(thought.id)
+            try repo.archive(thought.id)
             return applied(action: "archive_note", summary: "已归档这条想法")
         } catch {
             return errorOutput(action: "archive_note", message: error.localizedDescription)
@@ -740,22 +842,26 @@ extension ChatAgentLocalWriteAdapter {
     }
 
     @MainActor
-    private static func handleDeleteNote(args: [String: Any]) -> ChatAgentToolExecutionOutput {
-        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func handleDeleteNote(args: [String: Any], repo: ThoughtRepository) -> ChatAgentToolExecutionOutput {
+        let kw = noteTargetKeyword(args)
         guard !kw.isEmpty else {
             return needsClarification(action: "delete_note", message: "请告诉我要删除哪一条想法。")
         }
-        guard let thought = matchThought(keyword: kw, includeArchived: true) else {
+        let thought: Thought
+        switch matchSingleThought(keyword: kw, includeArchived: true, repo: repo) {
+        case .notFound:
             return notFound(action: "delete_note", message: "未找到包含「\(kw)」的想法。", riskTier: "red")
+        case .ambiguous(let candidates):
+            return noteTargetAmbiguous(action: "delete_note", keyword: kw, candidates: candidates)
+        case .matched(let matched):
+            thought = matched
         }
         let confirmed = (args["confirmed"] as? Bool) ?? false
         if !confirmed {
-            let snippet = String(thought.content.prefix(40))
             let danger = ChatAgentDangerConfirmPayload(
                 actionKind: .deleteNote,
                 kicker: "删除确认 · 想法",
-                itemTitle: snippet,
+                itemTitle: thoughtSnippet(thought),
                 consequenceNote: "删除后 30 天内可在「设置 → 回收站」恢复。",
                 entityId: thought.id.uuidString
             )
@@ -771,7 +877,7 @@ extension ChatAgentLocalWriteAdapter {
             )
         }
         do {
-            try ThoughtRepository().delete(thought.id)
+            try repo.delete(thought.id)
             return applied(action: "delete_note", summary: "已删除这条想法（可在回收站恢复）")
         } catch {
             return errorOutput(action: "delete_note", message: error.localizedDescription)
@@ -779,14 +885,19 @@ extension ChatAgentLocalWriteAdapter {
     }
 
     @MainActor
-    private static func handleExtractTasksFromNote(args: [String: Any]) -> ChatAgentToolExecutionOutput {
-        let kw = ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func handleExtractTasksFromNote(args: [String: Any], repo: ThoughtRepository) -> ChatAgentToolExecutionOutput {
+        let kw = noteTargetKeyword(args)
         guard !kw.isEmpty else {
             return needsClarification(action: "extract_tasks_from_note", message: "请告诉我要从哪一条想法里提取任务。")
         }
-        guard let thought = matchThought(keyword: kw) else {
+        let thought: Thought
+        switch matchSingleThought(keyword: kw, includeArchived: false, repo: repo) {
+        case .notFound:
             return notFound(action: "extract_tasks_from_note", message: "未找到包含「\(kw)」的想法。")
+        case .ambiguous(let candidates):
+            return noteTargetAmbiguous(action: "extract_tasks_from_note", keyword: kw, candidates: candidates)
+        case .matched(let matched):
+            thought = matched
         }
         let taskTitle = ((args["target_title"] as? String) ?? (args["content"] as? String) ?? String(thought.content.prefix(40)))
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -934,21 +1045,84 @@ extension ChatAgentLocalWriteAdapter {
             ?? goals.first(where: { $0.title.lowercased().contains(lower) || lower.contains($0.title.lowercased()) })
     }
 
+    // MARK: - 想法定位（修改 / 归档 / 删除 / 提取任务共用）
+
+    private enum ThoughtMatchResult {
+        case matched(Thought)
+        case ambiguous([Thought])
+        case notFound
+    }
+
+    /// 想法域关键词定位，与任务域 matchSingleTask 同一套三态：任一层命中唯一才算定位，命中多条即歧义。
+    /// 分层逐级收窄——首行等于关键词 → 正文包含关键词 → 仅标签名包含关键词；
+    /// 正文有命中时不再看「只是标签同名」的想法，避免改错对象。
+    ///
+    /// 只认 AI 可见的想法：候选首行会回传给模型，口径必须与想法查询一致，私密想法不进 AI 通道。
     @MainActor
-    private static func matchThought(keyword: String, includeArchived: Bool = false) -> Thought? {
-        let repo = ThoughtRepository()
-        let hits = (try? repo.search(query: keyword)) ?? []
-        if let first = hits.first { return first }
-        let recent = (try? repo.fetchAll(limit: 50)) ?? []
-        let lower = keyword.lowercased()
-        if let match = recent.first(where: { $0.content.lowercased().contains(lower) }) {
-            return match
+    private static func matchSingleThought(
+        keyword: String,
+        includeArchived: Bool,
+        repo: ThoughtRepository
+    ) -> ThoughtMatchResult {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let contains: (String?) -> Bool = { text in
+            text?.range(of: keyword, options: options) != nil
         }
+        let isTagMatch: (Thought) -> Bool = { thought in
+            ((thought.tags as? Set<ThoughtTag>) ?? []).contains { contains($0.name) }
+        }
+        let resolve: ([Thought]) -> ThoughtMatchResult = { hits in
+            switch hits.count {
+            case 0: return .notFound
+            case 1: return .matched(hits[0])
+            default: return .ambiguous(hits)
+            }
+        }
+
+        // search 命中「正文或标签名」；归档想法不进 search，删除时按同口径补进候选池
+        var pool = (try? repo.search(query: keyword)) ?? []
         if includeArchived {
-            let archived = (try? repo.fetchArchived()) ?? []
-            return archived.first(where: { $0.content.lowercased().contains(lower) })
+            pool += ((try? repo.fetchArchived()) ?? []).filter { contains($0.content) || isTagMatch($0) }
         }
-        return nil
+        pool = ThoughtAIAudience.aiVisibleOnly(pool)
+
+        let firstLineExact = pool.filter {
+            ($0.firstLine ?? "").compare(keyword, options: options) == .orderedSame
+        }
+        if !firstLineExact.isEmpty { return resolve(firstLineExact) }
+        let contentHits = pool.filter { contains($0.content) }
+        if !contentHits.isEmpty { return resolve(contentHits) }
+        return resolve(pool.filter(isTagMatch))
+    }
+
+    /// 想法域动作的定位关键词（target_keyword 优先，其次 title）
+    private static func noteTargetKeyword(_ args: [String: Any]) -> String {
+        ((args["target_keyword"] as? String) ?? (args["title"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 想法在对话里的展示摘要：首行摘要优先，没有则取正文首行
+    @MainActor
+    private static func thoughtSnippet(_ thought: Thought) -> String {
+        thoughtSnippet(thought.firstLine ?? RichContentSerializer.firstLine(fromPlainText: thought.content))
+    }
+
+    /// 摘要截断：超过 40 字折成「前 40 字…」；无文字的想法给占位
+    nonisolated private static func thoughtSnippet(_ text: String) -> String {
+        let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !source.isEmpty else { return "（无文字的想法）" }
+        return source.count > 40 ? String(source.prefix(40)) + "…" : source
+    }
+
+    /// 想法域关键词命中多条：不猜是哪条，列出候选首行让用户指明（库内无任何变化）
+    @MainActor
+    private static func noteTargetAmbiguous(action: String, keyword: String, candidates: [Thought]) -> ChatAgentToolExecutionOutput {
+        let titles = candidates.prefix(5).map { thoughtSnippet($0) }
+        return needsClarification(
+            action: action,
+            message: "找到 \(candidates.count) 条想法都包含「\(keyword)」：\(titles.joined(separator: "、"))。请让用户说明是哪一条，切勿自行选择，也切勿声称已完成。",
+            matchedTitles: titles
+        )
     }
 
     nonisolated private static func parseHourMinute(_ raw: String?) -> (hour: Int, minute: Int)? {
@@ -964,6 +1138,10 @@ extension ChatAgentLocalWriteAdapter {
 
     nonisolated static func buildManageLifeRecordsFields(action: String, args: [String: Any]) -> [String: String] {
         var fields: [String: String] = [:]
+        // 上一轮已向用户确认过的习惯（调度器注入，见 ChatAgentLocalToolDispatcher）
+        if let confirmedHabitID = args["confirmed_habit_id"] as? String, !confirmedHabitID.isEmpty {
+            fields["confirmedHabitId"] = confirmedHabitID
+        }
         if let title = args["title"] as? String, !title.isEmpty {
             fields["title"] = title
             fields["habitName"] = title

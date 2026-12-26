@@ -20,6 +20,7 @@ import { collectInsight, insightHasHealth, validatedInsight } from "./agent/insi
 import { loadConfig, insightMaxTokensFor } from "./config.js";
 import { createAdminLogStore } from "./admin/adminLogStore.js";
 import { messageContentLength } from "./admin/aiCallLogProjection.js";
+import { accumulateSseStats, createSseStats, measureSseChunk } from "./admin/sseOutputStats.js";
 import { registerAdminRoutes } from "./admin/adminRoutes.js";
 import { createRequestLogger } from "./middleware/requestLogger.js";
 import { createDatabase } from "./db/database.js";
@@ -105,6 +106,7 @@ import {
   VISION_CLOSING_REMINDER,
   visionCaptionLine,
   visionCustomCategoriesLine,
+  visionKnownItemsLine,
   visionLineItemsInstruction,
   visionLineItemsProbeInstruction,
   visionLineItemsContextSuffix,
@@ -2322,6 +2324,7 @@ export function createApp(overrides = {}) {
       buildPromptMessages: ({ request, caption, images }) => {
         const captionLine = visionCaptionLine(caption);
         const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
+        const knownItemsLine = visionKnownItemsLine(request.knownItemsHint);
         const { allowReceiptLineItems, allowReceiptLineItemsAsync } = resolveVisionCapabilities(request, {
           personalTransferEnabled: config.visionPersonalTransfer.enabled,
         });
@@ -2333,7 +2336,7 @@ export function createApp(overrides = {}) {
           { type: "text", text: VISION_CLOSING_REMINDER },
           ...images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
         ]);
-        serverPrompt.messages[0].content[0].text += captionLine + customCategoriesLine + lineItemsLine + multiImageLine;
+        serverPrompt.messages[0].content[0].text += captionLine + customCategoriesLine + knownItemsLine + lineItemsLine + multiImageLine;
         return serverPrompt;
       },
       handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
@@ -2466,6 +2469,7 @@ export function createApp(overrides = {}) {
       buildPromptMessages: ({ request, caption, images }) => {
         const captionLine = visionCaptionLine(caption);
         const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
+        const knownItemsLine = visionKnownItemsLine(request.knownItemsHint);
         const enabledDomains = resolveCaptureEnabledDomains(request);
         const domainLine = `\n\n本次启用识别范围：${enabledDomains.join("、")}。`;
         const { allowReceiptLineItems, allowReceiptLineItemsAsync } = resolveVisionCapabilities(request, {
@@ -2479,7 +2483,7 @@ export function createApp(overrides = {}) {
           { type: "text", text: VISION_CLOSING_REMINDER },
           ...images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
         ]);
-        serverPrompt.messages[0].content[0].text += domainLine + captionLine + customCategoriesLine + lineItemsLine + multiImageLine;
+        serverPrompt.messages[0].content[0].text += domainLine + captionLine + customCategoriesLine + knownItemsLine + lineItemsLine + multiImageLine;
         return serverPrompt;
       },
       handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
@@ -3646,6 +3650,14 @@ function streamChat(context, provider, request, options = {}) {
       let outputLength = 0;
       let finishReason = null;
       let capturedUsage = null;
+      const streamStats = createSseStats();
+      // 与非流式口径一致：没有就是 0
+      const streamResponseMeta = () => ({
+        finishReason,
+        contentLength: outputLength + streamStats.contentLength,
+        reasoningLength: streamStats.sawReasoningField ? streamStats.reasoningLength : 0,
+        toolCallCount: streamStats.toolCallCount,
+      });
 
       let heartbeat;
       try {
@@ -3672,6 +3684,9 @@ function streamChat(context, provider, request, options = {}) {
               if (chunk.includes('"finish_reason"')) {
                 finishReason = extractFinishReasonFromSseChunk(chunk) ?? finishReason;
               }
+              if (chunk.includes('"delta"')) {
+                measureSseChunk(streamStats, chunk);
+              }
               controller.enqueue(encoder.encode(chunk));
             } else {
               if (chunk.usage) {
@@ -3681,7 +3696,9 @@ function streamChat(context, provider, request, options = {}) {
               if (choice?.finish_reason) {
                 finishReason = choice.finish_reason;
               }
+              // 正文字数已由 outputLength 统计，这里只补思考字数与工具调用数，避免相加时翻倍
               outputLength += extractStreamChunkText(chunk).length;
+              accumulateSseStats(streamStats, choice?.delta, { countContent: false });
               controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
             }
           }
@@ -3691,7 +3708,7 @@ function streamChat(context, provider, request, options = {}) {
         }
         options.logStore?.finishAiCall(options.logId, {
           status: "success",
-          response: { finishReason, contentLength: outputLength > 0 ? outputLength : null },
+          response: streamResponseMeta(),
           usage: capturedUsage,
         });
         options.onSuccess?.();
@@ -3704,7 +3721,7 @@ function streamChat(context, provider, request, options = {}) {
         options.onFailure?.();
         options.logStore?.finishAiCall(options.logId, {
           status: "error",
-          response: { finishReason, contentLength: outputLength > 0 ? outputLength : null },
+          response: streamResponseMeta(),
           error: serializeError(error),
           usage: capturedUsage,
         });

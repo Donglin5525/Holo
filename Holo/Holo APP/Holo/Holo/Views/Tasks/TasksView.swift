@@ -71,6 +71,9 @@ struct TasksView: View {
     @State private var searchTrigger: Int = 0
     /// 小组件/通知深链：纪念日目标落到待办模块时切到纪念日 Tab（此前 pendingTarget 无人消费）
     @ObservedObject private var deepLinkState = DeepLinkState.shared
+    /// 深链点名要打开的那一条纪念日（通知/小组件/搜索/AI 回执）：先切到纪念日 Tab，
+    /// 再由 AnniversaryListView 定位并打开详情，定位后清空
+    @State private var pendingAnniversaryDetailID: UUID?
 
     /// 直接使用单例，避免 @StateObject 创建新实例
     private var repository: TodoRepository { TodoRepository.shared }
@@ -229,7 +232,11 @@ struct TasksView: View {
                     )
                 }
             case .anniversary:
-                AnniversaryListView(onBack: { close() })
+                AnniversaryListView(
+                    onBack: { close() },
+                    pendingDetailID: pendingAnniversaryDetailID,
+                    onPendingDetailConsumed: { pendingAnniversaryDetailID = nil }
+                )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -238,8 +245,15 @@ struct TasksView: View {
     private func handleDeepLink() {
         guard let target = deepLinkState.pendingTarget else { return }
         switch target {
-        case .anniversaries, .anniversaryDetail:
+        case .anniversaries:
+            pendingAnniversaryDetailID = nil
             selectedTab = .anniversary
+            deepLinkState.pendingTarget = nil
+        case .anniversaryDetail(let anniversaryId):
+            // 点名某一条：切到纪念日 Tab 后直达该条详情，不再停在列表让用户自己找；
+            // 原记录已不存在时由列表页提示，不开空页
+            selectedTab = .anniversary
+            pendingAnniversaryDetailID = anniversaryId
             deepLinkState.pendingTarget = nil
         default:
             break

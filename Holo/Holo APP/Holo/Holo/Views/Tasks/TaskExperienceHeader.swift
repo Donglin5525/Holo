@@ -51,6 +51,12 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     @ViewBuilder var scopeMenu: () -> ScopeMenu
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// iPad 侧边栏形态：常驻全宽时页头「返回」与侧栏「今天」重复，不再放
+    @Environment(\.holoSidebarVisibility) private var sidebarVisibility
+
+    private var showsBackButton: Bool {
+        !HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: sidebarVisibility)
+    }
 
     private var showsScopeRow: Bool {
         #if os(macOS)
@@ -106,12 +112,15 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
 
     private var actionRow: some View {
         HStack(spacing: HoloSpacing.xs) {
-            // macOS：任务是侧边栏的一级页面，没有「返回」可言（窗口标题栏也不放返回）
+            // macOS：任务是侧边栏的一级页面，没有「返回」所言（窗口标题栏也不放返回）；
+            // iPad 常驻全宽侧边栏同理（见 showsBackButton）
             #if !os(macOS)
-            HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
-                onBack()
+            if showsBackButton {
+                HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
+                    onBack()
+                }
+                .accessibilityIdentifier("page.back")
             }
-            .accessibilityIdentifier("page.back")
             #endif
 
             if showsSidebarButton {

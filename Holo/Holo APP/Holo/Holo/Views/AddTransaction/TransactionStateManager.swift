@@ -27,7 +27,8 @@ extension AddTransactionSheet {
         remark = transaction.remark ?? ""
         selectedDate = transaction.date
 
-        // 分期状态初始化
+        // 分期状态初始化：金额框回填的是「这一期的实付额」，即编辑态的金额口径是每期——
+        // 保存按每期 × 期数，预览同一份算法（见 InstallmentAmountSemantics）
         if transaction.isInstallment {
             isInstallment = true
             installmentPeriods = max(Int(transaction.installmentTotal), 2)

@@ -871,9 +871,9 @@ struct GoalListView: View {
 
     private var deleteDialogMessage: String {
         if let impact = confirmImpact {
-            return String(localized: "这个目标创建了\(impact.summaryText)。选「删除目标及其创建的习惯和任务」时：习惯及其全部记录将被永久删除，无法恢复；任务进入回收站，30 天内可恢复。只是手动关联的旧习惯和任务会保留，仅解除关联。")
+            return String(localized: "这个目标创建了\(impact.summaryText)。选「删除目标及其创建的习惯和任务」时：目标、习惯及其全部记录、任务会一起进入最近删除，30 天内可整批恢复。只是手动关联的旧习惯和任务会保留，仅解除关联。")
         }
-        return String(localized: "删除目标后，任务和习惯会保留，仅解除关联。")
+        return String(localized: "删除目标后，任务和习惯会保留，仅解除关联。目标 30 天内可在「设置 → 最近删除」恢复。")
     }
 
     private func requestDelete(_ goalId: UUID, cascading: Bool = false) {

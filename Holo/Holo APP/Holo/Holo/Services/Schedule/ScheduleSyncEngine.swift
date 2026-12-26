@@ -72,11 +72,13 @@ final class ScheduleSyncEngine {
 
     // MARK: - 对账主流程
 
-    func reconcile() async {
-        guard isReady else { return }
+    /// 对账主流程；返回本轮 EventKit 落地结果（同步未就绪时没有对账，返回 nil）
+    @discardableResult
+    func reconcile() async -> ReconcileResult? {
+        guard isReady else { return nil }
         let store = ScheduleStore.shared
-        guard let eventStore = await store.ensureEventStoreForSync() else { return }
-        guard let holoCalendar = ensureHoloCalendar(in: eventStore) else { return }
+        guard let eventStore = await store.ensureEventStoreForSync() else { return nil }
+        guard let holoCalendar = ensureHoloCalendar(in: eventStore) else { return nil }
 
         let tasks = collectTaskSnapshots()
         let events = collectEventSnapshots(in: holoCalendar, store: eventStore)
@@ -84,10 +86,72 @@ final class ScheduleSyncEngine {
 
         let operations = ScheduleSyncPlanner.plan(tasks: tasks, events: events, mirrors: mirrors)
 
-        apply(operations, eventStore: eventStore, holoCalendar: holoCalendar)
+        let result = apply(operations, eventStore: eventStore, holoCalendar: holoCalendar)
 
         // 本轮认领到的映射刷新确认时间（宽限窗口滚动）
         refreshConfirmations(now: Date())
+        return result
+    }
+
+    // MARK: - 镜像状态与对账结果（HoloAI 调整日历事件用：改任务 → 本引擎带动事件 → 如实回报）
+
+    /// 任务的日历镜像状态
+    enum TaskMirrorStatus: Equatable {
+        /// 日历同步未就绪（日历集成关 / 未授权 / 任务写入日历关）：改任务不会动日历
+        case syncOff
+        /// 任务没有生效中的镜像事件
+        case notMirrored
+        /// 镜像生效：改任务的标题 / 计划时间段会同步改日历事件
+        case mirrored
+    }
+
+    /// 一轮对账的 EventKit 落地结果（按任务 ID 记；只记事件侧的建 / 改 / 删，映射簿记类操作不计入）
+    struct ReconcileResult: Equatable {
+        var applied: Set<UUID> = []
+        var failed: Set<UUID> = []
+    }
+
+    /// 镜像是否生效的判定（纯函数）：与 ScheduleSyncPlanner「哪种任务变化会触发写事件」同口径
+    nonisolated static func mirrorStatus(
+        hasPlannedRange: Bool,
+        isRemoved: Bool,
+        isCompleted: Bool,
+        mirrorState: String?,
+        syncReady: Bool
+    ) -> TaskMirrorStatus {
+        guard syncReady else { return .syncOff }
+        guard hasPlannedRange, !isRemoved else { return .notMirrored }
+        if let mirrorState {
+            return mirrorState == "active" ? .mirrored : .notMirrored
+        }
+        // 没有映射的未完成任务：下一轮对账会建事件（已完成任务不回灌）
+        return isCompleted ? .notMirrored : .mirrored
+    }
+
+    func mirrorStatus(forTask task: TodoTask) -> TaskMirrorStatus {
+        Self.mirrorStatus(
+            hasPlannedRange: task.hasPlannedTimeRange,
+            isRemoved: task.deletedFlag || task.deletedAt != nil || task.archived,
+            isCompleted: task.completed,
+            mirrorState: fetchMirror(taskId: task.id)?.state,
+            syncReady: isReady
+        )
+    }
+
+    /// 立即对账（取消防抖）并返回落地结果——供 HoloAI 改完任务后如实回报日历事件是否真的改了
+    func reconcileImmediately() async -> ReconcileResult? {
+        reconcileTask?.cancel()
+        reconcileTask = nil
+        return await reconcile()
+    }
+
+    /// 映射基线与任务当前值一致——对账后判定「日历事件已反映任务」的依据（updateEvent 成功后会同步刷新基线）
+    func isMirrorInSync(taskId: UUID) -> Bool {
+        guard let mirror = fetchMirror(taskId: taskId), mirror.state == "active",
+              let task = fetchTask(id: taskId) else { return false }
+        return task.title == mirror.lastSyncedTitle
+            && task.plannedStart == mirror.lastSyncedStart
+            && task.plannedEnd == mirror.lastSyncedEnd
     }
 
     // MARK: - Holo 日历管理
@@ -182,8 +246,10 @@ final class ScheduleSyncEngine {
 
     // MARK: - 操作落地
 
-    private func apply(_ operations: [ScheduleSyncOperation], eventStore: EKEventStore, holoCalendar: EKCalendar) {
-        guard !operations.isEmpty else { return }
+    /// 落地对账操作；返回事件侧真正建 / 改 / 删成功与失败的任务（映射簿记类操作不计入）
+    private func apply(_ operations: [ScheduleSyncOperation], eventStore: EKEventStore, holoCalendar: EKCalendar) -> ReconcileResult {
+        var result = ReconcileResult()
+        guard !operations.isEmpty else { return result }
         let context = CoreDataStack.shared.viewContext
 
         for operation in operations {
@@ -210,12 +276,17 @@ final class ScheduleSyncEngine {
                     mirror.state = "active"
                     mirror.createdAt = Date()
                     try? context.save()
+                    result.applied.insert(task.taskId)
                 } catch {
+                    result.failed.insert(task.taskId)
                     continue
                 }
 
             case .updateEvent(let task, let eventIdentifier):
-                guard let event = eventStore.event(withIdentifier: eventIdentifier) else { continue }
+                guard let event = eventStore.event(withIdentifier: eventIdentifier) else {
+                    result.failed.insert(task.taskId)
+                    continue
+                }
                 event.title = task.title
                 event.startDate = task.plannedStart ?? event.startDate
                 event.endDate = task.plannedEnd ?? event.endDate
@@ -227,7 +298,9 @@ final class ScheduleSyncEngine {
                         mirror.lastSyncedTitle = task.title
                         mirror.lastSyncedAt = Date()
                     }
+                    result.applied.insert(task.taskId)
                 } catch {
+                    result.failed.insert(task.taskId)
                     continue
                 }
 
@@ -248,7 +321,12 @@ final class ScheduleSyncEngine {
 
             case .deleteEventAndMirror(let eventIdentifier, let taskId):
                 if let event = eventStore.event(withIdentifier: eventIdentifier) {
-                    try? eventStore.remove(event, span: .thisEvent)
+                    do {
+                        try eventStore.remove(event, span: .thisEvent)
+                        result.applied.insert(taskId)
+                    } catch {
+                        result.failed.insert(taskId)
+                    }
                 }
                 if let mirror = fetchMirror(taskId: taskId) {
                     context.delete(mirror)
@@ -267,7 +345,12 @@ final class ScheduleSyncEngine {
             case .detachCrossDayMirror(let taskId, let eventIdentifier):
                 // 事件被改成跨天：任务计划时间段（当天时间块语义）一并清掉，撤镜像；任务本体保留
                 if let event = eventStore.event(withIdentifier: eventIdentifier) {
-                    try? eventStore.remove(event, span: .thisEvent)
+                    do {
+                        try eventStore.remove(event, span: .thisEvent)
+                        result.applied.insert(taskId)
+                    } catch {
+                        result.failed.insert(taskId)
+                    }
                 }
                 let detachedTask = fetchTask(id: taskId)
                 if let task = detachedTask {
@@ -281,6 +364,7 @@ final class ScheduleSyncEngine {
                 HoloToastCenter.shared.show(String(localized: "「\(taskTitle)」的事件已改为跨天，超出任务时间块范围，已解除同步"), type: .warning)
             }
         }
+        return result
     }
 
     // MARK: - 持久化辅助

@@ -103,7 +103,20 @@ final class CreditCardDueReminderSchedulerTests: XCTestCase {
         )
     }
 
-    func test_reminderDayIsToday_notResent() async {
+    /// H-021：提醒日当天、提醒时刻之前重排（打开 App / 财务数据变更都会触发），当天 9 点那条必须保留
+    func test_reminderDayIsToday_beforeFireTime_isKept() async {
+        let card = makeCard(billingDay: 5, dueDay: 25, leadDays: 0)
+        XCTAssertEqual(fireTimes(requests(card, now: date(2026, 11, 25, hour: 8))), ["2026-11-25 9:0", "2026-12-25 9:0"])
+    }
+
+    /// 提前 1 天的提醒：提醒日当天 9 点前打开 App，同样不能把今天这条清掉
+    func test_reminderDayIsToday_withLeadDays_beforeFireTime_isKept() async {
+        let card = makeCard(billingDay: 20, dueDay: 2, leadDays: 3)
+        XCTAssertEqual(fireTimes(requests(card, now: date(2026, 11, 29, hour: 8))), ["2026-11-29 9:0", "2026-12-30 9:0"])
+    }
+
+    /// 提醒时刻已过：当天这条不再重排（已发过），只排下一期
+    func test_reminderDayIsToday_afterFireTime_notResent() async {
         let card = makeCard(billingDay: 5, dueDay: 25, leadDays: 0)
         XCTAssertEqual(fireTimes(requests(card, now: date(2026, 11, 25))), ["2026-12-25 9:0"])
     }

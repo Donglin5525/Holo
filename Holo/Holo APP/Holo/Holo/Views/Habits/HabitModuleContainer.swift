@@ -57,6 +57,14 @@ struct HabitModuleContainer: View {
     /// 页面骨架（拆出来是为了让 body 的修饰符链不超过类型推断上限）
     private var contentWithChrome: some View {
         VStack(spacing: 0) {
+            #if !os(macOS)
+            // 宽屏：顶部页签条是布局里的一块，而不是盖在内容上的 safeAreaInset——
+            // 做成避让层时页头的返回钮会被压到页签条底下（2026-12-22 iPad 11 寸横屏实测）。
+            // macOS 的「今天 / 专注 / 回顾」切换在窗口工具栏的分段控件里（见下方 .toolbar）。
+            if isExpandedWidth, !isSingleReviewShown {
+                topTabBar
+            }
+            #endif
             header
 
             Group {
@@ -142,17 +150,6 @@ struct HabitModuleContainer: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if !isExpandedWidth, !isSingleReviewShown {
                 bottomBarWithFocusStrip
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if isExpandedWidth, !isSingleReviewShown {
-                // macOS：今天 / 回顾的切换放进窗口工具栏的分段控件（见下方 .toolbar），
-                // 不再在内容区顶部占一行
-                #if os(macOS)
-                EmptyView()
-                #else
-                topTabBar
-                #endif
             }
         }
     }

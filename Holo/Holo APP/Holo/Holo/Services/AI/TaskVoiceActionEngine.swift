@@ -461,7 +461,9 @@ nonisolated enum TaskVoiceActionEngine {
 
     @MainActor
     static func findList(named keyword: String, in repository: TodoRepository) -> TodoList? {
+        // 已进回收站的清单不可选（删除清单后清单仍在库中等待恢复）
         let request = TodoList.fetchRequest()
+        request.predicate = NSPredicate(format: "deletedAt == nil")
         guard let all = try? repository.context.fetch(request) else { return nil }
         return all.first(where: { $0.name == keyword })
             ?? all.first(where: { $0.name.localizedCaseInsensitiveContains(keyword) })
@@ -470,7 +472,7 @@ nonisolated enum TaskVoiceActionEngine {
     @MainActor
     private static func findListByID(_ id: UUID, in repository: TodoRepository) -> TodoList? {
         let request = TodoList.fetchRequest()
-        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", id as CVarArg)
         request.fetchLimit = 1
         return try? repository.context.fetch(request).first
     }

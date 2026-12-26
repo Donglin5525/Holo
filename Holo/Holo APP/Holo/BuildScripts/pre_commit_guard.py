@@ -130,10 +130,11 @@ def main():
             print("  - " + p, file=sys.stderr)
         sys.exit(1)
 
-    # R4 审美底座闸门：只要暂存了 App Swift 文件，同步跑 aesthetic_guard.py，防止回退到圆体/sparkles/旧白卡/裸阴影
+    # R4 审美底座 / 右滑返回 / 防删崩闸门：只要暂存了 App/Mac Swift 文件，同步跑守门
     staged_app_swift = [
         f for f in staged_files()
-        if f.startswith("Holo/Holo APP/Holo/Holo/") and f.endswith(".swift")
+        if (f.startswith("Holo/Holo APP/Holo/Holo/") or f.startswith("Holo/Holo APP/Holo/HoloMac/"))
+        and f.endswith(".swift")
     ]
     if staged_app_swift:
         guard_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aesthetic_guard.py")
@@ -150,6 +151,17 @@ def main():
             r = subprocess.run([sys.executable, swipe_guard], capture_output=True, text=True)
             if r.returncode != 0:
                 print("Pre-Commit Guard 拦截（多级页右滑返回铁律闸门未通过）：", file=sys.stderr)
+                if r.stderr:
+                    print(r.stderr.strip(), file=sys.stderr)
+                sys.exit(1)
+
+        foreach_guard = os.path.join(os.path.dirname(os.path.abspath(__file__)), "foreach_managed_object_guard.py")
+        if os.path.exists(foreach_guard):
+            fg_env = os.environ.copy()
+            fg_env["SRCROOT"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            r = subprocess.run([sys.executable, foreach_guard], env=fg_env, capture_output=True, text=True)
+            if r.returncode != 0:
+                print("Pre-Commit Guard 拦截（防删崩托管对象闸门未通过）：", file=sys.stderr)
                 if r.stderr:
                     print(r.stderr.strip(), file=sys.stderr)
                 sys.exit(1)

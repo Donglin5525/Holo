@@ -72,8 +72,26 @@ extension FinanceRepository {
 
     // MARK: 账户 CRUD
 
+    /// 账户重名校验（新建 / 改名共用）：同类型、同名、未删除、未归档的账户已在用则拒绝。
+    /// 已归档的同名账户不占名字——「把旧的『现金』归档，再建一个新的『现金』」是正常用法。
+    /// - Parameter excluding: 改名时传自己
+    private func validateAccountNameAvailable(
+        _ name: String,
+        type: AccountType,
+        excluding excludedID: UUID? = nil
+    ) throws {
+        let request = Account.fetchRequest()
+        request.predicate = NSPredicate(
+            format: "type == %@ AND name == %@ AND deletedAt == nil AND isArchived == NO",
+            type.rawValue, name.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        if try context.fetch(request).contains(where: { $0.id != excludedID }) {
+            throw AccountError.duplicateName
+        }
+    }
+
     /// 创建新账户
-    /// - Throws: 持久化失败抛错（D01：保存失败不得静默走成功路径——
+    /// - Throws: 同类型同名账户已存在抛 `duplicateName`；持久化失败抛错（D01：保存失败不得静默走成功路径——
     ///   磁盘/数据库异常时调用方必须让用户看到失败并保留输入）
     @discardableResult
     func addAccount(
@@ -89,6 +107,8 @@ extension FinanceRepository {
         dueReminderEnabled: Bool? = nil,
         dueReminderLeadDays: Int? = nil
     ) throws -> Account {
+        try validateAccountNameAvailable(name, type: type)
+
         let accountColor = color ?? type.defaultColor
         let sortOrder = Int16(getAccounts(includeArchived: true).count)
 
@@ -134,7 +154,14 @@ extension FinanceRepository {
         dueReminderEnabled: Bool? = nil,
         dueReminderLeadDays: Int? = nil
     ) throws {
-        if let name = name { account.name = name }
+        if let name = name {
+            // 名称真的变了才查重（原名保存、只改首尾空白都放行）
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed != account.name.trimmingCharacters(in: .whitespacesAndNewlines) {
+                try validateAccountNameAvailable(trimmed, type: account.accountType, excluding: account.id)
+            }
+            account.name = name
+        }
         if let icon = icon { account.customIcon = icon }
         if let color = color { account.color = color }
         if let notes = notes { account.notes = notes }
@@ -745,7 +772,13 @@ extension FinanceRepository {
                 feeTx = tx
             }
         } else if let existingFee = feeTx {
-            context.delete(existingFee)
+            // 手续费是一笔真实发生过的支出：移除 = 带批次软删进回收站，与 deleteTransaction 同口径。
+            // 物理销毁不可恢复，行又可能正被某个列表持有，还会触发读已死对象的闪退。
+            let batch = makeFinanceRecycleBatch(
+                summary: FinanceRepository.transactionRecycleSummary(existingFee),
+                now: now
+            )
+            existingFee.markDeleted(batchId: batch.id, at: now)
             feeTx = nil
         }
 

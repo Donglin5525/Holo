@@ -450,4 +450,31 @@ final class TaskPendingEditTests: XCTestCase {
         XCTAssertNil(result.items[0].extractedData?["strongReminderEnabled"])
         XCTAssertFalse(TaskPendingDefaults.requestsStrongReminder(in: "提醒我明天9点开会，不要强提醒"))
     }
+
+    func testHomophoneQiangReminderIsTreatedAsStrongReminder() {
+        let now = date(2026, 12, 22, 0, 30)
+        let input = "今天早上8:50提醒我带耳机去公司抢提醒"
+        XCTAssertTrue(TaskPendingDefaults.requestsStrongReminder(in: input))
+        let batch = makeTaskBatch(data: [
+            "title": "带耳机去公司抢提醒",
+            "dueDate": "2026-12-22 08:50"
+        ])
+        let result = TaskPendingDefaults.applyingFutureFloor(to: batch, originalInput: input, now: now)
+        XCTAssertEqual(result.items[0].extractedData?["strongReminderEnabled"], "true")
+        XCTAssertEqual(result.items[0].extractedData?["title"], "带耳机去公司")
+    }
+
+    func testImportanceMarkersSuggestStrongReminderButCasualPhrasesDoNot() {
+        XCTAssertTrue(TaskPendingDefaults.suggestsStrongReminder(in: "明天下午3点去机场接客户，这个很重要"))
+        XCTAssertTrue(TaskPendingDefaults.suggestsStrongReminder(in: "明天上午10点交方案，千万别忘"))
+        XCTAssertTrue(TaskPendingDefaults.suggestsStrongReminder(in: "周五之前必须把护照续期办好"))
+
+        // 日常提醒语不追问
+        XCTAssertFalse(TaskPendingDefaults.suggestsStrongReminder(in: "明天别忘了带伞"))
+        XCTAssertFalse(TaskPendingDefaults.suggestsStrongReminder(in: "提醒我明天9点开会"))
+        // 否定式与已点名强提醒的都不追问
+        XCTAssertFalse(TaskPendingDefaults.suggestsStrongReminder(in: "明天9点开会，不重要"))
+        XCTAssertFalse(TaskPendingDefaults.suggestsStrongReminder(in: "明天9点开会强提醒"))
+        XCTAssertFalse(TaskPendingDefaults.suggestsStrongReminder(in: nil))
+    }
 }

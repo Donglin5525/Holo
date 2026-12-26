@@ -433,15 +433,15 @@ struct TaskCreationSheet: View {
                         type: repeatType,
                         for: task,
                         weekdays: repeatType == .custom ? Array(selectedWeekdays) : nil,
-                        untilDate: endConditionType == .onDate ? repeatEndDate : nil
+                        untilDate: endConditionType == .onDate ? repeatEndDate : nil,
+                        untilCount: endConditionType == .afterCount ? repeatEndCount : nil
                     )
                     if repeatType == .monthly, let rule = task.repeatRule {
                         try repository.updateRepeatRuleMonthlyParams(
                             rule,
                             monthDay: monthlyRepeatMode == .dayOfMonth ? monthDay : nil,
                             monthWeekOrdinal: monthlyRepeatMode == .nthWeekday ? monthWeekOrdinal : nil,
-                            monthWeekday: monthlyRepeatMode == .nthWeekday ? monthWeekday : nil,
-                            untilCount: endConditionType == .afterCount ? repeatEndCount : nil
+                            monthWeekday: monthlyRepeatMode == .nthWeekday ? monthWeekday : nil
                         )
                     }
                 }

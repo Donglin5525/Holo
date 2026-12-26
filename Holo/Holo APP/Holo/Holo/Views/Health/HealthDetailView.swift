@@ -102,8 +102,11 @@ struct HealthDetailView: View {
 
                         trendSection
 
-                        insightSection
-                        if !relatedRows.isEmpty { relatedSection }
+                        // 「✦」位只放基于本人记录的陈述（睡眠：近 7 天记录与达标统计）。
+                        // 其余指标原先在这里是写死的通用句（「活动」一条还是内部设计说明原文），
+                        // 加上并非来自个人数据的静态「关联线索」——2026-12-22 审计移除；
+                        // 各指标基于本周达标天数的诚实陈述已在圆环卡（detailSubtitle）里
+                        if type == .sleep { insightSection }
                     }
                     .padding(HoloSpacing.md)
                     // 纵读详情页在 iPad 限宽居中（通宵冲刺 D1，B-P1-3）；iPhone 直通
@@ -548,43 +551,6 @@ struct HealthDetailView: View {
         )
     }
 
-    private var relatedSection: some View {
-        VStack(alignment: .leading, spacing: HoloSpacing.md) {
-            Text("关联线索")
-                .holoText(.body)
-                .foregroundColor(.holoToolText)
-
-            ForEach(relatedRows, id: \.title) { row in
-                HStack(alignment: .top, spacing: HoloSpacing.sm) {
-                    Text(row.badge)
-                        .holoText(.metadata)
-                        .foregroundColor(.white)
-                        .frame(width: 28, height: 28)
-                        .background(row.color)
-                        .clipShape(Circle())
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.title)
-                            .holoText(.metadata)
-                            .foregroundColor(.holoToolText)
-                        Text(row.detail)
-                            .font(.holoTinyLabel)
-                            .foregroundColor(.holoToolTextSecondary)
-                    }
-
-                    Spacer()
-                }
-            }
-        }
-        .padding(HoloSpacing.md)
-        .background(Color.holoToolSurface)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
-        .overlay(
-            RoundedRectangle(cornerRadius: HoloRadius.lg)
-                .stroke(Color.holoToolBorder, lineWidth: 1)
-        )
-    }
-
     private func loadDateData(for date: Date) async {
         // R10（2026-10-04 体检）：日期作为请求身份，await 后不读变化中的 selectedDate；
         // 各分支取齐全部数据后一次性发布，不再出现数值/明细来自不同日期的混合态
@@ -648,7 +614,7 @@ struct HealthDetailView: View {
         if type == .sleep { return String(localized: "睡眠记录与近 7 天趋势") }
         let calendar = Calendar.current
         if calendar.isDateInToday(selectedDate) {
-            return String(localized: "近 7 天趋势与关联线索")
+            return String(localized: "近 7 天趋势")
         }
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("MMMd")
@@ -720,56 +686,14 @@ struct HealthDetailView: View {
         }
     }
 
+    /// 仅睡眠使用（其余指标不显示「✦」位）：近 7 天记录与达标统计，全部来自本人记录
     private var insightTitle: String {
-        switch type {
-        case .steps:
-            return String(localized: "活动建议")
-        case .sleep:
-            return String(localized: "近 7 天记录")
-        case .standHours, .activeMinutes:
-            return String(localized: "久坐提醒")
-        case .workout:
-            return String(localized: "运动洞察")
-        }
+        String(localized: "近 7 天记录")
     }
 
     private var insightDetail: String {
-        switch type {
-        case .steps:
-            return String(localized: "本周低步数日通常也是久坐日，可以把站立提醒和散步目标合并触发。")
-        case .sleep:
-            if weeklyData.isEmpty { return String(localized: "近 7 天尚无睡眠记录，暂无可比较的趋势。") }
-            return String(localized: "7 天中有 \(weeklyData.count) 天有睡眠记录，其中 \(goalDays) 天达到时长目标。其余 \(max(7 - weeklyData.count, 0)) 天未记录，不参与平均值计算。")
-        case .standHours:
-            return String(localized: "站立不足时，压力类想法更容易集中出现，下午适合设置轻提醒。")
-        case .activeMinutes:
-            return String(localized: "无 Apple Watch 时不隐藏健康模块，而是明确显示替代指标和当前数据精度。")
-        case .workout:
-            return String(localized: "规律运动与睡眠恢复互相促进。连续记录后，HOLO 会把运动和睡眠、任务、习惯串起来看。")
-        }
-    }
-
-    private var relatedRows: [(badge: String, title: String, detail: String, color: Color)] {
-        switch type {
-        case .steps:
-            return [
-                (String(localized: "习"), String(localized: "运动习惯正在拉动步数"), String(localized: "连续运动后，步数达标日更稳定。"), .holoSuccess),
-                (String(localized: "任"), String(localized: "低步数日适合少排外出任务"), String(localized: "活动不足时，任务安排可以更轻。"), .holoChart1)
-            ]
-        case .sleep:
-            // 尚无成对数据分析，不能把固定文案包装成个人关联结论。
-            return []
-        case .standHours, .activeMinutes:
-            return [
-                (String(localized: "想"), String(localized: "压力关联"), String(localized: "久坐日更适合回看压力类想法。"), .holoChart7),
-                (String(localized: "习"), String(localized: "习惯关联"), String(localized: "短散步和喝水习惯能帮助打断久坐。"), .holoSuccess)
-            ]
-        case .workout:
-            return [
-                (String(localized: "健"), String(localized: "恢复关联"), String(localized: "运动日的深睡通常更多，入睡也更快。"), .holoChart1),
-                (String(localized: "任"), String(localized: "精力关联"), String(localized: "运动后的下午，专注类任务完成更稳。"), .holoPrimary)
-            ]
-        }
+        if weeklyData.isEmpty { return String(localized: "近 7 天尚无睡眠记录，暂无可比较的趋势。") }
+        return String(localized: "7 天中有 \(weeklyData.count) 天有睡眠记录，其中 \(goalDays) 天达到时长目标。其余 \(max(7 - weeklyData.count, 0)) 天未记录，不参与平均值计算。")
     }
 
     private func loadWeeklyData(for date: Date) async {

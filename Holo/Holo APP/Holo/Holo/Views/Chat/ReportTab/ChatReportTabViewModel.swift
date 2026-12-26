@@ -96,6 +96,18 @@ final class ChatReportTabViewModel: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+
+        // 自动周期回放完成后沉淀到「报告」Tab，未停留在报告页时亮起未读红点
+        NotificationCenter.default.publisher(for: .memoryInsightDidGenerate)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if !self.isReportTabVisible {
+                    self.hasUnreadReport = true
+                }
+                Task { await self.reload() }
+            }
+            .store(in: &cancellables)
     }
 
     // MARK: - 档案加载

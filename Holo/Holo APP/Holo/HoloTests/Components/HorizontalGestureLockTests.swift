@@ -279,4 +279,75 @@ final class HorizontalGestureLockTests: XCTestCase {
         XCTAssertFalse(afterReset.isActive)
         XCTAssertEqual(afterReset.offset, 0)
     }
+
+    // MARK: - 右滑返回拖拽会话（2026-12-22「今天」页整页停在半路回归）
+
+    func testSwipeBackSessionTracksHorizontalDragAndEndsCleanly() {
+        var session = SwipeBackDragSession()
+
+        XCTAssertEqual(session.handle(.began), .none)
+        XCTAssertTrue(session.isActive)
+        XCTAssertEqual(
+            session.handle(.changed(CGSize(width: 60, height: 4))),
+            .translate(60)
+        )
+        XCTAssertEqual(session.handle(.ended(900)), .dismiss(900))
+        XCTAssertFalse(session.isActive)
+    }
+
+    func testSwipeBackSessionYieldsVerticalDragWithoutDismissing() {
+        var session = SwipeBackDragSession()
+
+        session.handle(.began)
+        XCTAssertEqual(
+            session.handle(.changed(CGSize(width: 5, height: 30))),
+            .translate(0)
+        )
+        // 纵向滚动被系统接管后松手：只回弹，绝不关闭
+        XCTAssertEqual(session.handle(.ended(1200)), .none)
+        XCTAssertFalse(session.isActive)
+    }
+
+    func testSwipeBackSessionInterruptAlwaysResetsAndNeverDisplaces() {
+        var session = SwipeBackDragSession()
+
+        session.handle(.began)
+        session.handle(.changed(CGSize(width: 140, height: 6)))
+        XCTAssertTrue(session.isActive)
+
+        // 手势层被拆除 / 系统取消 / 页面失活：会话归零
+        session.interrupt()
+        XCTAssertFalse(session.isActive)
+
+        // 中断之后再来的任何事件都不产生位移、不关闭
+        XCTAssertEqual(session.handle(.changed(CGSize(width: 220, height: 6))), .none)
+        XCTAssertEqual(session.handle(.ended(2000)), .none)
+    }
+
+    func testSwipeBackSessionLateEventsAfterEndedDoNothing() {
+        var session = SwipeBackDragSession()
+
+        session.handle(.began)
+        session.handle(.changed(CGSize(width: 30, height: 2)))
+        session.handle(.ended(100))
+        // 结束后才到的残留 changed / ended（乱序或重复投递）不得再次触发关闭
+        XCTAssertEqual(session.handle(.changed(CGSize(width: 300, height: 2))), .none)
+        XCTAssertEqual(session.handle(.ended(5000)), .none)
+        XCTAssertFalse(session.isActive)
+    }
+
+    func testSwipeBackSessionRestartAfterInterruptLocksAnew() {
+        var session = SwipeBackDragSession()
+
+        session.handle(.began)
+        session.handle(.changed(CGSize(width: 4, height: 40)))
+        session.interrupt()
+
+        session.handle(.began)
+        XCTAssertEqual(
+            session.handle(.changed(CGSize(width: 50, height: 3))),
+            .translate(50)
+        )
+        XCTAssertEqual(session.handle(.ended(800)), .dismiss(800))
+    }
 }

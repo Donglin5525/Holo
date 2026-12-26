@@ -78,6 +78,8 @@ struct TaskDetailView: View {
     // ===== 未保存确认 / 任务删除 =====
     @State private var showDismissAlert: Bool = false
     @State private var showDeleteTaskAlert: Bool = false
+    /// 重复任务删除二选一（仅跳过这一次 / 删除并结束重复）；普通任务仍走 showDeleteTaskAlert
+    @State private var repeatDeleteTarget: TodoTask?
 
     // ===== 子任务 =====
     @State private var checkItems: [CheckItem] = []
@@ -413,7 +415,7 @@ struct TaskDetailView: View {
                             onDone: { handleBack() },
                             onLinkGoal: { showGoalPicker = true },
                             onVoiceToNote: { showTaskVoiceInput = true },
-                            onDelete: { showDeleteTaskAlert = true }
+                            onDelete: { requestDeleteTask() }
                         )
                     }
                 }
@@ -676,6 +678,8 @@ struct TaskDetailView: View {
         ) {
             deleteTask()
         }
+        // 重复任务不走上面的单选确认：直接删除会让规则随当前期一起进回收站，整条重复静默终止
+        .taskRepeatDeleteOptions(presenting: $repeatDeleteTarget, identifierPrefix: "taskDetail.delete", onSkipOccurrence: { _ in deleteTask(skippingOccurrence: true) }, onEndRepeat: { _ in deleteTask() })
         .alert("保存失败", isPresented: $showSaveErrorAlert) {
             Button("好的", role: .cancel) {}
         } message: {
@@ -704,7 +708,7 @@ struct TaskDetailView: View {
             hasExistingTask: existingTask != nil,
             isSaving: isSaving,
             onDone: { handleBack() },
-            onDelete: { showDeleteTaskAlert = true }
+            onDelete: { requestDeleteTask() }
         )
         #else
         HStack {
@@ -1205,10 +1209,24 @@ struct TaskDetailView: View {
 
     // MARK: - 删除任务
 
-    private func deleteTask() {
+    /// 重复任务先选「仅跳过这一次 / 删除并结束重复」；普通任务走原删除确认
+    private func requestDeleteTask() {
+        if let task = liveTask, task.repeatRule != nil {
+            repeatDeleteTarget = task
+        } else {
+            showDeleteTaskAlert = true
+        }
+    }
+
+    /// - Parameter skippingOccurrence: 重复任务「仅跳过这一次」——先生成下一期（规则接力）再删当前期
+    private func deleteTask(skippingOccurrence: Bool = false) {
         guard let task = liveTask else { closeView(); return }
         do {
-            try repository.deleteTask(task)
+            if skippingOccurrence {
+                try repository.skipCurrentOccurrence(of: task)
+            } else {
+                try repository.deleteTask(task)
+            }
             HapticManager.medium()
             if let onBack = onBack {
                 onBack()
@@ -1340,11 +1358,13 @@ struct TaskDetailView: View {
             if let existingRule = task.repeatRule {
                 try repository.deleteRepeatRule(existingRule)
             }
+            // 结束条件对所有重复类型生效：「重复 N 次」不再只在每月类型保存
             _ = try repository.createRepeatRule(
                 type: repeatType,
                 for: task,
                 weekdays: repeatType == .custom ? Array(selectedWeekdays) : nil,
-                untilDate: endConditionType == .onDate ? repeatEndDate : nil
+                untilDate: endConditionType == .onDate ? repeatEndDate : nil,
+                untilCount: endConditionType == .afterCount ? repeatEndCount : nil
             )
 
             if repeatType == .monthly {
@@ -1353,8 +1373,7 @@ struct TaskDetailView: View {
                         rule,
                         monthDay: monthlyRepeatMode == .dayOfMonth ? monthDay : nil,
                         monthWeekOrdinal: monthlyRepeatMode == .nthWeekday ? monthWeekOrdinal : nil,
-                        monthWeekday: monthlyRepeatMode == .nthWeekday ? monthWeekday : nil,
-                        untilCount: endConditionType == .afterCount ? repeatEndCount : nil
+                        monthWeekday: monthlyRepeatMode == .nthWeekday ? monthWeekday : nil
                     )
                 }
             }

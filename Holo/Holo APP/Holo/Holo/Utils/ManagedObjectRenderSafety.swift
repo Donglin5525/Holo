@@ -22,6 +22,12 @@ extension NSManagedObject {
     /// 仅读 isDeleted / managedObjectContext（NSManagedObject 自身属性，
     /// 不触发数据 fault 加载），对已删对象调用本身安全。
     var isRenderable: Bool { !isDeleted && managedObjectContext != nil }
+
+    /// 永远不会触发 CoreData fault 或非可选 UUID 桥接崩溃的稳定字符串标识，
+    /// 供弹层路由枚举 Identifiable 等场景安全使用。
+    var safeObjectIdentifier: String {
+        objectID.uriRepresentation().absoluteString
+    }
 }
 
 extension Array where Element: NSManagedObject {

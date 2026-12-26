@@ -405,4 +405,18 @@ final class VisionCaptureContractTests: XCTestCase {
         XCTAssertEqual(detail.items[0].unitPriceLabel, "¥11.45/L")
         XCTAssertEqual(detail.items[1].unitPriceLabel, "¥0.86/枚")
     }
+
+    func testDecodeCaptureCanonicalItemAndEncodeKnownItemsHint() throws {
+        let json = """
+        {"ok":true,"capture":{"schemaVersion":5,"captureIntent":"bill","imageType":"payment_screenshot","confidence":0.96,"rejectReason":null,"billing":{"paymentStatus":"completed","paymentStatusOriginalText":"支付成功","currency":"CNY","merchant":"天猫超市","paidAt":"2026-12-25","paymentChannel":"微信零钱","amountOriginalText":"¥106.57","transactions":[{"type":"expense","amount":106.57,"originalAmount":null,"refundedAmount":null,"note":"PIDAN木薯猫砂","canonicalItem":"猫砂","date":"2026-12-25","amountOriginalText":"¥106.57","paymentChannel":"微信零钱","confidence":{"amount":0.99,"direction":0.99,"paymentStatus":0.98,"date":0.96,"merchant":0.95,"paymentChannel":0.97},"categoryCandidate":"猫砂","normalizedCategoryCandidate":"宠物","semanticCategoryHint":"宠物","transfer":null,"receiptDetail":null}]},"tasks":[],"thought":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v2"}}
+        """
+        let response = try decoder.decode(HoloVisionCaptureResponse.self, from: Data(json.utf8))
+        let tx = try XCTUnwrap(response.capture.billing.transactions.first)
+        XCTAssertEqual(tx.note, "PIDAN木薯猫砂")
+        XCTAssertEqual(tx.canonicalItem, "猫砂")
+
+        let req = HoloVisionCaptureRequest(image: "<jpeg>", text: nil, enabledDomains: ["bill"], knownItemsHint: "棉签、猫砂")
+        let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(req), encoding: .utf8))
+        XCTAssertTrue(encoded.contains("\"knownItemsHint\":\"棉签、猫砂\""))
+    }
 }

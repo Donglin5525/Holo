@@ -94,6 +94,47 @@ final class TransactionLineItemRepository {
         Self.fetchMetasByTransaction(for: transactionIds, in: context)
     }
 
+    /// 汇总用户最近高频标准物品词（供识图请求 `knownItemsHint` 对齐，避免同物不同叫法）。
+    /// 仅取有效非空词，按出现次数降序返回顿号分隔字符串；无历史记录时返回 nil。
+    func fetchTopNormalizedItemNamesHint(limit: Int = 40, lookbackDays: Int = 180) -> String? {
+        guard limit > 0 else { return nil }
+        let req = TransactionLineItem.fetchRequest()
+        if lookbackDays > 0,
+           let cutoff = Calendar.current.date(byAdding: .day, value: -lookbackDays, to: Date()) {
+            req.predicate = NSPredicate(format: "purchasedAt >= %@", cutoff as NSDate)
+        }
+        req.sortDescriptors = [NSSortDescriptor(key: "purchasedAt", ascending: false)]
+        req.fetchLimit = 800
+        let rows = (try? context.fetch(req)) ?? []
+        guard !rows.isEmpty else { return nil }
+
+        var counts: [String: Int] = [:]
+        var latestAt: [String: Date] = [:]
+        for row in rows {
+            let trimmed = row.normalizedName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard trimmed.count >= 2, trimmed.count <= 16 else { continue }
+            if ReceiptNonProductClassifier.isAncillaryFeeOrBag(name: trimmed, rawName: row.rawName) {
+                continue
+            }
+            counts[trimmed, default: 0] += 1
+            if let prev = latestAt[trimmed] {
+                if row.purchasedAt > prev { latestAt[trimmed] = row.purchasedAt }
+            } else {
+                latestAt[trimmed] = row.purchasedAt
+            }
+        }
+        guard !counts.isEmpty else { return nil }
+
+        let ranked = counts.keys.sorted { lhs, rhs in
+            let lCount = counts[lhs] ?? 0
+            let rCount = counts[rhs] ?? 0
+            if lCount != rCount { return lCount > rCount }
+            return (latestAt[lhs] ?? .distantPast) > (latestAt[rhs] ?? .distantPast)
+        }
+        let selected = Array(ranked.prefix(limit))
+        return selected.isEmpty ? nil : selected.joined(separator: "、")
+    }
+
     func fetchSummaries(
         for transactionIds: [UUID],
         categoryNamesByID: [UUID: String] = [:]

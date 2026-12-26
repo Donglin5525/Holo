@@ -179,4 +179,75 @@ final class MemoryInsightResponseParserTests: XCTestCase {
         let payload = MemoryInsightPayload(title: "t", summary: "s", cards: [card], suggestedQuestions: [])
         XCTAssertTrue(MemoryInsightResponseParser.containsHealthContent(payload))
     }
+
+    /// 2026-12-25 回归：0 次运动占位不得把健康数据判为 partiallyAvailable；锁屏态诚实标明未解锁
+    func testHealthAvailabilityDoesNotTreatEmptyOrLockedDataAsPartial() {
+        let empty = MemoryInsightContextBuilder.resolveHealthDataAvailability(
+            hasSteps: false, hasSleep: false, hasStand: false, hasWorkouts: false, isLocked: false
+        )
+        if case .notAvailable = empty { } else {
+            XCTFail("所有健康指标均空时应为 notAvailable，实际为 \(empty)")
+        }
+
+        let locked = MemoryInsightContextBuilder.resolveHealthDataAvailability(
+            hasSteps: false, hasSleep: false, hasStand: false, hasWorkouts: false, isLocked: true
+        )
+        if case .notAvailable(let reason) = locked {
+            XCTAssertTrue(reason.contains("解锁"))
+        } else {
+            XCTFail("锁屏未解锁且无健康数据时应为 notAvailable，实际为 \(locked)")
+        }
+
+        let workoutOnly = MemoryInsightContextBuilder.resolveHealthDataAvailability(
+            hasSteps: false, hasSleep: false, hasStand: false, hasWorkouts: true, isLocked: false
+        )
+        if case .partiallyAvailable(let available, _) = workoutOnly {
+            XCTAssertEqual(available, ["workout"])
+        } else {
+            XCTFail("存在真实运动记录时应为 partiallyAvailable")
+        }
+    }
+
+    /// 2026-12-25 回归：展示层兜底过滤历史卡片中泄露的底层英文健康字段
+    func testPeriodReplayCardSanitizesLeakedInternalEvidenceLabels() {
+        XCTAssertNil(
+            PeriodReplayChatCard.sanitizedEvidenceLabel(
+                "health dataAvailability: partiallyAvailable, recordedDayCount=2, workoutSessionCount=0"
+            )
+        )
+        XCTAssertEqual(
+            PeriodReplayChatCard.sanitizedEvidenceLabel("本期日均步数约 8200 步"),
+            "本期日均步数约 8200 步"
+        )
+    }
+
+    /// 2026-12-25 回归：静默自动回放归档仅进报告 Tab，不进入对话流；用户主动触发的回放正常在对话流展示
+    func testSilentPeriodReplayArchiveFlagDistinguishesSilentAndUserTriggered() {
+        let now = Date()
+        var silentJob = HoloPeriodReplayJob(periodType: .weekly, periodStart: now, periodEnd: now, state: .completed)
+        silentJob.isSilent = true
+        let silentMsg = ChatMessageViewData(
+            id: UUID(), role: "assistant", content: "周回放", timestamp: now,
+            intent: nil, extractedDataJSON: silentJob.json, isStreaming: false,
+            parentMessageId: nil, messageType: .periodReplay
+        )
+        XCTAssertTrue(silentMsg.isSilentPeriodReplayArchive)
+
+        // 老版本未标 isSilent 但无父用户气泡的静默补落卡同样视为归档
+        let legacyBackfillJob = HoloPeriodReplayJob(periodType: .daily, periodStart: now, periodEnd: now, state: .completed)
+        let legacyMsg = ChatMessageViewData(
+            id: UUID(), role: "assistant", content: "日回放", timestamp: now,
+            intent: nil, extractedDataJSON: legacyBackfillJob.json, isStreaming: false,
+            parentMessageId: nil, messageType: .periodReplay
+        )
+        XCTAssertTrue(legacyMsg.isSilentPeriodReplayArchive)
+
+        // 用户主动触发的回放有 parentMessageId 且非静默，正常在对话流展示
+        let userTriggeredMsg = ChatMessageViewData(
+            id: UUID(), role: "assistant", content: "周回放", timestamp: now,
+            intent: nil, extractedDataJSON: legacyBackfillJob.json, isStreaming: false,
+            parentMessageId: UUID(), messageType: .periodReplay
+        )
+        XCTAssertFalse(userTriggeredMsg.isSilentPeriodReplayArchive)
+    }
 }

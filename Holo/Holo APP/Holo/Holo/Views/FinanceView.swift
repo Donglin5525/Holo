@@ -188,7 +188,16 @@ struct FinanceView: View {
                             financeTabBody
                         }
                         #else
-                        financeTabBody
+                        // 宽屏：顶部页签条是布局里的一块，而不是盖在内容上的 safeAreaInset。
+                        // 页签条做 inset 时，自带导航栈的页签（账户 / 固定支出 / 设置）根页面拿不到这条
+                        // 顶部避让，页头被压到页签条底下（2026-12-22 iPad 11 寸横屏实测，页头行落在
+                        // 32–84pt、页签条占 32–67pt）：标题与返回钮被盖住，右上「添加」只露出半个。
+                        VStack(spacing: 0) {
+                            if isExpandedWidth, evidenceReviewDeepLink == nil {
+                                financeTopTabBar
+                            }
+                            financeTabBody
+                        }
                         #endif
                     }
                 }
@@ -220,16 +229,6 @@ struct FinanceView: View {
                 financeTabBarOnly
                     // 底部导航最多到 xxxLarge（系统 TabBar 同口径），否则「固定支出」被截成「固…」
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if isExpandedWidth, evidenceReviewDeepLink == nil {
-                // macOS：五个页签已统一并入 HoloMacWorkspaceHeader 单行纸本顶栏
-                #if os(macOS)
-                EmptyView()
-                #else
-                financeTopTabBar
-                #endif
             }
         }
         .overlay(alignment: .bottomTrailing) {

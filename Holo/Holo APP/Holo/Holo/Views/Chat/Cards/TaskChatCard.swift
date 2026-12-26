@@ -28,6 +28,7 @@ struct TaskChatCard: View {
     var onReopen: (() -> Void)? = nil
 
     @State private var showAdjustSheet = false
+    @State private var strongSuggestionDismissed = false
     @ObservedObject private var strongStore = StrongReminderStore.shared
     @ObservedObject private var strongScheduler = StrongReminderScheduler.shared
 
@@ -182,6 +183,16 @@ struct TaskChatCard: View {
     // MARK: - 2. 已确认态（方向 A：54pt 无卡发丝线回执 + 方向二外层轻标注）
 
     private var confirmedReceiptRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            receiptRow
+            if showsStrongReminderSuggestion {
+                strongReminderSuggestionRow
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private var receiptRow: some View {
         let signalState = confirmedSignals
         return ChatSlimReceiptRow(
             dotColor: signalState.needsAuth ? .holoToolWarning : .holoToolInfo,
@@ -199,6 +210,53 @@ struct TaskChatCard: View {
             showsBottomDivider: true,
             onTap: isDeleteMode ? nil : onTap
         )
+    }
+
+    /// 原话说了「很重要」、没开强提醒、用户没点「不用」、任务还在 → 追问要不要开
+    private var showsStrongReminderSuggestion: Bool {
+        guard data.strongReminderSuggested, !strongSuggestionDismissed, !isDeleteMode else { return false }
+        guard StrongReminderScheduler.isPlatformSupported, data.taskId != nil else { return false }
+        if let taskId = data.taskId { return !strongStore.isTaskEnabled(taskId) }
+        return !data.strongReminderEnabled
+    }
+
+    private var strongReminderSuggestionRow: some View {
+        HStack(spacing: 8) {
+            Text(String(localized: "这件事看起来很重要，要开强提醒吗？"))
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.holoToolTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button {
+                HapticManager.selection()
+                strongSuggestionDismissed = true
+            } label: {
+                Text(String(localized: "不用"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+            }
+            .buttonStyle(.plain)
+            Button {
+                HapticManager.selection()
+                guard let task = data.taskId.flatMap({ TodoRepository.shared.findTask(by: $0) }) else {
+                    strongSuggestionDismissed = true
+                    return
+                }
+                Task { @MainActor in
+                    _ = await ChatAgentLocalWriteAdapter.enableStrongReminder(for: task)
+                    strongSuggestionDismissed = true
+                }
+            } label: {
+                Text(String(localized: "开启"))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(Color.holoToolAction)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 6)
+        .background(Color.holoToolInset, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(Rectangle())
     }
 
     private var confirmedSignals: (signals: [HoloStatusSignal], needsAuth: Bool) {

@@ -12,7 +12,12 @@ import {
   FOREIGN_MONEY_PATTERN,
   VISION_CAPABILITY_PERSONAL_TRANSFER,
 } from "../src/vision/understandingContract.js";
-import { VISION_CLOSING_REMINDER, visionCaptionLine, visionCustomCategoriesLine } from "../src/vision/visionPromptParts.js";
+import {
+  VISION_CLOSING_REMINDER,
+  visionCaptionLine,
+  visionCustomCategoriesLine,
+  visionKnownItemsLine,
+} from "../src/vision/visionPromptParts.js";
 
 // 截图识别记账契约（docs/plans/2026-09-09-screenshot-receipt-billing-plan.md §5）
 // 只验证本地网关契约与理解单护栏，不调真实 Provider（模型语义评测见
@@ -965,4 +970,68 @@ test("v4：提示词拼装片段——收尾提醒与附言行生产/评测共�
   assert.ok(customBlock.includes("用户自定义记账分类"));
   assert.ok(customBlock.includes("宠物（猫粮、猫砂）"));
   assert.ok(source.includes("visionCustomCategoriesLine(request.customCategoriesHint)"));
+  assert.ok(source.includes("visionKnownItemsLine(request.knownItemsHint)"));
+});
+
+test("商品名去噪与标准物品词 canonicalItem：有效物品保留、泛词与非支出拦截、历史词库提示拼装", () => {
+  const { understanding } = normalizeUnderstanding({
+    imageType: "payment_screenshot",
+    paymentStatus: "completed",
+    transactions: [
+      {
+        type: "expense",
+        amount: 5.6,
+        note: "千屿双头棉签",
+        canonicalItem: "棉签",
+        amountOriginalText: "¥5.60",
+      },
+      {
+        type: "expense",
+        amount: 106.57,
+        note: "PIDAN木薯猫砂",
+        canonicalItem: "猫砂",
+        amountOriginalText: "¥106.57",
+      },
+      {
+        type: "expense",
+        amount: 20,
+        note: "定制补差价",
+        canonicalItem: "补差价",
+        amountOriginalText: "¥20.00",
+      },
+      {
+        type: "expense",
+        amount: 39,
+        note: "日用杂项",
+        canonicalItem: "日用品",
+        amountOriginalText: "¥39.00",
+      },
+      {
+        type: "income",
+        amount: 100,
+        note: "退款",
+        canonicalItem: "棉签",
+        amountOriginalText: "+100.00",
+      },
+    ],
+  });
+
+  assert.equal(understanding.transactions.length, 5);
+  assert.equal(understanding.transactions[0].canonicalItem, "棉签");
+  assert.equal(understanding.transactions[1].canonicalItem, "猫砂");
+  assert.equal(understanding.transactions[2].canonicalItem, null, "补差价属于泛词必须拦截为 null");
+  assert.equal(understanding.transactions[3].canonicalItem, null, "日用品属于泛词必须拦截为 null");
+  assert.equal(understanding.transactions[4].canonicalItem, null, "非支出笔 canonicalItem 恒为 null");
+
+  assert.equal(visionKnownItemsLine(null), "");
+  assert.equal(visionKnownItemsLine("  "), "");
+  const knownBlock = visionKnownItemsLine("棉签、猫砂、抽纸");
+  assert.ok(knownBlock.includes("用户历史常用物品词"));
+  assert.ok(knownBlock.includes("棉签、猫砂、抽纸"));
+
+  assert.ok(getPrompt("vision_extraction").version >= 9);
+  assert.ok(getPrompt("vision_extraction").content.includes("canonicalItem"));
+  assert.ok(getPrompt("vision_extraction").content.includes("电商长标题去噪"));
+  assert.ok(getPrompt("vision_capture").version >= 4);
+  assert.ok(getPrompt("vision_capture").content.includes("canonicalItem"));
 });

@@ -75,12 +75,21 @@ nonisolated struct ChatAgentReceiptRef: Codable, Equatable, Sendable {
     }
 }
 
+/// 上一轮助手就某个习惯问过「要打卡吗」。用户下一轮明确答复「好/是的」时，
+/// 这个习惯视为「上下文已确认的指代」（别名、代词都靠这一步落地，不靠猜）。
+nonisolated struct PendingHabitCheckIn: Codable, Equatable, Sendable {
+    let habitId: UUID
+    let habitName: String
+}
+
 nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
     var recentReceipts: [ChatAgentReceiptRef]
     var lockedTransactionId: String?
     var lastItemKeyword: String?
     var lastMerchant: String?
     var pendingReplenishmentProposal: PendingReplenishmentProposal?
+    /// 只在「刚问过的下一轮」有效：本轮没有新产生就随本轮结束清空
+    var pendingHabitCheckIn: PendingHabitCheckIn?
     var consumedProposalIds: [UUID]
 
     init(
@@ -89,6 +98,7 @@ nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
         lastItemKeyword: String? = nil,
         lastMerchant: String? = nil,
         pendingReplenishmentProposal: PendingReplenishmentProposal? = nil,
+        pendingHabitCheckIn: PendingHabitCheckIn? = nil,
         consumedProposalIds: [UUID] = []
     ) {
         self.recentReceipts = recentReceipts
@@ -96,6 +106,7 @@ nonisolated struct ChatAgentReceiptContextState: Codable, Equatable, Sendable {
         self.lastItemKeyword = lastItemKeyword
         self.lastMerchant = lastMerchant
         self.pendingReplenishmentProposal = pendingReplenishmentProposal
+        self.pendingHabitCheckIn = pendingHabitCheckIn
         self.consumedProposalIds = consumedProposalIds
     }
 
@@ -200,7 +211,24 @@ extension ChatAgentToolDispatcher {
     func stepDomainLabel(for toolCall: ChatAgentToolCall) -> String? { nil }
 }
 
+/// 运行时拦截类别。排查「正文混入内部分析」「口头说已记录」这类问题时，只凭这些类别定位是哪一层拦的。
+nonisolated enum ChatAgentIntercept: String, Equatable, Sendable {
+    /// 正文像内部独白，用原上下文重试一次
+    case draftRetried = "draft_retried"
+    /// 重试后仍是独白，整段不展示
+    case draftDropped = "draft_dropped"
+    /// 用户没有表达写入意图，模型却口头说「已记录」：不展示
+    case unfoundedClaimDropped = "unfounded_claim_dropped"
+    /// 用户有写入意图但模型没调任何工具：纠偏一次
+    case writeClaimCorrection = "write_claim_correction"
+    /// 工具调用被写成纯文本：丢弃并纠偏一次
+    case rawToolTextDropped = "raw_tool_text_dropped"
+}
+
 // MARK: - UI 消费事件流
+
+/// 写工具执行结果（是否真实持久化 + 给用户看的回执文案），与回执拼文案共用同一形状
+typealias ChatAgentWriteOutcome = ChatAgentReceiptComposer.WriteOutcome
 
 nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
     /// 工具执行中的极简状态提示
@@ -215,8 +243,6 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
         recalledMemories: [ChatThinkingMemoryRef],
         failed: Bool
     )
-    /// 过渡轮次触发了工具调用，清空上一轮过渡文本，避免与最终轮回复拼接重复
-    case resetTextForNextRound
     /// 工具产出的 V2 纸面查询卡（可立即渲染在气泡上方/内部）
     case paperCard(TaskQueryCardPayload)
     /// 写工具成功落库后的实体卡片与意图快照（记账卡/任务卡/打卡卡等）
@@ -231,10 +257,11 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
     case deepAnalysisTrigger(ChatAgentDeepAnalysisTrigger)
     /// 购物小账跨轮上下文更新（候选小票、锁定单票、商品词、待确认补货提案）
     case receiptContextUpdate(ChatAgentReceiptContextState)
-    /// 写工具执行结果反馈（区分是否真实持久化）
-    case writeToolResolved(applied: Bool)
-    /// 云端流式自然人话增量
-    case textDelta(String)
+    /// 写工具执行结果反馈：是否真实持久化，以及给用户看的回执文案
+    /// （已落库 = 回执摘要；未落库 = 工具提供的说明，没有则为 nil）
+    case writeToolResolved(ChatAgentWriteOutcome)
+    /// 运行时拦截（脱敏观测：只记类别，不记内容），与 ai_call_logs 按 requestId / usageActionId 关联
+    case intercepted(ChatAgentIntercept)
     /// 整轮对话正常收口
     case completed(finalText: String, roundsUsed: Int)
 }
@@ -242,6 +269,12 @@ nonisolated enum ChatAgentTurnEvent: Equatable, Sendable {
 // MARK: - 端云协同运行时
 
 final class ChatAgentRuntime: Sendable {
+    // 部分模型直接把未加标签的内部独白写进 content。按段识别，保留正常英文回复。
+    nonisolated static func looksLikeInternalDraft(_ text: String) -> Bool {
+        let pattern = #"(?im)^[\t *#>-]*(?:the user (?:is (?:telling|asking|saying|reporting|trying)|wants me to|said\b)|looking at (?:the )?active habits\b|(?:internal analysis|thinking|internal reasoning|思考过程|内部推理)[:：]|用户(?:正在告诉我|想让我|的意图是|提到自己)|我(?:需要|应该)先(?:判断|分析|检查|调用))"#
+        return text.range(of: pattern, options: .regularExpression) != nil
+    }
+
     static let defaultMaxToolRounds = 3
 
     private let transport: any ChatAgentTransport
@@ -261,12 +294,13 @@ final class ChatAgentRuntime: Sendable {
         self.maxToolRounds = max(1, maxToolRounds)
     }
 
-    /// 执行一次完整的自由对话轮次（0..maxToolRounds 次工具往返 + 最终流式人话）。
+    /// 执行一次完整的自由对话轮次（0..maxToolRounds 次工具往返 + 最终回复）。
     func runTurn(
         historyMessages: [ChatAgentMessageDTO],
         userInput: String,
         usageActionId: String = UUID().uuidString,
         memoryEnvelope: String? = nil,
+        userWriteIntentConfirmed: Bool = true,
         onEvent: @escaping @Sendable (ChatAgentTurnEvent) async -> Void
     ) async throws -> String {
         var conversation = historyMessages
@@ -280,7 +314,7 @@ final class ChatAgentRuntime: Sendable {
         var hasAttemptedHallucinationRecovery = false
         var cachedOutputsByID: [String: ChatAgentToolExecutionOutput] = [:]
         var roundsUsed = 0
-        var accumulatedFinalText = ""
+        var retriedDraft = false
 
         while true {
             try Task.checkCancellation()
@@ -293,24 +327,44 @@ final class ChatAgentRuntime: Sendable {
                 messages: conversation,
                 tools: toolsForThisRound,
                 usageActionId: usageActionId,
-                onTextDelta: { delta in
-                    await onEvent(.textDelta(delta))
-                }
+                // 最后一个分片仍可能带工具调用。确认整轮性质前，任何正文都不能进气泡。
+                onTextDelta: { _ in }
             )
 
             // 无工具调用 → 先过「反假装落库」硬守门，防止模型未调工具却口头回「已记录」
             // 仅在整轮 0 次调用任何工具（executedToolCallIDs.isEmpty）时触发，避免误伤「查完数据后汇报已记录 3 笔」的正常查询回答。
             guard !roundOutcome.toolCalls.isEmpty, roundsUsed <= maxToolRounds else {
                 let candidateText = roundOutcome.textContent.trimmingCharacters(in: .whitespacesAndNewlines)
+                try Task.checkCancellation()
+                if !roundOutcome.toolCalls.isEmpty || roundOutcome.finishReason == "tool_calls"
+                    || Self.looksLikeInternalDraft(candidateText) {
+                    let isDraft = Self.looksLikeInternalDraft(candidateText)
+                    // 只在尚未执行任何操作时，使用原上下文和原扣费标识重试一次。
+                    if !retriedDraft, executedToolCallIDs.isEmpty, roundsUsed <= maxToolRounds {
+                        retriedDraft = true
+                        if isDraft { await onEvent(.intercepted(.draftRetried)) }
+                        continue
+                    }
+                    if isDraft { await onEvent(.intercepted(.draftDropped)) }
+                    await onEvent(.completed(finalText: "", roundsUsed: roundsUsed))
+                    return ""
+                }
                 if executedToolCallIDs.isEmpty,
                    !hasExecutedWriteTool,
                    !hasAttemptedHallucinationRecovery,
                    roundsUsed <= maxToolRounds,
                    Self.looksLikeHallucinatedWriteClaim(candidateText) {
                     hasAttemptedHallucinationRecovery = true
-                    await onEvent(.resetTextForNextRound)
+                    guard userWriteIntentConfirmed else {
+                        // 用户没有表达写入意图，模型却口头说「已记录」：没有可纠偏的写入，这句不能给用户看
+                        await onEvent(.intercepted(.unfoundedClaimDropped))
+                        await onEvent(.completed(finalText: "", roundsUsed: roundsUsed))
+                        return ""
+                    }
+                    await onEvent(.intercepted(.writeClaimCorrection))
                     conversation.append(.assistant(candidateText))
-                    conversation.append(.user("【系统核验失败】你刚才没有发起任何工具调用，用户的数据并未写入数据库。请立即针对用户的上一条输入调用对应的写工具（manage_finance / manage_tasks / manage_life_records）完成实际落库，严禁仅口头回复已记录或已完成。"))
+                    // 纠偏不等于强写：拿不准是否该记时先查询核对，用户原话没有依据的项如实说明
+                    conversation.append(.user("【系统核验失败】你刚才没有发起任何工具调用，用户的数据并未写入。用户的上一条输入已表达记录意图：请针对其中能在原话里找到明确依据的内容调用对应的写工具（manage_finance / manage_tasks / manage_life_records）完成实际落库；原话里没有依据或拿不准的内容不要写，需要时先用 query_life_data 核对，再如实向用户说明。严禁在未落库时回复已记录或已完成。"))
                     continue
                 }
                 if executedToolCallIDs.isEmpty,
@@ -323,7 +377,6 @@ final class ChatAgentRuntime: Sendable {
                     conversation: conversation
                    ) {
                     hasAttemptedHallucinationRecovery = true
-                    await onEvent(.resetTextForNextRound)
                     conversation.append(.assistant(candidateText))
                     conversation.append(.user("【系统核验提示】用户刚刚回复了确认，但你没有调用任何工具。请直接结合上下文调用对应工具完成操作，不要在未调用工具的情况下重复提问。"))
                     continue
@@ -332,19 +385,14 @@ final class ChatAgentRuntime: Sendable {
                    roundsUsed <= maxToolRounds,
                    Self.looksLikeRawToolCallText(candidateText) {
                     hasAttemptedHallucinationRecovery = true
-                    await onEvent(.resetTextForNextRound)
+                    await onEvent(.intercepted(.rawToolTextDropped))
                     conversation.append(.assistant(candidateText))
                     conversation.append(.user("【系统核验失败】你刚才把工具调用写成了纯文本（如 [TOOL_CALL]），客户端无法执行。请改为通过原生 tool_calls 机制直接发起工具调用，严禁在正文输出 [TOOL_CALL] 或 JSON 工具文本。"))
                     continue
                 }
-                let finalText = roundOutcome.textContent.isEmpty ? accumulatedFinalText : roundOutcome.textContent
+                let finalText = Self.looksLikeRawToolCallText(candidateText) ? "" : roundOutcome.textContent
                 await onEvent(.completed(finalText: finalText, roundsUsed: roundsUsed))
                 return finalText
-            }
-
-            if !roundOutcome.textContent.isEmpty {
-                accumulatedFinalText = roundOutcome.textContent
-                await onEvent(.resetTextForNextRound)
             }
 
             // 同轮去重：防止 Qwen 偶发在同一轮下发两个完全相同的 tool_call
@@ -396,8 +444,13 @@ final class ChatAgentRuntime: Sendable {
                 executedToolCallIDs.insert(call.id)
                 cachedOutputsByID[call.id] = output
                 if Self.writeToolNames.contains(call.function.name) {
+                    let applied = output.didApplyWrite || output.writtenAction != nil
                     hasExecutedWriteTool = true
-                    await onEvent(.writeToolResolved(applied: output.didApplyWrite || output.writtenAction != nil))
+                    await onEvent(.writeToolResolved(ChatAgentWriteOutcome(
+                        applied: applied,
+                        summary: output.writtenAction?.summaryText,
+                        userMessage: applied ? nil : Self.userMessage(in: output.modelResultJSON)
+                    )))
                 }
 
                 await onEvent(.toolCallFinished(
@@ -452,7 +505,7 @@ final class ChatAgentRuntime: Sendable {
     }
 
     /// 检测「0 写工具调用却口头宣称已落库」的模型幻觉（如「已记录」「已帮你记下」「已创建」「已调整」）。
-    static func looksLikeHallucinatedWriteClaim(_ text: String) -> Bool {
+    nonisolated static func looksLikeHallucinatedWriteClaim(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 120 else { return false }
 
@@ -467,7 +520,12 @@ final class ChatAgentRuntime: Sendable {
             "已更新", "已修改", "已调整", "已改到", "已排到", "已顺延", "已推迟", "改好了", "排好了",
             "已将", "已把", "已帮你把", "已为你把", "已打卡", "已完成打卡", "已保存"
         ]
-        return claimTokens.contains(where: { trimmed.contains($0) })
+        if claimTokens.contains(where: { trimmed.contains($0) }) { return true }
+        // 「已为「维生素」打卡」「给猫咪换水打卡完成」这类带宾语的句式，词表对不上，按句式认
+        return trimmed.range(
+            of: #"(已|已经)(为|给|帮|替|把)?[^。！？\n]{0,24}(打卡|记录|记下|记了|创建|新建|添加|修改|更新|完成|取消|删除|设置|开启|关闭|补卡|签到)|(打卡|签到|补卡|记录)(成功|完成)|完成了?[^。！？\n]{0,12}打卡"#,
+            options: .regularExpression
+        ) != nil
     }
 
     /// 检测「用户回复确认词后，模型 0 工具调用并重复反问」的死循环。
@@ -520,6 +578,15 @@ final class ChatAgentRuntime: Sendable {
             }
         }
         return result
+    }
+
+    /// 写工具未落库时提供给用户看的说明（与给模型的操作指令分开）
+    nonisolated static func userMessage(in modelResultJSON: String) -> String? {
+        guard let data = modelResultJSON.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let message = json["user_message"] as? String,
+              !message.isEmpty else { return nil }
+        return message
     }
 
     /// 保护云端上下文与成本：工具返回给模型的摘要文本硬封顶 5500 字（各域查询器已做结构化条数与长度裁剪）

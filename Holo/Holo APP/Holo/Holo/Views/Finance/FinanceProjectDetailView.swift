@@ -39,29 +39,30 @@ struct FinanceProjectDetailView: View {
     private var projectRepo: FinanceProjectRepository { .shared }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            #if os(macOS)
-            // Mac 宽窗口：项目概况与分类在左、交易在右（与账户详情同构）；窄窗自动堆叠
-            HoloMacTwoColumn(spacing: HoloSpacing.lg) {
-                VStack(spacing: HoloSpacing.md) {
-                    headerCard
-                    categorySection
+        Group {
+            if project.isRenderable {
+                ScrollView(showsIndicators: false) {
+                    // 宽屏：项目概况与分类在左、交易在右（与账户详情同构）；窄屏自动堆叠
+                    HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
+                        VStack(spacing: HoloSpacing.md) {
+                            headerCard
+                            categorySection
+                        }
+                    } right: {
+                        transactionSection
+                    }
+                    #if os(macOS)
+                    .padding(.horizontal, HoloSpacing.page)
+                    .padding(.vertical, HoloSpacing.md)
+                    #else
+                    .padding(.horizontal, HoloSpacing.lg)
+                    .padding(.top, HoloSpacing.xs)
+                    #endif
+                    .holoDashboardColumn()
                 }
-            } right: {
-                transactionSection
+            } else {
+                Color.holoToolBackground.ignoresSafeArea()
             }
-            .padding(.horizontal, HoloSpacing.page)
-            .padding(.vertical, HoloSpacing.md)
-            .holoDashboardColumn()
-            #else
-            LazyVStack(spacing: HoloSpacing.md) {
-                headerCard
-                categorySection
-                transactionSection
-            }
-            .padding(.horizontal, HoloSpacing.lg)
-            .padding(.top, HoloSpacing.xs)
-            #endif
         }
         .background(Color.holoToolBackground.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -69,7 +70,7 @@ struct FinanceProjectDetailView: View {
             // 交易列表滚到底时最后一笔金额不再被浮钮压住（2026-10-17 设计审查 C4）
             Color.clear.frame(height: 160)
         }
-        .navigationTitle(project.name)
+        .navigationTitle(project.isRenderable ? project.name : "")
         #if canImport(UIKit)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -85,7 +86,7 @@ struct FinanceProjectDetailView: View {
         #endif
         #if os(macOS)
         // Mac：系统工具栏会盖住财务纸本顶栏，改用统一纸本子页头（项目操作菜单迁到右侧）
-        .holoMacSubpage(project.name) {
+        .holoMacSubpage(project.isRenderable ? project.name : "") {
             projectActionsMenu {
                 HoloMacHeaderMenuGlyph()
             }
@@ -133,7 +134,7 @@ struct FinanceProjectDetailView: View {
         #endif
         .holoBottomConfirm(
             isPresented: $showDeleteConfirm,
-            title: String(localized: "删除项目「\(project.name)」？"),
+            title: String(localized: "删除项目「\(project.isRenderable ? project.name : "")」？"),
             message: String(localized: "该项目下 \(transactions.count) 笔交易会保留，只是不再算进这个项目；项目本身可随时重新创建。"),
             confirmTitle: String(localized: "只解除关联并删除项目"),
             presentation: {
@@ -427,9 +428,10 @@ struct FinanceProjectDetailView: View {
                     .foregroundColor(.holoToolTextSecondary)
 
                 VStack(spacing: 0) {
-                    ForEach(categoryAggregations, id: \.category.id) { aggregation in
+                    let renderableCategories = categoryAggregations.filter { $0.category.isRenderable }
+                    ForEach(renderableCategories, id: \.category.id) { aggregation in
                         categoryRow(aggregation)
-                        if aggregation.category.id != categoryAggregations.last?.category.id {
+                        if aggregation.category.id != renderableCategories.last?.category.id {
                             Divider()
                                 .background(Color.holoDivider.opacity(0.55))
                                 .padding(.leading, 52)

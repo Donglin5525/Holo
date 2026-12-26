@@ -47,16 +47,47 @@ nonisolated enum SpendingProjectFrequency: String, CaseIterable, Sendable {
 
     /// 按当前周期向后推进 1 期
     func advancing(_ date: Date, by periods: Int = 1, calendar: Calendar = .current) -> Date? {
+        occurrenceDate(anchor: date, index: periods, calendar: calendar)
+    }
+
+    /// 以 `anchor` 为基准、第 `index` 期（从 0 起）的日期。每一期都从锚点一次算出：
+    /// 月 / 季 / 年 = 锚点年月 + index 个周期月，「日」取锚点日、短板月落到当月最后一天；周 = 锚点 + 7 × index 天。
+    ///
+    /// 要排出一串期次时必须用它，不能拿上一期的结果再 `advancing`：链式相加会在第一个小月
+    /// 丢掉锚点日（1/31 → 2/28 → 3/28 → 4/28 …，此后永远回不到月底；年频 2/29 同理）。
+    func occurrenceDate(anchor: Date, index: Int, calendar: Calendar = .current) -> Date? {
         switch self {
         case .weekly:
-            return calendar.date(byAdding: .day, value: 7 * periods, to: date)
+            return calendar.date(byAdding: .day, value: 7 * index, to: anchor)
         case .monthly:
-            return calendar.date(byAdding: .month, value: periods, to: date)
+            return calendar.date(byAdding: .month, value: index, to: anchor)
         case .quarterly:
-            return calendar.date(byAdding: .month, value: 3 * periods, to: date)
+            return calendar.date(byAdding: .month, value: 3 * index, to: anchor)
         case .yearly:
-            return calendar.date(byAdding: .year, value: periods, to: date)
+            return calendar.date(byAdding: .year, value: index, to: anchor)
         }
+    }
+
+    /// 不早于 `date` 的第一期序号（`date` 不晚于锚点时为 0）。
+    /// 先按锚点到 `date` 已走过的整期数估一个起点（最多差一两期），再顺着期次向后找；
+    /// 期次日期随序号单调递增，超出可表示范围时为 nil，循环必然结束。
+    func firstIndex(onOrAfter date: Date, anchor: Date, calendar: Calendar = .current) -> Int {
+        let elapsed: Int
+        switch self {
+        case .weekly:
+            elapsed = max(0, calendar.dateComponents([.day], from: anchor, to: date).day ?? 0) / 7
+        case .monthly:
+            elapsed = max(0, calendar.dateComponents([.month], from: anchor, to: date).month ?? 0)
+        case .quarterly:
+            elapsed = max(0, calendar.dateComponents([.month], from: anchor, to: date).month ?? 0) / 3
+        case .yearly:
+            elapsed = max(0, calendar.dateComponents([.year], from: anchor, to: date).year ?? 0)
+        }
+        var index = max(0, elapsed - 1)
+        while let candidate = occurrenceDate(anchor: anchor, index: index, calendar: calendar), candidate < date {
+            index += 1
+        }
+        return index
     }
 }
 

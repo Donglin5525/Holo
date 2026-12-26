@@ -168,12 +168,13 @@ nonisolated enum HoloGrowthValidation {
 
 struct HoloGrowthValidationView: View {
     @State private var service: HoloGrowthService?
+    @State private var archiveStore: HoloArchiveStore?
     @State private var report = "正在执行隔离验收"
     var body: some View {
         VStack(spacing: 0) {
             Text(report).font(.caption).padding(8).accessibilityIdentifier("growth.validation.result")
-            if let service {
-                NavigationStack { HoloGrowthView(service: service, onOpenModule: { _ in }) }
+            if let service, let archiveStore {
+                NavigationStack { HoloGrowthView(service: service, archiveStore: archiveStore, onOpenModule: { _ in }) }
             }
         }
         .task {
@@ -216,6 +217,14 @@ struct HoloGrowthValidationView: View {
                     throw NSError(domain: "GrowthValidation", code: 26, userInfo: [NSLocalizedDescriptionKey: "提醒设置应保存到当前数据范围"])
                 }
                 await fixtureService.setRemindersEnabled(true)
+                let fixtureArchive = HoloArchiveStore {
+                    try await context.perform {
+                        let raw = HoloArchiveStore.fetchRawInput(context: context)
+                        return HoloArchiveBuilder.build(input: raw, now: now)
+                    }
+                }
+                await fixtureArchive.load()
+                archiveStore = fixtureArchive
                 service = fixtureService
                 report = "PASS · \(checks + 6) 项存储/状态验收 · 独立内存库"
                 try Data(report.utf8).write(to: URL.documentsDirectory.appendingPathComponent("growth-validation.txt"))

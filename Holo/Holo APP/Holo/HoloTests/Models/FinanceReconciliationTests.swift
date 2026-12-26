@@ -326,6 +326,53 @@ final class FinanceReconciliationTests: XCTestCase {
         )
         XCTAssertNil(none.importBalance)
     }
+
+    // MARK: - 导入金额精度（2026-12-22 全局审计 H-018）
+
+    /// probes/probe5：导入金额从字符串精确构造，不带 Decimal(Double) 的二进制长尾
+    /// （19.99 曾被存成 19.98999999999999488：全额退款被拒、与手动记录的重复检测失效）
+    func test_importAmount_parsedExactlyWithoutBinaryTail() throws {
+        let service = DataImportService.shared
+        // 列布局：0 日期 / 1 类型 / 2 金额
+        let mapping = FieldMapping(
+            dateIndex: 0, timeIndex: nil, typeIndex: 1, amountIndex: 2,
+            primaryCategoryIndex: nil, subCategoryIndex: nil, accountIndex: nil,
+            noteIndex: nil, descriptionIndex: nil, merchantIndex: nil, tagsIndex: nil
+        )
+
+        for (text, expected) in [("19.99", "19.99"), ("1234.56", "1234.56"), ("¥1,234.56", "1234.56"), ("36.90", "36.9"), ("0.10", "0.1")] {
+            let item = try service.parseRowForStream(["2026-08-01", "支出", text], mapping: mapping, template: .generic)
+            XCTAssertEqual(item.amount, Decimal(string: expected), "「\(text)」应精确解析为 \(expected)，实际 \(item.amount)")
+            XCTAssertEqual(item.type, .expense)
+        }
+        // 括号负数仍识别为支出，金额取绝对值
+        let bracketed = try service.parseRowForStream(["2026-08-01", "", "(19.99)"], mapping: mapping, template: .generic)
+        XCTAssertEqual(bracketed.amount, Decimal(string: "19.99"))
+        XCTAssertEqual(bracketed.type, .expense)
+
+        // 残缺金额串照旧拒绝，而不是被静默截成 12.3
+        XCTAssertThrowsError(try service.parseRowForStream(["2026-08-01", "支出", "12.3.4"], mapping: mapping, template: .generic))
+        XCTAssertThrowsError(try service.parseRowForStream(["2026-08-01", "支出", "nan"], mapping: mapping, template: .generic))
+    }
+
+    /// 导入的 19.99 可以按手动输入的 19.99 全额退款（此前原额带着长尾偏小，只能退到 19.98）
+    func test_importedAmount_supportsFullRefund() async throws {
+        let service = DataImportService.shared
+        let mapping = FieldMapping(
+            dateIndex: 0, timeIndex: nil, typeIndex: 1, amountIndex: 2,
+            primaryCategoryIndex: nil, subCategoryIndex: nil, accountIndex: nil,
+            noteIndex: nil, descriptionIndex: nil, merchantIndex: nil, tagsIndex: nil
+        )
+        let item = try service.parseRowForStream(["2026-08-01", "支出", "19.99"], mapping: mapping, template: .generic)
+        let imported = try await repo.addTransaction(
+            amount: item.amount, type: .expense, category: ordinaryCategory, account: account, note: "导入的消费"
+        )
+
+        _ = try await repo.addRefundTransaction(original: imported, amount: Decimal(string: "19.99")!)
+
+        let refunded = try await repo.totalRefunded(for: imported)
+        XCTAssertEqual(refunded, Decimal(string: "19.99"))
+    }
 }
 
 // MARK: - 退款关联套件（P0 手动链路 + 统计冲减口径 + AI 候选匹配）
@@ -483,16 +530,86 @@ extension FinanceReconciliationTests {
         XCTAssertEqual(origExpense, 500, "原交易当月报表不动")
     }
 
-    /// 原交易被删（悬空）：退款笔继续按自身分类冲减，统计不崩
-    func test_refund_originalDeleted_danglingStillReducesOwnCategory() async throws {
+    /// H-009：删除有退款的原消费，退款同批次软删进回收站（不再是留在账上、对不上任何消费的负冲减）
+    func test_deleteOriginal_softDeletesLinkedRefundsInSameBatch() async throws {
         let original = try await addRefundableExpense(500)
-        let refund = try await repo.addRefundTransaction(original: original, amount: 200)
+        let refundA = try await repo.addRefundTransaction(original: original, amount: 200)
+        let refundB = try await repo.addRefundTransaction(original: original, amount: 100)
         try await repo.deleteTransaction(original)
 
-        XCTAssertTrue(refund.isRefund, "悬空不影响退款笔身份")
+        for refund in [refundA, refundB] {
+            XCTAssertNotNil(refund.deletedAt, "退款随原消费一起进回收站")
+            XCTAssertEqual(refund.deletedBatchId, original.deletedBatchId, "同一批次：回收站里整批一起恢复")
+            XCTAssertNotNil(refund.managedObjectContext, "行还在库里，没有被物理删除")
+        }
+        XCTAssertNotNil(original.deletedBatchId)
+        // 回收站 / 恢复引擎按批次号取对象：这一批是原消费 + 2 笔退款
+        let batchID = try XCTUnwrap(original.deletedBatchId)
+        XCTAssertEqual(try RecycleBinService.fetchBatchObjects(entityName: "Transaction", batchId: batchID, in: context).count, 3)
+
+        // 类目支出不再被孤儿退款多减一笔
         let range = todayRange
         let aggregations = try await repo.getCategoryAggregations(from: range.start, to: range.end, type: .expense)
-        XCTAssertEqual(aggregations.first?.amount, -200, "悬空退款继续按自身分类冲减")
+        XCTAssertEqual(aggregations.first?.amount ?? 0, 0, "原消费与退款都不在账上，分类聚合不应出现 -300 的负冲减")
+        let linkedRefundsAfterDelete = try await repo.getRefunds(for: original)
+        XCTAssertTrue(linkedRefundsAfterDelete.isEmpty)
+
+        // 删掉退款笔本身仍只解除关联，不碰原消费（既有行为）
+        for object in try RecycleBinService.fetchBatchObjects(entityName: "Transaction", batchId: batchID, in: context) {
+            (object as? Transaction)?.clearDeletedMark()
+        }
+        try context.save()
+        try await repo.deleteTransaction(refundA)
+        XCTAssertNil(original.deletedAt)
+        let refundedAfterOneRefundDeleted = try await repo.totalRefunded(for: original)
+        XCTAssertEqual(refundedAfterOneRefundDeleted, 100)
+    }
+
+    /// H-009 配套：删除确认文案在原消费名下有退款时写明笔数，没有退款时沿用原文案
+    func test_transactionDeletionConfirmMessage_countsLinkedRefunds() async throws {
+        let plain = try await addRefundableExpense(80)
+        XCTAssertEqual(repo.transactionDeletionConfirmMessage(for: plain), String(localized: "删除后会移入回收站，30 天内可恢复。"))
+
+        let original = try await addRefundableExpense(500)
+        _ = try await repo.addRefundTransaction(original: original, amount: 200)
+        _ = try await repo.addRefundTransaction(original: original, amount: 100)
+        let message = repo.transactionDeletionConfirmMessage(for: original)
+        XCTAssertTrue(message.hasSuffix("将同时移除 2 笔关联退款。"), "实际文案：\(message)")
+
+        // 退款笔自己被删：它名下没有别的退款，沿用原文案
+        let refund = try await repo.getRefunds(for: original).first!
+        XCTAssertEqual(repo.transactionDeletionConfirmMessage(for: refund), String(localized: "删除后会移入回收站，30 天内可恢复。"))
+    }
+
+    /// H-095：有退款的原消费不能改收支类型（退款恒按支出侧冲减，原消费改成收入后就成了对不上任何消费的负冲减）
+    func test_originalEdit_typeChangeWithRefunds_rejected() async throws {
+        let original = try await addRefundableExpense(500)
+        _ = try await repo.addRefundTransaction(original: original, amount: 200)
+
+        var updates = TransactionUpdates()
+        updates.amount = 450
+        updates.type = .income
+        do {
+            try await repo.updateTransaction(original, updates: updates)
+            XCTFail("有退款的原消费改成收入应被拦截")
+        } catch let error as FinanceError {
+            guard case .typeChangeWithRefunds(let count) = error else {
+                return XCTFail("应抛 typeChangeWithRefunds，实际 \(error)")
+            }
+            XCTAssertEqual(count, 1)
+        }
+        XCTAssertEqual(original.transactionType, .expense, "类型未被改写")
+        XCTAssertEqual(original.amountAsDecimal, 500, "同一次提交里的金额修改也不能落下半截")
+
+        // 类型没变（支出改支出）不算改类型，照常保存
+        updates.type = .expense
+        try await repo.updateTransaction(original, updates: updates)
+        XCTAssertEqual(original.amountAsDecimal, 450)
+
+        // 没有退款的普通交易可以自由改类型
+        let plain = try await addRefundableExpense(80)
+        try await repo.updateTransaction(plain, updates: TransactionUpdates(type: .income))
+        XCTAssertEqual(plain.transactionType, .income)
     }
 
     /// 原交易改金额护栏：不得低于名下退款累计（否则「已退 > 原额」脏账）
@@ -757,9 +874,232 @@ final class FinanceTransferTests: XCTestCase {
         XCTAssertEqual(repo.getAccountMonthlySummary(accountId: wechat.id, month: now).expense, 0)
     }
 
+    /// H-029：编辑转账把手续费清零，手续费带批次进回收站，不再被物理删除
+    func test_updateTransfer_removingFee_softDeletesFeeIntoRecycleBin() throws {
+        let now = Date(timeIntervalSinceNow: -60)
+        let created = try repo.createTransfer(from: wechat, to: bankCard, amount: 500, fee: 0.5, date: now, note: "提现")
+        let fee = try XCTUnwrap(created.feeTransaction)
+
+        let updated = try repo.updateTransfer(groupId: created.groupId, from: wechat, to: bankCard, amount: 500, fee: 0, date: now, note: "提现")
+
+        XCTAssertNil(updated.feeTransaction)
+        XCTAssertNotNil(fee.deletedAt)
+        XCTAssertNotNil(fee.deletedBatchId, "进回收站要带批次号")
+        XCTAssertNotNil(fee.managedObjectContext, "行还在库里，没有被物理删除")
+        XCTAssertEqual(repo.getAccountBalance(wechat), 2500, "3000 − 500，手续费退回账上")
+        XCTAssertEqual(repo.getAccountMonthlySummary(accountId: wechat.id, month: now).expense, 0)
+
+        // 再加手续费是新建一笔，被移除的那笔原样留在回收站；整笔转账删除时只删在账的行
+        let withFeeAgain = try repo.updateTransfer(groupId: created.groupId, from: wechat, to: bankCard, amount: 500, fee: 2, date: now, note: "提现")
+        let newFee = try XCTUnwrap(withFeeAgain.feeTransaction)
+        XCTAssertNotEqual(newFee.id, fee.id)
+        XCTAssertEqual(fee.amountAsDecimal, 0.5, "回收站里的旧手续费原样保留")
+
+        try repo.deleteTransfer(groupId: created.groupId)
+        XCTAssertEqual(newFee.deletedBatchId, withFeeAgain.outTransaction.deletedBatchId, "在账的三行同一个批次")
+    }
+
     func test_transferSameAccount_throws() {
         XCTAssertThrowsError(
             try repo.createTransfer(from: wechat, to: wechat, amount: 100)
         )
+    }
+}
+
+// MARK: - 账户重名校验（2026-12-22 全局审计 H-008）
+
+@MainActor
+final class AccountNameValidationTests: XCTestCase {
+
+    private var context: NSManagedObjectContext!
+    private var repo: FinanceRepository!
+
+    override func setUp() async throws {
+        context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Transaction", "Account"])
+        repo = FinanceRepository(context: context)
+    }
+
+    func test_addAccount_rejectsDuplicateNameWithinSameType() throws {
+        _ = try repo.addAccount(name: "现金", type: .cash, initialBalance: 0)
+
+        XCTAssertThrowsError(try repo.addAccount(name: "现金", type: .cash)) { error in
+            guard let accountError = error as? AccountError, case .duplicateName = accountError else { return XCTFail("应抛 duplicateName，实际 \(error)") }
+        }
+        XCTAssertThrowsError(try repo.addAccount(name: " 现金 ", type: .cash), "首尾空白不算另一个名字")
+
+        // 同名不同类型：允许（「现金」储蓄卡与「现金」现金账户互不冲突）
+        _ = try repo.addAccount(name: "现金", type: .bank)
+        XCTAssertEqual(try context.count(for: Account.fetchRequest()), 2)
+    }
+
+    func test_addAccount_allowsNameOfArchivedAccount() throws {
+        let archived = try repo.addAccount(name: "旅行基金", type: .bank)
+        try repo.archiveAccount(archived)
+
+        _ = try repo.addAccount(name: "旅行基金", type: .bank)
+
+        XCTAssertEqual(try context.count(for: Account.fetchRequest()), 2, "归档的同名账户不占名字")
+    }
+
+    func test_updateAccount_renameToInUseNameRejected() throws {
+        let cash = try repo.addAccount(name: "现金", type: .cash)
+        _ = try repo.addAccount(name: "零钱", type: .cash)
+
+        XCTAssertThrowsError(try repo.updateAccount(cash, name: "零钱")) { error in
+            guard let accountError = error as? AccountError, case .duplicateName = accountError else { return XCTFail("应抛 duplicateName，实际 \(error)") }
+        }
+        XCTAssertEqual(cash.name, "现金", "被拒后名字不变")
+
+        // 原名保存（只多了首尾空白）：放行
+        try repo.updateAccount(cash, name: " 现金 ")
+
+        // 改成已归档账户的名字：放行
+        let archived = try repo.addAccount(name: "旅行基金", type: .cash)
+        try repo.archiveAccount(archived)
+        try repo.updateAccount(cash, name: "旅行基金")
+        XCTAssertEqual(cash.name, "旅行基金")
+    }
+}
+
+// MARK: - 同名账户合并（2026-12-22 全局审计 H-008：此前不分种子行与用户自建行，同名同类型一律合并）
+
+@MainActor
+final class AccountDuplicateRepairTests: XCTestCase {
+
+    private var context: NSManagedObjectContext!
+    private var repo: FinanceRepository!
+    private var parentCategory: Holo.Category!
+    private var subCategory: Holo.Category!
+
+    override func setUp() async throws {
+        context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, ["Transaction", "Account", "Budget", "SpendingProject", "Category"])
+        repo = FinanceRepository(context: context)
+        parentCategory = Holo.Category.create(
+            in: context, name: "餐饮", icon: "fork.knife", color: "#FF9500", type: TransactionType.expense.rawValue
+        )
+        subCategory = Holo.Category.create(
+            in: context, name: "午餐", icon: "fork.knife", color: "#FF9500",
+            type: TransactionType.expense.rawValue, parentId: parentCategory.id
+        )
+        try? context.save()
+    }
+
+    /// 与 seedDefaultAccounts 落库时一模一样的默认「现金」
+    private var cashSeed: (name: String, type: AccountType, icon: String, color: String) {
+        let template = Account.localizedDefaultAccounts[0]
+        return (template.term.value(for: .simplifiedChinese), template.type, template.icon, template.color)
+    }
+
+    /// 用户在添加账户页建的账户：图标恒为空串
+    private func userAccount(_ name: String, createdDaysAgo days: Int) -> Account {
+        let account = Account.create(in: context, name: name, type: AccountType.cash.rawValue)
+        account.createdAt = Date().addingTimeInterval(-Double(days) * 86_400)
+        return account
+    }
+
+    /// 与 seedDefaultAccounts 落库时一模一样的种子行
+    private func seedRow(createdDaysAgo days: Int) -> Account {
+        let seed = cashSeed
+        let account = Account.create(
+            in: context, name: seed.name, type: seed.type.rawValue, icon: seed.icon, color: seed.color, sortOrder: 0
+        )
+        account.createdAt = Date().addingTimeInterval(-Double(days) * 86_400)
+        return account
+    }
+
+    /// 按 id 查这一行是否还在库里。被物理删除并保存过的对象不能再读它的属性（读出来是空值，
+    /// 非空类型会触发运行时陷阱），所以要断言「删没删掉」必须在删除前把 id 取好。
+    private func accountExists(_ id: UUID) -> Bool {
+        let request = Account.fetchRequest()
+        request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
+        return ((try? context.count(for: request)) ?? 0) > 0
+    }
+
+    func test_repair_keepsTwoUserCreatedAccountsWithTheSameName() throws {
+        let older = userAccount(cashSeed.name, createdDaysAgo: 30)
+        let newer = userAccount(cashSeed.name, createdDaysAgo: 1)
+        try context.save()
+
+        Account.repairDuplicateAccounts(in: context)
+
+        XCTAssertTrue(accountExists(older.id), "用户自建的同名账户：早的保留")
+        XCTAssertTrue(accountExists(newer.id), "用户自建的同名账户：晚建的也保留，不得被悄悄合并")
+    }
+
+    func test_repair_keepsArchivedSeedAndLaterUserAccountWithTheSameName() throws {
+        // 「把旧的『现金』归档，再建一个新的『现金』」：谁都不动
+        let archived = seedRow(createdDaysAgo: 30)
+        archived.isArchived = true
+        let newer = userAccount(cashSeed.name, createdDaysAgo: 1)
+        try context.save()
+
+        Account.repairDuplicateAccounts(in: context)
+
+        XCTAssertTrue(accountExists(archived.id), "归档的账户仍在")
+        XCTAssertTrue(accountExists(newer.id), "新建的同名账户不得被悄悄合并掉")
+    }
+
+    func test_repair_keepsSeedAndLaterUserAccountWithTheSameName() throws {
+        // 最早的默认「现金」在前、用户后建的同名账户在后：保留行不动，用户自建行也不动
+        let seed = seedRow(createdDaysAgo: 30)
+        let newer = userAccount(cashSeed.name, createdDaysAgo: 1)
+        try context.save()
+
+        Account.repairDuplicateAccounts(in: context)
+
+        XCTAssertTrue(accountExists(seed.id))
+        XCTAssertTrue(accountExists(newer.id))
+    }
+
+    func test_repair_keepsSeedAccountTheUserAdopted() throws {
+        let older = userAccount(cashSeed.name, createdDaysAgo: 30)
+        let adopted = seedRow(createdDaysAgo: 1)
+        adopted.initialBalance = NSDecimalNumber(value: 500)
+        let annotated = seedRow(createdDaysAgo: 2)
+        annotated.notes = " 给孩子的压岁钱"
+        try context.save()
+
+        Account.repairDuplicateAccounts(in: context)
+
+        XCTAssertTrue(accountExists(older.id))
+        XCTAssertTrue(accountExists(adopted.id), "用户在种子账户上设过期初余额：这是他自己的账户，不合并")
+        XCTAssertTrue(accountExists(annotated.id), "改过备注的种子行同理")
+    }
+
+    func test_repair_mergesLaterUntouchedSeedRowIntoEarliestAccount() async throws {
+        let older = userAccount(cashSeed.name, createdDaysAgo: 30)
+        let freshSeed = seedRow(createdDaysAgo: 1)
+        let freshSeedID = freshSeed.id
+        let posted = try await repo.addTransaction(
+            amount: 50, type: .expense, category: subCategory, account: freshSeed,
+            date: Date(timeIntervalSinceNow: -3_600)
+        )
+        let budget = Budget.create(
+            in: context, accountId: freshSeed.id, amount: NSDecimalNumber(value: 1_000), period: .month, startDate: Date()
+        )
+        try context.save()
+
+        Account.repairDuplicateAccounts(in: context)
+        // 被物理删除的行若在 async 测试函数末尾释放，会踩中模拟器测试宿主的系统层重复释放（见 CoreDataTestSupport.retain）
+        CoreDataTestSupport.retain(freshSeed)
+
+        XCTAssertFalse(accountExists(freshSeedID), "重装 / 新设备首启多种出来的原封种子行：并给原来的账户")
+        XCTAssertEqual(posted.account?.id, older.id, "记在它名下的账跟着改挂")
+        XCTAssertEqual(budget.accountId, older.id, "预算的账户引用跟着改挂")
+    }
+
+    func test_repair_mergesTwoUntouchedSeedRows_keepingTheEarliest() throws {
+        let first = seedRow(createdDaysAgo: 30)
+        let second = seedRow(createdDaysAgo: 1)
+        let secondID = second.id
+        try context.save()
+
+        Account.repairDuplicateAccounts(in: context)
+        CoreDataTestSupport.retain(second)   // 理由同上：物理删除的行不在测试函数末尾释放
+
+        XCTAssertTrue(accountExists(first.id), "两台设备各种了一份默认账户：保留最早的那一行")
+        XCTAssertFalse(accountExists(secondID))
     }
 }

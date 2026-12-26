@@ -5,6 +5,8 @@
 //  周 A · 7 列时间块网格：周一至周日并排铺开，按真实起止时刻落块，
 //  顶部日期头点按直接跳进该日单日时间轴，点列内空白或色块弹出当天清单抽屉，
 //  按需展示「全天」7 列细带，左右轻扫翻周。
+//  重复任务按规则推算出的后续期只进「全天」细带（排在当日截止任务之后，不画成时间块），
+//  点列弹出当天抽屉即可查看——它不是真实记录，时间轴上不给它可操作的位置。
 //
 
 import SwiftUI
@@ -13,6 +15,8 @@ struct TaskPaperCalendarWeekView: View {
     let selectedDay: Date
     let today: Date
     let members: [TaskRecordSnapshot]
+    /// 重复任务的后续期（已按清单筛选；只读展示）
+    let projectedOccurrences: [RepeatOccurrence]
     let now: Date
     let calendar: Calendar
     let onTapDayColumn: (Date) -> Void
@@ -36,6 +40,10 @@ struct TaskPaperCalendarWeekView: View {
         )
     }
 
+    private var projectedByDay: [Date: [RepeatOccurrence]] {
+        RepeatOccurrenceProjector.occurrencesByDay(projectedOccurrences, calendar: calendar)
+    }
+
     private let weekdayLabels = [
         String(localized: "一"),
         String(localized: "二"),
@@ -49,7 +57,12 @@ struct TaskPaperCalendarWeekView: View {
     var body: some View {
         let days = weekDays
         let projMap = projections
-        let hasAnyDue = days.contains { !(projMap[calendar.startOfDay(for: $0)]?.dueOnlyMembers.isEmpty ?? true) }
+        let upcomingByDay = projectedByDay
+        let hasAnyDue = days.contains { day in
+            let dayStart = calendar.startOfDay(for: day)
+            return !(projMap[dayStart]?.dueOnlyMembers.isEmpty ?? true)
+                || !(upcomingByDay[dayStart]?.isEmpty ?? true)
+        }
 
         VStack(spacing: 0) {
             Rectangle()
@@ -148,12 +161,17 @@ struct TaskPaperCalendarWeekView: View {
 
             ForEach(days, id: \.self) { day in
                 let dues = projections[calendar.startOfDay(for: day)]?.dueOnlyMembers ?? []
+                let upcoming = projectedByDay[calendar.startOfDay(for: day)] ?? []
+                // 每列最多 2 条：当日截止的真实任务排前面，重复任务的后续期排在后面
+                let shownDues = dues.prefix(2)
+                let shownUpcoming = upcoming.prefix(2 - shownDues.count)
+                let overflowCount = dues.count + upcoming.count - shownDues.count - shownUpcoming.count
                 Button {
                     HapticManager.selection()
                     onTapDayColumn(day)
                 } label: {
                     VStack(spacing: 2) {
-                        ForEach(Array(dues.prefix(2))) { member in
+                        ForEach(Array(shownDues)) { member in
                             Text(member.title)
                                 .font(.system(size: 8.5))
                                 .foregroundStyle(member.completed ? Color.holoInkSoft : Color.holoInkDeep)
@@ -169,8 +187,11 @@ struct TaskPaperCalendarWeekView: View {
                                         .frame(width: 1)
                                 }
                         }
-                        if dues.count > 2 {
-                            Text(verbatim: "+\(dues.count - 2)")
+                        ForEach(shownUpcoming) { occurrence in
+                            upcomingBandItem(occurrence)
+                        }
+                        if overflowCount > 0 {
+                            Text(verbatim: "+\(overflowCount)")
                                 .font(.system(size: 8))
                                 .monospacedDigit()
                                 .foregroundStyle(Color.holoInkSoft)
@@ -188,6 +209,21 @@ struct TaskPaperCalendarWeekView: View {
         .padding(.horizontal, horizontalInset)
         .padding(.vertical, 5)
         .background(Color.holoPaperWarm)
+    }
+
+    /// 细带里的重复任务后续期：与真实条同一版式，实线色条换成虚线、用浅墨字（见 RepeatOccurrenceDashedBar）
+    private func upcomingBandItem(_ occurrence: RepeatOccurrence) -> some View {
+        Text(occurrence.title)
+            .font(.system(size: 8.5))
+            .foregroundStyle(Color.holoInkSoft)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.leading, 3.5)
+            .padding(.vertical, 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                RepeatOccurrenceDashedBar(height: 11)
+            }
     }
 
     // MARK: - 24 小时 7 列发丝线时间网格

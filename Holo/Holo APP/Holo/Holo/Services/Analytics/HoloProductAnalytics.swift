@@ -84,6 +84,12 @@ enum HoloProductEventName: String, CaseIterable {
     case pushTokenRegistered = "push_token_registered"
     /// 通知设置行开关拨动；scope=daily/habit/weeklyReview/insight，enabled=true/false
     case notificationSettingsChanged = "notification_settings_changed"
+    /// 聊天流被中断（2026-12-22 P2-08）；reason=user_stop/superseded/client_timeout/quota/network/server/
+    /// cancelled_unknown，received=中断前是否已收到内容。只含受控枚举，不含对话内容
+    case aiChatInterrupted = "ai_chat_interrupted"
+    /// 截图识别结果首次可编辑的耗时（2026-12-22 P2-09）；elapsed_ms=从发起识别到结果可编辑的毫秒数，
+    /// images=图片张数，mode=fast/full。只含耗时与计数，不含图片或文字
+    case receiptFirstEditable = "receipt_first_editable"
     /// 小组件点击进入 App；widget=组件族标识（todo/goal/habit/…），action=tap
     case widgetEngaged = "widget_engaged"
     // v2.5（2026-12-02）：通知询问漏斗

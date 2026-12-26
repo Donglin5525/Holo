@@ -6,6 +6,7 @@
 //
 //  职责：
 //  - 模块清空 / 清空所有数据：创建批次并打软删标记（deletedAt + deletedBatchId）
+//  - 单条删除建批次（想法 / 任务 / 习惯 / 纪念日 / 目标同一链路进回收站）
 //  - 回收站批次列表（按删除事件分组展示）
 //  - 立即清除批次（物理删除 + 附件文件清理 + 通知取消）
 //  - 30 天过期清理（App 启动维护）
@@ -14,6 +15,9 @@
 //
 //  恢复与冲突预检见 RecycleBinRestoreEngine.swift。
 //  方案文档：docs/plans/2026-08-24-data-cleanup-recycle-bin-plan.md
+//  「删除要进回收站，特别是自带状态的数据（习惯进度）不能直接丢」：东林 2026-12-23 拍板，
+//  习惯 / 纪念日 / 目标的单条删除接入记录见
+//  docs/_common/plans/2026-12-22-全局数据安全与完整性专项审计/修复记录-C-回收站.md
 //
 
 import Foundation
@@ -285,13 +289,25 @@ final class RecycleBinService: ObservableObject {
         context: NSManagedObjectContext,
         now: Date = Date()
     ) -> RecycleBinBatch {
-        let batch = RecycleBinBatch(context: context)
-        batch.id = UUID()
-        batch.createdAt = now
-        batch.scope = "single"
-        batch.modules = module.rawValue
-        batch.summary = summary
-        return batch
+        RecycleBinBatch.makeSingleItem(modules: [module.rawValue], summary: summary, in: context, now: now)
+    }
+
+    /// 通用「带批次软删」：一次删除事件一条批次，objects（根 + 随行数据）打上同一批次号，
+    /// 回收站里是一条记录，恢复时整批回来。
+    /// 纪念日 / 目标的单条删除经此进回收站；「软删但不建批次」的存量路径（撤回导入、
+    /// 分期互转旧单等）接入时同样只需换成本方法：传本次删掉的全部对象与所属模块，
+    /// 调用方照旧在自己的事务里 save、取消提醒。
+    @discardableResult
+    nonisolated static func softDeleteWithBatch(
+        _ objects: [SoftDeletable],
+        modules: Set<RecycleBinModule>,
+        summary: String,
+        in context: NSManagedObjectContext,
+        now: Date = Date()
+    ) -> RecycleBinBatch {
+        RecycleBinBatch.softDeleting(
+            objects, modules: modules.map(\.rawValue), summary: summary, in: context, now: now
+        )
     }
 
     // MARK: - 批次列表
@@ -340,14 +356,14 @@ final class RecycleBinService: ObservableObject {
 
     /// 立即清除指定批次（不等 30 天）
     func purgeBatch(_ batchId: UUID, now: Date = Date()) async throws {
-        _ = try await Self.purgeEntities(scope: .inBatch(batchId), modules: nil, batchIds: [batchId])
+        _ = try await Self.purgeEntities(scope: .inBatch(batchId), batchIds: [batchId])
         await reloadBatches()
     }
 
     /// 清空整个回收站
     func purgeAll(now: Date = Date()) async throws {
         let allBatchIds = batches.map(\.id)
-        _ = try await Self.purgeEntities(scope: .allBatched, modules: nil, batchIds: allBatchIds)
+        _ = try await Self.purgeEntities(scope: .allBatched, batchIds: allBatchIds)
         await reloadBatches()
     }
 
@@ -358,7 +374,7 @@ final class RecycleBinService: ObservableObject {
     func purgeExpired(now: Date = Date()) async -> Int {
         let cutoff = now.addingTimeInterval(-TimeInterval(RecycleBinBatchInfo.retentionDays) * 86400)
         do {
-            let removed = try await Self.purgeEntities(scope: .deletedBefore(cutoff), modules: nil, batchIds: [])
+            let removed = try await Self.purgeEntities(scope: .deletedBefore(cutoff), batchIds: [])
             if removed > 0 {
                 logger.info("回收站过期清理：物理删除 \(removed) 个对象")
                 await reloadBatches()
@@ -431,7 +447,7 @@ final class RecycleBinService: ObservableObject {
 
     // MARK: - 物理删除核心
 
-    private nonisolated enum PurgeScope: Sendable {
+    nonisolated enum PurgeScope: Sendable {
         case inBatch(UUID)
         case allBatched
         case deletedBefore(Date)
@@ -448,52 +464,75 @@ final class RecycleBinService: ObservableObject {
         }
     }
 
-    /// 物理删除匹配条件的软删对象，并连带清理附件文件、取消任务通知、删除空批次
-    private static func purgeEntities(scope: PurgeScope, modules: Set<RecycleBinModule>?, batchIds: [UUID]) async throws -> Int {
+    /// 主库物理删除的落地结果：对象删完之后还要处理的磁盘附件与待发通知（纯数据，便于单测）
+    struct PurgePlan: Sendable {
+        var taskAttachmentIds: [UUID] = []
+        var thoughtAttachmentIds: [UUID] = []
+        var taskNotificationIds: [UUID] = []
+        /// 被清除的纪念日：年轮（AnniversaryRing）以 anniversaryId 逻辑外键跟随，
+        /// 实体本身没有软删字段，只能随纪念日一并物理删除
+        var anniversaryIds: [UUID] = []
+        var count = 0
+    }
+
+    /// 在传入 context 里物理删除匹配 scope 的软删对象（含跟随的年轮），不处理磁盘附件与通知。
+    /// 每 500 条落一次盘；调用方负责后续清理与空批次回收。
+    nonisolated static func purgeObjects(matching scope: PurgeScope, in context: NSManagedObjectContext) throws -> PurgePlan {
+        var plan = PurgePlan()
+        let predicate = scope.makePredicate()
+
         // 先收集附件/通知所需的轻量信息，再删对象
-        struct PurgePlan {
-            var taskAttachmentIds: [UUID] = []
-            var thoughtAttachmentIds: [UUID] = []
-            var taskNotificationIds: [UUID] = []
-            var count = 0
+        for entityName in allSoftDeletableEntityNames {
+            let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
+            request.predicate = predicate
+            request.includesSubentities = false
+            switch entityName {
+            case "TodoTask":
+                let tasks = try context.fetch(request) as? [TodoTask] ?? []
+                plan.taskNotificationIds = tasks.map(\.id)
+                plan.count += tasks.count
+            case "Thought":
+                let thoughts = try context.fetch(request) as? [Thought] ?? []
+                plan.thoughtAttachmentIds = thoughts.map(\.id)
+                plan.count += thoughts.count
+            case "Anniversary":
+                let anniversaries = try context.fetch(request) as? [Anniversary] ?? []
+                plan.anniversaryIds = anniversaries.map(\.id)
+                plan.count += anniversaries.count
+            default:
+                plan.count += try context.count(for: request)
+            }
         }
 
-        let plan: PurgePlan = try await CoreDataStack.shared.performBackgroundTask { context in
-            var p = PurgePlan()
-            let predicate = scope.makePredicate()
-            for entityName in allSoftDeletableEntityNames {
-                let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
-                request.predicate = predicate
-                request.includesSubentities = false
-                switch entityName {
-                case "TodoTask":
-                    let tasks = try context.fetch(request) as? [TodoTask] ?? []
-                    p.taskNotificationIds = tasks.map(\.id)
-                    p.count += tasks.count
-                case "Thought":
-                    let thoughts = try context.fetch(request) as? [Thought] ?? []
-                    p.thoughtAttachmentIds = thoughts.map(\.id)
-                    p.count += thoughts.count
-                default:
-                    p.count += try context.count(for: request)
+        // 执行删除（逐实体 fetch + delete，CloudKit 镜像依赖 context save）
+        for entityName in allSoftDeletableEntityNames {
+            let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
+            request.predicate = predicate
+            request.includesSubentities = false
+            let objects = try context.fetch(request)
+            for (index, object) in objects.enumerated() {
+                context.delete(object)
+                if (index + 1) % 500 == 0 {
+                    try context.save()
                 }
             }
+            // 年轮紧跟所属纪念日删除：不留「纪念日已清、年轮还在」的孤儿行
+            if entityName == "Anniversary", !plan.anniversaryIds.isEmpty {
+                let rings = NSFetchRequest<NSManagedObject>(entityName: "AnniversaryRing")
+                rings.predicate = NSPredicate(format: "anniversaryId IN %@", plan.anniversaryIds)
+                for ring in try context.fetch(rings) {
+                    context.delete(ring)
+                }
+            }
+        }
+        try context.save()
+        return plan
+    }
 
-            // 执行删除（逐实体 fetch + delete，CloudKit 镜像依赖 context save）
-            for entityName in allSoftDeletableEntityNames {
-                let request = NSFetchRequest<NSManagedObject>(entityName: entityName)
-                request.predicate = predicate
-                request.includesSubentities = false
-                let objects = try context.fetch(request)
-                for (index, object) in objects.enumerated() {
-                    context.delete(object)
-                    if (index + 1) % 500 == 0 {
-                        try context.save()
-                    }
-                }
-            }
-            try context.save()
-            return p
+    /// 物理删除匹配条件的软删对象，并连带清理附件文件、取消任务通知、删除空批次
+    private static func purgeEntities(scope: PurgeScope, batchIds: [UUID]) async throws -> Int {
+        let plan = try await CoreDataStack.shared.performBackgroundTask { context in
+            try purgeObjects(matching: scope, in: context)
         }
 
         // 磁盘附件清理（对象删除后）

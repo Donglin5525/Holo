@@ -30,6 +30,9 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
     /// 卡片预览不接管点击，让外层卡片继续作为整体入口。
     var allowsTokenInteraction: Bool = true
     var presentationStyle: ThoughtStyle = .plain
+    /// 正文点按回调，带落点在全文里的 UTF-16 偏移。设置后整片正文都接管点按
+    /// （点到 Token 仍回调 onTokenTap）；右栏阅读态用它实现「点正文进入编辑、光标落在点的位置」。
+    var onBodyTap: ((Int) -> Void)? = nil
 
     func makeUIView(context: Context) -> UITextView {
         let textView = MarkdownTextView.makeTaskAwareTextView()
@@ -42,7 +45,7 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
         textView.textContainer.lineFragmentPadding = 0
         textView.textContainer.maximumNumberOfLines = lineLimit ?? 0
         textView.textContainer.lineBreakMode = .byTruncatingTail
-        textView.isUserInteractionEnabled = allowsTokenInteraction
+        textView.isUserInteractionEnabled = allowsTokenInteraction || onBodyTap != nil
         // 禁用系统「自动填充」与 Writing Tools，避免点按 Token 时弹出系统菜单
         if #available(iOS 18.0, *) {
             textView.writingToolsBehavior = .none
@@ -66,12 +69,12 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
             allowsTokenInteraction: allowsTokenInteraction
         )
 
-        if allowsTokenInteraction {
-            let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
-            tap.cancelsTouchesInView = false
-            tap.delegate = context.coordinator
-            textView.addGestureRecognizer(tap)
-        }
+        // 点按识别器恒挂载：是否接管由 Coordinator.shouldReceive 按当时配置决定
+        context.coordinator.onBodyTap = onBodyTap
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        textView.addGestureRecognizer(tap)
 
         return textView
     }
@@ -82,8 +85,9 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
         // 卡片上任意 @State 变化（如点「…」弹菜单）都会触发 updateUIView，
         // 长文的重建成本即列表卡顿主因。
         textView.textContainer.maximumNumberOfLines = lineLimit ?? 0
-        textView.isUserInteractionEnabled = allowsTokenInteraction
+        textView.isUserInteractionEnabled = allowsTokenInteraction || onBodyTap != nil
         context.coordinator.onTokenTap = onTokenTap
+        context.coordinator.onBodyTap = onBodyTap
 
         let sizeCategoryChanged = context.coordinator.lastSizeCategory != sizeCategory
         let inputsChanged = sizeCategoryChanged || context.coordinator.lastPresentationStyle != presentationStyle || !context.coordinator.hasSameRenderInputs(
@@ -155,6 +159,7 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onTokenTap: (HoloContentNode) -> Void
+        var onBodyTap: ((Int) -> Void)?
         var lastSizeCategory: ContentSizeCategory?
         var lastPresentationStyle: ThoughtStyle = .plain
         // 渲染输入缓存：nodes 等输入不变时跳过 updateUIView 的全量重建。
@@ -239,15 +244,23 @@ struct ReadOnlyRichTextView: UIViewRepresentable {
                   let position = textView.closestPosition(to: gesture.location(in: textView)) else { return }
 
             let offset = textView.offset(from: textView.beginningOfDocument, to: position)
-            guard offset < textView.attributedText.length else { return }
+            guard offset < textView.attributedText.length else {
+                // 点在末行下方（文字已结束）：没有 Token，也按正文点按处理，落点即文末
+                onBodyTap?(textView.attributedText.length)
+                return
+            }
 
             let attributes = textView.attributedText.attributes(at: offset, effectiveRange: nil)
-            guard let node = MarkdownTextView.makeTokenNode(from: attributes) else { return }
-            onTokenTap(node)
+            if let node = MarkdownTextView.makeTokenNode(from: attributes) {
+                onTokenTap(node)
+            } else {
+                onBodyTap?(offset)
+            }
         }
 
-        /// 命中 Token 时才接管点击（其余位置保留系统文字选择能力）
+        /// 命中 Token 时接管点击；配置了正文点按回调时整片正文都接管；其余位置保留系统文字选择能力
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if onBodyTap != nil { return true }
             guard let textView = gestureRecognizer.view as? UITextView,
                   let position = textView.closestPosition(to: touch.location(in: textView)) else { return false }
 

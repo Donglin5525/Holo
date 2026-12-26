@@ -48,7 +48,7 @@ struct SpendingProjectsView: View {
                     }
                 }
             #else
-            HoloPageHeader(title: String(localized: "固定支出"), style: .compact, onBack: onBack) {
+            HoloPageHeader(title: String(localized: "固定支出"), style: .compact, onBack: onBack, backReturnsToShellRoot: true) {
                 FinanceHeaderAddButton(
                     accessibilityLabelText: String(localized: "添加固定支出"),
                     accessibilityId: "finance.addSpendingProject"
@@ -89,12 +89,8 @@ struct SpendingProjectsView: View {
                 #else
                 .padding(.bottom, 120)
                 #endif
-                #if os(macOS)
-                // Mac：与账户/统计/设置同一条内容栏（左缘对齐顶栏页签），不再是居中窄栏
+                // 宽屏：与财务其它页签同一条宽内容栏（iPad 用足扣掉侧栏后的宽度）；手机仍是 720 阅读栏
                 .holoDashboardColumn()
-                #else
-                .holoContentColumn(paintsBackground: false)
-                #endif
             }
             }
             .background(Color.holoToolBackground)
@@ -158,9 +154,8 @@ struct SpendingProjectsView: View {
                 buttonTitle: String(localized: "添加第一条订阅")
             )
         } else {
-            #if os(macOS)
-            // Mac 宽窗口：总览在左、清单在右（与账户页「总资产卡 + 账户清单」同构）；窄窗自动堆叠
-            HoloMacTwoColumn {
+            // 宽屏：总览在左、清单在右（与账户页「总资产卡 + 账户清单」同构）；窄屏自动堆叠
+            HoloAdaptiveTwoColumn {
                 recurringHeroSummary
             } right: {
                 VStack(alignment: .leading, spacing: 0) {
@@ -169,10 +164,6 @@ struct SpendingProjectsView: View {
                 // 首个分组标题自带的上留白抵掉，与左栏总览顶边对齐
                 .padding(.top, -HoloSpacing.lg)
             }
-            #else
-            recurringHeroSummary
-            recurringGroups
-            #endif
         }
     }
 
@@ -408,8 +399,7 @@ struct SpendingProjectsView: View {
                 buttonTitle: String(localized: "添加第一件物品")
             )
         } else {
-            #if os(macOS)
-            HoloMacTwoColumn {
+            HoloAdaptiveTwoColumn {
                 assetHeroSummary
             } right: {
                 VStack(alignment: .leading, spacing: 0) {
@@ -417,10 +407,6 @@ struct SpendingProjectsView: View {
                 }
                 .padding(.top, -HoloSpacing.lg)
             }
-            #else
-            assetHeroSummary
-            assetList
-            #endif
         }
     }
 

@@ -111,7 +111,7 @@ struct HabitTileView: View {
             .holoBottomConfirm(
                 isPresented: $showDeleteConfirm,
                 title: String(localized: "删除“\(deleteTargetName)”？"),
-                message: String(localized: "删除后将无法恢复，包括所有记录数据。"),
+                message: String(localized: "删除后 30 天内可在「设置 → 最近删除」恢复，记录数据一并保留。"),
                 confirmTitle: String(localized: "删除"),
                 presentation: .sheet
             ) {

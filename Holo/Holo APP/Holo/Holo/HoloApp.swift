@@ -646,6 +646,9 @@ struct HoloApp: App {
                     await CreditCardDueReminderScheduler.shared.handleAppActivity()
                     await Task.yield()
                     await MemoryInsightBackgroundService.shared.checkForegroundCompensation()
+                    // 健康洞察：回前台按需后台生成（单飞行 + 新鲜度节流；仅近 7 天访问过健康页
+                    // 且已授权 AI 数据处理的用户），进健康页时洞察能已是最新
+                    HealthInsightScheduler.shared.refreshIfNeeded(trigger: .appBecameActive)
                     await HoloReplayDigestService.shared.backfillIfNeeded(
                         historyRepo: MemoryInsightRepository()
                     )

@@ -134,6 +134,31 @@ extension EnvironmentValues {
     }
 }
 
+// MARK: - 侧边栏形态环境（2026-12-25）
+
+/// 侧边栏形态环境键：由 ContentView 壳层注入 iPad 当前的侧边栏形态。
+/// iPhone、Mac 与非壳层宿主不注入（nil = 左侧没有常驻侧边栏）。
+private struct HoloSidebarVisibilityKey: EnvironmentKey {
+    static let defaultValue: HoloLayoutPolicy.SidebarVisibility? = nil
+}
+
+extension EnvironmentValues {
+    /// iPad 侧边栏当前形态（常驻 / 图标条 / 抽屉）；nil = 非侧边栏壳层
+    var holoSidebarVisibility: HoloLayoutPolicy.SidebarVisibility? {
+        get { self[HoloSidebarVisibilityKey.self] }
+        set { self[HoloSidebarVisibilityKey.self] = newValue }
+    }
+}
+
+extension HoloAdaptiveLayout {
+    /// 模块根页头的「返回 Holo」是否与左侧常驻侧边栏重复。
+    /// 只有常驻全宽侧栏（图标带文字，看得出「今天」在哪）才算重复；
+    /// 图标条（只有图标）与抽屉（不常驻）保留页内返回钮。纯决策，供单测对账。
+    static func rootBackButtonIsRedundant(sidebarVisibility: HoloLayoutPolicy.SidebarVisibility?) -> Bool {
+        sidebarVisibility == .persistent
+    }
+}
+
 /// 三档宽度档位：compact（手机）/ medium（iPad 窄形态与竖屏）/ expanded（双栏就绪）
 /// 2026-09-16 起 width 参数应传 `holoContentWidth`（主内容实得宽）。
 enum HoloWidthTier {
@@ -343,13 +368,18 @@ struct HoloListDetailSplit<Master: View, Detail: View>: View {
     @Environment(\.holoContentWidth) private var contentWidth
 
     var separator: Bool = true
+    /// 列表栏宽度策略：普通列表用 `HoloLayoutPolicy.masterColumnWidth`（默认）；
+    /// 画布型页面（月历）传 `canvasMasterColumnWidth` 让画布铺得更开。
+    var masterWidth: (CGFloat) -> CGFloat = HoloLayoutPolicy.masterColumnWidth(forSplitWidth:)
     @ViewBuilder var master: () -> Master
     @ViewBuilder var detail: () -> Detail
 
     init(separator: Bool = true,
+         masterWidth: @escaping (CGFloat) -> CGFloat = HoloLayoutPolicy.masterColumnWidth(forSplitWidth:),
          @ViewBuilder master: @escaping () -> Master,
          @ViewBuilder detail: @escaping () -> Detail) {
         self.separator = separator
+        self.masterWidth = masterWidth
         self.master = master
         self.detail = detail
     }
@@ -358,7 +388,7 @@ struct HoloListDetailSplit<Master: View, Detail: View>: View {
         if let contentWidth, HoloLayoutPolicy.isSplitReady(contentWidth: contentWidth) {
             HStack(spacing: 0) {
                 master()
-                    .frame(width: HoloLayoutPolicy.masterColumnWidth(forSplitWidth: contentWidth))
+                    .frame(width: masterWidth(contentWidth))
                 if separator {
                     Rectangle()
                         .fill(Color.holoBorder.opacity(0.4))
@@ -387,29 +417,45 @@ extension HoloAdaptiveLayout {
 // MARK: - Mac 宽窗口「服帖」布局（2026-12-10）
 
 extension HoloAdaptiveLayout {
-    /// macOS 看板/列表类页面的内容列上限。取代手机阅读栏的 720（那会让两侧各空 300pt，显得「镂空」）。
+    /// 看板/列表类页面的内容列上限（macOS 与 iPad 共用）。取代手机阅读栏的 720
+    /// （iPad 11 寸横屏扣掉常驻侧栏还有 985pt，720 会让两侧各空 130pt，图表被压窄）。
     /// 2026-12-15 由 1160 调到 1280：常用窗口（内容区 ≤1280pt）里内容左缘与模块顶栏页签同为 20pt，
     /// 不再比顶栏、账本、任务等满宽页多缩进一截；只在更大的窗口才居中留边。
+    /// iPhone 仍走 720 阅读栏（`holoDashboardColumn` 内按设备分流）。
     static let macDashboardColumnMaxWidth: CGFloat = 1280
+
+    /// 看板类页面在当前设备上是否用宽列：macOS 与 iPad 用宽列，iPhone 用阅读栏。
+    static var usesWideDashboardColumn: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return isPadDevice
+        #endif
+    }
+
+    /// 宽屏左右并排所需的最小内容宽（macOS 与 iPad 共用）。
+    /// 放在非泛型的枚举上，`HoloAdaptiveTwoColumn` / `HoloAdaptivePairedColumns` 都从这里取，
+    /// 保证「并排 / 堆叠」是同一条线。
+    static let twoColumnMinimumWidth: CGFloat = 880
 }
 
 extension View {
-    /// 看板型页面的内容列：macOS 用宽列（服帖），iPad / iPhone 仍用 720 阅读栏，行为不变。
+    /// 看板型页面的内容列：macOS / iPad 用宽列（服帖），iPhone 仍用 720 阅读栏，行为不变。
     func holoDashboardColumn(paintsBackground: Bool = false) -> some View {
-        #if os(macOS)
-        return holoContentColumn(maxWidth: HoloAdaptiveLayout.macDashboardColumnMaxWidth,
-                                 paintsBackground: paintsBackground)
-        #else
+        if HoloAdaptiveLayout.usesWideDashboardColumn {
+            return holoContentColumn(maxWidth: HoloAdaptiveLayout.macDashboardColumnMaxWidth,
+                                     paintsBackground: paintsBackground)
+        }
         return holoContentColumn(paintsBackground: paintsBackground)
-        #endif
     }
 }
 
-#if os(macOS)
-/// 宽窗口双栏、窄窗口回退单栏：窗口内容宽 ≥ 880pt 时左右并排，否则上下堆叠（与改版前一致）。
-struct HoloMacTwoColumn<Left: View, Right: View>: View {
+/// 宽窗口双栏、窄窗口回退单栏：实际给到的内容宽 ≥ 880pt 时左右并排，否则上下堆叠。
+/// macOS 与 iPad 共用（2026-12-22 起）：iPad 11 寸横屏扣掉常驻侧栏与页边距约 945pt → 并排；
+/// 竖屏 834 − 页边距 ≈ 794pt、mini 横屏 ≈ 868pt → 堆叠。手机恒堆叠，与不包裹时一致。
+struct HoloAdaptiveTwoColumn<Left: View, Right: View>: View {
     /// 并排所需最小宽度；低于它退回单栏
-    static var minimumWidth: CGFloat { 880 }
+    static var minimumWidth: CGFloat { HoloAdaptiveLayout.twoColumnMinimumWidth }
 
     private let spacing: CGFloat
     private let left: Left
@@ -424,7 +470,7 @@ struct HoloMacTwoColumn<Left: View, Right: View>: View {
     }
 
     var body: some View {
-        HoloMacTwoColumnLayout(spacing: spacing, minimumWidth: Self.minimumWidth) {
+        HoloAdaptiveTwoColumnLayout(spacing: spacing, minimumWidth: Self.minimumWidth) {
             left
             right
         }
@@ -432,7 +478,7 @@ struct HoloMacTwoColumn<Left: View, Right: View>: View {
 }
 
 /// 按「实际给到的宽度」决定并排或堆叠（不看子视图理想宽度——长文案的理想宽度会误判成放不下）。
-private struct HoloMacTwoColumnLayout: Layout {
+private struct HoloAdaptiveTwoColumnLayout: Layout {
     let spacing: CGFloat
     let minimumWidth: CGFloat
 
@@ -467,4 +513,87 @@ private struct HoloMacTwoColumnLayout: Layout {
         }
     }
 }
-#endif
+
+// MARK: - 宽屏交错配对（2026-12-25）
+
+/// 「交错配对」双栏：子视图按书写顺序给出；宽屏（≥880pt）时第 1、3、5 张落左栏、第 2、4、6 张落右栏，
+/// 两栏各自从上往下堆叠；窄屏退回单栏时严格保持书写顺序。
+/// 用在「宽屏左右配对」与「窄屏阅读顺序」不一样的看板（任务统计）：宽屏配对与 Mac 一致
+/// （左：趋势 / 时刻 / 事项，右：节奏 / 清单 / 计划），窄屏即 1→2→3→4→5→6，与手机顺序一致。
+/// `HoloAdaptiveTwoColumn` 做不到这一点——它的窄屏顺序固定是「左栏整列 → 右栏整列」。
+struct HoloAdaptivePairedColumns<Content: View>: View {
+    private let spacing: CGFloat
+    private let content: () -> Content
+
+    init(spacing: CGFloat = HoloSpacing.lg, @ViewBuilder content: @escaping () -> Content) {
+        self.spacing = spacing
+        self.content = content
+    }
+
+    var body: some View {
+        HoloAdaptivePairedColumnsLayout(spacing: spacing, minimumWidth: HoloAdaptiveLayout.twoColumnMinimumWidth) {
+            content()
+        }
+    }
+}
+
+/// 宽屏按「序号奇偶」分左右两栏（奇数序号 = 左），窄屏单栏顺排；并排阈值与 `HoloAdaptiveTwoColumn` 同源。
+struct HoloAdaptivePairedColumnsLayout: Layout {
+    let spacing: CGFloat
+    let minimumWidth: CGFloat
+
+    /// 第 index 个子视图落在哪一栏（0 = 左 / 1 = 右）；单栏时全部同栏顺排。纯决策，供单测对账。
+    static func columnIndex(of index: Int, isPaired: Bool) -> Int {
+        isPaired ? index % 2 : 0
+    }
+
+    private func isPaired(width: CGFloat, count: Int) -> Bool {
+        width >= minimumWidth && count > 1
+    }
+
+    private func childWidth(for width: CGFloat, count: Int) -> CGFloat {
+        isPaired(width: width, count: count) ? (width - spacing) / 2 : width
+    }
+
+    private func heights(of subviews: Subviews, childWidth: CGFloat) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: childWidth, height: nil)).height }
+    }
+
+    /// 各栏内容总高（栏内卡片之间留 spacing）；单栏时全部落在左栏
+    private func columnHeights(_ heights: [CGFloat], isPaired: Bool) -> (left: CGFloat, right: CGFloat) {
+        var sums: [CGFloat] = [0, 0]
+        var counts: [Int] = [0, 0]
+        for (index, height) in heights.enumerated() {
+            let column = Self.columnIndex(of: index, isPaired: isPaired)
+            sums[column] += height
+            counts[column] += 1
+        }
+        func stackHeight(_ column: Int) -> CGFloat {
+            counts[column] > 0 ? sums[column] + spacing * CGFloat(counts[column] - 1) : 0
+        }
+        return (stackHeight(0), stackHeight(1))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? minimumWidth
+        let paired = isPaired(width: width, count: subviews.count)
+        let heights = heights(of: subviews, childWidth: childWidth(for: width, count: subviews.count))
+        let columns = columnHeights(heights, isPaired: paired)
+        let height = paired ? max(columns.left, columns.right) : columns.left
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let paired = isPaired(width: bounds.width, count: subviews.count)
+        let width = childWidth(for: bounds.width, count: subviews.count)
+        let heights = heights(of: subviews, childWidth: width)
+        var nextY: [CGFloat] = [bounds.minY, bounds.minY]
+        for (index, subview) in subviews.enumerated() {
+            let column = Self.columnIndex(of: index, isPaired: paired)
+            let x = paired && column == 1 ? bounds.minX + width + spacing : bounds.minX
+            subview.place(at: CGPoint(x: x, y: nextY[column]), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: width, height: heights[index]))
+            nextY[column] += heights[index] + spacing
+        }
+    }
+}

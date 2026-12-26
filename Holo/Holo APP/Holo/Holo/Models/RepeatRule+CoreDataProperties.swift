@@ -76,24 +76,52 @@ extension RepeatRule {
 
     // MARK: - 下一次重复日期计算
 
-    /// 计算下一次重复日期
+    /// 按规则推进一期（纯日期计算，不感知「今天」）
     /// - Parameter fromDate: 起始日期
     /// - Returns: 下一次重复日期，如果已达到结束条件则返回 nil
     func nextDueDate(from fromDate: Date) -> Date? {
-        let calendar = Calendar.current
+        // 结束条件之一「重复 N 次」：untilCount 记录含当前期在内还剩多少期，
+        // 每生成一期随规则递减；只剩 1 期说明当前期就是最后一期
+        if untilCount == 1 { return nil }
 
-        // 检查是否达到结束条件
-        if let untilDate = untilDate {
-            let nextDate = calculateNextRawDate(from: fromDate, calendar: calendar)
-            if let next = nextDate, next > untilDate {
-                return nil
-            }
-            return nextDate
+        guard let nextDate = calculateNextRawDate(from: fromDate, calendar: Calendar.current) else { return nil }
+        // 结束条件之一「指定日期」：按日历日比，结束日当天的那一期仍算在内。
+        // 结束日可能带时分（日期面板的默认值保留着选规则那一刻的钟点），按秒比会把
+        // 当天带钟点的那一期提前截掉——「每月 15 日 18:00，直到 6 月 15 日」会少掉 6 月 15 日这一期。
+        if let untilDate, Calendar.current.compare(nextDate, to: untilDate, toGranularity: .day) == .orderedDescending {
+            return nil
         }
+        return nextDate
+    }
 
-        // TODO: 支持 untilCount 检查（需要追踪已完成次数）
+    /// 完成当前期时的下一期截止时间：从原定时间按规则推进，取「今天（含）之后」的第一期。
+    /// 逾期多期才完成时不再逐期补齐（2026-12-22 审计 H-026：此前落在过去，要连点 N 次才追上今天）。
+    /// - Parameters:
+    ///   - fromDate: 当前期的原定截止时间
+    ///   - now: 完成时刻
+    /// - Returns: 下一期截止时间（保留原钟点）；已达结束条件时为 nil
+    func nextOccurrence(from fromDate: Date, now: Date = Date()) -> Date? {
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: now)
+        var cursor = fromDate
+        // 每一步都严格晚于上一步；推不动即终止，不会空转
+        while let next = nextDueDate(from: cursor), next > cursor {
+            if next >= todayStart { return next }
+            cursor = next
+        }
+        return nil
+    }
 
-        return calculateNextRawDate(from: fromDate, calendar: calendar)
+    /// 与 nextOccurrence 同样的落点，但不看结束条件（指定日期 / 剩余次数），只按规则推进。
+    /// 取消完成时用它核对「这条下一期是不是从那一期推进出来的」：下一期生成后规则的剩余次数已递减，
+    /// 再用 nextOccurrence 重算会得到不同的结果。
+    func nextOccurrenceIgnoringEndCondition(from fromDate: Date, notBefore dayStart: Date) -> Date? {
+        var cursor = fromDate
+        while let next = calculateNextRawDate(from: cursor, calendar: Calendar.current), next > cursor {
+            if next >= dayStart { return next }
+            cursor = next
+        }
+        return nil
     }
 
     /// 计算原始的下一个日期（不考虑结束条件）
@@ -133,7 +161,7 @@ extension RepeatRule {
         guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: fromDate) else { return nil }
 
         // 找到下个月的第N个周X
-        return nthWeekdayOfMonth(for: nextMonth, ordinal: ordinal, weekday: weekday, calendar: calendar)
+        return nthWeekdayOfMonth(for: nextMonth, ordinal: ordinal, weekday: weekday, timeOfDay: fromDate, calendar: calendar)
     }
 
     /// 「每月 day 日」严格晚于 fromDate 的下一次出现。
@@ -145,8 +173,9 @@ extension RepeatRule {
 
         func occurrence(year: Int?, month: Int?) -> Date? {
             guard let firstOfMonth = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
-                  let daysInMonth = calendar.range(of: .day, in: .month, for: firstOfMonth)?.count else { return nil }
-            return calendar.date(from: DateComponents(year: year, month: month, day: min(day, daysInMonth)))
+                  let daysInMonth = calendar.range(of: .day, in: .month, for: firstOfMonth)?.count,
+                  let dayStart = calendar.date(from: DateComponents(year: year, month: month, day: min(day, daysInMonth))) else { return nil }
+            return applyingTimeOfDay(of: fromDate, to: dayStart, calendar: calendar)
         }
 
         if let sameMonth = occurrence(year: startComponents.year, month: startComponents.month), sameMonth > fromDate {
@@ -159,12 +188,33 @@ extension RepeatRule {
     }
 
     /// 找到指定月份的第N个周X
-    private func nthWeekdayOfMonth(for month: Date, ordinal: Int, weekday: Weekday, calendar: Calendar) -> Date? {
+    private func nthWeekdayOfMonth(
+        for month: Date,
+        ordinal: Int,
+        weekday: Weekday,
+        timeOfDay: Date,
+        calendar: Calendar
+    ) -> Date? {
         var components = calendar.dateComponents([.year, .month], from: month)
         components.weekday = weekday.rawValue
         components.weekdayOrdinal = ordinal
 
-        return calendar.date(from: components)
+        guard let dayStart = calendar.date(from: components) else { return nil }
+        return applyingTimeOfDay(of: timeOfDay, to: dayStart, calendar: calendar)
+    }
+
+    /// 把原截止时间的钟点贴到目标日上。
+    /// 月度两类算法都按「日」重建日期、不带时分，不贴回会让「每月 15 日 18:00」的下一期变成 00:00
+    /// （2026-12-22 审计 H-052：凌晨即判逾期、提醒提前到前一天）。
+    private func applyingTimeOfDay(of original: Date, to day: Date, calendar: Calendar) -> Date? {
+        let time = calendar.dateComponents([.hour, .minute, .second], from: original)
+        return calendar.date(
+            bySettingHour: time.hour ?? 0,
+            minute: time.minute ?? 0,
+            second: time.second ?? 0,
+            of: day,
+            matchingPolicy: .nextTime
+        )
     }
 
     /// 计算自定义重复的下一个日期

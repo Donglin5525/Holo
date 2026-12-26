@@ -56,6 +56,8 @@ final class AppleSignInAuthService: ObservableObject {
     private let apiClient: APIClient
     private let baseURL: String
     private let linkCoordinator: AppleDeviceLinkCoordinator
+    /// 账号删除时重新走一次 Apple 授权（换取撤销用的新鲜凭证）；可注入，测试用桩
+    private let credentialAuthorizer: AppleCredentialAuthorizer
     #if DEBUG || INTERNAL_DIAGNOSTICS
     private let internalAccessService: HoloInternalAccessService
     #endif
@@ -67,10 +69,12 @@ final class AppleSignInAuthService: ObservableObject {
         internalAccessService: HoloInternalAccessService? = nil,
         apiClient: APIClient = .shared,
         baseURL: String = HoloBackendEnvironment.baseURL,
-        linkProgressStore: AppleDeviceLinkProgressStore = UserDefaultsAppleDeviceLinkProgressStore()
+        linkProgressStore: AppleDeviceLinkProgressStore = UserDefaultsAppleDeviceLinkProgressStore(),
+        credentialAuthorizer: AppleCredentialAuthorizer = SystemAppleCredentialAuthorizer()
     ) {
         self.sessionStore = sessionStore ?? KeychainHoloAuthSessionStore()
         self.credentialProvider = credentialProvider
+        self.credentialAuthorizer = credentialAuthorizer
         self.internalAccessService = internalAccessService ?? .shared
         self.apiClient = apiClient
         self.baseURL = baseURL
@@ -85,10 +89,12 @@ final class AppleSignInAuthService: ObservableObject {
         credentialProvider: ASAuthorizationAppleIDProvider = ASAuthorizationAppleIDProvider(),
         apiClient: APIClient = .shared,
         baseURL: String = HoloBackendEnvironment.baseURL,
-        linkProgressStore: AppleDeviceLinkProgressStore = UserDefaultsAppleDeviceLinkProgressStore()
+        linkProgressStore: AppleDeviceLinkProgressStore = UserDefaultsAppleDeviceLinkProgressStore(),
+        credentialAuthorizer: AppleCredentialAuthorizer = SystemAppleCredentialAuthorizer()
     ) {
         self.sessionStore = sessionStore ?? KeychainHoloAuthSessionStore()
         self.credentialProvider = credentialProvider
+        self.credentialAuthorizer = credentialAuthorizer
         self.apiClient = apiClient
         self.baseURL = baseURL
         self.linkCoordinator = Self.makeLinkCoordinator(apiClient: apiClient, baseURL: baseURL, progressStore: linkProgressStore)
@@ -314,21 +320,147 @@ final class AppleSignInAuthService: ObservableObject {
         await linkCoordinator.drainQueue()
     }
 
-    /// 标记账号删除完成，将状态设为已注销。
-    /// 删除前先尽力撤销 Sign in with Apple 凭证（App Store Guideline 5.1.1v）；
-    /// 撤销失败不阻断本地数据删除——但必须发起调用。
-    func markAccountDeleted() async {
-        // 撤销接口要用登录时保存的凭证，先取出再清会话
+    // MARK: - 账号删除：撤销 Apple 登录授权（P1-05）
+
+    /// 待撤销账号的 Apple 用户标识：只在内存里留到 App 下次启动，供「重试撤销」核对
+    /// 重新授权的是不是同一个账号。它不是凭证，不能用它调任何接口。
+    private(set) var pendingRevocationUserIdentifier: String?
+
+    /// 删除账号的最后一步：先撤销 Apple 登录授权，再清登录态，返回撤销结果供界面分别反馈。
+    /// 撤销未确认不阻断清除登录态——本机数据与登录态照常清掉。
+    @discardableResult
+    func completeAccountDeletion() async -> AppleCredentialRevocationOutcome {
+        // 撤销要用登录时保存的凭证，先取出；整个过程中登录代次不能变
+        let epoch = linkCoordinator.sessionEpoch
+        let userIdentifier = session?.userIdentifier
         let identityToken = session?.identityToken
 
+        var outcome = AppleCredentialRevocationOutcome.notSignedInWithApple
+        if let userIdentifier {
+            pendingRevocationUserIdentifier = userIdentifier
+            if let identityToken, !identityToken.isEmpty {
+                switch await requestRevocation(identityToken: identityToken, authorizationCode: nil) {
+                case .confirmed:
+                    outcome = .revoked
+                case .needsFreshAuthorization:
+                    if linkCoordinator.sessionEpoch != epoch {
+                        // 等待期间账号变了：不再对新账号发起授权
+                        outcome = .unconfirmed(.authorizationCancelled)
+                    } else {
+                        outcome = await revokeWithFreshAuthorization(userIdentifier: userIdentifier)
+                    }
+                case .failed(let reason):
+                    outcome = .unconfirmed(reason)
+                }
+            } else {
+                // 旧版本登录态没有留存身份凭证：直接走重新授权
+                outcome = await revokeWithFreshAuthorization(userIdentifier: userIdentifier)
+            }
+        }
+
+        await clearDeletedAccountState(epochBeforeDeletion: epoch)
+        if !outcome.needsUserAction { pendingRevocationUserIdentifier = nil }
+        return outcome
+    }
+
+    /// 删除后重试撤销：登录态已清，只能重新走一次系统授权拿新鲜凭证。
+    @discardableResult
+    func retryAppleRevocationAfterDeletion() async -> AppleCredentialRevocationOutcome {
+        guard let userIdentifier = pendingRevocationUserIdentifier else {
+            return .notSignedInWithApple
+        }
+        let outcome = await revokeWithFreshAuthorization(userIdentifier: userIdentifier)
+        if !outcome.needsUserAction { pendingRevocationUserIdentifier = nil }
+        return outcome
+    }
+
+    private enum RevocationRequestResult {
+        case confirmed
+        /// 留存的身份凭证过期，或后端没有这个账号的留存凭证：需要一份新鲜授权再试
+        case needsFreshAuthorization
+        case failed(AppleRevocationUnconfirmedReason)
+    }
+
+    /// 调后端 /v1/auth/apple/revoke。只有后端回 ok=true 才算确认撤销；
+    /// 401 与 REFRESH_TOKEN_UNAVAILABLE 说明需要重新授权，其余按未确认处理。
+    private func requestRevocation(identityToken: String, authorizationCode: String?) async -> RevocationRequestResult {
+        let request = APIRequest(
+            baseURL: baseURL,
+            path: "/v1/auth/apple/revoke",
+            method: .post,
+            headers: [:],
+            body: RevokeRequest(identityToken: identityToken, authorizationCode: authorizationCode),
+            timeoutInterval: Self.revocationTimeout,
+            transportRetriesEnabled: false
+        )
+        do {
+            let response: RevokeResponse = try await apiClient.send(request)
+            if response.ok { return .confirmed }
+            if response.reason == "REFRESH_TOKEN_UNAVAILABLE" { return .needsFreshAuthorization }
+            authLogger.warning("Apple 凭证撤销返回未确认 ok：\(response.reason ?? "-", privacy: .public)")
+            return .failed(.serverRejected)
+        } catch APIError.appleIdentityRejected {
+            // 身份凭证过期：同一凭证不可重试，重新授权后再来
+            return .needsFreshAuthorization
+        } catch let error as APIError {
+            switch error {
+            case .backendError(let statusCode, let code, _, _):
+                if statusCode == 401 || code == "INVALID_APPLE_IDENTITY" { return .needsFreshAuthorization }
+                authLogger.warning("Apple 凭证撤销失败：\(statusCode, privacy: .public)")
+                return .failed(.serverRejected)
+            case .timeout, .networkUnavailable, .appleIdentityUnavailable:
+                return .failed(.offlineOrTimeout)
+            default:
+                authLogger.warning("Apple 凭证撤销失败：\(error.errorDescription ?? "", privacy: .public)")
+                return .failed(.serverRejected)
+            }
+        } catch is CancellationError {
+            return .failed(.offlineOrTimeout)
+        } catch {
+            authLogger.warning("Apple 凭证撤销失败：\(error.localizedDescription, privacy: .public)")
+            return .failed(.serverRejected)
+        }
+    }
+
+    /// 重新走一次系统授权拿新鲜凭证再撤销。授权必须还是同一个 Apple 账号——
+    /// 换了一个账号时不发请求，避免撤错人。
+    private func revokeWithFreshAuthorization(userIdentifier: String) async -> AppleCredentialRevocationOutcome {
+        let credential: AppleFreshCredential
+        do {
+            credential = try await credentialAuthorizer.authorize()
+        } catch is AppleCredentialAuthorizationCancelled {
+            return .unconfirmed(.authorizationCancelled)
+        } catch {
+            return .unconfirmed(.authorizationFailed)
+        }
+        guard credential.userIdentifier == userIdentifier else {
+            return .unconfirmed(.differentAppleAccount)
+        }
+        switch await requestRevocation(
+            identityToken: credential.identityToken,
+            authorizationCode: credential.authorizationCode
+        ) {
+        case .confirmed:
+            authLogger.info("Apple 凭证撤销成功（重新授权后）")
+            return .revoked
+        case .needsFreshAuthorization, .failed:
+            // 新鲜凭证都被拒：不是凭证新旧的问题，交给用户稍后重试或手动处理
+            return .unconfirmed(.serverRejected)
+        }
+    }
+
+    /// 撤销请求的单次总时限：删除账号是用户在等的操作，到点就按未确认反馈，不无限等
+    private static let revocationTimeout: TimeInterval = 15
+
+    /// 清除被删账号的登录态。`accountDeleted()` 会递增登录代次，所以以它之后的代次为准：
+    /// 期间又发生登录 / 切换账号时不动新账号的状态。
+    private func clearDeletedAccountState(epochBeforeDeletion: Int) async {
         let coordinator = linkCoordinator
+        guard coordinator.sessionEpoch == epochBeforeDeletion else { return }
         coordinator.accountDeleted()
         let epoch = coordinator.sessionEpoch
         HoloSubscriptionService.shared.isolateSharedEntitlementOnAccountChange()
         await coordinator.drainQueue()
-        if let identityToken, !identityToken.isEmpty {
-            await revokeAppleCredential(identityToken: identityToken)
-        }
 
         guard coordinator.sessionEpoch == epoch else { return }
         if let error = tryDeleteSession() {
@@ -341,30 +473,6 @@ final class AppleSignInAuthService: ObservableObject {
         #endif
         status = .signedOut
         errorMessage = nil
-    }
-
-    /// 调后端 /v1/auth/apple/revoke 撤销 Apple 凭证（P02）。
-    /// 后端凭登录时留存的 refresh token 调 Apple 撤销（identity token 不是有效撤销凭证）；
-    /// 无留存 token 时返回 ok=false（历史账号），调用方继续删除流程。
-    /// best-effort：网络/后端失败只记警告，不抛错，由调用方继续清理本地数据。
-    private func revokeAppleCredential(identityToken: String) async {
-        do {
-            let request = APIRequest(
-                baseURL: baseURL,
-                path: "/v1/auth/apple/revoke",
-                method: .post,
-                headers: [:],
-                body: RevokeRequest(identityToken: identityToken)
-            )
-            let response: RevokeResponse = try await apiClient.send(request)
-            if response.ok {
-                authLogger.info("Apple 凭证撤销成功")
-            } else {
-                authLogger.warning("Apple 凭证撤销返回未确认 ok")
-            }
-        } catch {
-            authLogger.warning("Apple 凭证撤销失败（不阻断删除）：\(error.localizedDescription)")
-        }
     }
 
     /// 登录时把授权码上报后端换取 refresh token 留存（P02 撤销链路的凭证来源）。
@@ -505,6 +613,21 @@ final class AppleSignInAuthService: ObservableObject {
 
 private struct RevokeRequest: Encodable {
     let identityToken: String
+    /// 重新授权拿到的一次性授权码：后端据此换取并撤销凭证。不带时只用登录时留存的凭证
+    let authorizationCode: String?
+
+    init(identityToken: String, authorizationCode: String?) {
+        self.identityToken = identityToken
+        self.authorizationCode = authorizationCode
+    }
+
+    private enum CodingKeys: String, CodingKey { case identityToken, authorizationCode }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(identityToken, forKey: .identityToken)
+        if let authorizationCode { try container.encode(authorizationCode, forKey: .authorizationCode) }
+    }
 }
 
 private struct RegisterRevocationTokenRequest: Encodable {
@@ -514,6 +637,8 @@ private struct RegisterRevocationTokenRequest: Encodable {
 
 private struct RevokeResponse: Decodable {
     let ok: Bool
+    /// ok=false 时的受控原因（如 REFRESH_TOKEN_UNAVAILABLE）；成功时没有
+    let reason: String?
 }
 
 private struct AppleDeviceLinkRequest: Encodable {

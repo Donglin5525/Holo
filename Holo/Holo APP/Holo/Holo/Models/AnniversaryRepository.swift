@@ -277,16 +277,52 @@ class AnniversaryRepository {
         )
     }
 
-    /// 软删除纪念日（移入回收站）
-    func softDeleteAnniversary(_ item: Anniversary) async throws {
+    /// 软删除纪念日：进回收站（单条删除建批次，30 天内可在「设置 → 最近删除」整批恢复）。
+    /// 年轮不动——恢复后原样回来；到期物理清除时由回收站一并带走。
+    /// - Parameter deletingLinkedTasks: true = 已生成的关联任务随纪念日进同一批次
+    ///   （同一次保存；恢复时一并回来、提醒重排），false = 关联任务原样保留
+    func softDeleteAnniversary(_ item: Anniversary, deletingLinkedTasks: Bool = false) async throws {
+        guard item.deletedAt == nil else { return }
+        let now = Date()
+        let linkedTasks = deletingLinkedTasks ? try aliveLinkedTasks(of: item.id) : []
+        var deleted: [SoftDeletable] = [item]
+        deleted += linkedTasks
+        RecycleBinBatch.softDeleting(
+            deleted,
+            modules: linkedTasks.isEmpty ? [RecycleBinBatch.ModuleCode.anniversary]
+                                         : [RecycleBinBatch.ModuleCode.anniversary, RecycleBinBatch.ModuleCode.task],
+            summary: String(localized: "删除纪念日 · \(item.title.holoRecycleBinItemTitle)"),
+            in: context,
+            now: now
+        )
         item.isSoftDeleted = true
-        item.markDeleted(batchId: nil)
-        item.updatedAt = Date()
+        item.updatedAt = now
+        for task in linkedTasks {
+            task.deletedFlag = true
+            task.updatedAt = now
+        }
         try context.save()
         loadActiveAnniversaries()
         notifyDataChange()
         // 取消通知
         TodoNotificationService.shared.cancelAnniversaryNotifications(for: item.id)
+        guard !linkedTasks.isEmpty else { return }
+        // 连带删除的任务进了回收站：任务仓库的内存列表同步重载（与删目标同一做法），
+        // 直接读这些列表的入口不必等下次进页才看不到它们
+        TodoRepository.shared.loadActiveTasks()
+        TodoRepository.shared.loadTrashedTasks()
+        let taskIds = linkedTasks.map(\.id)
+        Task { await TodoNotificationService.shared.cancelReminders(taskIDs: taskIds) }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .todoDataDidChange, object: nil)
+        }
+    }
+
+    /// 某纪念日全部未删除的关联任务（已完成的历史任务也在内：随纪念日整批走）
+    private func aliveLinkedTasks(of anniversaryId: UUID) throws -> [TodoTask] {
+        let request = NSFetchRequest<TodoTask>(entityName: "TodoTask")
+        request.predicate = NSPredicate(format: "sourceAnniversaryId == %@ AND deletedAt == nil", anniversaryId as CVarArg)
+        return try context.fetch(request)
     }
 
     /// 切换置顶状态

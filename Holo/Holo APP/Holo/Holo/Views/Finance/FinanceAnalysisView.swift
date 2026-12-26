@@ -17,6 +17,8 @@ struct FinanceAnalysisView: View {
     @State private var showCustomDateSheet: Bool = false
     @State private var showGlobalFilterSheet: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// iPad 侧边栏形态：常驻全宽时页头「返回」与侧栏「今天」重复
+    @Environment(\.holoSidebarVisibility) private var sidebarVisibility
 
     /// 同层 push 页进出：右侧滑入滑出；减少动态效果时只淡入淡出
     private var pushTransition: AnyTransition {
@@ -248,10 +250,16 @@ struct FinanceAnalysisView: View {
             }
         #else
         HStack(spacing: HoloSpacing.sm) {
-            HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
-                onBack()
+            // iPad 常驻全宽侧边栏在位时，「返回」与侧栏「今天」重复：收起，但保留等宽占位——
+            // 这一行靠左右对称保证日期胶囊居中
+            if HoloAdaptiveLayout.rootBackButtonIsRedundant(sidebarVisibility: sidebarVisibility) {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            } else {
+                HoloIconButton(systemName: "chevron.left", title: "返回", showsSurface: true) {
+                    onBack()
+                }
+                .accessibilityIdentifier("page.back")
             }
-            .accessibilityIdentifier("page.back")
 
             Spacer(minLength: 4)
 

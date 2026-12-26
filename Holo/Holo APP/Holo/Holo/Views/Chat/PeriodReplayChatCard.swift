@@ -9,16 +9,29 @@
 import SwiftUI
 
 struct PeriodReplayChatCard: View {
-    let message: ChatMessageViewData
-    var onExpansionChanged: ((Bool) -> Void)? = nil
+    enum DisplayMode {
+        /// 对话流紧凑摘要卡：定高克制展示，点按进入全屏阅读页（不原地展开顶飞内容）
+        case compact
+        /// 全屏阅读页完整展示：默认直接展开所有洞察与证据，支持点击推荐追问
+        case fullReader
+    }
 
-    @State private var isExpanded = false
+    let message: ChatMessageViewData
+    var mode: DisplayMode = .compact
+    var onOpenReader: (() -> Void)? = nil
+    var onSelectQuestion: ((String) -> Void)? = nil
+
     /// 本周期范围内的计划台账（对账区块数据源，实时读取）
     @State private var periodPlans: [LifePlanSnapshot] = []
 
     var body: some View {
         if let payload = message.insightResult {
-            realCard(payload: payload)
+            switch mode {
+            case .compact:
+                compactCard(payload: payload)
+            case .fullReader:
+                fullReaderCard(payload: payload)
+            }
         } else if message.isStreaming || message.periodReplayJob != nil {
             statusCard
         }
@@ -154,12 +167,97 @@ struct PeriodReplayChatCard: View {
         }
     }
 
-    // MARK: - Real Card
+    // MARK: - Compact Chat Card
 
-    private func realCard(payload: MemoryInsightPayload) -> some View {
+    /// 对话流紧凑摘要卡：定高克制展示，点击整卡进入全屏阅读页，不原地展开顶飞消息流。
+    private func compactCard(payload: MemoryInsightPayload) -> some View {
+        Button {
+            onOpenReader?()
+        } label: {
+            ChatCardView {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "play.rectangle.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(.holoPrimary)
+                            .frame(width: 28, height: 28)
+                            .background(Color.holoPrimary.opacity(0.09))
+                            .clipShape(Circle())
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let periodLabel = message.periodReplayJob?.periodLabel, !periodLabel.isEmpty {
+                                Text(periodLabel)
+                                    .font(.caption)
+                                    .foregroundColor(.holoTextSecondary)
+                            }
+                            Text(displayText(payload.title))
+                                .font(.headline)
+                                .foregroundColor(.holoTextPrimary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
+                    }
+
+                    if !payload.summary.isEmpty {
+                        Text(displayText(payload.summary))
+                            .font(.subheadline)
+                            .foregroundColor(.holoTextSecondary)
+                            .lineLimit(3)
+                            .lineSpacing(4)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if !payload.cards.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(Array(payload.cards.prefix(3).enumerated()), id: \.offset) { _, card in
+                                HStack(spacing: 7) {
+                                    Image(systemName: cardIcon(for: card.type))
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundColor(cardIconColor(for: card.type))
+                                        .frame(width: 16, height: 16)
+                                    Text(displayText(card.title))
+                                        .font(.caption)
+                                        .foregroundColor(.holoTextPrimary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+
+                    Divider()
+                        .opacity(0.45)
+
+                    HStack {
+                        if !payload.cards.isEmpty {
+                            Text(String(localized: "\(payload.cards.count) 张洞察"))
+                                .font(.caption)
+                                .foregroundColor(.holoTextSecondary)
+                        }
+                        Spacer()
+                        HStack(spacing: 4) {
+                            Text("查看完整回放")
+                                .font(.subheadline.weight(.semibold))
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.bold))
+                        }
+                        .foregroundColor(.holoPrimary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Full Reader Card
+
+    /// 全屏阅读页完整展示：默认直接展开所有洞察与证据，并支持点击推荐追问。
+    private func fullReaderCard(payload: MemoryInsightPayload) -> some View {
         ChatCardView {
             VStack(alignment: .leading, spacing: 14) {
-                // 标题 + 摘要
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 10) {
                         Image(systemName: "play.rectangle.fill")
@@ -169,11 +267,17 @@ struct PeriodReplayChatCard: View {
                             .background(Color.holoPrimary.opacity(0.09))
                             .clipShape(Circle())
 
-                        Text(displayText(payload.title))
-                            .font(.headline)
-                            .foregroundColor(.holoTextPrimary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let periodLabel = message.periodReplayJob?.periodLabel, !periodLabel.isEmpty {
+                                Text(periodLabel)
+                                    .font(.caption)
+                                    .foregroundColor(.holoTextSecondary)
+                            }
+                            Text(displayText(payload.title))
+                                .font(.headline)
+                                .foregroundColor(.holoTextPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
 
                         Spacer(minLength: 8)
                     }
@@ -182,7 +286,6 @@ struct PeriodReplayChatCard: View {
                         Text(displayText(payload.summary))
                             .font(.body)
                             .foregroundColor(.holoTextSecondary)
-                            .lineLimit(isExpanded ? nil : 5)
                             .lineSpacing(4)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -191,63 +294,66 @@ struct PeriodReplayChatCard: View {
                 // 上周对账（该周期有计划台账时展示；洞察=发生了什么，对账=承诺兑现如何）
                 planReconciliationSection
 
-                // 默认展示洞察目录；展开后补充正文与证据。
                 if !payload.cards.isEmpty {
                     Divider()
                         .opacity(0.5)
 
-                    VStack(alignment: .leading, spacing: isExpanded ? 16 : 11) {
+                    VStack(alignment: .leading, spacing: 16) {
                         ForEach(Array(payload.cards.enumerated()), id: \.offset) { index, card in
-                            insightCardRow(card, showsDetail: isExpanded)
+                            insightCardRow(card, showsDetail: true)
 
                             if index < payload.cards.count - 1 {
                                 Divider()
-                                    .opacity(isExpanded ? 0.35 : 0.22)
+                                    .opacity(0.35)
                             }
                         }
                     }
                 }
 
-                if isExpanded && !payload.suggestedQuestions.isEmpty {
+                if !payload.suggestedQuestions.isEmpty {
                     Divider()
                         .opacity(0.5)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("你还可以继续问")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(.holoTextSecondary)
-                        ForEach(payload.suggestedQuestions.prefix(3), id: \.self) { question in
-                            Text("· \(displayText(question))")
+                    suggestedQuestionsSection(payload.suggestedQuestions)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func suggestedQuestionsSection(_ questions: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("你还可以继续问")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.holoTextSecondary)
+            ForEach(questions.prefix(3), id: \.self) { question in
+                let cleaned = displayText(question)
+                if let onSelectQuestion {
+                    Button {
+                        onSelectQuestion(cleaned)
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(cleaned)
                                 .font(.subheadline)
                                 .foregroundColor(.holoTextPrimary)
-                                .lineSpacing(3)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 6)
+                            Image(systemName: "arrow.up.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.holoPrimary)
                         }
-                    }
-                }
-
-                // 卡片外壳没有点击行为，可以安全使用 Button，避免 ScrollView 内裸手势残留命中状态。
-                if !payload.cards.isEmpty {
-                    Button {
-                        let nextValue = !isExpanded
-                        // 高卡片折叠时不能做高度动画，否则 ScrollView 会保留动画前的
-                        // contentOffset，短暂落入已经不存在的内容区域，表现为整屏空白。
-                        isExpanded = nextValue
-                        Task { @MainActor in
-                            // 等卡片完成新一轮布局，再让外层校正滚动位置。
-                            await Task.yield()
-                            onExpansionChanged?(nextValue)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(isExpanded ? String(localized: "收起详细内容") : String(localized: "展开 \(payload.cards.count) 张洞察"))
-                                .font(.subheadline.weight(.semibold))
-                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                .font(.caption.weight(.bold))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(Color.holoPrimary.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.sm))
                         .contentShape(Rectangle())
                     }
-                    .foregroundColor(.holoPrimary)
                     .buttonStyle(.plain)
+                } else {
+                    Text("· \(cleaned)")
+                        .font(.subheadline)
+                        .foregroundColor(.holoTextPrimary)
+                        .lineSpacing(3)
                 }
             }
         }
@@ -256,7 +362,8 @@ struct PeriodReplayChatCard: View {
     // MARK: - Insight Card Row
 
     private func insightCardRow(_ card: MemoryInsightCard, showsDetail: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
+        let visibleEvidence = card.evidence.compactMap { Self.sanitizedEvidenceLabel($0.label) }
+        return VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center, spacing: 9) {
                 Image(systemName: cardIcon(for: card.type))
                     .font(.caption.weight(.semibold))
@@ -279,16 +386,16 @@ struct PeriodReplayChatCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if showsDetail && !card.evidence.isEmpty {
+            if showsDetail && !visibleEvidence.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(Array(card.evidence.prefix(2).enumerated()), id: \.offset) { _, evidence in
+                    ForEach(Array(visibleEvidence.prefix(2).enumerated()), id: \.offset) { _, label in
                         HStack(alignment: .top, spacing: 6) {
                             Circle()
                                 .fill(Color.holoTextSecondary.opacity(0.55))
                                 .frame(width: 3, height: 3)
                                 .padding(.top, 6)
 
-                            Text(displayText(evidence.label))
+                            Text(displayText(label))
                                 .font(.caption)
                                 .foregroundColor(.holoTextSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -325,6 +432,32 @@ struct PeriodReplayChatCard: View {
         case .overview: return .holoTextSecondary
         case .anomaly: return .orange
         }
+    }
+
+    /// 兜底拦截历史/模型偶发泄露的底层 JSON 英文字段与枚举值（如 dataAvailability: partiallyAvailable），
+    /// 避免把内部技术字段直接暴露给用户。
+    static func sanitizedEvidenceLabel(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let leakedTokens = [
+            "dataAvailability",
+            "partiallyAvailable",
+            "notAvailable",
+            "fullyAvailable",
+            "recordedDayCount",
+            "workoutSessionCount",
+            "sleepDurationHours",
+            "previousPeriodSleepHours",
+            "previousPeriodStepCount",
+            "bedtimeMinuteOfDay",
+            "wakeMinuteOfDay",
+            "moduleHint",
+            "sourceType"
+        ]
+        if leakedTokens.contains(where: { trimmed.localizedCaseInsensitiveContains($0) }) {
+            return nil
+        }
+        return trimmed
     }
 
     /// 生成结果会携带 warning/critical 等内部严重级别；用户只需要看到事实本身。

@@ -8,6 +8,50 @@
 import SwiftUI
 import CoreData
 
+// MARK: - 分期金额口径
+
+/// 分期金额框的口径。预览与保存共用这一份算法，两边不许各算各的：
+/// - 新建、普通账单转分期：金额框填的是「总额」，每期 = 总额 ÷ 期数；
+/// - 编辑已有分期：金额框回填的是「这一期的实付额」（TransactionStateManager.populateFromTransaction），
+///   也就是每期，总额 = 每期 × 期数。
+///
+/// 此前预览恒按「总额」语义算，保存却按「每期 × 期数」落库：12 期 × 500 的分期改成 18 期，
+/// 预览写每期 27.78，实际存成每期 500、总价 9000（2026-12-22 全局审计 H-013）。
+nonisolated enum InstallmentAmountSemantics {
+
+    struct Breakdown: Equatable {
+        /// 每期实付 = 每期本金 + 每期手续费
+        let paidPerPeriod: Decimal
+        /// 总手续费
+        let totalFee: Decimal
+        /// 实际总支出
+        let totalPaid: Decimal
+        /// 分期本金总额（仓库接口的 `totalAmount` 参数收的就是它）
+        let totalBase: Decimal
+    }
+
+    /// - Parameters:
+    ///   - amountInBox: 金额框里的数
+    ///   - isEditingInstallment: 是否正在编辑一笔已有分期
+    static func breakdown(
+        amountInBox: Decimal,
+        feePerPeriod: Decimal,
+        periods: Int,
+        isEditingInstallment: Bool
+    ) -> Breakdown {
+        let count = Decimal(max(periods, 1))
+        let basePerPeriod = isEditingInstallment ? amountInBox : amountInBox / count
+        let totalBase = isEditingInstallment ? amountInBox * count : amountInBox
+        let totalFee = feePerPeriod * count
+        return Breakdown(
+            paidPerPeriod: basePerPeriod + feePerPeriod,
+            totalFee: totalFee,
+            totalPaid: totalBase + totalFee,
+            totalBase: totalBase
+        )
+    }
+}
+
 // MARK: - 信息输入区
 
 extension AddTransactionSheet {
@@ -437,19 +481,19 @@ extension AddTransactionSheet {
         .padding(.bottom, HoloSpacing.md)
     }
 
-    /// 分期预览信息
+    /// 分期预览信息。金额框在编辑已有分期时是「每期」、其余情况是「总额」，口径见 InstallmentAmountSemantics
     private var installmentPreview: some View {
-        let totalAmount = Decimal(string: displayAmountString) ?? 0
-        let fee = Decimal(string: feePerPeriod) ?? 0
-        let periods = max(installmentPeriods, 1)
-        let perPeriod = totalAmount / Decimal(periods) + fee
-        let totalFee = fee * Decimal(periods)
-        let totalCost = totalAmount + totalFee
+        let breakdown = InstallmentAmountSemantics.breakdown(
+            amountInBox: Decimal(string: displayAmountString) ?? 0,
+            feePerPeriod: Decimal(string: feePerPeriod) ?? 0,
+            periods: installmentPeriods,
+            isEditingInstallment: editingTransaction?.isInstallment == true
+        )
 
         return VStack(spacing: HoloSpacing.xs) {
-            installmentPreviewRow(label: String(localized: "每期金额"), value: formatPreviewAmount(perPeriod))
-            installmentPreviewRow(label: String(localized: "总手续费"), value: formatPreviewAmount(totalFee))
-            installmentPreviewRow(label: String(localized: "实际总支出"), value: formatPreviewAmount(totalCost))
+            installmentPreviewRow(label: String(localized: "每期金额"), value: formatPreviewAmount(breakdown.paidPerPeriod))
+            installmentPreviewRow(label: String(localized: "总手续费"), value: formatPreviewAmount(breakdown.totalFee))
+            installmentPreviewRow(label: String(localized: "实际总支出"), value: formatPreviewAmount(breakdown.totalPaid))
         }
     }
 

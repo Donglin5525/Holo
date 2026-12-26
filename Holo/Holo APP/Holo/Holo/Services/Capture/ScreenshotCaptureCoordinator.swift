@@ -752,7 +752,8 @@ final class ScreenshotCaptureCoordinator {
                     imageDigest: billDraft.sourceKey,
                     sourceKey: billDraft.sourceKey,
                     schemaVersion: 2,
-                    aiCandidate: item.note ?? billDraft.merchant ?? item.categoryCandidate
+                    aiCandidate: item.note ?? billDraft.merchant ?? item.categoryCandidate,
+                    canonicalItem: item.canonicalItem
                 )
                 if let result = try? FinanceTransactionCommandService.shared.commit(draft: resolvedDraft, postNotification: false),
                    result.created {

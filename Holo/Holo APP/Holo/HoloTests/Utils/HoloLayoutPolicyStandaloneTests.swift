@@ -189,6 +189,53 @@ struct HoloLayoutPolicyStandaloneTests {
         }
     }
 
+    // MARK: - 画布型页面的栏宽（任务月历）
+
+    static func testCanvasColumnWidths() {
+        // 真机档位：11 寸横屏常驻侧栏后 969.5、13 寸横屏 1141.5、11 寸竖屏 834、13 寸竖屏 1032、mini 横屏 908
+        let landscape11 = HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 969.5)
+        expectEqual(landscape11, 969.5 * 0.54, "11 寸横屏月历栏 = 54%")
+        expect(landscape11 > HoloLayoutPolicy.masterColumnWidth(forSplitWidth: 969.5),
+               "11 寸横屏月历栏比普通列表栏宽", "实际 \(landscape11)")
+        expect(969.5 - landscape11 >= HoloLayoutPolicy.canvasDetailMinWidth,
+               "11 寸横屏月历右栏 ≥ 360", "实际 \(969.5 - landscape11)")
+
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 1141.5),
+                    1141.5 * 0.54, "13 寸横屏月历栏 = 54%")
+        // 很宽的内容区封顶 640，其余全给右栏
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 1400),
+                    HoloLayoutPolicy.canvasMasterMaxWidth, "1400 宽时月历栏封顶 640")
+
+        // 竖屏 834：54% 只有 450，抬到下限 480，但还要给右栏留 360 → 取两者更小
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 834),
+                    834 - HoloLayoutPolicy.canvasDetailMinWidth, "11 寸竖屏月历栏 = 整宽 − 360")
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 1032),
+                    1032 * 0.54, "13 寸竖屏月历栏 = 54%")
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 880),
+                    HoloLayoutPolicy.canvasMasterMinWidth, "880 宽（54% 只有 475）抬到下限 480")
+
+        // 双栏线两侧：差 0.1pt 就从单栏（整宽）跳到双栏
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 819.9), 819.9,
+                    "819.9 不足双栏线：返回整宽（单栏）")
+        expectEqual(HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: 820),
+                    820 - HoloLayoutPolicy.canvasDetailMinWidth, "820 刚过线：双栏，右栏 360")
+
+        // 全区间扫一遍：月历栏恒在 [480, 640]（或被右栏下限压低），右栏恒 ≥ 360
+        var probe: CGFloat = 820
+        while probe <= 1400 {
+            let master = HoloLayoutPolicy.canvasMasterColumnWidth(forSplitWidth: probe)
+            // 下限是 480，但整宽不足 840 时先保右栏 360
+            expect(master >= min(HoloLayoutPolicy.canvasMasterMinWidth, probe - HoloLayoutPolicy.canvasDetailMinWidth) - 0.001
+                   && master <= HoloLayoutPolicy.canvasMasterMaxWidth,
+                   "月历栏在 [480, 640]（窄屏先保右栏）（宽 \(probe)）", "实际 \(master)")
+            expect(probe - master >= HoloLayoutPolicy.canvasDetailMinWidth - 0.001,
+                   "月历右栏 ≥ 360（宽 \(probe)）", "实际 \(probe - master)")
+            expect(master >= HoloLayoutPolicy.masterColumnWidth(forSplitWidth: probe) - 0.001,
+                   "月历栏不窄于普通列表栏（宽 \(probe)）", "实际 \(master)")
+            probe += 7
+        }
+    }
+
     // MARK: - 入口
 
     static func main() {
@@ -197,6 +244,7 @@ struct HoloLayoutPolicyStandaloneTests {
         testContentWidth()
         testSplitReady()
         testColumnWidths()
+        testCanvasColumnWidths()
 
         if failures.isEmpty {
             print("✅ HoloLayoutPolicyStandaloneTests 全部通过（\(passed) 断言）")

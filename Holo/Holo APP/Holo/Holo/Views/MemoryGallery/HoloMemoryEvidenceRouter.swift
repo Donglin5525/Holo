@@ -68,7 +68,7 @@ nonisolated enum HoloMemoryEvidenceRouter {
         case "Thought":
             alivePredicate = "id == %@ AND deletedAt == nil AND isArchived == NO"
         case "Habit":
-            alivePredicate = "id == %@ AND isArchived == NO"
+            alivePredicate = "id == %@ AND isArchived == NO AND deletedAt == nil"
         default:
             // Transaction / Goal 用 deletedAt 软删
             alivePredicate = "id == %@ AND deletedAt == nil"
@@ -110,16 +110,17 @@ nonisolated enum HoloMemoryEvidenceSourceLookup {
                                        context: context) else { return nil }
                 return nonEmpty(HoloTaskContextSourcePaging.observationText(task))
             case "habit":
+                // 习惯 / 打卡进回收站后行仍在库里（最长 30 天），不过滤软删会继续回查出已删内容
                 guard let uuid else { return nil }
                 if sourceID.hasPrefix(HoloLifeSourceKeys.habitCheckinPrefix) {
                     let request = HabitRecord.fetchRequest()
-                    request.predicate = NSPredicate(format: "id == %@", uuid as CVarArg)
+                    request.predicate = NSPredicate(format: "id == %@ AND deletedAt == nil", uuid as CVarArg)
                     request.fetchLimit = 1
                     guard let record = (try? context.fetch(request))?.first else { return nil }
                     return nonEmpty(HoloHabitContextSourcePaging.checkinSnapshot(record).plainText)
                 }
                 guard let habit = fetch(Habit.fetchRequest(), id: uuid,
-                                        predicate: "id == %@ AND isArchived == NO",
+                                        predicate: "id == %@ AND isArchived == NO AND deletedAt == nil",
                                         context: context) else { return nil }
                 return nonEmpty(HoloHabitContextSourcePaging.definitionSnapshot(habit).plainText)
             case "conversation":
@@ -131,7 +132,7 @@ nonisolated enum HoloMemoryEvidenceSourceLookup {
             case "goal":
                 guard let uuid,
                       let goal = fetch(Goal.fetchRequest(), id: uuid,
-                                       predicate: "id == %@",
+                                       predicate: "id == %@ AND deletedAt == nil",
                                        context: context) else { return nil }
                 return nonEmpty(HoloGoalContextSourcePaging.observationText(goal))
             default:

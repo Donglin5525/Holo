@@ -385,6 +385,120 @@ final class BudgetRepositoryTests: XCTestCase {
         XCTAssertEqual(counter.count, 1, "预算写落库后应广播一次（预算详情页科目区与明细弹层的自动刷新依赖此通知）")
     }
 
+    // MARK: - 周期锚定（2026-12-22 全局审计 H-020：起始日 29–31 号时预算月漂到 28 号）
+
+    private func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+        Calendar.current.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    /// probes/probe1：起始日 31 号的月预算，逐期起点锚在当月最后一天，与统计「月」口径一致
+    func test_periodRange_monthlyStartOn31st_staysAnchoredToEndOfMonth() throws {
+        let budget = try budgetRepo.addBudget(
+            accountId: cashAccount.id, amount: 10_000, period: .month, startDate: date(2026, 1, 31)
+        )
+        let cal = Calendar.current
+        // 2026 年各月天数；参考日取月中，所在期的起点 = 上个月最后一天
+        let monthLengths = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+        for offset in 1...12 {
+            let reference = cal.date(byAdding: .month, value: offset, to: date(2026, 1, 15))!
+            let range = budgetRepo.periodRange(containing: reference, for: budget)
+            XCTAssertEqual(cal.component(.day, from: range.start), monthLengths[offset - 1],
+                           "第 \(offset + 1) 期起点应是上个月最后一天，而不是一路停在 28 号")
+            XCTAssertEqual(range.start, BillingCycleCalculator.currentCycleRange(startDay: 31, reference: reference).start,
+                           "预算月必须与统计页按 31 号锚定的月同区间")
+        }
+
+        // probe1 点名的错位：3 月 15 日所在的预算月是 2/28 ~ 3/31，而不是 3/28 ~ 4/28
+        let march = budgetRepo.periodRange(containing: date(2026, 3, 15), for: budget)
+        XCTAssertEqual(march.start, date(2026, 2, 28))
+        XCTAssertEqual(march.end, date(2026, 3, 31))
+        let april = budgetRepo.periodRange(containing: date(2026, 4, 15), for: budget)
+        XCTAssertEqual(april.start, date(2026, 3, 31))
+        XCTAssertEqual(april.end, date(2026, 4, 30))
+
+        // 参考日早于起始日：首个周期从起始日起算
+        let beforeStart = budgetRepo.periodRange(containing: date(2026, 1, 15), for: budget)
+        XCTAssertEqual(beforeStart.start, date(2026, 1, 31))
+        XCTAssertEqual(beforeStart.end, date(2026, 2, 28))
+    }
+
+    func test_periodRange_monthlyStartOn29thAnd30th_capsOnlyInShortMonths() throws {
+        let cal = Calendar.current
+        let on29th = try budgetRepo.addBudget(
+            accountId: cashAccount.id, amount: 10_000, period: .month, startDate: date(2026, 1, 29)
+        )
+        let on30th = try budgetRepo.addBudget(
+            accountId: wechatAccount.id, amount: 10_000, period: .month, startDate: date(2026, 1, 30)
+        )
+
+        // 2 月封顶到 28 号，3 月回到各自的锚点日
+        let feb29 = budgetRepo.periodRange(containing: date(2026, 2, 10), for: on29th)
+        XCTAssertEqual(feb29.start, date(2026, 1, 29))
+        XCTAssertEqual(feb29.end, date(2026, 2, 28))
+        XCTAssertEqual(budgetRepo.periodRange(containing: date(2026, 3, 10), for: on29th).end, date(2026, 3, 29))
+        XCTAssertEqual(budgetRepo.periodRange(containing: date(2026, 3, 10), for: on30th).start, date(2026, 2, 28))
+        XCTAssertEqual(budgetRepo.periodRange(containing: date(2026, 3, 10), for: on30th).end, date(2026, 3, 30))
+
+        // 闰年：2028 年 2 月有 29 天，29 / 30 / 31 号锚点分别封顶到 29 / 29 / 29
+        //（同一账户同周期只能有一个总预算，换一个账户建）
+        let spareAccount = try repo.addAccount(name: "备用金", type: .other, initialBalance: 0)
+        let leap = try budgetRepo.addBudget(
+            accountId: spareAccount.id, amount: 10_000, period: .month, startDate: date(2027, 3, 31)
+        )
+        XCTAssertEqual(budgetRepo.periodRange(containing: date(2028, 2, 10), for: leap).end, date(2028, 2, 29))
+        XCTAssertEqual(budgetRepo.periodRange(containing: date(2028, 3, 10), for: leap).start, date(2028, 2, 29))
+        XCTAssertEqual(cal.component(.day, from: budgetRepo.periodRange(containing: date(2028, 3, 10), for: leap).end), 31)
+    }
+
+    func test_periodRange_yearlyStartOnLeapDay_returnsToLeapDay() throws {
+        let yearly = try budgetRepo.addBudget(
+            accountId: cashAccount.id, amount: 10_000, period: .year, startDate: date(2028, 2, 29)
+        )
+        for (reference, expectedStart) in [
+            (date(2028, 3, 1), date(2028, 2, 29)),
+            (date(2029, 3, 1), date(2029, 2, 28)),
+            (date(2030, 3, 1), date(2030, 2, 28)),
+            (date(2031, 3, 1), date(2031, 2, 28)),
+            (date(2032, 3, 1), date(2032, 2, 29))
+        ] {
+            XCTAssertEqual(budgetRepo.periodRange(containing: reference, for: yearly).start, expectedStart)
+        }
+        XCTAssertEqual(budgetRepo.periodRange(containing: date(2032, 3, 1), for: yearly).end, date(2033, 2, 28))
+    }
+
+    func test_periodRange_weekly_advancesBySevenDays() throws {
+        let weekly = try budgetRepo.addBudget(
+            accountId: cashAccount.id, amount: 1_000, period: .week, startDate: date(2026, 1, 15)
+        )
+        let range = budgetRepo.periodRange(containing: date(2026, 2, 18), for: weekly)
+        XCTAssertEqual(range.start, date(2026, 2, 12))
+        XCTAssertEqual(range.end, date(2026, 2, 19))
+    }
+
+    /// 上一期与当前周期同锚点：衔接处恒有 previous.end == current.start，且上一期起点同样锚在月末
+    func test_previousPeriodRange_joinsCurrentRangeAndStaysAnchored() throws {
+        let budget = try budgetRepo.addBudget(
+            accountId: cashAccount.id, amount: 10_000, period: .month, startDate: date(2026, 1, 31)
+        )
+        let cal = Calendar.current
+
+        let current = budgetRepo.currentPeriodRange(for: budget)
+        let previous = budgetRepo.previousPeriodRange(for: budget)
+        XCTAssertNotNil(previous, "起始日早已过去，一定有上一期")
+        XCTAssertEqual(previous?.end, current.start, "上一期终点必须接上当前周期起点（结转不重不漏）")
+        XCTAssertEqual(previous?.start, BillingCycleCalculator.shiftedCycleStart(current.start, startDay: 31, offset: -1))
+        XCTAssertEqual(cal.component(.day, from: current.start), cal.range(of: .day, in: .month, for: current.start)?.count,
+                       "当前周期起点锚在当月最后一天")
+    }
+
+    func test_previousPeriodRange_isNilWhileInFirstPeriod() throws {
+        let budget = try budgetRepo.addBudget(
+            accountId: cashAccount.id, amount: 10_000, period: .month, startDate: Date()
+        )
+        XCTAssertNil(budgetRepo.previousPeriodRange(for: budget), "预算起始周期即当前周期，没有上一期可结转")
+    }
+
     // MARK: - 工具
 
     private func monthStart() -> Date {

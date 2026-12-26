@@ -138,6 +138,46 @@ final class ChatAgentContractTests: XCTestCase {
         XCTAssertEqual(Set(executedIDs), Set(["c1", "c2"]))
     }
 
+    func testDraftNeverReachesBubbleOrFinalAnswer() async throws {
+        let draft = "The user is telling me about several activities."
+        let transport = StubChatAgentTransport(rounds: [
+            .init(textContent: draft, toolCalls: [], finishReason: "stop"),
+            .init(textContent: "checking", toolCalls: [.init(id: "w", name: "manage_life_records", arguments: "{}")], finishReason: "tool_calls"),
+            .init(textContent: "", toolCalls: [], finishReason: "stop")
+        ])
+        let dispatcher = StubChatAgentDispatcher()
+        let events = LockedBox<[ChatAgentTurnEvent]>([])
+        let reply = try await ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
+            .runTurn(historyMessages: [], userInput: "跑完步喝了水", onEvent: { events.append($0) })
+        XCTAssertEqual(reply, "")
+        XCTAssertEqual(events.snapshot().filter { if case .completed = $0 { return true }; return false }, [.completed(finalText: "", roundsUsed: 3)])
+        let ids = await dispatcher.executedCallIds
+        XCTAssertEqual(ids, ["w"])
+        let charges = await transport.recordedUsageActionIds
+        XCTAssertEqual(Set(charges).count, 1)
+    }
+
+    func testDraftRetryKeepsUserFacingEnglish() async throws {
+        let transport = StubChatAgentTransport(rounds: [
+            .init(textContent: "**用户的意图是查询数据**", toolCalls: [], finishReason: "stop"),
+            .init(textContent: "Your next meeting starts at noon.", toolCalls: [], finishReason: "stop")
+        ])
+        let events = LockedBox<[ChatAgentTurnEvent]>([])
+        let reply = try await ChatAgentRuntime(transport: transport, dispatcher: StubChatAgentDispatcher())
+            .runTurn(historyMessages: [], userInput: "Next meeting?", onEvent: { events.append($0) })
+        XCTAssertEqual(reply, "Your next meeting starts at noon.")
+        XCTAssertEqual(events.snapshot().filter { if case .completed = $0 { return true }; return false }, [.completed(finalText: reply, roundsUsed: 2)])
+    }
+
+    @MainActor
+    func testDraftExcludedFromHistoryEvenWithWriteFlag() {
+        let entries = [
+            ChatAgentHistoryEntry(role: "user", content: "去跑步了", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "Looking at active habits: running", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: true)
+        ]
+        XCTAssertTrue(ChatViewModel.buildChatAgentHistoryMessages(from: entries).isEmpty)
+    }
+
     func testRuntimeEnforcesMaxToolRoundsCap() async throws {
         // 模拟模型不断要求调工具，第 4 轮必须强制传空 tools 收口，避免死循环
         let repeatingCall = ChatAgentRoundOutcome(
@@ -279,9 +319,10 @@ final class ChatAgentContractTests: XCTestCase {
         let props = try XCTUnwrap(params["properties"] as? [String: Any])
         let domainProp = try XCTUnwrap(props["domain"] as? [String: Any])
         let domains = try XCTUnwrap(domainProp["enum"] as? [String])
+        // 2026-12-25 新增 calendar（系统日历只读 + 镜像事件可改），与 HoloBackend/src/prompts/chatAgentTools.js 同步
         XCTAssertEqual(domains, [
             "finance", "tasks", "habits", "anniversaries", "thoughts",
-            "health", "goals", "focus", "memory", "matters", "overview", "all",
+            "health", "goals", "focus", "memory", "matters", "calendar", "overview", "all",
         ])
         XCTAssertNotNil(props["transaction_id"])
         let scopeProp = try XCTUnwrap(props["receipt_scope"] as? [String: Any])
@@ -1485,6 +1526,246 @@ final class ChatAgentContractTests: XCTestCase {
         let data = try XCTUnwrap(raw.data(using: .utf8))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
+
+    func testBuildManageLifeRecordsFieldsMapsLogMetricTargetHintAndUnit() {
+        let logWithTitle = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "log_metric_value",
+            args: [
+                "title": "戒烟",
+                "value": NSNumber(value: 5),
+                "unit": " 根 ",
+            ]
+        )
+        XCTAssertEqual(logWithTitle["targetHint"], "戒烟")
+        XCTAssertEqual(logWithTitle["habitName"], "戒烟")
+        XCTAssertEqual(logWithTitle["value"], "5")
+        XCTAssertEqual(logWithTitle["unit"], "根")
+
+        let logWithKeyword = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "log_metric_value",
+            args: [
+                "target_keyword": " 跑步 ",
+                "value": NSNumber(value: 3.5),
+            ]
+        )
+        XCTAssertEqual(logWithKeyword["targetHint"], "跑步")
+        XCTAssertEqual(logWithKeyword["habitName"], "跑步")
+
+        let weightDefaultUnit = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "record_weight",
+            args: ["value": NSNumber(value: 72.5)]
+        )
+        XCTAssertEqual(weightDefaultUnit["unit"], "kg")
+
+        let weightExplicitUnit = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
+            action: "record_weight",
+            args: ["value": NSNumber(value: 145), "unit": "市斤"]
+        )
+        XCTAssertEqual(weightExplicitUnit["unit"], "市斤")
+    }
+
+    func testStickUnitAliasesConvertOneToOneWithoutMixingOtherDimensions() {
+        XCTAssertEqual(HoloQuantityUnit.factor(from: "根", to: "支"), 1)
+        XCTAssertEqual(HoloQuantityUnit.factor(from: "支", to: "根"), 1)
+        XCTAssertNil(HoloQuantityUnit.factor(from: "根", to: "个"))
+        XCTAssertNil(HoloQuantityUnit.factor(from: "包", to: "支"))
+    }
+
+    func testAIExecutionItemDidExecuteRequiresPersistedEntityForLogMetricValue() {
+        let missingEntity = AIExecutionItem(
+            id: "1",
+            parseItemId: "p1",
+            intent: .logMetricValue,
+            status: .success,
+            summaryText: "请补充数值",
+            renderData: ["value": "5"],
+            linkedEntityType: nil,
+            linkedEntityId: nil,
+            errorText: nil
+        )
+        XCTAssertFalse(missingEntity.didExecute)
+
+        let persisted = AIExecutionItem(
+            id: "2",
+            parseItemId: "p2",
+            intent: .logMetricValue,
+            status: .success,
+            summaryText: "已记录 5 支",
+            renderData: ["value": "5"],
+            linkedEntityType: "habit",
+            linkedEntityId: UUID().uuidString,
+            errorText: nil
+        )
+        XCTAssertTrue(persisted.didExecute)
+    }
+
+    @MainActor
+    func testWriteAdapterNeverClaimsAppliedWhenNumericLogTargetMissingOrValueUnverified() async throws {
+        let missingTargetCall = ChatAgentToolCall(
+            id: "log_missing_target",
+            name: "manage_life_records",
+            arguments: #"{"action":"log_metric_value","title":"不存在的数值习惯_xyz_999","value":5}"#
+        )
+        let missingOutput = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "log_metric_value", "title": "不存在的数值习惯_xyz_999", "value": 5],
+            toolCall: missingTargetCall,
+            originalInput: "记一下，今天做了5次不存在的数值习惯_xyz_999"
+        )
+        let missingData = try XCTUnwrap(missingOutput.modelResultJSON.data(using: .utf8))
+        let missingJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: missingData) as? [String: Any])
+        XCTAssertNotEqual(missingJSON["status"] as? String, "applied")
+        XCTAssertEqual(missingJSON["persisted"] as? Bool, false)
+        XCTAssertNil(missingOutput.writtenAction)
+
+        let checkInMissingCall = ChatAgentToolCall(
+            id: "checkin_missing_target",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit","title":"不存在的打卡习惯_xyz_999","value":5}"#
+        )
+        let checkInMissingOutput = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": "不存在的打卡习惯_xyz_999", "value": 5],
+            toolCall: checkInMissingCall,
+            originalInput: "今天不存在的打卡习惯_xyz_999 5"
+        )
+        let checkInData = try XCTUnwrap(checkInMissingOutput.modelResultJSON.data(using: .utf8))
+        let checkInJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: checkInData) as? [String: Any])
+        XCTAssertNotEqual(checkInJSON["status"] as? String, "applied")
+        XCTAssertEqual(checkInJSON["persisted"] as? Bool, false)
+        XCTAssertNil(checkInMissingOutput.writtenAction)
+    }
+
+    @MainActor
+    func testNumericHabitEndToEndCheckInLogMetricAndConfirmationFlow() async throws {
+        let habitRepo = HabitRepository.shared
+        habitRepo.setup()
+        let uniqueName = "戒烟_测试_\(UUID().uuidString.prefix(6))"
+        let habit = try habitRepo.createHabit(
+            name: uniqueName,
+            icon: "hand.raised",
+            color: "#3B82F6",
+            type: .numeric,
+            frequency: .daily,
+            targetValue: 0,
+            unit: "支",
+            isBadHabit: true
+        )
+        defer { try? habitRepo.deleteHabit(habit) }
+
+        // 1. 单轮 check_in_habit：原文含「五根」，习惯单位「支」，应一次性成功落库
+        let checkInCall = ChatAgentToolCall(
+            id: "ci_1",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit"}"#
+        )
+        let out1 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": uniqueName, "value": 5],
+            toolCall: checkInCall,
+            originalInput: "记一下，今天抽了五根烟"
+        )
+        let json1 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out1.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json1["status"] as? String, "applied")
+        XCTAssertEqual(json1["persisted"] as? Bool, true)
+        XCTAssertNotNil(out1.writtenAction)
+
+        // 2. 单轮 log_metric_value（只传 title）：同样应一次性成功落库
+        let logCall = ChatAgentToolCall(
+            id: "lm_1",
+            name: "manage_life_records",
+            arguments: #"{"action":"log_metric_value"}"#
+        )
+        let out2 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "log_metric_value", "title": uniqueName, "value": 3],
+            toolCall: logCall,
+            originalInput: "刚才又抽了3根"
+        )
+        let json2 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out2.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json2["status"] as? String, "applied")
+        XCTAssertEqual(json2["persisted"] as? Bool, true)
+        XCTAssertNotNil(out2.writtenAction)
+
+        // 3. 多轮确认「是的」且结构化参数携带明确数值 10：经 fallback 落库成功。
+        //    「是的」本身不含数值，只对上一轮刚追问过的习惯有效——confirmed_habit_id 由调度器按跨轮回执上下文注入。
+        let confirmCall = ChatAgentToolCall(
+            id: "ci_confirm",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit"}"#
+        )
+        let out3 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": uniqueName, "value": 10, "confirmed_habit_id": habit.id.uuidString],
+            toolCall: confirmCall,
+            originalInput: "是的"
+        )
+        let json3 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out3.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json3["status"] as? String, "applied")
+        XCTAssertEqual(json3["persisted"] as? Bool, true)
+        XCTAssertNotNil(out3.writtenAction)
+
+        // 4. 缺数值的模糊输入「今天抽烟了」：必须返回 needs_clarification 且 writtenAction == nil
+        let missingValCall = ChatAgentToolCall(
+            id: "ci_missing_val",
+            name: "manage_life_records",
+            arguments: #"{"action":"check_in_habit"}"#
+        )
+        let out4 = await ChatAgentLocalWriteAdapter.handle(
+            toolName: .manageLifeRecords,
+            args: ["action": "check_in_habit", "title": uniqueName],
+            toolCall: missingValCall,
+            originalInput: "今天抽烟了"
+        )
+        let json4 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out4.modelResultJSON.data(using: .utf8))) as? [String: Any])
+        XCTAssertEqual(json4["status"] as? String, "needs_clarification")
+        XCTAssertEqual(json4["persisted"] as? Bool, false)
+        XCTAssertNil(out4.writtenAction)
+
+        let todayRecords = habitRepo.records(for: habit, on: Date())
+        XCTAssertEqual(todayRecords.count, 3)
+        let total = todayRecords.compactMap(\.valueDouble).reduce(0, +)
+        XCTAssertEqual(total, 18, accuracy: 0.001)
+    }
+
+    func testWriteToolDispatcherMarksClarificationNotFoundAndErrorAsFailedTrace() async {
+        let clarifDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"needs_clarification","action":"log_metric_value","persisted":false,"message":"请补充数值"}"#
+            )
+        }
+        let clarifOut = await clarifDispatcher.execute(
+            toolCall: ChatAgentToolCall(id: "w1", name: "manage_life_records", arguments: #"{"action":"log_metric_value"}"#)
+        )
+        XCTAssertTrue(clarifOut.isError)
+        XCTAssertEqual(clarifOut.stepDetail, "需补充信息")
+        XCTAssertNil(clarifOut.dataSource)
+
+        let notFoundDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"not_found","action":"delete_habit","matched_count":0,"message":"未找到"}"#
+            )
+        }
+        let notFoundOut = await notFoundDispatcher.execute(
+            toolCall: ChatAgentToolCall(id: "w2", name: "manage_life_records", arguments: #"{"action":"delete_habit"}"#)
+        )
+        XCTAssertTrue(notFoundOut.isError)
+        XCTAssertEqual(notFoundOut.stepDetail, "未找到")
+        XCTAssertNil(notFoundOut.dataSource)
+
+        let errorDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
+            ChatAgentToolExecutionOutput(
+                modelResultJSON: #"{"status":"error","action":"check_in_habit","message":"失败"}"#
+            )
+        }
+        let errorOut = await errorDispatcher.execute(
+            toolCall: ChatAgentToolCall(id: "w3", name: "manage_life_records", arguments: #"{"action":"check_in_habit"}"#)
+        )
+        XCTAssertTrue(errorOut.isError)
+        XCTAssertEqual(errorOut.stepDetail, "未完成")
+        XCTAssertNil(errorOut.dataSource)
+    }
+
 }
 
 private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
@@ -1673,250 +1954,11 @@ private struct StubLifeDataProvider: ChatAgentLifeDataProviding {
             )
         )
     }
-
-    func testBuildManageLifeRecordsFieldsMapsLogMetricTargetHintAndUnit() {
-        let logWithTitle = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
-            action: "log_metric_value",
-            args: [
-                "title": "戒烟",
-                "value": NSNumber(value: 5),
-                "unit": " 根 ",
-            ]
-        )
-        XCTAssertEqual(logWithTitle["targetHint"], "戒烟")
-        XCTAssertEqual(logWithTitle["habitName"], "戒烟")
-        XCTAssertEqual(logWithTitle["value"], "5")
-        XCTAssertEqual(logWithTitle["unit"], "根")
-
-        let logWithKeyword = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
-            action: "log_metric_value",
-            args: [
-                "target_keyword": " 跑步 ",
-                "value": NSNumber(value: 3.5),
-            ]
-        )
-        XCTAssertEqual(logWithKeyword["targetHint"], "跑步")
-        XCTAssertEqual(logWithKeyword["habitName"], "跑步")
-
-        let weightDefaultUnit = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
-            action: "record_weight",
-            args: ["value": NSNumber(value: 72.5)]
-        )
-        XCTAssertEqual(weightDefaultUnit["unit"], "kg")
-
-        let weightExplicitUnit = ChatAgentLocalWriteAdapter.buildManageLifeRecordsFields(
-            action: "record_weight",
-            args: ["value": NSNumber(value: 145), "unit": "市斤"]
-        )
-        XCTAssertEqual(weightExplicitUnit["unit"], "市斤")
-    }
-
-    func testStickUnitAliasesConvertOneToOneWithoutMixingOtherDimensions() {
-        XCTAssertEqual(HoloQuantityUnit.factor(from: "根", to: "支"), 1)
-        XCTAssertEqual(HoloQuantityUnit.factor(from: "支", to: "根"), 1)
-        XCTAssertNil(HoloQuantityUnit.factor(from: "根", to: "个"))
-        XCTAssertNil(HoloQuantityUnit.factor(from: "包", to: "支"))
-    }
-
-    func testAIExecutionItemDidExecuteRequiresPersistedEntityForLogMetricValue() {
-        let missingEntity = AIExecutionItem(
-            id: "1",
-            parseItemId: "p1",
-            intent: .logMetricValue,
-            status: .success,
-            summaryText: "请补充数值",
-            renderData: ["value": "5"],
-            linkedEntityType: nil,
-            linkedEntityId: nil,
-            errorText: nil
-        )
-        XCTAssertFalse(missingEntity.didExecute)
-
-        let persisted = AIExecutionItem(
-            id: "2",
-            parseItemId: "p2",
-            intent: .logMetricValue,
-            status: .success,
-            summaryText: "已记录 5 支",
-            renderData: ["value": "5"],
-            linkedEntityType: "habit",
-            linkedEntityId: UUID().uuidString,
-            errorText: nil
-        )
-        XCTAssertTrue(persisted.didExecute)
-    }
-
-    @MainActor
-    func testWriteAdapterNeverClaimsAppliedWhenNumericLogTargetMissingOrValueUnverified() async throws {
-        let missingTargetCall = ChatAgentToolCall(
-            id: "log_missing_target",
-            name: "manage_life_records",
-            arguments: #"{"action":"log_metric_value","title":"不存在的数值习惯_xyz_999","value":5}"#
-        )
-        let missingOutput = await ChatAgentLocalWriteAdapter.handle(
-            toolName: .manageLifeRecords,
-            args: ["action": "log_metric_value", "title": "不存在的数值习惯_xyz_999", "value": 5],
-            toolCall: missingTargetCall,
-            originalInput: "记一下，今天做了5次不存在的数值习惯_xyz_999"
-        )
-        let missingData = try XCTUnwrap(missingOutput.modelResultJSON.data(using: .utf8))
-        let missingJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: missingData) as? [String: Any])
-        XCTAssertNotEqual(missingJSON["status"] as? String, "applied")
-        XCTAssertEqual(missingJSON["persisted"] as? Bool, false)
-        XCTAssertNil(missingOutput.writtenAction)
-
-        let checkInMissingCall = ChatAgentToolCall(
-            id: "checkin_missing_target",
-            name: "manage_life_records",
-            arguments: #"{"action":"check_in_habit","title":"不存在的打卡习惯_xyz_999","value":5}"#
-        )
-        let checkInMissingOutput = await ChatAgentLocalWriteAdapter.handle(
-            toolName: .manageLifeRecords,
-            args: ["action": "check_in_habit", "title": "不存在的打卡习惯_xyz_999", "value": 5],
-            toolCall: checkInMissingCall,
-            originalInput: "今天不存在的打卡习惯_xyz_999 5"
-        )
-        let checkInData = try XCTUnwrap(checkInMissingOutput.modelResultJSON.data(using: .utf8))
-        let checkInJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: checkInData) as? [String: Any])
-        XCTAssertNotEqual(checkInJSON["status"] as? String, "applied")
-        XCTAssertEqual(checkInJSON["persisted"] as? Bool, false)
-        XCTAssertNil(checkInMissingOutput.writtenAction)
-    }
-
-    @MainActor
-    func testNumericHabitEndToEndCheckInLogMetricAndConfirmationFlow() async throws {
-        let habitRepo = HabitRepository.shared
-        habitRepo.setup()
-        let uniqueName = "戒烟_测试_\(UUID().uuidString.prefix(6))"
-        let habit = try habitRepo.createHabit(
-            name: uniqueName,
-            icon: "hand.raised",
-            color: "#3B82F6",
-            type: .numeric,
-            frequency: .daily,
-            targetValue: 0,
-            unit: "支",
-            isBadHabit: true
-        )
-        defer { try? habitRepo.deleteHabit(habit) }
-
-        // 1. 单轮 check_in_habit：原文含「五根」，习惯单位「支」，应一次性成功落库
-        let checkInCall = ChatAgentToolCall(
-            id: "ci_1",
-            name: "manage_life_records",
-            arguments: #"{"action":"check_in_habit"}"#
-        )
-        let out1 = await ChatAgentLocalWriteAdapter.handle(
-            toolName: .manageLifeRecords,
-            args: ["action": "check_in_habit", "title": uniqueName, "value": 5],
-            toolCall: checkInCall,
-            originalInput: "记一下，今天抽了五根烟"
-        )
-        let json1 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out1.modelResultJSON.data(using: .utf8))) as? [String: Any])
-        XCTAssertEqual(json1["status"] as? String, "applied")
-        XCTAssertEqual(json1["persisted"] as? Bool, true)
-        XCTAssertNotNil(out1.writtenAction)
-
-        // 2. 单轮 log_metric_value（只传 title）：同样应一次性成功落库
-        let logCall = ChatAgentToolCall(
-            id: "lm_1",
-            name: "manage_life_records",
-            arguments: #"{"action":"log_metric_value"}"#
-        )
-        let out2 = await ChatAgentLocalWriteAdapter.handle(
-            toolName: .manageLifeRecords,
-            args: ["action": "log_metric_value", "title": uniqueName, "value": 3],
-            toolCall: logCall,
-            originalInput: "刚才又抽了3根"
-        )
-        let json2 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out2.modelResultJSON.data(using: .utf8))) as? [String: Any])
-        XCTAssertEqual(json2["status"] as? String, "applied")
-        XCTAssertEqual(json2["persisted"] as? Bool, true)
-        XCTAssertNotNil(out2.writtenAction)
-
-        // 3. 多轮确认「是的」且结构化参数携带明确数值 10：经 fallback 落库成功
-        let confirmCall = ChatAgentToolCall(
-            id: "ci_confirm",
-            name: "manage_life_records",
-            arguments: #"{"action":"check_in_habit"}"#
-        )
-        let out3 = await ChatAgentLocalWriteAdapter.handle(
-            toolName: .manageLifeRecords,
-            args: ["action": "check_in_habit", "title": uniqueName, "value": 10],
-            toolCall: confirmCall,
-            originalInput: "是的"
-        )
-        let json3 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out3.modelResultJSON.data(using: .utf8))) as? [String: Any])
-        XCTAssertEqual(json3["status"] as? String, "applied")
-        XCTAssertEqual(json3["persisted"] as? Bool, true)
-        XCTAssertNotNil(out3.writtenAction)
-
-        // 4. 缺数值的模糊输入「今天抽烟了」：必须返回 needs_clarification 且 writtenAction == nil
-        let missingValCall = ChatAgentToolCall(
-            id: "ci_missing_val",
-            name: "manage_life_records",
-            arguments: #"{"action":"check_in_habit"}"#
-        )
-        let out4 = await ChatAgentLocalWriteAdapter.handle(
-            toolName: .manageLifeRecords,
-            args: ["action": "check_in_habit", "title": uniqueName],
-            toolCall: missingValCall,
-            originalInput: "今天抽烟了"
-        )
-        let json4 = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(out4.modelResultJSON.data(using: .utf8))) as? [String: Any])
-        XCTAssertEqual(json4["status"] as? String, "needs_clarification")
-        XCTAssertEqual(json4["persisted"] as? Bool, false)
-        XCTAssertNil(out4.writtenAction)
-
-        let todayRecords = habitRepo.records(for: habit, on: Date())
-        XCTAssertEqual(todayRecords.count, 3)
-        let total = todayRecords.compactMap(\.valueDouble).reduce(0, +)
-        XCTAssertEqual(total, 18, accuracy: 0.001)
-    }
-
-    func testWriteToolDispatcherMarksClarificationNotFoundAndErrorAsFailedTrace() async {
-        let clarifDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
-            ChatAgentToolExecutionOutput(
-                modelResultJSON: #"{"status":"needs_clarification","action":"log_metric_value","persisted":false,"message":"请补充数值"}"#
-            )
-        }
-        let clarifOut = await clarifDispatcher.execute(
-            toolCall: ChatAgentToolCall(id: "w1", name: "manage_life_records", arguments: #"{"action":"log_metric_value"}"#)
-        )
-        XCTAssertTrue(clarifOut.isError)
-        XCTAssertEqual(clarifOut.stepDetail, "需补充信息")
-        XCTAssertNil(clarifOut.dataSource)
-
-        let notFoundDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
-            ChatAgentToolExecutionOutput(
-                modelResultJSON: #"{"status":"not_found","action":"delete_habit","matched_count":0,"message":"未找到"}"#
-            )
-        }
-        let notFoundOut = await notFoundDispatcher.execute(
-            toolCall: ChatAgentToolCall(id: "w2", name: "manage_life_records", arguments: #"{"action":"delete_habit"}"#)
-        )
-        XCTAssertTrue(notFoundOut.isError)
-        XCTAssertEqual(notFoundOut.stepDetail, "未找到")
-        XCTAssertNil(notFoundOut.dataSource)
-
-        let errorDispatcher = ChatAgentLocalToolDispatcher { _, _, _ in
-            ChatAgentToolExecutionOutput(
-                modelResultJSON: #"{"status":"error","action":"check_in_habit","message":"失败"}"#
-            )
-        }
-        let errorOut = await errorDispatcher.execute(
-            toolCall: ChatAgentToolCall(id: "w3", name: "manage_life_records", arguments: #"{"action":"check_in_habit"}"#)
-        )
-        XCTAssertTrue(errorOut.isError)
-        XCTAssertEqual(errorOut.stepDetail, "未完成")
-        XCTAssertNil(errorOut.dataSource)
-    }
-
 }
 
-// MARK: - Test Doubles
+// MARK: - Test Doubles（HabitCheckInWriteGuardTests 也要用，故不设 private）
 
-private actor StubChatAgentTransport: ChatAgentTransport {
+actor StubChatAgentTransport: ChatAgentTransport {
     private var rounds: [ChatAgentRoundOutcome]
     private(set) var recordedUsageActionIds: [String] = []
     private(set) var recordedToolCounts: [Int] = []
@@ -1945,7 +1987,7 @@ private actor StubChatAgentTransport: ChatAgentTransport {
     }
 }
 
-private actor StubChatAgentDispatcher: ChatAgentToolDispatcher {
+actor StubChatAgentDispatcher: ChatAgentToolDispatcher {
     private(set) var executedCallIds: [String] = []
 
     nonisolated func statusHint(for toolCall: ChatAgentToolCall) -> String {
@@ -1958,7 +2000,7 @@ private actor StubChatAgentDispatcher: ChatAgentToolDispatcher {
     }
 }
 
-private final class LockedBox<T>: @unchecked Sendable {
+final class LockedBox<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var value: T
     init(_ value: T) { self.value = value }
@@ -2464,6 +2506,19 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
             if let nid = createdNoteId {
                 try? ThoughtRepository().delete(nid)
             }
+            // 改想法留下的「修改前原文」副本与它的回收站批次一并清出测试库
+            let ctx = CoreDataStack.shared.viewContext
+            let trashedCopies = Thought.fetchRequest()
+            trashedCopies.predicate = NSPredicate(format: "deletedAt != nil AND content == %@", noteBody)
+            for copy in (try? ctx.fetch(trashedCopies)) ?? [] {
+                if let batchId = copy.deletedBatchId {
+                    let batches = NSFetchRequest<RecycleBinBatch>(entityName: "RecycleBinBatch")
+                    batches.predicate = NSPredicate(format: "id == %@", batchId as CVarArg)
+                    for batch in (try? ctx.fetch(batches)) ?? [] { ctx.delete(batch) }
+                }
+                ctx.delete(copy)
+            }
+            try? ctx.save()
             if let aid = createdAnniId, let a = AnniversaryRepository.shared.anniversary(by: aid) {
                 try? await AnniversaryRepository.shared.softDeleteAnniversary(a)
             }
@@ -2476,6 +2531,19 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
             await ChatAgentLocalWriteAdapter.handle(
                 toolName: toolName, args: args, toolCall: toolCall,
                 originalInput: "记一下，今天抽了五根烟"
+            )
+        }
+        // 补卡、取消是独立动作：必须带上说了这件事的用户原话，否则按契约不执行
+        let dHabitRetro = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName, args: args, toolCall: toolCall,
+                originalInput: "前几天的记录忘了，帮我补卡"
+            )
+        }
+        let dHabitCancel = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName, args: args, toolCall: toolCall,
+                originalInput: "刚才那条点错了，取消今天的打卡"
             )
         }
         let hCreate = await dHabit.execute(toolCall: ChatAgentToolCall(
@@ -2511,14 +2579,14 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         XCTAssertFalse(hBadUnitNoArg.didApplyWrite)
 
         // 补卡：数值型习惯缺 value 必拦截；戒除类坏习惯补卡按业务规则拒绝；普通数值习惯回溯到创建后昨天成功（或受免费额度引导 Plus）
-        let hRetroMissing = await dHabit.execute(toolCall: ChatAgentToolCall(
+        let hRetroMissing = await dHabitRetro.execute(toolCall: ChatAgentToolCall(
             id: "h_retro_no", name: "manage_life_records",
             arguments: #"{"action":"retroactive_check_in","title":"\#(habitName)","date":"昨天"}"#
         ))
         XCTAssertTrue(hRetroMissing.isError)
         XCTAssertEqual(hRetroMissing.stepDetail, "需补充信息")
 
-        let hRetroBadHabit = await dHabit.execute(toolCall: ChatAgentToolCall(
+        let hRetroBadHabit = await dHabitRetro.execute(toolCall: ChatAgentToolCall(
             id: "h_retro_bad", name: "manage_life_records",
             arguments: #"{"action":"retroactive_check_in","title":"\#(habitName)","date":"昨天","value":2}"#
         ))
@@ -2539,7 +2607,7 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         runHabit.createdAt = Calendar.current.date(byAdding: .day, value: -3, to: Date()) ?? Date()
         try runHabit.managedObjectContext?.save()
 
-        let hRetroOk = await dHabit.execute(toolCall: ChatAgentToolCall(
+        let hRetroOk = await dHabitRetro.execute(toolCall: ChatAgentToolCall(
             id: "h_retro_ok", name: "manage_life_records",
             arguments: #"{"action":"retroactive_check_in","title":"\#(runHabitName)","date":"昨天","value":3}"#
         ))
@@ -2558,7 +2626,7 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         XCTAssertFalse(hCheckIn.isError)
         XCTAssertTrue(hCheckIn.didApplyWrite)
 
-        let hCancelCi = await dHabit.execute(toolCall: ChatAgentToolCall(
+        let hCancelCi = await dHabitCancel.execute(toolCall: ChatAgentToolCall(
             id: "h_ci_cancel", name: "manage_life_records",
             arguments: #"{"action":"cancel_check_in","title":"\#(habitName)"}"#
         ))
@@ -2639,11 +2707,29 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         createdNoteId = try ThoughtRepository().search(query: noteBody).first?.id
         XCTAssertNotNil(createdNoteId)
 
-        let nUpd = await dHabit.execute(toolCall: ChatAgentToolCall(
+        // 改想法是黄灯：未确认只返回确认请求、不落库；用户确认（新的一轮对话 = 新的 dispatcher）后才改写
+        let nUpdAsk = await dHabit.execute(toolCall: ChatAgentToolCall(
             id: "n_2", name: "manage_life_records",
             arguments: #"{"action":"update_note","target_keyword":"\#(noteBody)","content":"\#(noteBody)_已改"}"#
         ))
+        XCTAssertFalse(nUpdAsk.isError)
+        XCTAssertFalse(nUpdAsk.didApplyWrite)
+        let noteIdBeforeConfirm = try XCTUnwrap(createdNoteId)
+        XCTAssertEqual(try ThoughtRepository().fetchById(noteIdBeforeConfirm)?.content, noteBody)
+
+        let dNoteConfirm = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
+            await ChatAgentLocalWriteAdapter.handle(
+                toolName: toolName, args: args, toolCall: toolCall,
+                originalInput: "确认修改"
+            )
+        }
+        let nUpd = await dNoteConfirm.execute(toolCall: ChatAgentToolCall(
+            id: "n_2_confirm", name: "manage_life_records",
+            arguments: #"{"action":"update_note","target_keyword":"\#(noteBody)","content":"\#(noteBody)_已改","confirmed":true}"#
+        ))
         XCTAssertFalse(nUpd.isError)
+        XCTAssertTrue(nUpd.didApplyWrite)
+        XCTAssertEqual(try ThoughtRepository().fetchById(noteIdBeforeConfirm)?.content, "\(noteBody)_已改")
         let nArch = await dHabit.execute(toolCall: ChatAgentToolCall(
             id: "n_3", name: "manage_life_records",
             arguments: #"{"action":"archive_note","target_keyword":"\#(noteBody)_已改"}"#
@@ -2823,11 +2909,19 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
             ),
             ChatAgentRoundOutcome(textContent: "已为你记下今天 10 支。", toolCalls: [], finishReason: "stop"),
         ])
-        let dispatcher = ChatAgentLocalToolDispatcher { toolName, args, toolCall in
-            await ChatAgentLocalWriteAdapter.handle(
-                toolName: toolName, args: args, toolCall: toolCall, originalInput: userText
+        // 「是的」本身不含数值：只对上一轮刚追问过的习惯有效。上一轮追问时登记了待确认习惯，
+        // 界面层会把它作为跨轮回执上下文和本轮原话一起交给调度器——这里按同一条链路构造。
+        let dispatcher = ChatAgentLocalToolDispatcher(
+            writeHandler: { toolName, args, toolCall in
+                await ChatAgentLocalWriteAdapter.handle(
+                    toolName: toolName, args: args, toolCall: toolCall, originalInput: userText
+                )
+            },
+            currentUserInput: userText,
+            initialReceiptContext: ChatAgentReceiptContextState(
+                pendingHabitCheckIn: PendingHabitCheckIn(habitId: habit.id, habitName: habitName)
             )
-        }
+        )
         let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
         let eventsBox = LockedBox<[ChatAgentTurnEvent]>([])
         let finalReply = try await runtime.runTurn(
@@ -2840,7 +2934,7 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         )
 
         XCTAssertEqual(finalReply, "已为你记下今天 10 支。")
-        XCTAssertTrue(eventsBox.snapshot().contains(.writeToolResolved(applied: true)))
+        XCTAssertTrue(eventsBox.snapshot().contains { if case .writeToolResolved(let outcome) = $0 { return outcome.applied }; return false })
         let records = HabitRepository.shared.records(for: habit, on: Date())
         XCTAssertEqual(records.count, 1)
         XCTAssertEqual(records.first?.valueDouble, 10)
@@ -2878,3 +2972,291 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         XCTAssertEqual(cleaned["strongReminderEnabled"], "true")
     }
 }
+
+// MARK: - H-003 AI 改想法：确认后才改写、多条命中先问、改前原文进回收站
+
+final class ChatAgentNoteUpdateSafetyTests: XCTestCase {
+
+    private var context: NSManagedObjectContext!
+    private var repo: ThoughtRepository!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        context = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(context, [
+            "Thought", "ThoughtTag", "ThoughtTagAssignment", "ThoughtReference", "RecycleBinBatch",
+        ])
+        repo = ThoughtRepository(context: context)
+    }
+
+    override func tearDown() async throws {
+        repo = nil
+        context = nil
+        try await super.tearDown()
+    }
+
+    /// 一个实例 = 一轮对话；想法域动作路由到本用例的内存仓库，不碰真实数据
+    private func makeTurn() -> ChatAgentLocalToolDispatcher {
+        let repository = repo!
+        return ChatAgentLocalToolDispatcher { _, args, _ in
+            await ChatAgentLocalWriteAdapter.handleThoughtWrite(
+                action: (args["action"] as? String) ?? "",
+                args: args,
+                repository: repository
+            )
+        }
+    }
+
+    private func noteCall(_ id: String, _ arguments: String) -> ChatAgentToolCall {
+        ChatAgentToolCall(id: id, name: "manage_life_records", arguments: arguments)
+    }
+
+    private func jsonObject(_ output: ChatAgentToolExecutionOutput) throws -> [String: Any] {
+        let data = try XCTUnwrap(output.modelResultJSON.data(using: .utf8))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func liveThought(_ id: UUID) throws -> Thought? {
+        try repo.fetchById(id)
+    }
+
+    private func recycledThoughts() throws -> [Thought] {
+        let request = Thought.fetchRequest()
+        request.predicate = NSPredicate(format: "deletedAt != nil")
+        return try context.fetch(request)
+    }
+
+    private func recycleBatches() throws -> [RecycleBinBatch] {
+        try context.fetch(NSFetchRequest<RecycleBinBatch>(entityName: "RecycleBinBatch"))
+    }
+
+    // MARK: 命中两条：不选第一条，先问是哪条
+
+    func testUpdateNoteWithMultipleHitsAsksWhichOneAndLeavesBothUntouched() async throws {
+        let older = try repo.create(content: "装修预算先按五万来估", tags: ["家装"])
+        let newer = try repo.create(content: "装修工期排到三月之后", tags: ["日程"])
+
+        let output = await makeTurn().execute(toolCall: noteCall(
+            "u_multi", #"{"action":"update_note","target_keyword":"装修","content":"全部作废"}"#
+        ))
+        let json = try jsonObject(output)
+
+        XCTAssertEqual(json["status"] as? String, "needs_clarification")
+        XCTAssertEqual(json["persisted"] as? Bool, false)
+        let titles = try XCTUnwrap(json["matched_titles"] as? [String])
+        XCTAssertEqual(titles.count, 2)
+        XCTAssertTrue(titles.contains("装修预算先按五万来估"))
+        XCTAssertTrue(titles.contains("装修工期排到三月之后"))
+        XCTAssertFalse(output.didApplyWrite)
+        XCTAssertNil(output.actionReceipt)
+        XCTAssertEqual(try liveThought(older.id)?.content, "装修预算先按五万来估")
+        XCTAssertEqual(try liveThought(newer.id)?.content, "装修工期排到三月之后")
+        XCTAssertTrue(try recycledThoughts().isEmpty, "没定下来是哪条，不得留任何回收站记录")
+    }
+
+    // MARK: 命中一条：先等确认，确认后改写且旧正文可找回
+
+    func testUpdateNoteWaitsForConfirmationThenKeepsPreviousVersionInRecycleBin() async throws {
+        let originalBody = "周会纪要\n议题：版本节奏与灰度范围"
+        let original = try repo.create(content: originalBody, mood: "good", tags: ["工作"])
+
+        // 第 1 轮：不带 confirmed → 只返回确认请求，写明将改哪一条、改成什么
+        let ask = await makeTurn().execute(toolCall: noteCall(
+            "u_ask", #"{"action":"update_note","target_keyword":"灰度范围","content":"周会纪要已作废"}"#
+        ))
+        let askJSON = try jsonObject(ask)
+        XCTAssertEqual(askJSON["status"] as? String, "awaiting_user_confirmation")
+        XCTAssertEqual(askJSON["risk_tier"] as? String, "yellow")
+        XCTAssertEqual(askJSON["persisted"] as? Bool, false)
+        XCTAssertEqual(askJSON["entity_id"] as? String, original.id.uuidString)
+        XCTAssertEqual(askJSON["target_title"] as? String, "周会纪要")
+        XCTAssertTrue((askJSON["changes"] as? [String])?.contains { $0.contains("周会纪要已作废") } == true)
+        XCTAssertFalse(ask.didApplyWrite)
+        XCTAssertNil(ask.actionReceipt)
+        XCTAssertEqual(try liveThought(original.id)?.content, originalBody)
+        XCTAssertTrue(try recycleBatches().isEmpty)
+
+        // 第 2 轮（新实例 = 用户已回复确认）：带 confirmed → 改写，修改前原文进回收站
+        let done = await makeTurn().execute(toolCall: noteCall(
+            "u_confirm", #"{"action":"update_note","target_keyword":"灰度范围","content":"周会纪要已作废","confirmed":true}"#
+        ))
+        XCTAssertEqual(try jsonObject(done)["status"] as? String, "applied")
+        XCTAssertTrue(done.didApplyWrite)
+        XCTAssertEqual(done.actionReceipt?.targetDomain, .thought)
+        XCTAssertEqual(done.actionReceipt?.entityId, original.id.uuidString)
+
+        // 原想法：id 不变、正文已是新内容
+        let updated = try XCTUnwrap(liveThought(original.id))
+        XCTAssertEqual(updated.content, "周会纪要已作废")
+
+        // 修改前原文：一条带批次的回收站记录，内容与改前一致
+        let recycled = try XCTUnwrap(recycledThoughts().first)
+        XCTAssertEqual(recycled.content, originalBody)
+        XCTAssertEqual(recycled.mood, "good")
+        let batch = try XCTUnwrap(recycleBatches().first)
+        XCTAssertEqual(batch.modules, "thought")
+        XCTAssertEqual(recycled.deletedBatchId, batch.id)
+
+        // 旧正文可找回：清掉软删标记（回收站「恢复」做的事）后，它作为一条独立想法回到列表
+        recycled.clearDeletedMark()
+        try context.save()
+        XCTAssertEqual(try repo.fetchAll().count, 2)
+        XCTAssertEqual(try liveThought(recycled.id)?.content, originalBody)
+    }
+
+    // MARK: 定位分层：正文命中优先于「只是标签同名」，首行等于关键词优先于正文包含
+
+    func testUpdateNotePrefersBodyHitOverTagOnlyHit() async throws {
+        let bodyHit = try repo.create(content: "装修要留出百分之十的备用金")
+        let tagOnlyHit = try repo.create(content: "周末去了趟宜家", tags: ["装修"])
+
+        let ask = await makeTurn().execute(toolCall: noteCall(
+            "u_tag", #"{"action":"update_note","target_keyword":"装修","content":"备用金提高到两成"}"#
+        ))
+
+        XCTAssertEqual(try jsonObject(ask)["status"] as? String, "awaiting_user_confirmation")
+        XCTAssertEqual(try jsonObject(ask)["entity_id"] as? String, bodyHit.id.uuidString)
+        XCTAssertEqual(try liveThought(tagOnlyHit.id)?.content, "周末去了趟宜家")
+    }
+
+    func testUpdateNotePrefersExactFirstLineMatch() async throws {
+        let exact = try repo.create(content: "装修预算\n五万含家电，不含窗帘")
+        _ = try repo.create(content: "和设计师过了一遍装修预算")
+
+        let ask = await makeTurn().execute(toolCall: noteCall(
+            "u_exact", #"{"action":"update_note","target_keyword":"装修预算","content":"装修预算作废"}"#
+        ))
+
+        // 两条正文都含关键词，但只有第一条的首行就是关键词 → 直接定位到它，不算歧义
+        XCTAssertEqual(try jsonObject(ask)["status"] as? String, "awaiting_user_confirmation")
+        XCTAssertEqual(try jsonObject(ask)["entity_id"] as? String, exact.id.uuidString)
+    }
+
+    // MARK: 标了「不参与 AI」的想法：改想法这条路同样看不到它
+
+    func testUpdateNoteNeverTargetsThoughtsHiddenFromAI() async throws {
+        let privateTag = try repo.getOrCreateTag(name: "私密日记")
+        privateTag.excludeFromAI = true
+        let secret = try repo.create(content: "体检复查安排在周四上午", tags: ["私密日记"])
+        try context.save()
+
+        let ask = await makeTurn().execute(toolCall: noteCall(
+            "u_private", #"{"action":"update_note","target_keyword":"体检复查","content":"改掉"}"#
+        ))
+
+        XCTAssertEqual(try jsonObject(ask)["status"] as? String, "not_found")
+        XCTAssertFalse(ask.modelResultJSON.contains("体检复查安排在周四上午"), "私密想法的内容不得回传给模型")
+        XCTAssertEqual(try liveThought(secret.id)?.content, "体检复查安排在周四上午")
+    }
+
+    // MARK: 同一轮对话里等不到用户确认：模型自己带 confirmed 再调一次也不执行
+
+    func testConfirmedUpdateNoteIsRejectedWithinSameTurn() async throws {
+        let originalBody = "健身计划：周二练背，周四练腿"
+        let original = try repo.create(content: originalBody)
+        let turn = makeTurn()
+
+        _ = await turn.execute(toolCall: noteCall(
+            "u_turn_ask", #"{"action":"update_note","target_keyword":"健身计划","content":"改成隔天练"}"#
+        ))
+        let premature = await turn.execute(toolCall: noteCall(
+            "u_turn_confirm", #"{"action":"update_note","target_keyword":"健身计划","content":"改成隔天练","confirmed":true}"#
+        ))
+
+        XCTAssertEqual(try jsonObject(premature)["status"] as? String, "awaiting_user_confirmation")
+        XCTAssertEqual(try jsonObject(premature)["persisted"] as? Bool, false)
+        XCTAssertFalse(premature.didApplyWrite)
+        XCTAssertEqual(try liveThought(original.id)?.content, originalBody)
+        XCTAssertTrue(try recycleBatches().isEmpty)
+
+        // 用户回复确认后的新一轮对话 → 正常执行
+        let confirmed = await makeTurn().execute(toolCall: noteCall(
+            "u_next_turn", #"{"action":"update_note","target_keyword":"健身计划","content":"改成隔天练","confirmed":true}"#
+        ))
+        XCTAssertTrue(confirmed.didApplyWrite)
+        XCTAssertEqual(try liveThought(original.id)?.content, "改成隔天练")
+    }
+
+    // MARK: 没说要改什么：追问，不动库
+
+    func testUpdateNoteWithoutAnyChangeAsksWhatToChange() async throws {
+        let original = try repo.create(content: "读书笔记：第三章讲激励机制", mood: "good", tags: ["读书"])
+
+        let output = await makeTurn().execute(toolCall: noteCall(
+            "u_empty", #"{"action":"update_note","target_keyword":"激励机制"}"#
+        ))
+
+        XCTAssertEqual(try jsonObject(output)["status"] as? String, "needs_clarification")
+        XCTAssertEqual(try liveThought(original.id)?.content, "读书笔记：第三章讲激励机制")
+        XCTAssertEqual(try liveThought(original.id)?.mood, "good")
+        XCTAssertTrue(try recycleBatches().isEmpty)
+    }
+
+    // MARK: 有结构化内容的想法：改写后编辑器不再显示旧内容，旧的结构化内容随原文进回收站
+
+    func testUpdateNoteClearsStaleStructuredContentAndKeepsItInRecycledCopy() async throws {
+        let richJSON = #"{"version":1,"nodes":[{"type":"text","text":"旧的结构化正文"}]}"#
+        let original = try repo.create(content: "旧的结构化正文", richContentJSON: richJSON)
+
+        _ = await makeTurn().execute(toolCall: noteCall(
+            "u_rich_ask", #"{"action":"update_note","target_keyword":"结构化正文","content":"新的纯文本正文"}"#
+        ))
+        let done = await makeTurn().execute(toolCall: noteCall(
+            "u_rich_confirm", #"{"action":"update_note","target_keyword":"结构化正文","content":"新的纯文本正文","confirmed":true}"#
+        ))
+
+        XCTAssertTrue(done.didApplyWrite)
+        let updated = try XCTUnwrap(liveThought(original.id))
+        XCTAssertEqual(updated.content, "新的纯文本正文")
+        XCTAssertNil(updated.richContentJSON, "编辑器优先按结构化内容渲染，不清会继续显示旧内容")
+        XCTAssertEqual(try recycledThoughts().first?.richContentJSON, richJSON)
+    }
+
+    // MARK: 归档 / 删除同样命中多条：先问，不挑第一条，也不弹删除卡
+
+    func testArchiveAndDeleteNoteWithMultipleHitsAskInsteadOfPickingFirst() async throws {
+        let first = try repo.create(content: "旅行清单：护照、转换插头")
+        let second = try repo.create(content: "旅行清单：雨伞、常用药")
+
+        let archive = await makeTurn().execute(toolCall: noteCall(
+            "a_multi", #"{"action":"archive_note","target_keyword":"旅行清单"}"#
+        ))
+        XCTAssertEqual(try jsonObject(archive)["status"] as? String, "needs_clarification")
+        XCTAssertFalse(archive.didApplyWrite)
+        XCTAssertFalse(try XCTUnwrap(liveThought(first.id)).isArchived)
+        XCTAssertFalse(try XCTUnwrap(liveThought(second.id)).isArchived)
+
+        let delete = await makeTurn().execute(toolCall: noteCall(
+            "d_multi", #"{"action":"delete_note","target_keyword":"旅行清单"}"#
+        ))
+        XCTAssertEqual(try jsonObject(delete)["status"] as? String, "needs_clarification")
+        XCTAssertNil(delete.dangerConfirm, "不确定是哪条时不得弹删除卡")
+        XCTAssertNotNil(try liveThought(first.id))
+        XCTAssertNotNil(try liveThought(second.id))
+    }
+
+    // MARK: 仓库层：原文副本保留创建时间与用户标签，原想法 id 不变
+
+    func testPreviousVersionCopyKeepsCreatedAtAndUserTagsButNotAutoTags() throws {
+        let originalBody = "复盘：这次发布最稳的一步是灰度"
+        let original = try repo.create(content: originalBody, manualTags: ["工作"], richContentJSON: #"{"v":1}"#)
+        let autoTag = try repo.getOrCreateTag(name: "工程方法")
+        repo.createAssignmentInternal(thought: original, tag: autoTag, source: .ai, confidence: 0.8)
+        try context.save()
+        let createdAt = original.createdAt
+
+        let (updated, previousVersion) = try repo.updateKeepingPreviousVersionInRecycleBin(original.id, mood: "low")
+
+        XCTAssertEqual(updated.id, original.id, "原想法 id 不变")
+        XCTAssertEqual(updated.mood, "low")
+        XCTAssertEqual(updated.content, originalBody, "只改心情不碰正文")
+        XCTAssertEqual(updated.richContentJSON, #"{"v":1}"#, "没改正文就不动结构化内容")
+        XCTAssertNotEqual(previousVersion.id, original.id)
+        XCTAssertTrue(previousVersion.isRecycleDeleted)
+        XCTAssertEqual(previousVersion.createdAt, createdAt, "恢复后回到当初写下的那天")
+        let copyTagNames = Set(((previousVersion.tags as? Set<ThoughtTag>) ?? []).map(\.name))
+        XCTAssertEqual(copyTagNames, ["工作"], "只带用户自己的标签，AI 自动标签不随副本走")
+        XCTAssertEqual(try recycleBatches().first?.summary?.hasSuffix("复盘：这次发布最稳的一步是灰度"), true)
+    }
+}
+

@@ -475,15 +475,16 @@ final class LifePlanRepository: ObservableObject {
             let payload = decodePayload(action.draftPayloadJSON)
             guard let habitDraft = payload.habit else { return nil }
             let recordRequest = NSFetchRequest<HabitRecord>(entityName: "HabitRecord")
+            // 习惯与打卡都排除回收站里的软删行：删除进回收站后记录仍在库里，不算「近 7 天做过」
             if let habitIDs = token?.habitIDs, !habitIDs.isEmpty {
                 recordRequest.predicate = NSPredicate(
-                    format: "habit.id IN %@ AND date > %@",
+                    format: "habit.id IN %@ AND habit.deletedAt == nil AND deletedAt == nil AND date > %@",
                     habitIDs.map { $0 as NSUUID } as NSArray,
                     Date().addingTimeInterval(-7 * 24 * 3600) as NSDate
                 )
             } else {
                 recordRequest.predicate = NSPredicate(
-                    format: "habit.name == %@ AND habit.deletedAt == nil AND date > %@",
+                    format: "habit.name == %@ AND habit.deletedAt == nil AND deletedAt == nil AND date > %@",
                     habitDraft.name, Date().addingTimeInterval(-7 * 24 * 3600) as NSDate
                 )
             }

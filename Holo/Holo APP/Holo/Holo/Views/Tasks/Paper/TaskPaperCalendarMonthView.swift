@@ -4,6 +4,8 @@
 //
 //  方案 A · 全景大月历：7 列自然周无白卡网格，每格直接展示最多 3 条紧凑任务条
 //  （超出显示 +N），今天朱砂实圆，点任意日期弹当天纸感抽屉，左右轻扫翻月。
+//  重复任务按规则推算出的未来期（RepeatOccurrenceProjection）也画进对应日期：
+//  同一枚任务条，行首色条为虚线、字用浅墨，排在真实任务之后；它不是真实记录，动作都在当天抽屉里。
 //
 
 import SwiftUI
@@ -13,6 +15,8 @@ struct TaskPaperCalendarMonthView: View {
     let selectedDay: Date
     let today: Date
     let members: [TaskRecordSnapshot]
+    /// 重复任务的后续期（已按清单筛选；只读展示）
+    let projectedOccurrences: [RepeatOccurrence]
     let now: Date
     let calendar: Calendar
     let onSelectDay: (Date) -> Void
@@ -29,6 +33,23 @@ struct TaskPaperCalendarMonthView: View {
             now: now,
             calendar: calendar
         )
+    }
+
+    private var projectedByDay: [Date: [RepeatOccurrence]] {
+        RepeatOccurrenceProjector.occurrencesByDay(projectedOccurrences, calendar: calendar)
+    }
+
+    /// 格内的一条：真实任务，或重复任务的后续期
+    private enum CellItem: Identifiable {
+        case member(TaskRecordSnapshot)
+        case occurrence(RepeatOccurrence)
+
+        var id: String {
+            switch self {
+            case .member(let member): return member.id.uuidString
+            case .occurrence(let occurrence): return occurrence.id
+            }
+        }
     }
 
     private let weekdayLabels = [
@@ -116,9 +137,13 @@ struct TaskPaperCalendarMonthView: View {
         let dayYM = calendar.dateComponents([.year, .month], from: day)
         let inMonth = anchorYM.year == dayYM.year && anchorYM.month == dayYM.month
 
-        let items = projection?.members ?? []
-        let shown = Array(items.prefix(3))
-        let extraCount = items.count - shown.count
+        // 真实任务排前面，重复任务的后续期排在后面；每格最多 3 条，其余收进 +N
+        let realItems = projection?.members ?? []
+        let upcoming = projectedByDay[calendar.startOfDay(for: day)] ?? []
+        let shownReal = Array(realItems.prefix(3))
+        let shown = shownReal.map(CellItem.member)
+            + upcoming.prefix(3 - shownReal.count).map(CellItem.occurrence)
+        let extraCount = realItems.count + upcoming.count - shown.count
         let nextTodayID: UUID? = isToday
             ? projection?.plannedMembers
                 .filter { !$0.completed && ($0.plannedStart ?? .distantPast) > now }
@@ -141,8 +166,13 @@ struct TaskPaperCalendarMonthView: View {
                     .padding(.top, 4)
 
                 VStack(spacing: 2) {
-                    ForEach(shown) { member in
-                        eventChip(member, isNextHot: member.id == nextTodayID)
+                    ForEach(shown) { item in
+                        switch item {
+                        case .member(let member):
+                            eventChip(member, isNextHot: member.id == nextTodayID)
+                        case .occurrence(let occurrence):
+                            projectedChip(occurrence)
+                        }
                     }
                     if extraCount > 0 {
                         Text(verbatim: "+\(extraCount)")
@@ -170,7 +200,7 @@ struct TaskPaperCalendarMonthView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityText(day, count: items.count, isToday: isToday))
+        .accessibilityLabel(accessibilityText(day, count: realItems.count + upcoming.count, isToday: isToday))
     }
 
     private func eventChip(_ member: TaskRecordSnapshot, isNextHot: Bool) -> some View {
@@ -196,6 +226,25 @@ struct TaskPaperCalendarMonthView: View {
                     .frame(width: isPlanned ? 1.5 : 1)
             }
             .opacity(isDone ? 0.5 : 1)
+    }
+
+    /// 重复任务的后续期：与任务条同一版式，只有两处不同——行首实线色条换成虚线、字用浅墨。
+    /// 格内只有 ~44pt 宽，放「重复」图标会把最常见的四字标题截掉，所以图标与短词
+    /// 放到当天抽屉和只读详情里再展示
+    private func projectedChip(_ occurrence: RepeatOccurrence) -> some View {
+        Text(occurrence.title)
+            .font(.system(size: 9))
+            .foregroundStyle(Color.holoInkSoft)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .padding(.leading, 4.5)
+            .padding(.trailing, 2)
+            .padding(.vertical, 1.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                RepeatOccurrenceDashedBar(height: 12)
+            }
+            .accessibilityLabel(String(localized: "\(occurrence.repeatLabel)，\(occurrence.title)"))
     }
 
     private func dayNumberColor(isToday: Bool, isSelected: Bool) -> Color {

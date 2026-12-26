@@ -47,36 +47,14 @@ struct ZoomableScrollView: UIViewRepresentable {
 
     func updateUIView(_ scrollView: GalleryScrollView, context: Context) {
         guard let imageView = scrollView.subviews.first as? UIImageView else { return }
-        imageView.image = image
         context.coordinator.onZoomingChanged = onZoomingChanged
-        DispatchQueue.main.async {
-            Self.layout(scrollView, imageView)
+        if imageView.image !== image {
+            imageView.image = image
+            scrollView.zoomScale = scrollView.minimumZoomScale
+            scrollView.resetLayoutCache()
+        } else {
+            scrollView.setNeedsLayout()
         }
-    }
-
-    /// 将 imageView 按比例居中放置
-    private static func layout(_ scrollView: UIScrollView, _ imageView: UIImageView) {
-        let boundsSize = scrollView.bounds.size
-        guard boundsSize.width > 0, boundsSize.height > 0,
-              let imageSize = imageView.image?.size,
-              imageSize.width > 0, imageSize.height > 0 else { return }
-
-        let fitScale = min(
-            boundsSize.width / imageSize.width,
-            boundsSize.height / imageSize.height
-        )
-        let displaySize = CGSize(
-            width: imageSize.width * fitScale,
-            height: imageSize.height * fitScale
-        )
-
-        imageView.frame = CGRect(
-            x: (boundsSize.width - displaySize.width) / 2,
-            y: (boundsSize.height - displaySize.height) / 2,
-            width: displaySize.width,
-            height: displaySize.height
-        )
-        scrollView.contentSize = displaySize
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -131,11 +109,54 @@ struct ZoomableScrollView: UIViewRepresentable {
     }
 }
 
-// MARK: - 自定义 ScrollView：未缩放时禁用拖拽手势，允许手势穿透给 TabView 实现左右翻页
+// MARK: - 自定义 ScrollView：响应容器尺寸变化居中铺图 + 未缩放时禁用拖拽手势以穿透给 TabView / Sheet
 
 class GalleryScrollView: UIScrollView {
+    private var lastLaidOutBoundsSize: CGSize = .zero
+    private var lastLaidOutImageSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard zoomScale <= minimumZoomScale,
+              let imageView = subviews.first as? UIImageView,
+              let imageSize = imageView.image?.size,
+              imageSize.width > 0, imageSize.height > 0,
+              bounds.width > 0, bounds.height > 0 else { return }
+
+        if bounds.size != lastLaidOutBoundsSize || imageSize != lastLaidOutImageSize {
+            lastLaidOutBoundsSize = bounds.size
+            lastLaidOutImageSize = imageSize
+            relayoutImageView(imageView, imageSize: imageSize)
+        }
+    }
+
+    private func relayoutImageView(_ imageView: UIImageView, imageSize: CGSize) {
+        let boundsSize = bounds.size
+        let fitScale = min(
+            boundsSize.width / imageSize.width,
+            boundsSize.height / imageSize.height
+        )
+        let displaySize = CGSize(
+            width: imageSize.width * fitScale,
+            height: imageSize.height * fitScale
+        )
+        imageView.frame = CGRect(
+            x: (boundsSize.width - displaySize.width) / 2,
+            y: (boundsSize.height - displaySize.height) / 2,
+            width: displaySize.width,
+            height: displaySize.height
+        )
+        contentSize = displaySize
+    }
+
+    func resetLayoutCache() {
+        lastLaidOutBoundsSize = .zero
+        lastLaidOutImageSize = .zero
+        setNeedsLayout()
+    }
+
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        // 拖拽手势仅在缩放状态下激活，否则交给 TabView 处理翻页
+        // 拖拽手势仅在缩放状态下激活，否则交给 TabView / Sheet 处理翻页或下拉关闭
         if gestureRecognizer == panGestureRecognizer {
             return zoomScale > minimumZoomScale
         }
@@ -144,23 +165,45 @@ class GalleryScrollView: UIScrollView {
 }
 
 #else
-/// macOS：双指缩放滚视图（UIScrollView 桥）无直接对应；桌面端用原生 ScrollView，Phase A 不做捏合缩放
+/// macOS：按容器宽高完整居中适配，避免双向 ScrollView 将原图按像素尺寸撑爆；支持双击放大与还原
 struct ZoomableScrollView: View {
     let image: UIImage
     var onZoomingChanged: ((Bool) -> Void)? = nil
 
+    @State private var scale: CGFloat = 1.0
+
     var body: some View {
-        ScrollView([.horizontal, .vertical]) {
-            #if canImport(UIKit)
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-            #else
-            Image(nsImage: image)
-                .resizable()
-                .scaledToFit()
-            #endif
+        GeometryReader { proxy in
+            let fitSize = Self.fittedSize(imageSize: image.size, in: proxy.size)
+            let zoomedSize = CGSize(width: fitSize.width * scale, height: fitSize.height * scale)
+
+            ScrollView([.horizontal, .vertical], showsIndicators: scale > 1.01) {
+                Image(nsImage: image)
+                    .resizable()
+                    .frame(width: zoomedSize.width, height: zoomedSize.height)
+                    .frame(
+                        minWidth: proxy.size.width,
+                        minHeight: proxy.size.height,
+                        alignment: .center
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture(count: 2) {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            scale = scale > 1.05 ? 1.0 : 2.2
+                            onZoomingChanged?(scale > 1.05)
+                        }
+                    }
+            }
         }
+    }
+
+    private static func fittedSize(imageSize: CGSize, in bounds: CGSize) -> CGSize {
+        guard imageSize.width > 0, imageSize.height > 0,
+              bounds.width > 0, bounds.height > 0 else {
+            return bounds
+        }
+        let ratio = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
+        return CGSize(width: imageSize.width * ratio, height: imageSize.height * ratio)
     }
 }
 #endif

@@ -23,6 +23,10 @@ enum AnniversarySheetTarget: Identifiable {
 struct AnniversaryListView: View {
 
     let onBack: () -> Void
+    /// 深链点名要打开的纪念日（通知/小组件/搜索/AI 回执）：列表就绪后定位并打开详情。
+    /// 打开或确认不存在后经 onPendingDetailConsumed 清空，避免下次进页签重复弹出
+    var pendingDetailID: UUID?
+    var onPendingDetailConsumed: (() -> Void)?
 
     @Environment(\.holoContentWidth) private var anniversaryContentWidth
     @State private var anniversaries: [Anniversary] = []
@@ -95,6 +99,11 @@ struct AnniversaryListView: View {
             withAnimation(HoloAnimation.enter) {
                 isInitialContentReady = true
             }
+            openPendingDetail()
+        }
+        // 已停在纪念日页签时再次收到点名深链：页签视图不重建，靠这里接住
+        .onChange(of: pendingDetailID) { _, _ in
+            openPendingDetail()
         }
         .onReceive(NotificationCenter.default.publisher(for: .anniversaryDataDidChange)) { _ in
             refreshList()
@@ -137,7 +146,7 @@ struct AnniversaryListView: View {
             message: anniversaryToDelete.map { item in
                 let linkedCount = linkedTaskCount(for: item)
                 return linkedCount > 0
-                    ? String(localized: "这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？")
+                    ? String(localized: "这个纪念日已生成 \(linkedCount) 条关联任务，你想如何处理？删除后可在「设置 → 最近删除」中整批恢复。")
                     : String(localized: "删除后可在「设置 → 最近删除」中恢复。")
             }
         ) {
@@ -176,7 +185,7 @@ struct AnniversaryListView: View {
         #if os(macOS)
         EmptyView()
         #else
-        HoloPageHeader(title: "纪念日", style: .large, kicker: HoloPageHeaderKicker.date(Date()), onBack: onBack)
+        HoloPageHeader(title: "纪念日", style: .large, kicker: HoloPageHeaderKicker.date(Date()), onBack: onBack, backReturnsToShellRoot: true)
         #endif
     }
 
@@ -397,17 +406,31 @@ struct AnniversaryListView: View {
         anniversaries = repository.sortedForDisplay
     }
 
+    /// 深链点名的那一条：列表里的按当前布局打开（宽屏右栏 / 窄屏全屏）；
+    /// 已归档的仍可打开；已删除的提示后留在列表，不开空页
+    private func openPendingDetail() {
+        guard let id = pendingDetailID else { return }
+        onPendingDetailConsumed?()
+        guard let item = anniversaries.first(where: { $0.id == id }) ?? repository.anniversary(by: id) else {
+            HoloToastCenter.shared.show(String(localized: "该纪念日已被删除"), type: .info)
+            return
+        }
+        if isSplitLayout {
+            selectedSplitAnniversary = item
+        } else {
+            detailAnniversary = item
+        }
+    }
+
     private func togglePin(_ item: Anniversary) {
         Task { try? await repository.togglePin(item) }
     }
 
+    /// 纪念日与「连带删除的关联任务」同一次保存进回收站：恢复时一并回来
     private func deleteAnniversary(_ item: Anniversary, deleteTasks: Bool) {
         HapticManager.warning()
         Task {
-            if deleteTasks {
-                await AnniversaryTaskGenerator.shared.deleteTasks(for: item.id)
-            }
-            try? await repository.softDeleteAnniversary(item)
+            try? await repository.softDeleteAnniversary(item, deletingLinkedTasks: deleteTasks)
         }
     }
 }

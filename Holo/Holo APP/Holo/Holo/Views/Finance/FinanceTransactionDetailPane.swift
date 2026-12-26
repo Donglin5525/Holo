@@ -52,6 +52,11 @@ struct FinanceTransactionDetailPane: View {
     /// 原交易的累计退款（金额头徽章与「退款」属性行用；nil=未加载或无退款）
     @State private var refundSummary: (count: Int, total: Decimal)? = nil
 
+    /// 当月一级支出分类聚合：无选中时概览的数据源（macOS 取前 4 名列条，iPad 画分类占比环）
+    @State private var monthAggregations: [CategoryAggregation] = []
+    /// 概览环里选中的分类（点扇区 / 列表项联动；nil = 看全貌）
+    @State private var focusedMonthCategory: Category?
+
     #if os(macOS)
     private struct DesktopCategorySlice: Identifiable {
         let id: UUID
@@ -98,17 +103,16 @@ struct FinanceTransactionDetailPane: View {
             await syncMacEditorContext()
             #endif
         }
-        #if os(macOS)
+        // 无选中时的当月概览数据：进入、翻月、数据变化时重取
         .task(id: monthAnchor) {
             await loadMonthCategories()
         }
-        #endif
         .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
             Task {
                 await loadRefundSummary()
+                await loadMonthCategories()
                 #if os(macOS)
                 await syncMacEditorContext()
-                await loadMonthCategories()
                 #endif
             }
         }
@@ -136,12 +140,10 @@ struct FinanceTransactionDetailPane: View {
         return tx.transactionType == .expense && !tx.isInstallment && !tx.isRefund
     }
 
-    // MARK: - 无选中：纸本无卡本日摘要 + 引导
+    // MARK: - 无选中：纸本无卡本日摘要 + 本月分类占比 + 引导
 
     private var emptyGuidance: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Spacer()
-
+        ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(String(localized: "本日概况"))
                     .font(.system(size: 11, weight: .semibold))
@@ -167,25 +169,100 @@ struct FinanceTransactionDetailPane: View {
 
                 HoloHairlineDivider()
 
-                #if os(macOS)
-                Text(String(localized: "在左侧选择一笔交易，在这里核对金额、分类与账户。"))
-                    .font(.holoEditorialSerif(size: 15))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .padding(.top, 18)
-                #else
+                // 右栏只放两行今日数字太单薄：补一块本月「钱花在哪」的概览，翻账本时一眼有数
+                monthCategorySection
+
+                HoloHairlineDivider()
+
                 Text(String(localized: "轻点左侧一笔交易，在这里核对金额、分类与账户。"))
                     .font(.holoEditorialSerif(size: 15))
                     .foregroundColor(.holoToolTextSecondary)
                     .padding(.top, 18)
-                #endif
             }
-            .frame(maxWidth: 400, alignment: .leading)
+            .frame(maxWidth: 460, alignment: .leading)
             .padding(.horizontal, HoloSpacing.xl)
-
-            Spacer()
-            Spacer()
+            .padding(.vertical, HoloSpacing.xl)
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    /// 本月分类占比：与统计页同一条环形图管线（PieChartView → HoloDonutChart），
+    /// 数据取当月一级支出分类；没有支出时收成一句，不画空环
+    @ViewBuilder
+    private var monthCategorySection: some View {
+        Text(String(localized: "本月支出"))
+            .font(.system(size: 11, weight: .semibold))
+            .tracking(1.6)
+            .foregroundColor(.holoToolTextSecondary)
+            .padding(.top, 24)
+            .padding(.bottom, 12)
+
+        if monthAggregations.allSatisfy({ $0.amount <= 0 }) {
+            Text(String(localized: "暂无数据，这就开始记一笔吧！"))
+                .font(.holoEditorialSerif(size: 15))
+                .foregroundColor(.holoToolTextSecondary)
+                .padding(.bottom, 24)
+        } else {
+            PieChartView(
+                aggregations: monthAggregations,
+                selectedCategory: focusedMonthCategory,
+                colors: monthCategoryColors,
+                onSelectCategory: { focusedMonthCategory = $0 }
+            )
+            monthCategoryFooter
+                .padding(.bottom, 24)
+        }
+    }
+
+    /// 与统计页分类构成图同一套配色：V4 分类色板，「其他」或第 6 类之后退石灰色
+    private var monthCategoryColors: [Color] {
+        let palette = Color.holoChartCategoryPalette
+        return monthAggregations.enumerated().map { index, aggregation in
+            if aggregation.category.name == "其他" && monthAggregations.count > 1 {
+                return .holoChartStone
+            }
+            return palette.indices.contains(index) ? palette[index] : .holoChartStone
+        }
+    }
+
+    /// 环下方一行：选了分类显示它的金额与占比 + 「查看全部」；没选时点出最大项
+    @ViewBuilder
+    private var monthCategoryFooter: some View {
+        let positive = monthAggregations.filter { $0.amount > 0 }
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let focused = focusedMonthCategory.flatMap({ selected in
+                positive.first(where: { $0.category.id == selected.id })
+            }) {
+                Text("\(focused.category.name) · \(focused.formattedCompactAmount)（占 \(focused.formattedPercentage)）")
+                    .font(.system(size: 11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Button {
+                    focusedMonthCategory = nil
+                } label: {
+                    Text("查看全部")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Color.holoPrimary)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } else if let top = positive.first {
+                Text("最大项：\(top.category.name) 占 \(top.formattedPercentage)")
+                    .font(.system(size: 11.5))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("点击扇区看占比")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(minHeight: 18)
     }
 
     private func summaryRow(title: String, amount: Decimal, color: Color) -> some View {
@@ -393,6 +470,38 @@ struct FinanceTransactionDetailPane: View {
         return formatter.string(from: date)
     }
 
+    // MARK: - 无选中时的当月概览数据（macOS 列条 / iPad 占比环共用）
+
+    /// 当月一级支出分类聚合：进入、翻月、财务数据变化时重取
+    private func loadMonthCategories() async {
+        let anchor = monthAnchor ?? Date()
+        let calendar = Calendar.current
+        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: anchor)),
+              let monthEnd = calendar.date(byAdding: .month, value: 1, to: monthStart) else {
+            applyMonthAggregations([])
+            return
+        }
+        applyMonthAggregations((try? await FinanceRepository.shared.getTopLevelCategoryAggregations(
+            from: monthStart,
+            to: monthEnd,
+            type: .expense
+        )) ?? [])
+    }
+
+    private func applyMonthAggregations(_ aggregations: [CategoryAggregation]) {
+        monthAggregations = aggregations
+        #if os(macOS)
+        monthTopCategories = aggregations.prefix(4).map { item in
+            DesktopCategorySlice(
+                id: item.id,
+                name: item.category.name,
+                amount: item.amount,
+                percentage: item.percentage
+            )
+        }
+        #endif
+    }
+
     #if os(macOS)
     // MARK: - macOS 桌面详情栏（纸本就地编辑 + 空日当月概览）
 
@@ -427,29 +536,6 @@ struct FinanceTransactionDetailPane: View {
         } else {
             categories = []
             accounts = []
-        }
-    }
-
-    private func loadMonthCategories() async {
-        let anchor = monthAnchor ?? Date()
-        let calendar = Calendar.current
-        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: anchor)),
-              let monthEnd = calendar.date(byAdding: .month, value: 1, to: monthStart) else {
-            monthTopCategories = []
-            return
-        }
-        let aggregations = (try? await FinanceRepository.shared.getTopLevelCategoryAggregations(
-            from: monthStart,
-            to: monthEnd,
-            type: .expense
-        )) ?? []
-        monthTopCategories = aggregations.prefix(4).map { item in
-            DesktopCategorySlice(
-                id: item.id,
-                name: item.category.name,
-                amount: item.amount,
-                percentage: item.percentage
-            )
         }
     }
 

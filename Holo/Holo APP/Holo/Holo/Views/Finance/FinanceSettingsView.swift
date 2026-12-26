@@ -25,51 +25,40 @@ struct FinanceSettingsView: View {
             #if os(macOS)
             Color.clear.frame(width: 0, height: 0)
             #else
-            HoloPageHeader(title: String(localized: "设置"), style: .compact, onBack: onBack)
+            HoloPageHeader(title: String(localized: "设置"), style: .compact, onBack: onBack, backReturnsToShellRoot: true)
             #endif
 
             ScrollView(showsIndicators: false) {
                 Group {
-                #if os(macOS)
-                // Mac 宽窗口：设置分两列并排（常用在左、数据与危险区在右）；窄窗自动退回单栏
-                HoloMacTwoColumn(spacing: HoloSpacing.xl) {
+                // 宽屏分两列并排（干活的入口在左、设一次不太动的开关与数据在右）；窄屏自动退回单栏。
+                // 单栏时的上下顺序 = 左栏顺序 + 右栏顺序，与手机原顺序一致。
+                // 排序原则：干活的入口在上（分类管理/图片记账为最高频）、
+                // 设一次不太动的开关居中、危险区永远垫底（2026-10-06 东林反馈重排）
+                HoloAdaptiveTwoColumn(spacing: HoloSpacing.xl) {
                     VStack(spacing: HoloSpacing.xl) {
+                        // 分类管理（最高频，置顶）
                         categorySection
+
+                        // 图片自动记账（Mac 版无截图记账能力，仅 iOS/iPadOS 展示）
+                        #if !os(macOS)
+                        automationSection
+                        #endif
+
+                        // 记账周期模块
                         billingCycleSection
                     }
                 } right: {
                     VStack(spacing: HoloSpacing.xl) {
+                        // 显示设置模块
                         displaySection
+
+                        // 数据导入导出模块
                         ImportExportView()
+
+                        // 危险区：清空财务数据（进 30 天回收站，设置-数据管理-最近删除可恢复）
                         clearDataSection
                     }
                 }
-                #else
-                VStack(spacing: HoloSpacing.xl) {
-                    // 排序原则：干活的入口在上（分类管理/图片记账为最高频）、
-                    // 设一次不太动的开关居中、危险区永远垫底（2026-10-06 东林反馈重排）
-
-                    // 分类管理（最高频，置顶）
-                    categorySection
-
-                    // 图片自动记账（Mac 版无截图记账能力，仅 iOS/iPadOS 展示）
-                    #if !os(macOS)
-                    automationSection
-                    #endif
-
-                    // 记账周期模块
-                    billingCycleSection
-
-                    // 显示设置模块
-                    displaySection
-
-                    // 数据导入导出模块
-                    ImportExportView()
-
-                    // 危险区：清空财务数据（进 30 天回收站，设置-数据管理-最近删除可恢复）
-                    clearDataSection
-                }
-                #endif
                 }
                 .padding(.top, HoloSpacing.md)
                 #if os(macOS)

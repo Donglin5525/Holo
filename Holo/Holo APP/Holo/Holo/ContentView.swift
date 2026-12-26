@@ -461,6 +461,8 @@ struct ContentView: View {
                         HoloLayoutPolicy.contentWidth(windowWidth: windowWidth, sidebar: visibility)
                     )
                     .environment(\.holoWindowWidth, hostGeo.size.width)
+                    // 侧边栏形态下发给模块：常驻全宽时模块根页头不再放「返回 Holo」（与侧栏「今天」重复）
+                    .environment(\.holoSidebarVisibility, visibility)
                 }
             }
 

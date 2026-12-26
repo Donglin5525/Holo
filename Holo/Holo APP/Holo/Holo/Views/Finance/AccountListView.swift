@@ -23,11 +23,18 @@ struct AccountRowItem: Identifiable {
         case needsRecheck
     }
 
+    let id: UUID
     let account: Account
     let balance: Decimal
     var reconcileBadge: ReconcileBadge = .none
 
-    var id: UUID { account.id }
+    init(account: Account, balance: Decimal, reconcileBadge: ReconcileBadge = .none) {
+        // 创建行快照时固化 UUID，禁止在 Identifiable.id 中动态读取 account.id（删除瞬间会触发 SIGTRAP）
+        self.id = account.id
+        self.account = account
+        self.balance = balance
+        self.reconcileBadge = reconcileBadge
+    }
 
     /// 信用卡余额为负（欠款），行内语义「已用额度」取其绝对值
     var outstanding: Decimal? {
@@ -101,7 +108,8 @@ struct AccountListView: View {
                 HoloPageHeader(
                     title: pageMode == .accounts ? String(localized: "账户") : String(localized: "项目"),
                     style: .compact,
-                    onBack: onBack
+                    onBack: onBack,
+                    backReturnsToShellRoot: true
                 ) {
                     FinanceHeaderAddButton(
                         accessibilityLabelText: pageMode == .accounts ? "添加账户" : "新建项目",
@@ -153,7 +161,7 @@ struct AccountListView: View {
             #endif
             .swipeBackToDismiss(isResidentScreenRoot: true) { onBack() }
             .navigationDestination(isPresented: $showDetail) {
-                if let account = detailAccount {
+                if let account = detailAccount.renderable {
                     AccountDetailView(account: account)
                 }
             }
@@ -201,7 +209,15 @@ struct AccountListView: View {
             .onAppear { loadData() }
             // 从账户详情返回后刷新（详情内可能改了余额/归档/删除）
             .onChange(of: showDetail) { _, showing in
-                if !showing { loadData() }
+                if !showing {
+                    detailAccount = nil
+                    loadData()
+                }
+            }
+            // 详情页惰性删除发生在 onDisappear（晚于 showDetail 变 false），
+            // 必须监听数据变更通知及时刷新列表，绝不残留已删账户
+            .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
+                loadData()
             }
             // 模块级 FAB（账户页签）请求新增：按当前子页签分流到账户或项目表单
             .onChange(of: externalAddRequest) { _, requested in
@@ -228,8 +244,8 @@ struct AccountListView: View {
             switch self {
             case .addAccount: return "addAccount"
             case .addProject: return "addProject"
-            case .editAccount(let a): return "edit-\(a.id.uuidString)"
-            case .adjustAccount(let a): return "adjust-\(a.id.uuidString)"
+            case .editAccount(let a): return "edit-\(a.safeObjectIdentifier)"
+            case .adjustAccount(let a): return "adjust-\(a.safeObjectIdentifier)"
             case .transfer(let req): return "transfer-\(req.id.uuidString)"
             }
         }
@@ -341,9 +357,8 @@ struct AccountListView: View {
 
     @ViewBuilder
     private var accountsContent: some View {
-        #if os(macOS)
-        // Mac 宽窗口：净资产卡在左、账户列表在右；窄于 880pt 自动退回单栏
-        HoloMacTwoColumn(spacing: HoloSpacing.lg) {
+        // 宽屏：净资产卡在左、账户列表在右；窄于 880pt 自动退回单栏（手机顺序同原单列）
+        HoloAdaptiveTwoColumn(spacing: HoloSpacing.lg) {
             netWorthCard
         } right: {
             VStack(spacing: HoloSpacing.md) {
@@ -357,19 +372,6 @@ struct AccountListView: View {
                 }
             }
         }
-        #else
-        netWorthCard
-
-        if items.isEmpty {
-            emptyStateView
-        } else {
-            accountListSection
-        }
-
-        if !archivedItems.isEmpty {
-            archivedSection
-        }
-        #endif
     }
 
     // MARK: - 净资产卡（暖深褐材质 + 品牌橙负债比例条）
@@ -482,10 +484,11 @@ struct AccountListView: View {
     // MARK: - 账户列表（单卡容器，N 行平铺）
 
     private var accountListSection: some View {
-        VStack(spacing: 0) {
-            ForEach(items) { item in
+        let renderableItems = items.filter { $0.account.isRenderable }
+        return VStack(spacing: 0) {
+            ForEach(renderableItems) { item in
                 accountRow(item: item, isArchived: false)
-                if item.id != items.last?.id {
+                if item.id != renderableItems.last?.id {
                     Divider()
                         .background(Color.holoDivider.opacity(0.55))
                         .padding(.leading, 68)
@@ -505,8 +508,9 @@ struct AccountListView: View {
 
     @ViewBuilder
     private var archivedSection: some View {
+        let renderableArchived = archivedItems.filter { $0.account.isRenderable }
         VStack(spacing: 0) {
-            Text("已归档 · \(archivedItems.count) 个（不计入净资产）")
+            Text("已归档 · \(renderableArchived.count) 个（不计入净资产）")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.holoTextSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -514,9 +518,9 @@ struct AccountListView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 4)
 
-            ForEach(archivedItems) { item in
+            ForEach(renderableArchived) { item in
                 accountRow(item: item, isArchived: true)
-                if item.id != archivedItems.last?.id {
+                if item.id != renderableArchived.last?.id {
                     Divider()
                         .background(Color.holoDivider.opacity(0.55))
                         .padding(.leading, 68)
@@ -766,7 +770,7 @@ struct AccountListView: View {
     // MARK: - 数据
 
     private func loadData() {
-        let all = FinanceRepository.shared.getAccounts(includeArchived: true)
+        let all = FinanceRepository.shared.getAccounts(includeArchived: true).renderable
         let activeRows = all.filter { !$0.isArchived }.map { account in
             AccountRowItem(
                 account: account,

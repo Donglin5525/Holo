@@ -142,7 +142,7 @@ struct ArchiveManagementView: View {
         .holoBottomConfirm(
             isPresented: $showDeleteConfirmation,
             title: String(localized: "确认删除"),
-            message: String(localized: "此操作不可撤销，确定要永久删除吗？"),
+            message: deleteConfirmationMessage,
             confirmTitle: String(localized: "删除"),
             presentation: .sheet,
             onCancel: {
@@ -158,6 +158,16 @@ struct ArchiveManagementView: View {
     private func loadArchivedData() {
         archivedTasks = repository.loadArchivedTasks()
         archivedLists = repository.loadArchivedLists()
+    }
+
+    /// 删除确认文案：任务是永久删除；清单及其下任务整批进回收站，可在回收站恢复
+    private var deleteConfirmationMessage: String {
+        switch itemToDelete {
+        case .list(let list):
+            return repository.listDeletionConfirmation(for: list)
+        case .task, nil:
+            return String(localized: "此操作不可撤销，确定要永久删除吗？")
+        }
     }
 
     // MARK: - 顶部导航栏

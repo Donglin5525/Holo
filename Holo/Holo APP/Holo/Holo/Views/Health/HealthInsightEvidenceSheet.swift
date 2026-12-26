@@ -23,17 +23,9 @@ struct HealthInsightEvidenceSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: HoloSpacing.md) {
-                    // 周期徽章：与主界面洞察卡头同款（真实窗口「近 N 天 · 起日–止日」）
+                    // 周期徽章：与洞察卡头同款（真实窗口「近 N 天 · 起日–止日」）
                     if let badgeText = periodBadgeText {
-                        Text(badgeText)
-                            .font(.system(.caption2, weight: .medium))
-                            .foregroundColor(Color.holoToolAI)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color.holoToolAI.opacity(0.10))
-                            .clipShape(Capsule())
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                        HealthInsightPeriodBadge(text: badgeText)
                     }
 
                     Text(insight.title)

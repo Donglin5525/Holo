@@ -54,6 +54,7 @@ struct ChatMessageListPane: View {
         let onCardTap: (ChatMessageViewData, ChatCardData) -> Void
         let presentSheet: (ChatSheet) -> Void
         let onAgentDetail: (ChatMessageViewData) -> Void
+        let onPeriodReplayTap: (ChatMessageViewData) -> Void
         let onOpenTransaction: (UUID) -> Void
         let onOpenFlexibleQuery: (FlexibleQueryChatCardData) -> Void
         let onShowMembership: () -> Void
@@ -258,20 +259,8 @@ struct ChatMessageListPane: View {
             onAgentStop: {
                 viewModel.cancelStreaming()
             },
-            onPeriodReplayExpansionChanged: { message, isExpanded in
-                // 收起方向：内容变短可能让偏移越过新边界，交给底层 UIScrollView 校正。
-                guard !isExpanded else {
-                    // 展开方向：内容只增不减，偏移天然合法；把被点击卡片柔和带回可视区，
-                    // 避免展开后的长内容把操作入口瞬间推离屏幕。
-                    Task { @MainActor in
-                        await Task.yield()
-                        withAnimation(HoloAnimation.standard) {
-                            proxy.scrollTo(message.id, anchor: .bottom)
-                        }
-                    }
-                    return
-                }
-                scrollController.requestOffsetClamp()
+            onPeriodReplayTap: { message in
+                actions.onPeriodReplayTap(message)
             },
             onGoalDraftCardTap: {
                 viewModel.showGoalDraftReview = true

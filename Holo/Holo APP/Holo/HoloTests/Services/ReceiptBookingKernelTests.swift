@@ -12,6 +12,7 @@
 import XCTest
 import AppIntents
 import CoreData
+import SwiftUI
 import UserNotifications
 import UIKit
 import UniformTypeIdentifiers
@@ -1276,5 +1277,52 @@ final class ReceiptBookingKernelTests: XCTestCase {
             reason: .failureNotConfigured, retryable: false, userMessage: ""
         )))
         XCTAssertEqual(emptyFallback, "请先打开 Holo 完成设置。")
+    }
+
+    /// 回归测试：原图弹层加载超屏幕尺寸的截屏原图（如 1170x2532 @1x）时，
+    /// 必须完整居中缩放适配可视区，不能按原始像素尺寸撑爆导致只显示左上角。
+    func testEvidenceSheetFitsOversizedScreenshotWithinViewport() {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        let oversizedImage = UIGraphicsImageRenderer(size: CGSize(width: 1170, height: 2532), format: format).image { ctx in
+            UIColor.systemGray.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1170, height: 2532))
+        }
+
+        let hosting = UIHostingController(rootView: ReceiptReviewEvidenceSheet(image: oversizedImage))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 800))
+        window.rootViewController = hosting
+        window.makeKeyAndVisible()
+        hosting.view.setNeedsLayout()
+        hosting.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        hosting.view.layoutIfNeeded()
+
+        func findScrollView(in view: UIView) -> GalleryScrollView? {
+            if let target = view as? GalleryScrollView { return target }
+            for sub in view.subviews {
+                if let found = findScrollView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        guard let scrollView = findScrollView(in: hosting.view),
+              let imageView = scrollView.subviews.first as? UIImageView else {
+            XCTFail("原图弹层未渲染 GalleryScrollView 与图片视图")
+            return
+        }
+
+        XCTAssertGreaterThan(scrollView.bounds.width, 0)
+        XCTAssertGreaterThan(scrollView.bounds.height, 0)
+        XCTAssertLessThanOrEqual(imageView.frame.width, scrollView.bounds.width + 0.5)
+        XCTAssertLessThanOrEqual(imageView.frame.height, scrollView.bounds.height + 0.5)
+        XCTAssertGreaterThan(imageView.frame.width, 100)
+        XCTAssertGreaterThan(imageView.frame.height, 100)
+        XCTAssertEqual(imageView.frame.midX, scrollView.bounds.midX, accuracy: 1.0)
+        XCTAssertEqual(imageView.frame.midY, scrollView.bounds.midY, accuracy: 1.0)
+
+        let expectedAspect = 1170.0 / 2532.0
+        let actualAspect = Double(imageView.frame.width / imageView.frame.height)
+        XCTAssertEqual(actualAspect, expectedAspect, accuracy: 0.02)
     }
 }

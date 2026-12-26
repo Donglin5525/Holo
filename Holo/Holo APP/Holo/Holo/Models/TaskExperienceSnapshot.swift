@@ -67,6 +67,10 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
     /// 外层轻标注纯值字段（2026-12-20：重复短词与计划时段；不引用 Services/）
     var repeatShortSummary: String? = nil
     var plannedRangeText: String? = nil
+    /// 重复规则纯值与完整描述（2026-12-25：日历「未来期」投影用，见 RepeatOccurrenceProjection；
+    /// 非重复任务为 nil。与 repeatShortSummary 同法：var + 默认值，旧构造入口免改）
+    var repeatRuleSpec: RepeatRuleSpec? = nil
+    var repeatDescription: String? = nil
 
     static func make(
         from task: TodoTask,
@@ -116,7 +120,9 @@ nonisolated struct TaskRecordSnapshot: Identifiable, Equatable, Sendable {
             checkItems: orderedCheckItems,
             matterLinks: matterLinks,
             repeatShortSummary: task.repeatRule?.shortSignalLabel,
-            plannedRangeText: plannedRange
+            plannedRangeText: plannedRange,
+            repeatRuleSpec: task.repeatRule.map(RepeatRuleSpec.init(rule:)),
+            repeatDescription: task.repeatRule?.displayDescription
         )
     }
 }

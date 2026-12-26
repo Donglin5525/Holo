@@ -379,36 +379,38 @@ class BudgetRepository {
 
     // MARK: - Period Range Calculation
 
-    /// 计算包含 reference 的预算周期日期范围
-    /// 使用循环方式避免月末溢出 Bug
+    /// 以预算起始日为锚点、第 `index` 期（从 0 起）的起点：从锚点一次加 `index` 个周期。
+    ///
+    /// 不能拿上一期的起点接着加：链式相加会在第一个小月丢掉锚点日——起始日 31 号的月预算
+    /// 会变成 1/31、2/28、3/28、4/28…，从 3 月起永远停在 28 号，与统计页按 31 号锚定的「月」错开。
+    private func anchoredPeriodStart(at index: Int, anchor: Date, component: Calendar.Component, calendar: Calendar) -> Date? {
+        calendar.date(byAdding: component, value: index, to: anchor)
+    }
+
+    /// 包含 `reference` 的那一期序号。先用「锚点到 reference 已走过的整周期数」估一个起点
+    /// （估算至多少算一两期），再顺着期次起点向后找。
+    private func periodIndex(containing reference: Date, anchor: Date, component: Calendar.Component, calendar: Calendar) -> Int {
+        let elapsed = max(0, calendar.dateComponents([component], from: anchor, to: reference).value(for: component) ?? 0)
+        var index = max(0, elapsed - 1)
+        while let next = anchoredPeriodStart(at: index + 1, anchor: anchor, component: component, calendar: calendar),
+              next <= reference {
+            index += 1
+        }
+        return index
+    }
+
+    /// 计算包含 reference 的预算周期日期范围（起始日在未来时 = 从起始日起的首个周期）
     func periodRange(containing reference: Date, for budget: Budget) -> (start: Date, end: Date) {
         let cal = Calendar.current
-        var periodStart = cal.startOfDay(for: budget.startDate)
+        let anchor = cal.startOfDay(for: budget.startDate)
         let component = budget.budgetPeriod.calendarComponent
+        let index = periodIndex(containing: reference, anchor: anchor, component: component, calendar: cal)
 
-        // 安全阀：如果 startDate 在未来，直接返回首个周期
-        if periodStart > reference {
-            return (periodStart, cal.date(byAdding: component, value: 1, to: periodStart) ?? reference)
+        guard let start = anchoredPeriodStart(at: index, anchor: anchor, component: component, calendar: cal) else {
+            return (anchor, reference)
         }
-
-        // 从 startDate 开始，每次加一个周期长度，找到包含 reference 的区间
-        var iterations = 0
-        let maxIterations = 1200 // 约 100 年（月度）
-
-        while iterations < maxIterations {
-            guard let periodEnd = cal.date(byAdding: component, value: 1, to: periodStart) else {
-                return (periodStart, reference)
-            }
-
-            if reference < periodEnd {
-                return (periodStart, periodEnd)
-            }
-
-            periodStart = periodEnd
-            iterations += 1
-        }
-
-        return (periodStart, reference)
+        let end = anchoredPeriodStart(at: index + 1, anchor: anchor, component: component, calendar: cal) ?? reference
+        return (start, end)
     }
 
     /// 计算预算的当前周期日期范围
@@ -417,34 +419,20 @@ class BudgetRepository {
     }
 
     /// 计算当前周期的上一期范围（严格预算模式结转用）
-    /// 与周期推进同源、逐期记录前一步，避免从当前起点按 -1 回退时月末 clamp 漂移
+    /// 与当前周期同锚点、同一套期次，衔接处恒有 previous.end == current.start
     /// 返回 nil 表示预算起始周期即当前周期（无上一期）
     func previousPeriodRange(for budget: Budget) -> (start: Date, end: Date)? {
         let cal = Calendar.current
-        let now = Date()
-        var periodStart = cal.startOfDay(for: budget.startDate)
-        guard periodStart <= now else { return nil }
-
+        let anchor = cal.startOfDay(for: budget.startDate)
         let component = budget.budgetPeriod.calendarComponent
-        var previousStart: Date?
-        var iterations = 0
-        let maxIterations = 1200
+        let currentIndex = periodIndex(containing: Date(), anchor: anchor, component: component, calendar: cal)
 
-        while iterations < maxIterations {
-            guard let periodEnd = cal.date(byAdding: component, value: 1, to: periodStart) else {
-                return nil
-            }
-
-            if now < periodEnd {
-                return previousStart.map { ($0, periodStart) }
-            }
-
-            previousStart = periodStart
-            periodStart = periodEnd
-            iterations += 1
+        guard currentIndex > 0,
+              let start = anchoredPeriodStart(at: currentIndex - 1, anchor: anchor, component: component, calendar: cal),
+              let end = anchoredPeriodStart(at: currentIndex, anchor: anchor, component: component, calendar: cal) else {
+            return nil
         }
-
-        return nil
+        return (start, end)
     }
 
     // MARK: - Strict Budget Carryover

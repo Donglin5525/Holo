@@ -201,8 +201,11 @@ struct MemoryInsightContextBuilder {
         }
 
         let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
         let startDate = calendar.startOfDay(for: start)
-        let endDate = calendar.startOfDay(for: end)
+        let rawEndDate = calendar.startOfDay(for: end)
+        // 健康数据只看已发生的日期，不把未来日期（如半开区间的 tomorrow）拉进统计导致空天污染
+        let endDate = max(startDate, min(rawEndDate, today))
         // 上期窗口 = 紧贴本期之前的等长区间（环比叙事；日数含首尾）
         let dayCount = max(1, (calendar.dateComponents([.day], from: startDate, to: endDate).day ?? 0) + 1)
         let prevEnd = calendar.date(byAdding: .day, value: -1, to: startDate) ?? startDate
@@ -221,14 +224,19 @@ struct MemoryInsightContextBuilder {
         let (steps, sleep, stand, active, workouts, sleepDetails, energyOutcomeValue, distanceOutcomeValue, prevSteps, prevSleep) =
             await (stepsData, sleepData, standData, activeData, workoutData, sleepDetailData, energyOutcome, distanceOutcome, prevStepsData, prevSleepData)
 
-        let averageSteps = average(steps.map(\.value)).map { Int($0.rounded()) }
-        let averageSleep = average(sleep.map(\.value))
-        let averageStand = average(stand.map(\.value)).map { Int($0.rounded()) }
-        let averageWorkoutMinutes = average(workouts.map(\.totalMinutes)).map { Int($0.rounded()) }
+        let validSteps = steps.filter { $0.value > 0 }
+        let validSleep = sleep.filter { $0.value > 0 }
+        let validStand = stand.filter { $0.value > 0 }
+        let validWorkouts = workouts.filter { $0.sessionCount > 0 || $0.totalMinutes > 0 }
+
+        let averageSteps = average(validSteps.map(\.value)).map { Int($0.rounded()) }
+        let averageSleep = average(validSleep.map(\.value))
+        let averageStand = average(validStand.map(\.value)).map { Int($0.rounded()) }
+        let averageWorkoutMinutes = average(validWorkouts.map(\.totalMinutes)).map { Int($0.rounded()) }
         let averageActiveMinutes = average(active.map(\.value))
-        let workoutSessionCount = workouts.reduce(0) { $0 + $1.sessionCount }
+        let workoutSessionCount = validWorkouts.reduce(0) { $0 + $1.sessionCount }
         var typeCounts: [String: Int] = [:]
-        for workout in workouts {
+        for workout in validWorkouts {
             if let type = workout.topType { typeCounts[type, default: 0] += 1 }
         }
         let topWorkoutTypes = typeCounts.isEmpty
@@ -258,79 +266,79 @@ struct MemoryInsightContextBuilder {
         }
         let averageWake = average(wakeMinutes.map(Double.init)).map { Int($0.rounded()) }
 
-        let recordedDays = Set(steps.map(\.date))
-            .union(sleep.map(\.date))
-            .union(stand.map(\.date))
-            .union(workouts.map(\.date))
+        let recordedDays = Set(validSteps.map(\.date))
+            .union(validSleep.map(\.date))
+            .union(validStand.map(\.date))
+            .union(validWorkouts.map(\.date))
             .count
+
+        let healthLocked: Bool = {
+            if case .waitingForUnlock = energyOutcomeValue { return true }
+            if case .waitingForUnlock = distanceOutcomeValue { return true }
+            return false
+        }()
+
+        let availability = Self.resolveHealthDataAvailability(
+            hasSteps: averageSteps != nil,
+            hasSleep: averageSleep != nil,
+            hasStand: averageStand != nil,
+            hasWorkouts: !validWorkouts.isEmpty,
+            isLocked: healthLocked
+        )
 
         var signals: [HealthSignal] = []
 
-        if let averageSleep, averageSleep > 0, averageSleep < 6 {
-            signals.append(HealthSignal(
-                type: "sleepShort",
-                severity: "warning",
-                title: "睡眠偏少",
-                evidence: ["周期日均睡眠 \(String(format: "%.1f", averageSleep))h"]
-            ))
-        }
-
-        if let averageSteps, averageSteps > 0, averageSteps < 3_000 {
-            signals.append(HealthSignal(
-                type: "stepLow",
-                severity: "warning",
-                title: "步数偏低",
-                evidence: ["周期日均步数 \(averageSteps)"]
-            ))
-        }
-
-        if let averageStand, stand.isEmpty == false, averageStand < 8 {
-            signals.append(HealthSignal(
-                type: "standLow",
-                severity: "info",
-                title: "站立偏少",
-                evidence: ["周期日均站立 \(averageStand) 小时"]
-            ))
-        }
-
-        if dayCount >= 7, workoutSessionCount == 0, workouts.isEmpty {
-            signals.append(HealthSignal(
-                type: "workoutSparse",
-                severity: "info",
-                title: "周期内没有运动记录",
-                evidence: ["\(dayCount) 天内 0 次锻炼"]
-            ))
-        }
-
-        if let signal = Self.lateBedtimeSignal(averageBedtimeMinutes: averageBedtime) {
-            signals.append(signal)
-        }
-
-        if let averageEfficiency, efficiencyValues.count >= 3, averageEfficiency < 75 {
-            signals.append(HealthSignal(
-                type: "sleepEfficiencyLow",
-                severity: "info",
-                title: "睡眠效率偏低",
-                evidence: [String(format: "周期平均睡眠效率 %.0f%%", averageEfficiency)]
-            ))
-        }
-
-        // 可用性：任一高频指标（步数/睡眠）有值即可部分可用，多指标齐备算完整
-        var availableTypes: [String] = []
-        if averageSteps != nil { availableTypes.append("steps") }
-        if averageSleep != nil { availableTypes.append("sleep") }
-        if averageStand != nil { availableTypes.append("stand") }
-        if !workouts.isEmpty { availableTypes.append("workout") }
-        let availability: HealthDataAvailability
-        if averageSteps != nil && averageSleep != nil {
-            availability = .fullyAvailable
-        } else if !availableTypes.isEmpty {
-            availability = .partiallyAvailable(
-                availableTypes: availableTypes,
-                missingTypes: ["steps", "sleep", "stand", "workout"].filter { !availableTypes.contains($0) }
-            )
+        if case .notAvailable = availability {
+            // 无可用健康数据时不产出任何派生信号（如 0 次锻炼），避免前端/模型误把空值写成健康卡
         } else {
-            availability = .notAvailable(reason: "暂无可用健康数据")
+            if let averageSleep, averageSleep > 0, averageSleep < 6 {
+                signals.append(HealthSignal(
+                    type: "sleepShort",
+                    severity: "warning",
+                    title: "睡眠偏少",
+                    evidence: ["周期日均睡眠 \(String(format: "%.1f", averageSleep))h"]
+                ))
+            }
+
+            if let averageSteps, averageSteps > 0, averageSteps < 3_000 {
+                signals.append(HealthSignal(
+                    type: "stepLow",
+                    severity: "warning",
+                    title: "步数偏低",
+                    evidence: ["周期日均步数 \(averageSteps)"]
+                ))
+            }
+
+            if let averageStand, !validStand.isEmpty, averageStand < 8 {
+                signals.append(HealthSignal(
+                    type: "standLow",
+                    severity: "info",
+                    title: "站立偏少",
+                    evidence: ["周期日均站立 \(averageStand) 小时"]
+                ))
+            }
+
+            if dayCount >= 7, workoutSessionCount == 0, validWorkouts.isEmpty {
+                signals.append(HealthSignal(
+                    type: "workoutSparse",
+                    severity: "info",
+                    title: "周期内没有运动记录",
+                    evidence: ["\(dayCount) 天内 0 次锻炼"]
+                ))
+            }
+
+            if let signal = Self.lateBedtimeSignal(averageBedtimeMinutes: averageBedtime) {
+                signals.append(signal)
+            }
+
+            if let averageEfficiency, efficiencyValues.count >= 3, averageEfficiency < 75 {
+                signals.append(HealthSignal(
+                    type: "sleepEfficiencyLow",
+                    severity: "info",
+                    title: "睡眠效率偏低",
+                    evidence: [String(format: "周期平均睡眠效率 %.0f%%", averageEfficiency)]
+                ))
+            }
         }
 
         return HealthInsightContext(
@@ -345,7 +353,7 @@ struct MemoryInsightContextBuilder {
             activeMinutesPerDay: averageActiveMinutes,
             activeEnergyKcalPerDay: dailyAverage(from: energyOutcomeValue),
             distanceKmPerDay: dailyAverage(from: distanceOutcomeValue),
-            workoutSessionCount: workoutSessionCount,
+            workoutSessionCount: workoutSessionCount > 0 ? workoutSessionCount : nil,
             topWorkoutTypes: topWorkoutTypes,
             sleepEfficiencyPercent: averageEfficiency,
             deepSleepHoursPerDay: averageDeep,
@@ -354,6 +362,37 @@ struct MemoryInsightContextBuilder {
             wakeMinuteOfDay: averageWake,
             recordedDayCount: recordedDays > 0 ? recordedDays : nil
         )
+    }
+
+    /// 统一健康素材可用性判定（纯函数，供单测直接验证）：
+    /// 只有真实存在有效指标（步数/睡眠/站立 > 0，或存在实际运动记录）才算可用；
+    /// 0 次运动的占位日不得算作运动可用。
+    nonisolated static func resolveHealthDataAvailability(
+        hasSteps: Bool,
+        hasSleep: Bool,
+        hasStand: Bool,
+        hasWorkouts: Bool,
+        isLocked: Bool = false
+    ) -> HealthDataAvailability {
+        var availableTypes: [String] = []
+        if hasSteps { availableTypes.append("steps") }
+        if hasSleep { availableTypes.append("sleep") }
+        if hasStand { availableTypes.append("stand") }
+        if hasWorkouts { availableTypes.append("workout") }
+
+        if hasSteps && hasSleep {
+            return .fullyAvailable
+        }
+        if !availableTypes.isEmpty {
+            return .partiallyAvailable(
+                availableTypes: availableTypes,
+                missingTypes: ["steps", "sleep", "stand", "workout"].filter { !availableTypes.contains($0) }
+            )
+        }
+        if isLocked {
+            return .notAvailable(reason: "设备未解锁，暂无法读取健康数据")
+        }
+        return .notAvailable(reason: "暂无可用健康数据")
     }
 
     private func dailyAverage(from outcome: HoloHealthQueryOutcome<[DailyHealthData]>) -> Double? {

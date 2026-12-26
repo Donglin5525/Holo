@@ -57,7 +57,28 @@ struct ThoughtEditorView: View {
     /// 从卡片「待确认」徽章进入时滚动到 AI 归类确认区（长笔记确认位在首屏之外）
     var focusAIConfirmation: Bool = false
     /// 非-nil 即宽屏右栏内联形态：完成键收起右栏而非关闭弹层，边缘右滑停用。
+    /// 该形态先阅读、点正文才进编辑（见下「阅读态」）。
     var onRequestClose: (() -> Void)? = nil
+
+    // MARK: - 阅读态（宽屏右栏）
+
+    /// 右栏内联形态先阅读、点正文才进编辑，与 Mac 右栏「阅读 / 就地编辑」同构：
+    /// 左边列表已经在，右栏不再一进来就是编辑器（图片挂着删除叉、底部挂着格式工具栏、左上还多一颗返回）。
+    /// 全屏弹层形态（iPhone）没有这一层，进入即是编辑器，行为不变。
+    private var opensInReading: Bool { onRequestClose != nil }
+    @State private var isReading = true
+    /// 当前是否显示阅读纸面
+    private var showsReadingPaper: Bool { opensInReading && isReading }
+    /// 从阅读态点正文进编辑时的光标落点（全文 UTF-16 偏移）
+    @State private var readingCaretOffset: Int = 0
+
+    /// 导航标题：阅读态是「想法」，编辑态沿用原标题（新建全程「记录想法」）
+    private var editorTitle: String {
+        if showsReadingPaper { return String(localized: "想法") }
+        return editingThoughtId != nil
+            ? String(localized: "编辑想法")
+            : String(localized: "记录想法")
+    }
 
     // MARK: - Form State
     @State private var content: String = ""
@@ -301,6 +322,18 @@ struct ThoughtEditorView: View {
                         heroSection
                         // 内容编辑区（含光标吸附候选浮层）
                         contentSection
+                        // 阅读态：纸面下方一句轻提示，点它同样进入编辑（纯图片想法没有正文可点）。
+                        // 与纸面左缘对齐（下面「帮我想想」同一边），不居中飘着
+                        if showsReadingPaper {
+                            Button {
+                                enterEditing(caretOffset: readingEndOffset)
+                            } label: {
+                                Text("轻点编辑这条想法")
+                            }
+                            .buttonStyle(.holoGhostInk)
+                            .accessibilityIdentifier("thought.editor.editHint")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         // AI 归类区域（只读回显）
                         // V3 新 UI：AI 建议标签确认不进主路径（§4.1 删除清单），主题徽章由列表卡片承载
                         if !ThoughtSemanticFeatureFlags.uiEnabled, !aiAssignments.isEmpty {
@@ -359,9 +392,7 @@ struct ThoughtEditorView: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editorViewport = $0 }
                 // 长文编辑时允许用户下滑交互式收起键盘，避免只能点「完成」或额外点击空白处。
                 .scrollDismissesKeyboard(.interactively)
-                .navigationTitle(editingThoughtId != nil
-                    ? String(localized: "编辑想法")
-                    : String(localized: "记录想法"))
+                .navigationTitle(editorTitle)
                 #if canImport(UIKit)
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
@@ -371,34 +402,46 @@ struct ThoughtEditorView: View {
                 }
                 // 工具栏是编辑器卡片的一部分（见 contentSection 底部的 EditorFormatToolbar），
                 // 不需要 SwiftUI 层 safeAreaInset，也不依赖键盘附属条。
-                // 「完成」已下沉到工具栏最右（✔/纸飞机），导航栏右上只放「…」操作菜单。
+                // 「完成」已下沉到工具栏最右（✔/纸飞机），导航栏右上只放「…」操作菜单；
+                // 例外见下：宽屏右栏编辑态在导航栏再放一个「完成」。
                 // 菜单本体新建会话也显示：「转为任务」自带先落库能力；
                 // 分享/重整/删除等只在已落库时出现（菜单内部按 currentThoughtId 分支）。
                 .toolbar {
                     // C：左上返回箭头与右下完成勾走同一条 finishEditing 收口（保存并返回，无发送含义）。
-                    ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
-                        Button {
-                            finishEditing()
-                        } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(.holoToolText)
+                    // 宽屏右栏形态不放返回箭头：列表就在左边，这颗「返回」与列表栏重复；
+                    // 编辑完点「完成」回到阅读态。
+                    if !opensInReading {
+                        ToolbarItem(placement: HoloToolbarPlacement.topBarLeading) {
+                            Button {
+                                finishEditing()
+                            } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundColor(.holoToolText)
+                            }
+                            .accessibilityLabel(String(localized: "保存并返回"))
+                            .accessibilityIdentifier("thought.editor.back")
                         }
-                        .accessibilityLabel(String(localized: "保存并返回"))
-                        .accessibilityIdentifier("thought.editor.back")
                     }
 
                     ToolbarItem(placement: .principal) {
                         ThoughtEditorPrincipalTitleView(
-                            baseTitle: editingThoughtId != nil
-                                ? String(localized: "编辑想法")
-                                : String(localized: "记录想法"),
+                            baseTitle: editorTitle,
                             statusObserver: saveCoordinator.statusObserver,
                             onRetry: retrySaveFromFailure
                         )
                     }
 
-                    ToolbarItem(placement: HoloToolbarPlacement.navTrailing) {
+                    ToolbarItemGroup(placement: HoloToolbarPlacement.navTrailing) {
+                        // 右栏编辑态：横屏软键盘能盖住纸面下半截（11 寸实测键盘顶到 406pt，
+                        // 纸面从 242pt 开始），沉在纸面底部的完成勾会被挡住；导航栏这个「完成」
+                        // 键盘弹着也一点就到，同样回到阅读态。
+                        if opensInReading && !isReading {
+                            Button(String(localized: "完成")) {
+                                finishEditing()
+                            }
+                            .accessibilityIdentifier("thought.editor.finish")
+                        }
                         editorOptionsMenu
                     }
                 }
@@ -559,8 +602,9 @@ struct ThoughtEditorView: View {
             }
             loadEditingData()
             // 编辑会话登记（既有想法版）：语义管线编辑中不消费中间版本，
-            // 新建草稿在首次落库拿到 ID 时登记（persistContent 内）
-            if let id = editingThoughtId {
+            // 新建草稿在首次落库拿到 ID 时登记（persistContent 内）。
+            // 右栏阅读态此刻没有编辑器在身上，等点正文进编辑时才登记（见 enterEditing）。
+            if let id = editingThoughtId, !opensInReading {
                 ThoughtEditingSessionRegistry.shared.beginEditing(id)
             }
             // G1：孤儿 staged 文件对账（不被任何恢复记录引用且超期的清理掉）
@@ -620,11 +664,15 @@ struct ThoughtEditorView: View {
                 Task { @MainActor in await writeRecoverySnapshot() }
             }
             // 编辑会话收口：注销登记后用定稿正文补一次语义入队（编辑中被闸住的版本；
-            // 与最终保存沿的入队按 contentHash 去重，不会双跑）
+            // 与最终保存沿的入队按 contentHash 去重，不会双跑）。
+            // 右栏阅读态从没进过编辑时没有登记在册：只是看过，不补入队。
             if let id = currentThoughtId {
+                let hadEditSession = ThoughtEditingSessionRegistry.shared.isEditing(id)
                 ThoughtEditingSessionRegistry.shared.endEditing(id)
-                Task { @MainActor in
-                    await ThoughtSemanticChangeFeed.shared.handleEditingEnded(thoughtID: id)
+                if hadEditSession {
+                    Task { @MainActor in
+                        await ThoughtSemanticChangeFeed.shared.handleEditingEnded(thoughtID: id)
+                    }
                 }
             }
         }
@@ -1122,8 +1170,44 @@ struct ThoughtEditorView: View {
             HoloMotionFeedbackCenter.shared.saved(thoughtID, domain: .thought, operationID: sessionId)
         }
         if outcome != .failed {
-            closeEditor()
+            closeAfterFinish()
         }
+    }
+
+    /// 「完成」的落点：右栏形态回到阅读态（这条想法还选着，继续看或换一条）；
+    /// 全屏弹层形态关闭页面。删除 / 放弃不走到这里——想法已经不在了，必须收起右栏（closeEditor）。
+    private func closeAfterFinish() {
+        if opensInReading {
+            returnToReading()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// 阅读态点正文：进入编辑。落点取点到的位置；点 Token、纸面空白或提示文字时落文末
+    private func enterEditing(caretOffset: Int) {
+        guard showsReadingPaper else { return }
+        readingCaretOffset = caretOffset
+        if let id = editingThoughtId {
+            ThoughtEditingSessionRegistry.shared.beginEditing(id)
+        }
+        isReading = false
+    }
+
+    /// 「完成」回到阅读态。编辑器卸载前把它手里的结构化内容交给阅读态与下一次编辑：
+    /// 阅读纸面直接用最新节点，下次进编辑的初始内容也与刚存下的定稿一致。
+    /// 编辑会话就此收口（定稿补一次语义入队；此后切走不再重复）。
+    private func returnToReading() {
+        if saveCoordinator.editorNodesLoaded {
+            initialRichJSON = try? RichContentSerializer.jsonString(from: saveCoordinator.editorNodes)
+        }
+        if let id = editingThoughtId {
+            ThoughtEditingSessionRegistry.shared.endEditing(id)
+            Task { @MainActor in
+                await ThoughtSemanticChangeFeed.shared.handleEditingEnded(thoughtID: id)
+            }
+        }
+        isReading = true
     }
 
     /// 新建会话退出时已完全为空（但中途曾被自动保存创建过草稿）：
@@ -1452,61 +1536,12 @@ struct ThoughtEditorView: View {
                 ThoughtPaperHeader(style: selectedStyle, date: currentThoughtObject?.createdAt ?? Date())
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paperHeaderHeight = $0 }
                 if selectedStyle.photosLead { attachmentStrip }
-                MarkdownTextView(
-                    text: $content,
-                    pendingAction: $pendingEditorAction,
-                    dynamicHeight: $editorHeight,
-                    formatState: $typingFormatState,
-                    triggerContext: $triggerContext,
-                    selectedToken: $selectedToken,
-                    caretRect: $caretRect,
-                    autoFocus: !isEditing || autoFocusExistingThought,
-                    // 语音按钮已收进底部工具栏，正文区不再为悬浮入口预留大片底部空白
-                    textContainerInset: UIEdgeInsets(
-                        top: ThoughtLayout.contentInset,
-                        left: selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.textInset,
-                        bottom: ThoughtLayout.contentInset,
-                        right: selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.trailingInset
-                    ),
-                    initialRichJSON: initialRichJSON,
-                    presentationStyle: selectedStyle,
-                    placeholder: String(localized: "写点什么吧…"),
-                    onNodesChange: { newNodes in
-                        saveCoordinator.editorNodes = newNodes
-                        saveCoordinator.editorNodesLoaded = true
-                    },
-                    onVoiceNoticeChange: { voiceNoticeMode = $0 },
-                    onConvertToTask: { startTaskExtraction() },
-                    onConvertSelection: { selectedText, selectedRange in
-                        startTaskExtraction(selectedText: selectedText, selectedRange: selectedRange)
-                    },
-                    onSuggestionCommand: handleSuggestionKeyboardCommand,
-                    suggestionKeyboardEnabled: triggerContext != nil,
-                    suggestionKeyboardHasItems: !suggestionViewModel.visibleItems.isEmpty,
-                    onCompositionChange: handleCompositionChange,
-                    onSelectionLengthChange: { length in
-                        if editorSelectionLength != length {
-                            editorSelectionLength = length
-                        }
-                    },
-                    onCursorActivity: {
-                        if showsColorPalette {
-                            showsColorPalette = false
-                        }
-                    }
-                )
-                // G1：恢复草稿后必须换 identity 重建编辑器实例——发生过本地输入的
-                // UITextView 不会再消费外部 text binding，仅改绑定恢复不生效。
-                .id(editorReloadToken)
-                .frame(height: editorFrameHeight)
-                .background {
-                    ThoughtWritingGuide(style: selectedStyle)
-                        .padding(.leading, selectedStyle.textInset)
-                        .padding(.trailing, selectedStyle.trailingInset)
+                // 宽屏右栏：先铺只读的阅读纸面，点正文才换成编辑器
+                if showsReadingPaper {
+                    readingText
+                } else {
+                    editorText
                 }
-                .onGeometryChange(for: CGPoint.self) { proxy in
-                    proxy.frame(in: .named("thought.paper")).origin
-                } action: { paperTextOrigin = $0 }
 
                 if !selectedStyle.photosLead { attachmentStrip }
                 if selectedStyle != .plain {
@@ -1539,48 +1574,11 @@ struct ThoughtEditorView: View {
                 )
             }
 
-            // 工具栏沉在卡片底部：同底色、同圆角，是输入框自身的一部分而不是键盘附属
-            EditorFormatToolbar(
-                onAction: { action in
-                    pendingEditorAction = action
-                    // 任何格式/插入动作都意味着用户离开选色语境
-                    if showsColorPalette {
-                        showsColorPalette = false
-                    }
-                },
-                onCamera: {
-                    if showsColorPalette { showsColorPalette = false }
-                    requestCameraAccess()
-                },
-                onPickFromLibrary: {
-                    if showsColorPalette { showsColorPalette = false }
-                    Task { @MainActor in
-                        // 相册读取权限是一次性前置申请：它是「iCloud 原图自动下载」的前提；
-                        // 被拒也不阻断选图，本地照片不受影响
-                        await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
-                        showAttachmentPhotoPicker = true
-                    }
-                },
-                onScanText: {
-                    if showsColorPalette { showsColorPalette = false }
-                    requestTextScannerAccess()
-                },
-                onVoiceInput: {
-                    if showsColorPalette { showsColorPalette = false }
-                    HapticManager.selection()
-                    showVoiceInput = true
-                },
-                onDone: {
-                    if showsColorPalette { showsColorPalette = false }
-                    ThoughtLog.info("onDone: onRequestClose=\(onRequestClose != nil)")
-                    // G1 §E01：完成 = 先落库并核对附件，成功才关闭；失败留在页面可重试。
-                    // onDisappear 只作最终保险，不再承担唯一成功保存路径。
-                    finishEditing()
-                },
-                formatState: typingFormatState,
-                showsColorPalette: $showsColorPalette
-            )
-            .background(Color.holoToolSurface)
+            // 工具栏沉在卡片底部：同底色、同圆角，是输入框自身的一部分而不是键盘附属。
+            // 阅读态没有它——不编辑就不该看到格式按钮和完成键。
+            if !showsReadingPaper {
+                editorToolbar
+            }
         }
         .coordinateSpace(name: "thought.paper")
         .background(selectedStyle.editorPaper)
@@ -1594,6 +1592,147 @@ struct ThoughtEditorView: View {
         .overlay(alignment: .topLeading) {
             suggestionOverlay
         }
+    }
+
+    /// 编辑态正文（UIKit 编辑器）。从阅读态点进来时自动聚焦，光标落在点的位置
+    private var editorText: some View {
+        MarkdownTextView(
+            text: $content,
+            pendingAction: $pendingEditorAction,
+            dynamicHeight: $editorHeight,
+            formatState: $typingFormatState,
+            triggerContext: $triggerContext,
+            selectedToken: $selectedToken,
+            caretRect: $caretRect,
+            // 右栏形态下编辑器只会从阅读态进来（见 enterEditing），所以进来即聚焦
+            autoFocus: opensInReading && !isReading || !isEditing || autoFocusExistingThought,
+            initialCaretOffset: opensInReading ? readingCaretOffset : nil,
+            // 语音按钮已收进底部工具栏，正文区不再为悬浮入口预留大片底部空白
+            textContainerInset: UIEdgeInsets(
+                top: ThoughtLayout.contentInset,
+                left: selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.textInset,
+                bottom: ThoughtLayout.contentInset,
+                right: selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.trailingInset
+            ),
+            initialRichJSON: initialRichJSON,
+            presentationStyle: selectedStyle,
+            placeholder: String(localized: "写点什么吧…"),
+            onNodesChange: { newNodes in
+                saveCoordinator.editorNodes = newNodes
+                saveCoordinator.editorNodesLoaded = true
+            },
+            onVoiceNoticeChange: { voiceNoticeMode = $0 },
+            onConvertToTask: { startTaskExtraction() },
+            onConvertSelection: { selectedText, selectedRange in
+                startTaskExtraction(selectedText: selectedText, selectedRange: selectedRange)
+            },
+            onSuggestionCommand: handleSuggestionKeyboardCommand,
+            suggestionKeyboardEnabled: triggerContext != nil,
+            suggestionKeyboardHasItems: !suggestionViewModel.visibleItems.isEmpty,
+            onCompositionChange: handleCompositionChange,
+            onSelectionLengthChange: { length in
+                if editorSelectionLength != length {
+                    editorSelectionLength = length
+                }
+            },
+            onCursorActivity: {
+                if showsColorPalette {
+                    showsColorPalette = false
+                }
+            }
+        )
+        // G1：恢复草稿后必须换 identity 重建编辑器实例——发生过本地输入的
+        // UITextView 不会再消费外部 text binding，仅改绑定恢复不生效。
+        .id(editorReloadToken)
+        .frame(height: editorFrameHeight)
+        .background {
+            ThoughtWritingGuide(style: selectedStyle)
+                .padding(.leading, selectedStyle.textInset)
+                .padding(.trailing, selectedStyle.trailingInset)
+        }
+        .onGeometryChange(for: CGPoint.self) { proxy in
+            proxy.frame(in: .named("thought.paper")).origin
+        } action: { paperTextOrigin = $0 }
+    }
+
+    /// 阅读态正文（宽屏右栏）：与编辑器同一条节点渲染管线，只读，长按可选词复制。
+    /// 点正文进入编辑、光标落在点的位置；短内容的正文下方留白同样可点（落文末）。
+    private var readingText: some View {
+        ReadOnlyRichTextView(
+            nodes: readingNodes,
+            onTokenTap: { _ in enterEditing(caretOffset: readingEndOffset) },
+            lineLimit: nil,
+            presentationStyle: selectedStyle,
+            onBodyTap: { offset in enterEditing(caretOffset: offset) }
+        )
+        .padding(.leading, selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.textInset)
+        .padding(.trailing, selectedStyle == .plain ? ThoughtLayout.contentInset : selectedStyle.trailingInset)
+        .padding(.vertical, ThoughtLayout.contentInset)
+        .frame(maxWidth: .infinity, minHeight: readingPaperMinHeight, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture { enterEditing(caretOffset: readingEndOffset) }
+        .accessibilityIdentifier("thought.editor.readingPaper")
+    }
+
+    /// 阅读纸面的起步高度：一两行的短想法也留出三四行的纸面，看着是一条想法而不是一张标签，
+    /// 纯图片想法也有地方可点
+    private let readingPaperMinHeight: CGFloat = 120
+
+    /// 阅读纸面用的节点：编辑过就以编辑器手里的节点为准（与保存同源），否则取库里的结构化内容
+    private var readingNodes: [HoloContentNode] {
+        saveCoordinator.editorNodesLoaded
+            ? saveCoordinator.editorNodes
+            : RichContentSerializer.nodes(richJSON: initialRichJSON, fallbackPlainText: content)
+    }
+
+    /// 阅读态正文末尾的落点：短内容下方的留白、提示文字、Token 点按都落到这里
+    private var readingEndOffset: Int {
+        (MarkdownTextView.visiblePlainText(from: readingNodes) as NSString).length
+    }
+
+    /// 编辑态工具栏（沉在卡片底部：同底色、同圆角，是输入框自身的一部分而不是键盘附属）
+    private var editorToolbar: some View {
+        EditorFormatToolbar(
+            onAction: { action in
+                pendingEditorAction = action
+                // 任何格式/插入动作都意味着用户离开选色语境
+                if showsColorPalette {
+                    showsColorPalette = false
+                }
+            },
+            onCamera: {
+                if showsColorPalette { showsColorPalette = false }
+                requestCameraAccess()
+            },
+            onPickFromLibrary: {
+                if showsColorPalette { showsColorPalette = false }
+                Task { @MainActor in
+                    // 相册读取权限是一次性前置申请：它是「iCloud 原图自动下载」的前提；
+                    // 被拒也不阻断选图，本地照片不受影响
+                    await PhotoLibraryImageLoader.requestLibraryAccessIfNeeded()
+                    showAttachmentPhotoPicker = true
+                }
+            },
+            onScanText: {
+                if showsColorPalette { showsColorPalette = false }
+                requestTextScannerAccess()
+            },
+            onVoiceInput: {
+                if showsColorPalette { showsColorPalette = false }
+                HapticManager.selection()
+                showVoiceInput = true
+            },
+            onDone: {
+                if showsColorPalette { showsColorPalette = false }
+                ThoughtLog.info("onDone: onRequestClose=\(onRequestClose != nil)")
+                // G1 §E01：完成 = 先落库并核对附件，成功才关闭；失败留在页面可重试。
+                // onDisappear 只作最终保险，不再承担唯一成功保存路径。
+                finishEditing()
+            },
+            formatState: typingFormatState,
+            showsColorPalette: $showsColorPalette
+        )
+        .background(Color.holoToolSurface)
     }
 
     /// #/@ 候选浮层（光标吸附版）
@@ -1841,20 +1980,27 @@ struct ThoughtEditorView: View {
         _ = persistContent(shouldDismiss: false, notifyDataChange: false)
     }
 
-    /// 头图区：已落库且有显式头图才渲染；点击头图直达更换（…菜单入口保留）
+    /// 头图区：已落库且有显式头图才渲染；点击头图直达更换（…菜单入口保留）。
+    /// 阅读态只展示——一点就进换图是编辑动作，进了编辑态再做。
     @ViewBuilder
     private var heroSection: some View {
         if let currentThoughtId,
            let thought = try? thoughtRepository.fetchById(currentThoughtId) {
-            Button {
-                ensureThoughtPersistedForHero()
-                showHeroMaker = true
-            } label: {
+            if showsReadingPaper {
                 ThoughtHeroView(placement: thought.resolveHeroVisual(in: viewContext),
                                 style: selectedStyle)
+                    .id(heroRevisionBump)
+            } else {
+                Button {
+                    ensureThoughtPersistedForHero()
+                    showHeroMaker = true
+                } label: {
+                    ThoughtHeroView(placement: thought.resolveHeroVisual(in: viewContext),
+                                    style: selectedStyle)
+                }
+                .buttonStyle(.plain)
+                .id(heroRevisionBump)
             }
-            .buttonStyle(.plain)
-            .id(heroRevisionBump)
         }
     }
 
@@ -2412,7 +2558,13 @@ struct ThoughtEditorView: View {
     }
 
     private var attachmentStrip: some View {
-        ThoughtEditorPaperPhotos(sources: paperPhotoSources, style: selectedStyle, onOpen: openPaperPhoto, onRemove: removePaperPhoto)
+        ThoughtEditorPaperPhotos(
+            sources: paperPhotoSources,
+            style: selectedStyle,
+            onOpen: openPaperPhoto,
+            onRemove: removePaperPhoto,
+            showsRemoveControl: !showsReadingPaper
+        )
     }
 
     private func openPaperPhoto(_ id: UUID) {

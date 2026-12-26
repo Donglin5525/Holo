@@ -21,6 +21,8 @@ struct HoloVisionCaptureRequest: Encodable {
     let enabledDomains: [String]
     /// 用户自定义记账分类紧凑树（可选；无自定义分类时不编码该键，兼容老后端）
     var customCategoriesHint: String? = nil
+    /// 用户历史高频标准物品词（可选；供后端对齐 canonicalItem，无历史词时不编码该键，兼容老后端）
+    var knownItemsHint: String? = nil
 }
 
 struct HoloVisionCaptureResponse: Decodable {
@@ -214,8 +216,11 @@ final class HoloVisionCaptureService {
         }
 
         let trimmedCaption = caption?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let customCategoriesHint = await MainActor.run {
-            HoloCustomCategoryPromptBuilder.currentHint(queryText: trimmedCaption)
+        let (customCategoriesHint, knownItemsHint) = await MainActor.run {
+            (
+                HoloCustomCategoryPromptBuilder.currentHint(queryText: trimmedCaption),
+                TransactionLineItemRepository.shared.fetchTopNormalizedItemNamesHint()
+            )
         }
         let encodedImages = jpegs.map { $0.base64EncodedString() }
         let request = APIRequest(
@@ -231,7 +236,8 @@ final class HoloVisionCaptureService {
                 images: encodedImages.count > 1 ? encodedImages : nil,
                 text: (trimmedCaption?.isEmpty == false) ? trimmedCaption : nil,
                 enabledDomains: enabledDomains,
-                customCategoriesHint: customCategoriesHint
+                customCategoriesHint: customCategoriesHint,
+                knownItemsHint: knownItemsHint
             ),
             bodySizeLimitBytes: 10 * 1024 * 1024
         )
