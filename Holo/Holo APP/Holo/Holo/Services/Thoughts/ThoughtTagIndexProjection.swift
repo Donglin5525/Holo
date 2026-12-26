@@ -96,17 +96,43 @@ nonisolated enum ThoughtTagIndexProjection {
         return digest.map { String(format: "%02x", $0) }.joined().prefix(16).description
     }
 
-    /// 正文 hash 进程内缓存（列表/合集批量判定用；容量截断防膨胀）
-    private static var hashCache: [String: String] = [:]
-    private static let hashCacheLimit = 800
+    /// 正文 hash 进程内线程安全缓存（列表/合集/后台搜索投影批量判定用；双代淘汰防全清抖动）
+    private static let hashCacheLock = NSLock()
+    private static var currentHashCache: [String: String] = [:]
+    private static var previousHashCache: [String: String] = [:]
+    private static let hashCacheLimit = 2048
+
     static func cachedTextHash(_ content: String) -> String {
-        if let cached = hashCache[content] { return cached }
-        let value = textHash(content)
-        if hashCache.count >= hashCacheLimit {
-            hashCache.removeAll(keepingCapacity: true)
+        hashCacheLock.lock()
+        if let cached = currentHashCache[content] {
+            hashCacheLock.unlock()
+            return cached
         }
-        hashCache[content] = value
+        if let cached = previousHashCache[content] {
+            currentHashCache[content] = cached
+            hashCacheLock.unlock()
+            return cached
+        }
+        hashCacheLock.unlock()
+
+        let value = textHash(content)
+
+        hashCacheLock.lock()
+        if currentHashCache.count >= hashCacheLimit {
+            previousHashCache = currentHashCache
+            currentHashCache.removeAll(keepingCapacity: true)
+        }
+        currentHashCache[content] = value
+        hashCacheLock.unlock()
         return value
+    }
+
+    /// 测试或内存紧张时手动清空正文 hash 缓存
+    static func clearTextHashCache() {
+        hashCacheLock.lock()
+        currentHashCache.removeAll(keepingCapacity: false)
+        previousHashCache.removeAll(keepingCapacity: false)
+        hashCacheLock.unlock()
     }
 
     /// 概念 canonical 身份：沿 mergedIntoTagID 链解析到最终目标；环/断链回落自身（方案 §7.4）

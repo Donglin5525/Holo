@@ -49,7 +49,21 @@ class ThoughtRepository {
     /// 保持 fetch 排序。列表/统计以 id 为身份键，重复行会双份展示、双份计数；
     /// 修复器合并完成前读路径必须先免疫（与 HabitRepository.deduplicatingCopies 同范式）。
     static func deduplicatingCopies(_ rows: [Thought]) -> [Thought] {
+        guard rows.count > 1 else { return rows }
+        // 快速路径：绝大多数情况不存在重复 id，避免为 30,000 行逐个构造 objectID URI 字符串
+        var seen = Set<UUID>()
+        seen.reserveCapacity(rows.count)
+        var hasDuplicate = false
+        for row in rows {
+            if !seen.insert(row.id).inserted {
+                hasDuplicate = true
+                break
+            }
+        }
+        guard hasDuplicate else { return rows }
+
         var survivorById: [UUID: Thought] = [:]
+        survivorById.reserveCapacity(rows.count)
         for row in rows {
             guard let existing = survivorById[row.id] else {
                 survivorById[row.id] = row
@@ -59,7 +73,6 @@ class ThoughtRepository {
                 survivorById[row.id] = row
             }
         }
-        guard survivorById.count != rows.count else { return rows }
         return rows.filter { survivorById[$0.id] === $0 }
     }
 
@@ -96,13 +109,73 @@ class ThoughtRepository {
             request.sortDescriptors = [NSSortDescriptor(key: "mood", ascending: true)]
         }
 
-        // 设置分页
+        // 设置分页与批处理大小（未传 limit 时避免一次性把万级行全部实例化进内存）
         if let limit = limit {
             request.fetchLimit = limit
+        } else {
+            request.fetchBatchSize = 60
         }
         request.fetchOffset = offset
 
         return Self.deduplicatingCopies(try context.fetch(request))
+    }
+
+    /// 批量按 ID 水合托管对象并严格保持输入顺序（分页展示与后台搜索结果水合共用）。
+    /// 自动去重同步副本并过滤已软删对象；非归档模式下同时过滤已归档对象。
+    func fetchByIDsOrdered(_ ids: [UUID], includeArchived: Bool = false) throws -> [Thought] {
+        guard !ids.isEmpty else { return [] }
+        let request = Thought.fetchRequest()
+        if includeArchived {
+            request.predicate = NSPredicate(format: "id IN %@ AND deletedAt == nil", ids)
+        } else {
+            request.predicate = NSPredicate(format: "id IN %@ AND deletedAt == nil AND isArchived == NO", ids)
+        }
+        let fetched = Self.deduplicatingCopies(try context.fetch(request))
+        var byID: [UUID: Thought] = [:]
+        byID.reserveCapacity(fetched.count)
+        for item in fetched {
+            byID[item.id] = item
+        }
+        return ids.compactMap { byID[$0] }
+    }
+
+    /// 统计未软删、未归档的想法总数（轻量 SQL COUNT，不实例化托管对象）
+    func countAllActive() throws -> Int {
+        let request = Thought.fetchRequest()
+        request.predicate = NSPredicate(format: "deletedAt == nil AND isArchived == NO")
+        return try context.count(for: request)
+    }
+
+    /// 是否存在正在 AI 整理中的想法（fetchLimit=1，避免列表 body 全量扫描万级数组）
+    func hasProcessingThoughts() -> Bool {
+        let request = Thought.fetchRequest()
+        request.predicate = NSPredicate(format: "deletedAt == nil AND isArchived == NO AND organizedStatus == %@", "processing")
+        request.fetchLimit = 1
+        return ((try? context.count(for: request)) ?? 0) > 0
+    }
+
+    /// 是否存在任意可见 AI 标签（用于首次 AI 教育横幅触发判定，避免遍历全量想法）
+    func hasAnyVisibleAITag() -> Bool {
+        let request = ThoughtTagAssignment.fetchRequest()
+        request.predicate = NSPredicate(
+            format: "rejectedAt == nil AND thought.deletedAt == nil AND thought.isArchived == NO "
+                + "AND (source == %@ OR (source == %@ AND indexVersion == %d AND indexState == %@))",
+            ThoughtTagAssignment.Source.confirmedAI.rawValue,
+            ThoughtTagAssignment.Source.ai.rawValue,
+            ThoughtTagIndexProjection.currentIndexVersion,
+            ThoughtIndexState.active.rawValue
+        )
+        request.fetchLimit = 20
+        guard let rows = try? context.fetch(request) else { return false }
+        for row in rows {
+            guard let thought = row.thought else { continue }
+            if row.sourceEnum == .confirmedAI { return true }
+            if row.sourceEnum == .ai,
+               row.basisTextHash == ThoughtTagIndexProjection.cachedTextHash(thought.content) {
+                return true
+            }
+        }
+        return false
     }
 
     /// 获取指定时间范围内的想法实体（半开区间 [start, end)，按 createdAt）
@@ -1043,26 +1116,42 @@ class ThoughtRepository {
     }
 
     /// 按标签筛选观点：命中该 tag 的可见 assignment 的观点。
-    /// 走 ThoughtTagAssignment（SUBQUERY 保证 name+source 同一 assignment），不走 Thought.tags（spec §10-3）
+    /// 性能优化：先在体量很小的 ThoughtTag 表中按双形态身份匹配标签，
+    /// 再按匹配标签查有效 ThoughtTagAssignment，避免在万级 Thought 上做全表 SUBQUERY + 逐条 fault。
     /// - Parameter tagName: AI 标签名
     func fetchThoughtsByAITag(_ tagName: String) throws -> [Thought] {
-        let request = Thought.fetchRequest()
-        let sourcePredicate = NSPredicate(format: "SUBQUERY(tagAssignments, $a, $a.source IN %@ AND $a.rejectedAt == nil).@count > 0", Self.visibleTagSourceValues)
-        let deletePredicate = NSPredicate(format: "deletedAt == nil AND isArchived == NO")
-        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [sourcePredicate, deletePredicate])
-        request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
-        let matches = try context.fetch(request).filter { thought in
-            let assignments = thought.tagAssignments as? Set<ThoughtTagAssignment> ?? []
-            return assignments.contains { assignment in
-                guard assignment.rejectedAt == nil,
-                      Self.visibleTagSourceValues.contains(assignment.source),
-                      let name = assignment.tag?.name
-                else { return false }
-                // 双形态身份匹配（与 ThoughtTagPresentation.matches 同口径）：
-                // #books 与 AI 拼接的「工作与事业/books」是同一标签，筛选结果不能互相漏
-                return ThoughtTagNormalizer.sharesIdentity(name, tagName)
+        let tagRequest = ThoughtTag.fetchRequest()
+        tagRequest.predicate = NSPredicate(format: "deletedAt == nil")
+        let allTags = try context.fetch(tagRequest)
+        let matchedTags = allTags.filter { ThoughtTagNormalizer.sharesIdentity($0.name, tagName) }
+        guard !matchedTags.isEmpty else { return [] }
+
+        let assignRequest = ThoughtTagAssignment.fetchRequest()
+        assignRequest.predicate = NSPredicate(
+            format: "tag IN %@ AND source IN %@ AND rejectedAt == nil AND thought.deletedAt == nil AND thought.isArchived == NO",
+            matchedTags,
+            Self.visibleTagSourceValues
+        )
+        assignRequest.relationshipKeyPathsForPrefetching = ["thought"]
+        let assignments = try context.fetch(assignRequest)
+        var seen = Set<UUID>()
+        var matches: [Thought] = []
+        for assignment in assignments {
+            guard let thought = assignment.thought,
+                  thought.deletedAt == nil,
+                  thought.isArchived == false else { continue }
+            if assignment.sourceEnum == .ai {
+                guard assignment.indexVersion == ThoughtTagIndexProjection.currentIndexVersion,
+                      assignment.indexState == ThoughtIndexState.active.rawValue,
+                      assignment.basisTextHash == ThoughtTagIndexProjection.cachedTextHash(thought.content) else {
+                    continue
+                }
+            }
+            if seen.insert(thought.id).inserted {
+                matches.append(thought)
             }
         }
+        matches.sort { $0.createdAt > $1.createdAt }
         return Self.deduplicatingCopies(matches)
     }
 

@@ -256,26 +256,41 @@ extension Thought {
     /// - confirmedAI：用户确认过的，始终有效；
     /// - ai：必须 indexVersion==2、indexState==active 且 basisTextHash==当前正文——
     ///   正文编辑后旧自动标签即时失效，legacy 旧关系不再展示。
+    /// 性能优化：惰性按需计算正文版本 hash——全手动/confirmedAI/非 V2 active 场景零哈希开销，
+    /// 仅当确实存在候选 V2 active AI 标签时才计算一次并在本条想法内复用。
     var visibleAIAssignments: [ThoughtTagAssignment] {
-        guard let assignments = tagAssignments as? Set<ThoughtTagAssignment> else {
+        guard let assignments = tagAssignments as? Set<ThoughtTagAssignment>,
+              !assignments.isEmpty else {
             return []
         }
-        let currentHash = ThoughtTagIndexProjection.cachedTextHash(content)
-        return assignments
-            .filter { assignment in
-                guard assignment.rejectedAt == nil else { return false }
-                switch assignment.sourceEnum {
-                case .confirmedAI:
-                    return true
-                case .ai:
-                    return assignment.indexVersion == ThoughtTagIndexProjection.currentIndexVersion
-                        && assignment.indexState == ThoughtIndexState.active.rawValue
-                        && assignment.basisTextHash == currentHash
-                default:
-                    return false
+        var cachedHash: String?
+        var visible: [ThoughtTagAssignment] = []
+        for assignment in assignments {
+            guard assignment.rejectedAt == nil else { continue }
+            switch assignment.sourceEnum {
+            case .confirmedAI:
+                visible.append(assignment)
+            case .ai:
+                guard assignment.indexVersion == ThoughtTagIndexProjection.currentIndexVersion,
+                      assignment.indexState == ThoughtIndexState.active.rawValue else {
+                    continue
                 }
+                let currentHash: String
+                if let existing = cachedHash {
+                    currentHash = existing
+                } else {
+                    let computed = ThoughtTagIndexProjection.cachedTextHash(content)
+                    cachedHash = computed
+                    currentHash = computed
+                }
+                if assignment.basisTextHash == currentHash {
+                    visible.append(assignment)
+                }
+            default:
+                continue
             }
-            .sorted { $0.assignedAt > $1.assignedAt }
+        }
+        return visible.sorted { $0.assignedAt > $1.assignedAt }
     }
 
     /// 引用数量

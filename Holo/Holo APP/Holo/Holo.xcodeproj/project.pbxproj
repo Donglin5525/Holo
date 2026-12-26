@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		69A5B3299D91F932EFD060B4 /* Services/Thoughts/ThoughtSearchIndexTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E83DFA1A6AC00EDD3AF47C1 /* Services/Thoughts/ThoughtSearchIndexTests.swift */; };
 		762AC161E9CF2B6E3FFB44F3 /* Models/ManagedObjectDeletionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4024D5CFB87D7B5F30D96FA6 /* Models/ManagedObjectDeletionLifecycleTests.swift */; };
 		0009867F6020999D115D66EB /* HoloLegacyMemoryStoreRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80E45E5C115F57CB16E57702 /* HoloLegacyMemoryStoreRegressionTests.swift */; };
 		007279FB79A9BDA313BEACF5 /* Services/VisionCaptureContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E61EF85EA0E5B251D3746A73 /* Services/VisionCaptureContractTests.swift */; };
@@ -712,6 +713,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		6E83DFA1A6AC00EDD3AF47C1 /* Services/Thoughts/ThoughtSearchIndexTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/Thoughts/ThoughtSearchIndexTests.swift; sourceTree = "<group>"; };
 		4024D5CFB87D7B5F30D96FA6 /* Models/ManagedObjectDeletionLifecycleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/ManagedObjectDeletionLifecycleTests.swift; sourceTree = "<group>"; };
 		01D12F979B323B1B7D656B4D /* HoloMemoryConsumerPolicyIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloMemoryConsumerPolicyIntegrationTests.swift; sourceTree = "<group>"; };
 		01D1CD88D4AF51CCA9C5425C /* HoloConversationToolTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HoloConversationToolTests.swift; sourceTree = "<group>"; };
@@ -1982,6 +1984,7 @@
 		8D9FDE44AC903B6747A6C03F /* HoloTests */ = {
 			isa = PBXGroup;
 			children = (
+				6E83DFA1A6AC00EDD3AF47C1 /* Services/Thoughts/ThoughtSearchIndexTests.swift */,
 				4024D5CFB87D7B5F30D96FA6 /* Models/ManagedObjectDeletionLifecycleTests.swift */,
 				7BB212E7EB9EB0CF01D674D2 /* Services/AI/ChatAgent/ChatAgentCalendarTests.swift */,
 				CEBC93E51C75DD53D6E32BA3 /* Models/RepeatOccurrenceProjectionTests.swift */,
@@ -2714,6 +2717,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				69A5B3299D91F932EFD060B4 /* Services/Thoughts/ThoughtSearchIndexTests.swift in Sources */,
 				762AC161E9CF2B6E3FFB44F3 /* Models/ManagedObjectDeletionLifecycleTests.swift in Sources */,
 				80220C993A1E1C41F246161A /* Services/AI/ChatAgent/ChatAgentCalendarTests.swift in Sources */,
 				3B6E3ADCA7435EF41FBCCEC9 /* Models/RepeatOccurrenceProjectionTests.swift in Sources */,

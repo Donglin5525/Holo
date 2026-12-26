@@ -139,7 +139,7 @@ struct MacThoughtListColumnView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.holoToolText)
                     .lineLimit(1)
-                Text(String(localized: "\(model.thoughts.count) 条"))
+                Text(String(localized: "\(model.totalCount) 条"))
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundColor(.holoTextPlaceholder)

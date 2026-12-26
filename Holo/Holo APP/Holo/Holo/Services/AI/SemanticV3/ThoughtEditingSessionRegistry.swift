@@ -53,6 +53,11 @@ final class ThoughtEditingSessionRegistry {
         editingCounts[thoughtID] != nil
     }
 
+    /// 当前在途编辑的想法 ID 快照（供后台对账循环脱主线程消费）
+    func activeThoughtIDsSnapshot() -> Set<UUID> {
+        Set(editingCounts.keys)
+    }
+
     /// 是否有任一编辑器会话在途（「已归入」回执 toast 的保险丝：写作中不打断）
     var hasActiveSession: Bool { !editingCounts.isEmpty }
 

@@ -37,6 +37,12 @@ final class MacThoughtsBrowserModel: ObservableObject {
     @Published private(set) var thoughts: [Thought] = []
     /// 首次加载完成标志（避免入场时空态先闪现，同 ThoughtListView 口径）
     @Published private(set) var hasLoadedOnce = false
+    /// 是否正在后台搜索
+    @Published private(set) var isSearching = false
+    /// 是否还有更多分页
+    @Published private(set) var hasMore = false
+    /// 当前命中总条数（列表头展示用，分页水合时仍显示完整条数）
+    @Published private(set) var totalCount: Int = 0
     /// P0 卡片分级判定输入：用户认可标签集合（与 reloadByDrawer 同源）
     @Published private(set) var recognizedTagKeys: Set<String> = []
     /// 主题 id → 标题缓存（中栏范围标题显示用）
@@ -44,70 +50,125 @@ final class MacThoughtsBrowserModel: ObservableObject {
 
     private let thoughtRepository = ThoughtRepository()
     private let topicRepository = TopicRepository()
-    /// 刷新节流任务（AI 整理/iCloud 同步会成串广播，与 iOS 列表同理由合并处理）
+    private let pageSize = 80
+    private var pagedMatchedIDs: [UUID]? = nil
+    private var queryVersion: UInt64 = 0
+    /// 刷新节流任务（AI 整理/iCloud 同步与输入防抖）
     private var reloadTask: Task<Void, Never>?
 
-    /// 搜索输入与通知刷新的统一节流入口（300ms 内合并）
+    /// 搜索输入与通知刷新的统一节流入口（120ms 内合并，后台索引检索不阻塞主线程）
     func scheduleReload() {
         reloadTask?.cancel()
+        queryVersion &+= 1
+        let capturedVersion = queryVersion
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
+            isSearching = true
+        }
         reloadTask = Task {
-            try? await Task.sleep(nanoseconds: 300_000_000)
+            try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled else { return }
-            reload()
+            await reloadAsync(version: capturedVersion)
         }
     }
 
     func reload() {
+        reloadTask?.cancel()
+        queryVersion &+= 1
+        let capturedVersion = queryVersion
+        reloadTask = Task {
+            await reloadAsync(version: capturedVersion)
+        }
+    }
+
+    func loadNextPageIfNeeded() {
+        guard hasMore else { return }
+        if let ids = pagedMatchedIDs {
+            let start = thoughts.count
+            guard start < ids.count else {
+                hasMore = false
+                return
+            }
+            let end = min(start + pageSize, ids.count)
+            let batch = (try? thoughtRepository.fetchByIDsOrdered(
+                Array(ids[start..<end]),
+                includeArchived: scope == .archived
+            )) ?? []
+            var existing = Set(thoughts.map(\.id))
+            thoughts.append(contentsOf: batch.filter { existing.insert($0.id).inserted })
+            hasMore = end < ids.count
+        } else if scope == .all, searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let batch = (try? thoughtRepository.fetchAll(limit: pageSize, offset: thoughts.count, sortBy: sortOption)) ?? []
+            var existing = Set(thoughts.map(\.id))
+            thoughts.append(contentsOf: batch.filter { existing.insert($0.id).inserted })
+            hasMore = batch.count >= pageSize
+        }
+    }
+
+    private func reloadAsync(version: UInt64) async {
         guard CoreDataStack.shared.isReady else { return }
-        recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
+        let recognized = Set(thoughtRepository.fetchUserRecognizedTagNames()
             .map { ThoughtTagNormalizer.key($0) })
+        recognizedTagKeys = recognized
 
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var result: [Thought]
-        do {
-            switch scope {
-            case .all:
-                result = query.isEmpty
-                    ? try thoughtRepository.fetchAll()
-                    : try thoughtRepository.search(query: query)
-            case .topic(let topicId):
-                result = try topicRepository.fetchThoughts(byTopic: topicId)
-                if let topic = try? topicRepository.fetchTopicById(topicId) {
-                    topicTitleCache[topicId] = topic.title
-                }
-            case .userTag(let pathKey):
-                result = try thoughtRepository.fetchThoughtsByUserTag(pathKey: pathKey)
-            case .archived:
-                result = try thoughtRepository.fetchArchived()
-            }
-            if !query.isEmpty, scope != .all {
-                result = Self.keywordMatches(result, query: query)
-            }
-        } catch {
-            Self.logger.error("加载想法失败：\(error)")
-            result = []
+        if case .topic(let topicId) = scope,
+           topicTitleCache[topicId] == nil,
+           let topic = try? topicRepository.fetchTopicById(topicId) {
+            topicTitleCache[topicId] = topic.title
         }
-        thoughts = Self.sorted(result, by: sortOption)
+
+        // 默认「全部想法」无搜索：首批分页快路径
+        if scope == .all && query.isEmpty {
+            let firstPage = (try? thoughtRepository.fetchAll(limit: pageSize, offset: 0, sortBy: sortOption)) ?? []
+            guard version == queryVersion else { return }
+            thoughts = firstPage
+            pagedMatchedIDs = nil
+            hasMore = firstPage.count >= pageSize
+            totalCount = (try? thoughtRepository.countAllActive()) ?? firstPage.count
+            isSearching = false
+            hasLoadedOnce = true
+            Task.detached(priority: .utility) {
+                await ThoughtSearchIndex.shared.warmUpIfNeeded()
+            }
+            return
+        }
+
+        // 搜索或范围筛选：后台 ThoughtSearchIndex 异步检索 + 分页水合
+        let searchScope: ThoughtSearchScope
+        switch scope {
+        case .all: searchScope = .all
+        case .topic(let id): searchScope = .topic(id)
+        case .userTag(let key): searchScope = .userTag(key)
+        case .archived: searchScope = .archived
+        }
+        let sortOrder: ThoughtSearchSortOrder
+        switch sortOption {
+        case .createdAtDescending: sortOrder = .createdAtDescending
+        case .createdAtAscending: sortOrder = .createdAtAscending
+        case .updatedAtDescending: sortOrder = .updatedAtDescending
+        case .mood: sortOrder = .mood
+        }
+
+        let req = ThoughtSearchRequest(
+            queryVersion: version,
+            query: query,
+            scope: searchScope,
+            sortOrder: sortOrder,
+            recognizedTagKeys: recognized,
+            topicConfirmationThreshold: ThoughtRepository.topicConfirmationThreshold
+        )
+        let res = await ThoughtSearchIndex.shared.search(req)
+        guard !Task.isCancelled, res.queryVersion == queryVersion else { return }
+
+        let firstBatchIDs = Array(res.matchedIDs.prefix(pageSize))
+        let hydrated = (try? thoughtRepository.fetchByIDsOrdered(firstBatchIDs, includeArchived: scope == .archived)) ?? []
+        thoughts = hydrated
+        pagedMatchedIDs = res.matchedIDs
+        totalCount = res.matchedIDs.count
+        hasMore = res.matchedIDs.count > firstBatchIDs.count
+        isSearching = false
         hasLoadedOnce = true
-    }
-
-    /// 与 ThoughtRepository.search 谓词同语义的内存过滤（正文 / 标签名 CONTAINS[cd]）。
-    /// search 谓词不带范围条件，主题/标签/归档范围内必须保持结果仍落在该范围内。
-    private static func keywordMatches(_ thoughts: [Thought], query: String) -> [Thought] {
-        thoughts.filter { thought in
-            thought.content.localizedCaseInsensitiveContains(query)
-                || thought.tagArray.map(\.name).contains { $0.localizedCaseInsensitiveContains(query) }
-                || thought.visibleAITagNames.contains { $0.localizedCaseInsensitiveContains(query) }
-        }
-    }
-
-    private static func sorted(_ thoughts: [Thought], by option: ThoughtSortOption) -> [Thought] {
-        switch option {
-        case .createdAtDescending: return thoughts.sorted { $0.createdAt > $1.createdAt }
-        case .createdAtAscending: return thoughts.sorted { $0.createdAt < $1.createdAt }
-        case .updatedAtDescending: return thoughts.sorted { $0.updatedAt > $1.updatedAt }
-        case .mood: return thoughts.sorted { ($0.mood ?? "") < ($1.mood ?? "") }
-        }
     }
 }
 

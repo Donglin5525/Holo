@@ -85,8 +85,23 @@ struct ThoughtListView: View {
     /// 从卡片「待确认」徽章进入编辑器时滚动到 AI 归类确认区（普通点卡片不滚动）
     @State private var selectedThoughtFocusConfirmation = false
 
-    /// 所有想法
+    /// 当前展示的有序想法列表（唯一数据源：空态判断与列表渲染共享，分页水合避免万级对象常驻主线程）
     @State private var thoughts: [Thought] = []
+
+    /// 分页状态（默认全部想法走 Core Data offset 分页；搜索/筛选走后台索引返回的有序 ID 分页水合）
+    private let pageSize: Int = 60
+    @State private var hasMoreThoughts: Bool = false
+    @State private var isLoadingMoreThoughts: Bool = false
+    @State private var pagedMatchedIDs: [UUID]? = nil
+    /// 后台搜索进行中标记（输入中展示查找反馈，完成后才判定空态）
+    @State private var isSearchingThoughts: Bool = false
+    /// 单调递增查询版本号（严格防止晚到的旧搜索结果覆盖新输入）
+    @State private var searchQueryVersion: UInt64 = 0
+    /// 关键词/范围后台检索任务
+    @State private var keywordSearchTask: Task<Void, Never>?
+    /// 轻量状态标记（替代在 body 中遍历全量数组）
+    @State private var hasProcessingThoughtsFlag: Bool = false
+    @State private var hasAnyVisibleAITagFlag: Bool = false
 
     /// 是否已完成首次加载（避免入场时空态先闪现、再被列表替换的分批出现感）
     @State private var hasLoadedOnce = false
@@ -155,43 +170,42 @@ struct ThoughtListView: View {
 
     private var isKnowledgeMode: Bool { browseMode == "knowledge" }
 
-    /// 筛选后的想法列表
-    var filteredThoughts: [Thought] {
-        var result = thoughts
-
-        // 按标签筛选
-        if let tagName = selectedTagName {
-            result = result.filter { thought in
-                ThoughtTagPresentation.matches(
-                    tagName,
-                    manualNames: thought.tagArray.map(\.name),
-                    aiNames: thought.visibleAITagNames
-                )
-            }
+    /// 将当前列表范围转换为后台索引使用的 Sendable 范围值类型
+    private var currentSearchScope: ThoughtSearchScope {
+        switch drawerSelection {
+        case nil, .allNotes, .aiOrganize:
+            return .all
+        case .unclassified:
+            return .unclassified
+        case .aiTag(let name):
+            return .aiTag(name)
+        case .userTag(let pathKey):
+            return .userTag(pathKey)
+        case .topic(let topicId):
+            return .topic(topicId)
+        case .archived:
+            return .archived
         }
+    }
 
-        // 混合搜索（C 阶段 §8.C.1）：关键词命中优先，语义命中（不含关键词的
-        // 近义表达）补充在后；语义召回离线/未索引自动缺席，纯关键词照常
-        if !searchText.isEmpty {
-            let query = searchText
-            let keywordMatches = result.filter { thought in
-                thought.content.localizedCaseInsensitiveContains(query) ||
-                (thought.tagArray.map(\.name) + thought.visibleAITagNames).contains {
-                    $0.localizedCaseInsensitiveContains(query)
-                }
-            }
-            if semanticSearchHits.isEmpty {
-                result = keywordMatches
-            } else {
-                let keywordIDs = Set(keywordMatches.map(\.id))
-                let semanticOnly = result.filter {
-                    semanticSearchHits[$0.id] != nil && !keywordIDs.contains($0.id)
-                }
-                result = keywordMatches + semanticOnly
-            }
-        }
+    /// 将当前面板筛选条件转换为后台索引使用的 Sendable 值类型
+    private var currentSearchFilterSpec: ThoughtSearchFilterSpec? {
+        guard let filters = currentFilters else { return nil }
+        let spec = ThoughtSearchFilterSpec(
+            mood: filters.mood,
+            startDate: filters.startDate,
+            endDate: filters.endDate,
+            organizationStateRaw: filters.organizationState?.rawValue
+        )
+        return spec.isEmpty ? nil : spec
+    }
 
-        return result
+    /// 当前是否处于「无搜索、无筛选、全部想法」的默认快速分页模式
+    private var isDefaultAllNotesFastPath: Bool {
+        searchText.isEmpty
+            && selectedTagName == nil
+            && currentSearchFilterSpec == nil
+            && currentSearchScope == .all
     }
 
     /// 常用标签（使用次数前 5）
@@ -283,7 +297,9 @@ struct ThoughtListView: View {
                             tagTopicBridgeRow
                         }
 
-                        if filteredThoughts.isEmpty && hasLoadedOnce {
+                        if isSearchingThoughts && thoughts.isEmpty {
+                            searchingPlaceholderView
+                        } else if thoughts.isEmpty && hasLoadedOnce {
                             emptyStateView
                         } else {
                             thoughtListView
@@ -431,18 +447,9 @@ struct ThoughtListView: View {
             browseMode = "timeline"
             searchFieldFocused = true
         }
-        .onAppear {
-            // Core Data 未就绪时 fetch 静默返回空，首次加载交给 .task 等就绪后执行
-            guard CoreDataStack.shared.isReady else { return }
-            loadThoughts()
-            loadTags()
-            loadUnprocessedCount()
-            if let initialThoughtId {
-                selectedThoughtId = initialThoughtId
-            }
-        }
         .task {
-            // 等 Core Data 就绪后再做首次加载，避免入场时空态/内容分批出现
+            // 等 Core Data 就绪后再做首次加载，避免入场时空态/内容分批出现；
+            // 移除与 .onAppear 的重复双加载，首屏只拉首批分页，后台静默预热搜索快照。
             await CoreDataStack.shared.waitUntilReady()
             loadThoughts()
             loadTags()
@@ -450,6 +457,14 @@ struct ThoughtListView: View {
             if let initialThoughtId {
                 selectedThoughtId = initialThoughtId
             }
+            Task.detached(priority: .utility) {
+                await ThoughtSearchIndex.shared.warmUpIfNeeded()
+            }
+        }
+        .onDisappear {
+            keywordSearchTask?.cancel()
+            semanticSearchTask?.cancel()
+            refreshTask?.cancel()
         }
         .onChange(of: initialThoughtId) { _, newValue in
             // 想法模块已常驻时，任务页/小组件再次跳转也要能打开新的编辑器。
@@ -519,19 +534,10 @@ struct ThoughtListView: View {
             onAIOrganize()
         }
         .onChange(of: searchText) { _, newValue in
-            scheduleSemanticSearch(newValue)
-            updateArchivedSearchMatchCount(newValue)
+            handleSearchTextChanged(newValue)
         }
-        .onChange(of: thoughts) { _, updatedThoughts in
-            if let currentId = selectedThoughtId {
-                // 宽屏双栏：选中的想法被删除后自动回落首条或空位
-                if !updatedThoughts.contains(where: { $0.id == currentId }) {
-                    self.selectedThoughtId = isWideLayout ? updatedThoughts.first?.id : nil
-                }
-            } else if isWideLayout, let firstId = updatedThoughts.first?.id {
-                // 宽屏双栏首次加载：默认自动选中第一条想法展示在右栏，避免大面积空白
-                self.selectedThoughtId = firstId
-            }
+        .onChange(of: selectedTagName) { _, _ in
+            loadThoughts()
         }
     }
 
@@ -571,9 +577,9 @@ struct ThoughtListView: View {
 
     // MARK: - AI 归纳状态条
 
-    /// 是否有想法正在被 AI 处理（单条增量整理）
+    /// 是否有想法正在被 AI 处理（单条增量整理；由轻量 count 查询维护，不在 body 中全量扫描）
     private var hasProcessingThoughts: Bool {
-        thoughts.contains { $0.organizedStatus == "processing" }
+        hasProcessingThoughtsFlag
     }
 
     /// AI 归纳状态条（批量进度 / 配额耗尽 / 单条增量三态）
@@ -678,7 +684,7 @@ struct ThoughtListView: View {
     /// 触发时机：用户刚好看见第一条 AI 建议时才解释它——
     /// 首次打开模块时没有上下文，说了也记不住
     private var shouldShowAIEducation: Bool {
-        !aiEducationShown && thoughts.contains { !$0.visibleAITagNames.isEmpty }
+        !aiEducationShown && hasAnyVisibleAITagFlag
     }
 
     private var aiEducationBanner: some View {
@@ -722,38 +728,104 @@ struct ThoughtListView: View {
         .transition(.opacity.combined(with: .move(edge: .top)))
     }
 
-    // MARK: - 语义搜索（C 阶段 §8.C.1：同义问法找回，关键词优先）
+    // MARK: - 异步版本化搜索（关键词优先 + 语义补充去重）
 
-    /// 防抖 600ms 后发起语义召回；空词/两字以下清空语义命中。
-    /// 后端不可用/未索引静默缺席——关键词路径不受影响。
-    private func scheduleSemanticSearch(_ query: String) {
+    /// 搜索框输入变更唯一入口：
+    /// 1. 立即递增版本号并取消旧搜索/语义任务，确保旧结果绝不覆盖新输入；
+    /// 2. 空词瞬间恢复分页列表（0ms 延迟）；
+    /// 3. 非空词防抖 90ms 在后台 ThoughtSearchIndex 覆盖全部历史检索，主线程绝不阻塞。
+    private func handleSearchTextChanged(_ query: String) {
+        searchQueryVersion &+= 1
+        let version = searchQueryVersion
+        keywordSearchTask?.cancel()
         semanticSearchTask?.cancel()
-        guard query.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2 else {
+
+        if query.isEmpty {
             semanticSearchHits = [:]
+            archivedSearchMatchCount = 0
+            isSearchingThoughts = false
+            loadThoughts()
             return
         }
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        semanticSearchTask = Task {
-            try? await Task.sleep(nanoseconds: 600_000_000)
+
+        // 清空上一轮的语义命中，避免旧词语义结果串入新词
+        semanticSearchHits = [:]
+        isSearchingThoughts = true
+        runBackgroundQuery(query: query, queryVersion: version, debounceNs: 90_000_000, semanticHits: [:])
+        scheduleSemanticSearch(query, queryVersion: version)
+    }
+
+    /// 后台版本化检索与分页水合（支持搜索、抽屉范围与面板筛选组合）
+    private func runBackgroundQuery(
+        query: String,
+        queryVersion: UInt64,
+        debounceNs: UInt64,
+        semanticHits: [UUID: Float]
+    ) {
+        let scope = currentSearchScope
+        let tagName = selectedTagName
+        let filterSpec = currentSearchFilterSpec
+        let recognized = recognizedTagKeys
+        let archivedScope = isArchivedView
+
+        keywordSearchTask?.cancel()
+        keywordSearchTask = Task {
+            if debounceNs > 0 {
+                try? await Task.sleep(nanoseconds: debounceNs)
+            }
             guard !Task.isCancelled else { return }
-            let hits = await SemanticSearchHelper.search(query: trimmed)
+
+            let request = ThoughtSearchRequest(
+                queryVersion: queryVersion,
+                query: query,
+                scope: scope,
+                selectedTagName: tagName,
+                filters: filterSpec,
+                sortOrder: .createdAtDescending,
+                semanticHits: semanticHits,
+                recognizedTagKeys: recognized,
+                topicConfirmationThreshold: ThoughtRepository.topicConfirmationThreshold
+            )
+            let result = await ThoughtSearchIndex.shared.search(request)
             guard !Task.isCancelled else { return }
+
             await MainActor.run {
-                withAnimation(HoloAnimation.quick) {
-                    semanticSearchHits = hits ?? [:]
-                }
+                // 严格版本校验：晚到的旧搜索结果必须丢弃
+                guard result.queryVersion == searchQueryVersion else { return }
+                let firstBatchIDs = Array(result.matchedIDs.prefix(pageSize))
+                let hydrated = (try? thoughtRepository.fetchByIDsOrdered(firstBatchIDs, includeArchived: archivedScope)) ?? []
+                thoughts = hydrated
+                pagedMatchedIDs = result.matchedIDs
+                hasMoreThoughts = result.matchedIDs.count > firstBatchIDs.count
+                archivedSearchMatchCount = result.archivedMatchCount
+                isSearchingThoughts = false
+                hasLoadedOnce = true
+                syncWideLayoutSelection()
             }
         }
     }
 
-    /// 已归档想法里提到当前搜索词的条数：当前范围搜不到时提示去已归档里找（THO-003）。
-    /// 已在「已归档」范围时为 0，不提示；匹配口径在 ThoughtRepository.archivedKeywordMatchCount
-    private func updateArchivedSearchMatchCount(_ query: String) {
-        guard !isArchivedView else {
-            archivedSearchMatchCount = 0
+    /// 防抖 600ms 后发起语义召回；空词/两字以下清空语义命中。
+    /// 后端不可用/未索引静默缺席——关键词路径不受影响。
+    private func scheduleSemanticSearch(_ query: String, queryVersion: UInt64) {
+        semanticSearchTask?.cancel()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else {
+            semanticSearchHits = [:]
             return
         }
-        archivedSearchMatchCount = thoughtRepository.archivedKeywordMatchCount(for: query)
+        semanticSearchTask = Task {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            let hits = await SemanticSearchHelper.search(query: trimmed)
+            guard !Task.isCancelled, let hits, !hits.isEmpty else { return }
+            await MainActor.run {
+                guard queryVersion == searchQueryVersion, searchText == query else { return }
+                semanticSearchHits = hits
+                // 语义结果到达后，在同版本号下后台融合（关键词优先，语义补充去重）
+                runBackgroundQuery(query: query, queryVersion: queryVersion, debounceNs: 0, semanticHits: hits)
+            }
+        }
     }
 
     // MARK: - 数据加载
@@ -761,6 +833,7 @@ struct ThoughtListView: View {
     /// 节流：批量整理每条完成都发通知，合并 500ms 后统一刷新，避免主线程卡顿；
     /// iCloud 云端数据到达广播也走同一条链路
     private func scheduleListRefreshAfterDataChange() {
+        Task { await ThoughtSearchIndex.shared.markDirty() }
         guard parentMotionSurfaceActive else {
             needsRefreshWhileHidden = true
             refreshTask?.cancel()
@@ -779,26 +852,101 @@ struct ThoughtListView: View {
     }
 
     private func loadThoughts() {
-        // 面板筛选（日期/整理状态）生效时刷新必须保持同一口径，
-        // 不能静默退回全部（flomo 改版批3：刷新不再丢筛选）
-        if currentFilters != nil {
-            loadThoughtsWithFilters()
+        // 刷新轻量横幅状态（fetchLimit=1，不遍历全量）
+        hasProcessingThoughtsFlag = thoughtRepository.hasProcessingThoughts()
+        if !aiEducationShown {
+            hasAnyVisibleAITagFlag = thoughtRepository.hasAnyVisibleAITag()
+        }
+
+        // 若当前有搜索词，保持搜索态并触发后台重检（数据变更/切范围时刷新搜索结果）
+        if !searchText.isEmpty {
+            searchQueryVersion &+= 1
+            let version = searchQueryVersion
+            isSearchingThoughts = thoughts.isEmpty
+            runBackgroundQuery(query: searchText, queryVersion: version, debounceNs: 0, semanticHits: semanticSearchHits)
             return
         }
-        // 抽屉筛选生效时保持筛选语义（删除/归档/通知后的刷新也走这里，不能退回全部）
-        if drawerSelection != nil, drawerSelection != .aiOrganize {
-            reloadByDrawer()
+
+        // 主题范围先补标题缓存
+        if case .topic(let topicId) = drawerSelection,
+           topicTitleCache[topicId] == nil,
+           let topic = try? topicRepository.fetchTopicById(topicId) {
+            topicTitleCache[topicId] = topic.title
+        }
+
+        // 默认「全部想法」无筛选：走首屏 60 条 Core Data 分页快路径（~8ms，零全量实例化）
+        if isDefaultAllNotesFastPath {
+            keywordSearchTask?.cancel()
+            isSearchingThoughts = false
+            pagedMatchedIDs = nil
+            do {
+                let firstPage = try thoughtRepository.fetchAll(limit: pageSize, offset: 0)
+                thoughts = firstPage
+                hasMoreThoughts = firstPage.count >= pageSize
+                recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
+                    .map { ThoughtTagNormalizer.key($0) })
+            } catch {
+                logger.error("加载想法失败：\(error)")
+                thoughts = []
+                hasMoreThoughts = false
+            }
+            hasLoadedOnce = true
+            syncWideLayoutSelection()
             return
         }
-        do {
-            thoughts = try thoughtRepository.fetchAll()
-            recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
-                .map { ThoughtTagNormalizer.key($0) })
-        } catch {
-            logger.error("加载想法失败：\(error)")
-            thoughts = []
+
+        // 其他范围（抽屉标签/主题/未归类/已归档/面板筛选/顶部标签 chip）：走后台索引检索 + 分页水合
+        recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
+            .map { ThoughtTagNormalizer.key($0) })
+        searchQueryVersion &+= 1
+        let version = searchQueryVersion
+        runBackgroundQuery(query: "", queryVersion: version, debounceNs: 0, semanticHits: [:])
+    }
+
+    /// 滚动接近底部时增量加载下一页（每页 60 条）
+    private func loadNextPageIfNeeded() {
+        guard hasMoreThoughts, !isLoadingMoreThoughts else { return }
+        isLoadingMoreThoughts = true
+        defer { isLoadingMoreThoughts = false }
+
+        if let matchedIDs = pagedMatchedIDs {
+            let start = thoughts.count
+            guard start < matchedIDs.count else {
+                hasMoreThoughts = false
+                return
+            }
+            let end = min(start + pageSize, matchedIDs.count)
+            let nextIDs = Array(matchedIDs[start..<end])
+            let batch = (try? thoughtRepository.fetchByIDsOrdered(nextIDs, includeArchived: isArchivedView)) ?? []
+            var existingIDs = Set(thoughts.map(\.id))
+            let uniqueNew = batch.filter { existingIDs.insert($0.id).inserted }
+            thoughts.append(contentsOf: uniqueNew)
+            hasMoreThoughts = end < matchedIDs.count
+        } else if isDefaultAllNotesFastPath {
+            do {
+                let batch = try thoughtRepository.fetchAll(limit: pageSize, offset: thoughts.count)
+                var existingIDs = Set(thoughts.map(\.id))
+                let uniqueNew = batch.filter { existingIDs.insert($0.id).inserted }
+                thoughts.append(contentsOf: uniqueNew)
+                hasMoreThoughts = batch.count >= pageSize
+            } catch {
+                logger.error("加载下一页想法失败：\(error)")
+                hasMoreThoughts = false
+            }
+        } else {
+            hasMoreThoughts = false
         }
-        hasLoadedOnce = true
+    }
+
+    /// 同步宽屏双栏默认选中态（替代对 30,000 数组做 .onChange(of: thoughts) 等值比对）
+    private func syncWideLayoutSelection() {
+        if let currentId = selectedThoughtId {
+            if !thoughts.contains(where: { $0.id == currentId }) {
+                selectedThoughtId = isWideLayout ? thoughts.first?.id : nil
+            }
+        } else if isWideLayout, let firstId = thoughts.first?.id {
+            selectedThoughtId = firstId
+        }
     }
 
     /// 清空标签筛选（顶部「全部」chip 与临时筛选 chip 共用）：
@@ -818,122 +966,14 @@ struct ThoughtListView: View {
         if drawerSelection != nil {
             selectedTagName = nil
         }
-        // currentFilters 由唯一入口清空（onChange(of: drawerSelection) 切范围时），
-        // 这里不再动它——本方法也承载刷新路径，无条件清会静默丢筛选
-        // 与 loadThoughts 的全量路径保持同一份 P0 分级判定数据
-        recognizedTagKeys = Set(thoughtRepository.fetchUserRecognizedTagNames()
-            .map { ThoughtTagNormalizer.key($0) })
-        do {
-            switch drawerSelection {
-            case nil, .allNotes:
-                thoughts = try thoughtRepository.fetchAll()
-            case .unclassified:
-                thoughts = try thoughtRepository.fetchUnclassifiedThoughts()
-            case .aiTag(let tagName):
-                thoughts = try thoughtRepository.fetchThoughtsByAITag(tagName)
-            case .userTag(let pathKey):
-                thoughts = try thoughtRepository.fetchThoughtsByUserTag(pathKey: pathKey)
-            case .topic(let topicId):
-                thoughts = try topicRepository.fetchThoughts(byTopic: topicId)
-                if let topic = try? topicRepository.fetchTopicById(topicId) {
-                    topicTitleCache[topicId] = topic.title
-                }
-            case .archived:
-                thoughts = try thoughtRepository.fetchArchived()
-            case .aiOrganize:
-                // 非筛选（抽屉内弹预告），不改变列表
-                return
-            }
-        } catch {
-            logger.error("抽屉筛选加载失败：\(error)")
-            thoughts = []
+        if case .aiOrganize = drawerSelection {
+            return
         }
+        loadThoughts()
     }
 
     private func loadThoughtsWithFilters() {
-        guard let filters = currentFilters else {
-            loadThoughts()
-            return
-        }
-
-        do {
-            // 如果有搜索文本，使用搜索方法
-            if !searchText.isEmpty {
-                var results = try thoughtRepository.search(query: searchText, filters: filters)
-                // P1（FR-10）：search 谓词不识别整理状态，与非搜索路径同语义做内存过滤
-                if let state = filters.organizationState {
-                    results = results.filter { matchesOrganizationState($0, state: state) }
-                }
-                thoughts = results
-            } else {
-                // 面板筛选叠加在当前浏览范围之上（flomo 改版批3补丁）：
-                // 在主题/标签/归档范围内应用日期/状态筛选，结果必须仍落在该范围内，
-                // 否则标题显示范围名、列表却变成全部——口径分裂
-                var allThoughts = try baseThoughtsForCurrentScope()
-
-                // 按日期范围筛选
-                if let startDate = filters.startDate {
-                    allThoughts = allThoughts.filter { $0.createdAt >= startDate }
-                }
-                if let endDate = filters.endDate {
-                    // 将结束日期设置为当天 23:59:59
-                    let endOfDay = Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: endDate) ?? endDate
-                    allThoughts = allThoughts.filter { $0.createdAt <= endOfDay }
-                }
-
-                // P1（FR-10）：整理状态筛选
-                if let state = filters.organizationState {
-                    allThoughts = allThoughts.filter { matchesOrganizationState($0, state: state) }
-                }
-
-                thoughts = allThoughts
-            }
-        } catch {
-            logger.error("加载想法失败：\(error)")
-            thoughts = []
-        }
-    }
-
-    /// 当前浏览范围的基集（抽屉范围优先；nil = 全部想法）。
-    /// 面板筛选与刷新共用，保证「范围内叠加条件」的口径一致。
-    private func baseThoughtsForCurrentScope() throws -> [Thought] {
-        switch drawerSelection {
-        case nil, .allNotes, .aiOrganize:
-            return try thoughtRepository.fetchAll()
-        case .unclassified:
-            return try thoughtRepository.fetchUnclassifiedThoughts()
-        case .aiTag(let tagName):
-            return try thoughtRepository.fetchThoughtsByAITag(tagName)
-        case .userTag(let pathKey):
-            return try thoughtRepository.fetchThoughtsByUserTag(pathKey: pathKey)
-        case .topic(let topicId):
-            return try topicRepository.fetchThoughts(byTopic: topicId)
-        case .archived:
-            return try thoughtRepository.fetchArchived()
-        }
-    }
-
-    /// P1：整理状态匹配（待确认判定复用 Policy，认可集合为列表层缓存）
-    private func matchesOrganizationState(_ thought: Thought, state: OrganizationStateFilter) -> Bool {
-        switch state {
-        case .failed:
-            return thought.organizedStatus == "failed"
-        case .unclassified:
-            return thought.organizedStatus == "organized" && !thought.hasActiveTopic
-        case .pendingConfirmation:
-            // 与卡片「等待确认」同口径：低置信主题 或 含新标签的 AI 建议（D-07′）
-            guard thought.organizedStatus == "organized" else { return false }
-            let lowConfidenceTopic = thought.topicConfidence > 0
-                && thought.topicConfidence < ThoughtRepository.topicConfirmationThreshold
-            if lowConfidenceTopic { return true }
-            let hasNewTag = !thought.visibleAITagNames.isEmpty
-                && ThoughtOrganizationPresentationPolicy.aiTagPresentation(
-                    hasAITagAssignments: true,
-                    aiTagNames: thought.visibleAITagNames,
-                    recognizedTagKeys: recognizedTagKeys
-                ) == .pendingConfirmation
-            return hasNewTag
-        }
+        loadThoughts()
     }
 
     private func loadTags() {
@@ -1295,7 +1335,11 @@ struct ThoughtListView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundColor(.holoToolTextSecondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "清除搜索"))
             }
 
             // 侧栏形态：筛选面板入口收进搜索行（旧形态的入口在筛选 chips 行尾，不重复放）
@@ -1451,7 +1495,7 @@ struct ThoughtListView: View {
     private var tagTopicIntersections: [(topic: Topic, count: Int)] {
         guard case .userTag = drawerSelection else { return [] }
         var counts: [UUID: (Topic, Int)] = [:]
-        for thought in filteredThoughts {
+        for thought in thoughts {
             for topic in ThoughtTopicLinkProjection.effectiveTopics(for: thought)
             where topic.statusEnum == .active || topic.statusEnum == .classification {
                 if let existing = counts[topic.id] {
@@ -1679,7 +1723,8 @@ struct ThoughtListView: View {
     private var thoughtListView: some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: ThoughtLayout.cardGap) {
-                ForEach(Array(filteredThoughts.renderable.enumerated()), id: \.element) { index, thought in
+                let visibleList = thoughts.renderable
+                ForEach(visibleList, id: \.id) { thought in
                     SwipeActionView(
                         isRevealed: Binding(
                             get: { revealedThoughtId == thought.id },
@@ -1769,7 +1814,19 @@ struct ThoughtListView: View {
                         insertion: .opacity,
                         removal: .opacity.combined(with: .move(edge: .trailing))
                     ))
-                    .holoStaggeredAppear(index: index)
+                    .onAppear {
+                        if hasMoreThoughts, thought.id == thoughts.last?.id {
+                            loadNextPageIfNeeded()
+                        }
+                    }
+                }
+
+                if hasMoreThoughts {
+                    Color.clear
+                        .frame(height: 1)
+                        .onAppear {
+                            loadNextPageIfNeeded()
+                        }
                 }
             }
             .padding(.horizontal, ThoughtLayout.pageInset)
@@ -1864,7 +1921,20 @@ struct ThoughtListView: View {
         }
     }
 
-    // MARK: - 空状态
+    // MARK: - 查找中与空状态
+
+    /// 搜索进行中且当前列表为空时的安静过渡提示（避免在后台结果到达前闪现「没有找到相关想法」）
+    private var searchingPlaceholderView: some View {
+        VStack(spacing: HoloSpacing.sm) {
+            ProgressView()
+                .tint(.holoToolTextSecondary)
+            Text("正在查找…")
+                .font(ThoughtLayout.secondary)
+                .foregroundColor(.holoToolTextSecondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.bottom, 40)
+    }
 
     private var emptyStateView: some View {
         // 空态按语境区分（R3 体检实锤）：搜索/筛选无结果 ≠ 一条想法都没有——

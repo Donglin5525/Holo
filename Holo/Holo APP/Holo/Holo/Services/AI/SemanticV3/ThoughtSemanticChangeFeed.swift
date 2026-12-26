@@ -247,55 +247,88 @@ final class ThoughtSemanticChangeFeed {
         guard ThoughtSemanticFeatureFlags.index != .off, let store, !isReconciling else { return }
         isReconciling = true
         defer { isReconciling = false }
-        let bgContext = CoreDataStack.shared.persistentContainer.newBackgroundContext()
-        // 目录版本号在整轮对账里只算一次，且在私有后台队列上计算——
-        // 旧实现每条想法都在 viewContext（主线程）重扫一次 Topic 表，冷启动真机实测吃掉 60ms+ 主线程。
-        let cachedEvaluationVersion: String? = ThoughtSemanticFeatureFlags.relation != .off
-            ? await ThoughtTopicVerifier.evaluationVersion(context: bgContext)
-            : nil
-        var offset = 0
-        var enqueued = 0
-        let pageSize = 500
-        while true {
-            let currentOffset = offset
-            let page: [(id: UUID, hash: String)] = await bgContext.perform {
-                let request = Thought.fetchRequest()
-                // 「不参与 AI」标签的想法不入队（embed/relate 都不碰）
-                request.predicate = ThoughtAIAudience.aiVisible(
-                    NSPredicate(format: "deletedAt == nil AND isArchived == NO"))
-                request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
-                request.fetchLimit = pageSize
-                request.fetchOffset = currentOffset
-                // 块内解出值类型快照：托管对象不能跨线程进 Task（行缓存被合并/清理后
-                // 取值得到 nil，非可选 UUID 强桥接直接崩，2026-09-13 真机 SIGTRAP 实证）
-                let thoughts = (try? bgContext.fetch(request)) ?? []
-                return thoughts.compactMap { thought in
-                    guard let id = thought.value(forKey: "id") as? UUID,
-                          let content = thought.value(forKey: "content") as? String else { return nil }
-                    return (id, ThoughtSemanticText.contentHash(content))
-                }
-            }
-            guard !page.isEmpty else { break }
-            for snapshot in page {
-                let hasVector: Bool = (try? await store.hasActiveItem(
-                    thoughtID: snapshot.id, contentHash: snapshot.hash,
-                    modelVersion: ThoughtSemanticStore.defaultModelVersion)) ?? false
-                if hasVector {
-                    // 已有向量：只补 relate（embed 无需重做）
-                    if await enqueueRelateIfNeeded(thoughtID: snapshot.id,
-                                                   contentHash: snapshot.hash,
-                                                   evaluationVersion: cachedEvaluationVersion) {
-                        enqueued += 1
+        let indexEnabled = ThoughtSemanticFeatureFlags.index != .off
+        let relationEnabled = ThoughtSemanticFeatureFlags.relation != .off
+        let consentGeneration = ThoughtSemanticFeatureFlags.consentGeneration
+        let container = CoreDataStack.shared.persistentContainer
+        let activeEditingIDs = ThoughtEditingSessionRegistry.shared.activeThoughtIDsSnapshot()
+        let logger = self.logger
+
+        // 30,000+ 条想法的对账循环全部脱离 MainActor 在低优先级后台执行，
+        // 彻底避免逐条查询 SQLite / UserDefaults 抢占主线程（2026-12-26 十年档主线程采样实锤）。
+        let result: (enqueued: Int, scanned: Int) = await Task.detached(priority: .utility) {
+            guard indexEnabled else { return (0, 0) }
+            let bgContext = container.newBackgroundContext()
+            let cachedEvaluationVersion: String? = relationEnabled
+                ? await ThoughtTopicVerifier.evaluationVersion(context: bgContext)
+                : nil
+            var offset = 0
+            var enqueued = 0
+            let pageSize = 500
+            while !Task.isCancelled {
+                let currentOffset = offset
+                let page: [(id: UUID, hash: String)] = await bgContext.perform {
+                    let request = NSFetchRequest<NSDictionary>(entityName: "Thought")
+                    request.resultType = .dictionaryResultType
+                    request.predicate = ThoughtAIAudience.aiVisible(
+                        NSPredicate(format: "deletedAt == nil AND isArchived == NO"))
+                    request.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
+                    request.propertiesToFetch = ["id", "content"]
+                    request.fetchLimit = pageSize
+                    request.fetchOffset = currentOffset
+                    let rows = (try? bgContext.fetch(request)) ?? []
+                    return rows.compactMap { row in
+                        guard let id = row["id"] as? UUID,
+                              let content = row["content"] as? String else { return nil }
+                        return (id, ThoughtSemanticText.contentHash(content))
                     }
-                } else if await enqueueEmbedIfNeeded(thoughtID: snapshot.id, contentHash: snapshot.hash) {
-                    enqueued += 1
                 }
+                guard !page.isEmpty else { break }
+                for snapshot in page {
+                    if Task.isCancelled { break }
+                    guard !activeEditingIDs.contains(snapshot.id) else { continue }
+                    let hasVector: Bool = (try? await store.hasActiveItem(
+                        thoughtID: snapshot.id, contentHash: snapshot.hash,
+                        modelVersion: ThoughtSemanticStore.defaultModelVersion)) ?? false
+                    if hasVector {
+                        if relationEnabled,
+                           let evalVersion = cachedEvaluationVersion {
+                            let hasPendingRelate = (try? await store.hasPendingJob(
+                                thoughtID: snapshot.id, contentHash: snapshot.hash, kind: "relate")) ?? false
+                            let hasEvaluated = (try? await store.hasRelationRecord(
+                                thoughtID: snapshot.id, contentHash: snapshot.hash, evaluationVersion: evalVersion)) ?? false
+                            if !hasPendingRelate && !hasEvaluated {
+                                let job = ThoughtSemanticStore.SemanticJob(
+                                    id: UUID(), thoughtID: snapshot.id, contentHash: snapshot.hash, kind: "relate",
+                                    priority: 0, state: "pending", attemptCount: 0, nextAttemptAt: Date(),
+                                    consentGeneration: consentGeneration, lastErrorCode: nil)
+                                if (try? await store.enqueueJob(job)) != nil {
+                                    enqueued += 1
+                                }
+                            }
+                        }
+                    } else {
+                        let hasPendingEmbed = (try? await store.hasPendingJob(
+                            thoughtID: snapshot.id, contentHash: snapshot.hash, kind: "embed")) ?? false
+                        if !hasPendingEmbed {
+                            let job = ThoughtSemanticStore.SemanticJob(
+                                id: UUID(), thoughtID: snapshot.id, contentHash: snapshot.hash, kind: "embed",
+                                priority: 0, state: "pending", attemptCount: 0, nextAttemptAt: Date(),
+                                consentGeneration: consentGeneration, lastErrorCode: nil)
+                            if (try? await store.enqueueJob(job)) != nil {
+                                enqueued += 1
+                            }
+                        }
+                    }
+                }
+                offset += page.count
+                if page.count < pageSize { break }
             }
-            offset += page.count
-            if page.count < pageSize { break }
-        }
-        if enqueued > 0 {
-            logger.info("对账入队 \(enqueued) 条（累计扫描 \(offset)）")
+            return (enqueued, offset)
+        }.value
+
+        if result.enqueued > 0 {
+            logger.info("对账入队 \(result.enqueued) 条（累计扫描 \(result.scanned)）")
         }
     }
 
