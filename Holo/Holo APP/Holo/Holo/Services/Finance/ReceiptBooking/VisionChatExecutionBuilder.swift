@@ -134,6 +134,11 @@ enum VisionChatExecutionBuilder {
             }
 
             // 购物小账状态字段（二阶段异步加载态 / 内联就绪态）
+            if !tx.isIncome && tx.transfer == nil,
+               let canonical = tx.canonicalItem?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !canonical.isEmpty {
+                renderData["canonicalItem"] = canonical
+            }
             if isSingleTransaction && !tx.isIncome && tx.transfer == nil {
                 if let inlineDetail = tx.receiptDetail, inlineDetail.items.count >= 2 {
                     applyReceiptDetailMetadata(inlineDetail, into: &renderData)

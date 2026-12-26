@@ -90,6 +90,17 @@ final class FinanceTransactionCommandService {
                 financeRepository: repo,
                 postNotification: false
             )
+        } else if !draft.typeIsIncome, let canonicalItem = draft.canonicalItem {
+            ReceiptLineItemAttachmentService.persistCanonicalItemIfNeeded(
+                canonicalItem: canonicalItem,
+                rawDisplayName: draft.note,
+                merchant: draft.tags.first,
+                amount: draft.amount,
+                forTransactionID: transaction.id,
+                parentCategoryID: draft.categoryID,
+                purchasedAt: draft.date,
+                postNotification: false
+            )
         }
         if created && postNotification {
             NotificationCenter.default.post(name: .financeDataDidChange, object: nil)

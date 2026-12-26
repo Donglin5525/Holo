@@ -419,6 +419,15 @@ class FinanceRepository {
     }
 
     func updateTransaction(_ transaction: Transaction, updates: TransactionUpdates) async throws {
+        // 校验一律前置：任何一条不过，都不在上下文里留下半截修改等着被别处 save 带出去
+        // 原消费 ↔ 退款是一个整体：退款恒按支出侧冲减，原消费一旦改成收入，名下退款就成了
+        // 对不上任何消费的负冲减。有关联退款时拒绝改类型。
+        if let type = updates.type, type != transaction.transactionType, !transaction.isRefund {
+            let refunds = try await getRefunds(for: transaction)
+            if !refunds.isEmpty {
+                throw FinanceError.typeChangeWithRefunds(count: refunds.count)
+            }
+        }
         if let amount = updates.amount {
             // 退款笔改金额时守住业务不变式：累计退款（含本次新值）不超过原交易金额
             if transaction.isRefund, let originalId = transaction.refundOfTransactionId,
@@ -512,13 +521,34 @@ class FinanceRepository {
             return
         }
         let now = Date()
+        // 原消费进回收站时，名下退款同批次软删：退款是相对原消费的冲减，原消费不在账上了，
+        // 它只会把分类支出多减一笔，而且再也对不上任何消费。同一批次 = 回收站里整批一起恢复。
+        let linkedRefunds = transaction.isRefund ? [] : try await getRefunds(for: transaction)
         let batch = makeFinanceRecycleBatch(
             summary: FinanceRepository.transactionRecycleSummary(transaction),
             now: now
         )
         transaction.markDeleted(batchId: batch.id, at: now)
+        for refund in linkedRefunds {
+            refund.markDeleted(batchId: batch.id, at: now)
+        }
         try context.save()
         broadcastFinanceDataDidChange()
+    }
+
+    /// 删除确认文案（账本滑动删除 / 编辑页删除共用）：原消费名下还有退款时写明退款会一起进回收站，
+    /// 与 deleteTransaction 的同批次软删保持同一口径。
+    func transactionDeletionConfirmMessage(for transaction: Transaction) -> String {
+        let request = Transaction.fetchRequest()
+        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            NSPredicate(format: "refundOfTransactionId == %@", transaction.id as CVarArg),
+            Transaction.notDeletedPredicate
+        ])
+        let refundCount = (try? context.count(for: request)) ?? 0
+        guard refundCount > 0 else {
+            return String(localized: "删除后会移入回收站，30 天内可恢复。")
+        }
+        return String(localized: "删除后会移入回收站，30 天内可恢复。将同时移除 \(refundCount) 笔关联退款。")
     }
 
     /// 回收站批次摘要（与 RecycleBinRestoreEngine.transactionSummary 同口径）
@@ -1206,21 +1236,35 @@ class FinanceRepository {
     /// 搜索交易记录（按名称/分类模糊匹配；关键词是数字时同时匹配金额与名称/分类，兼容备注里带数字）
     func searchTransactions(keyword: String, limit: Int = 50) async throws -> [Transaction] {
         let request = Transaction.fetchRequest()
-        let textPredicate = NSPredicate(
-            format: "note CONTAINS[cd] %@ OR category.name CONTAINS[cd] %@",
-            keyword, keyword
+        var orPredicates: [NSPredicate] = [
+            NSPredicate(
+                format: "note CONTAINS[cd] %@ OR remark CONTAINS[cd] %@ OR category.name CONTAINS[cd] %@",
+                keyword, keyword, keyword
+            )
+        ]
+        // 同步检索已沉淀的标准物品词与购物明细（支持按「棉签」「猫砂」直接命中单品归类或多件小票）
+        let lineItemReq = TransactionLineItem.fetchRequest()
+        lineItemReq.predicate = NSPredicate(
+            format: "normalizedName CONTAINS[cd] %@ OR rawName CONTAINS[cd] %@ OR brand CONTAINS[cd] %@",
+            keyword, keyword, keyword
         )
-        let matchPredicate: NSPredicate
+        lineItemReq.fetchLimit = max(limit * 4, 200)
+        if let matchedLineItems = try? context.fetch(lineItemReq), !matchedLineItems.isEmpty {
+            let txIDs = Array(Set(matchedLineItems.map(\.transactionId)))
+            orPredicates.append(NSPredicate(format: "id IN %@", txIDs))
+        }
         if let amount = Self.parseAmountKeyword(keyword) {
             let range = Self.amountSearchRange(for: amount, keyword: keyword)
-            let amountPredicate = NSPredicate(
-                format: "amount >= %@ AND amount < %@",
-                range.lower as NSDecimalNumber, range.upper as NSDecimalNumber
+            orPredicates.append(
+                NSPredicate(
+                    format: "amount >= %@ AND amount < %@",
+                    range.lower as NSDecimalNumber, range.upper as NSDecimalNumber
+                )
             )
-            matchPredicate = NSCompoundPredicate(orPredicateWithSubpredicates: [amountPredicate, textPredicate])
-        } else {
-            matchPredicate = textPredicate
         }
+        let matchPredicate = orPredicates.count == 1
+            ? orPredicates[0]
+            : NSCompoundPredicate(orPredicateWithSubpredicates: orPredicates)
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             matchPredicate,
             NSPredicate(format: "deletedAt == nil")
@@ -1394,6 +1438,8 @@ enum FinanceError: LocalizedError {
     case refundExceedsOriginal
     /// 原交易金额改到低于其名下退款累计（会产生「已退 > 原额」脏账）
     case originalBelowRefunded(refunded: Decimal)
+    /// 有退款的原交易被改收支类型（退款恒按支出侧冲减，原交易改成收入后就成了对不上任何消费的负冲减）
+    case typeChangeWithRefunds(count: Int)
     /// 票根数量达到上限（每笔最多 3 张）
     case receiptLimitReached(maxCount: Int)
     /// 票根图片处理失败（数据无法解码或压缩失败）
@@ -1411,6 +1457,8 @@ enum FinanceError: LocalizedError {
         case .refundExceedsOriginal: return "退款累计金额不能超过原交易金额"
         case .originalBelowRefunded(let refunded):
             return "已退 \(refunded.formattedAsCurrency()) 元，金额不能低于已退金额"
+        case .typeChangeWithRefunds(let count):
+            return "这笔账有 \(count) 笔关联退款，不能修改收支类型"
         case .receiptLimitReached(let maxCount):
             return "每笔账最多贴 \(maxCount) 张票根"
         case .receiptImageProcessingFailed:
@@ -1427,6 +1475,8 @@ enum AccountError: LocalizedError {
     case cannotArchiveDefault
     case noBalanceChange
     case systemCategoryNotFound
+    /// 新建 / 改名时撞上同类型、同名的在用账户
+    case duplicateName
 
     var errorDescription: String? {
         switch self {
@@ -1440,6 +1490,8 @@ enum AccountError: LocalizedError {
             return "余额未发生变化"
         case .systemCategoryNotFound:
             return "系统分类「余额调整」未找到"
+        case .duplicateName:
+            return "已有同类型的同名账户，请换一个名称"
         }
     }
 }
@@ -1486,7 +1538,12 @@ public class SpendingProject: NSManagedObject {
         SpendingProjectFrequency(rawValue: frequency ?? "") ?? .monthly
     }
     var hasRemainingOccurrences: Bool {
-        guard maxOccurrences <= 0 || occurrencesGenerated < maxOccurrences else { return false }
+        // 有总期数的项目：下一期的期序还没到总期数，才算还有剩余。按期序判而不是按已入账行数判——
+        // 用户删掉一期不该让计划显得「没结束」，否则会多排一条永远不会入账的到期提醒。
+        if maxOccurrences > 0 {
+            guard let nextOccurrenceDate else { return occurrencesGenerated < maxOccurrences }
+            return resolvedFrequency.firstIndex(onOrAfter: nextOccurrenceDate, anchor: startDate.startOfDay) < Int(maxOccurrences)
+        }
         if let endDate, let nextOccurrenceDate { return nextOccurrenceDate <= endDate }
         return true
     }
@@ -1556,10 +1613,17 @@ enum SpendingProjectEndMode: String, CaseIterable {
 final class SpendingProjectRepository {
     static let shared = SpendingProjectRepository()
 
-    private let finance = FinanceRepository.shared
+    private let finance: FinanceRepository
     private var context: NSManagedObjectContext { finance.context }
 
-    private init() {}
+    private init() {
+        finance = .shared
+    }
+
+    /// 模块内测试入口：注入内存 context 的 FinanceRepository，避免读写真实库
+    init(finance: FinanceRepository) {
+        self.finance = finance
+    }
 
     func allProjects() -> [SpendingProject] {
         let request = NSFetchRequest<SpendingProject>(entityName: "SpendingProject")
@@ -1622,7 +1686,25 @@ final class SpendingProjectRepository {
         return project
     }
 
-    func syncRecurringProjects(now: Date = Date()) throws {
+    /// 周期项目补账。自动记账的项目只处理「上次补账点 → 现在」之间的期次。
+    ///
+    /// 补账点 = `nextOccurrenceDate`（上一次补账结束时算出的第一个未到期日），它之前的每一期都已经处理过
+    /// ——要么已入账，要么是用户手动删掉的——不再重放。此前每次都从开始日全量重放，带出三个已复现的问题
+    /// （2026-12-22 全局审计）：改频率会按新频率补出整段历史（H-015）；手动改过日期的流水在原位置再长一笔
+    /// （H-016）；用户删掉的期次在回收站 30 天清理后复活（H-017）。
+    ///
+    /// - Parameters:
+    ///   - fullReplayProjectIDs: 忽略补账点、从开始日起全量重放的项目。两种情形：
+    ///     「仅提醒」切到「自动记账」——此前从未记过账，历史各期要一次补齐；
+    ///     编辑把开始日往后调——新开始日往往不在原来的扣款日上，旧补账点会把新节奏上已经到期的期次
+    ///     挡在前面，所以改从新开始日起看（同一期已有流水的，仍由 hasOccurrence 挡住，不会重复）。
+    ///   - reopenedStartDates: 本次编辑把开始日提前的项目（值 = 旧开始日）。[新开始日, 旧开始日) 是
+    ///     从没处理过的新区间，要补；[旧开始日, 补账点) 之前已处理过，不重放。
+    func syncRecurringProjects(
+        now: Date = Date(),
+        fullReplayProjectIDs: Set<UUID> = [],
+        reopenedStartDates: [UUID: Date] = [:]
+    ) throws {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: now)
         var didMutate = false
@@ -1632,17 +1714,18 @@ final class SpendingProjectRepository {
                   !project.isPaused,
                   let frequency = SpendingProjectFrequency(rawValue: project.frequency ?? "monthly") else { continue }
 
+            let anchor = project.startDate.startOfDay
+
             // 仅提醒不自动记账的订阅：不生成流水，但把 nextOccurrenceDate 推进到 >= 今天零点的最近一期
             if !project.autoGenerateTransaction {
-                var occurrenceDate = project.startDate.startOfDay
                 var elapsedPeriods: Int32 = 0
-                while occurrenceDate < todayStart {
+                while let occurrenceDate = frequency.occurrenceDate(anchor: anchor, index: Int(elapsedPeriods), calendar: calendar),
+                      occurrenceDate < todayStart {
                     if let endDate = project.endDate, occurrenceDate > endDate { break }
                     if project.maxOccurrences > 0, elapsedPeriods >= project.maxOccurrences { break }
                     elapsedPeriods += 1
-                    guard let advanced = frequency.advancing(occurrenceDate, by: 1, calendar: calendar) else { break }
-                    occurrenceDate = advanced
                 }
+                let occurrenceDate = frequency.occurrenceDate(anchor: anchor, index: Int(elapsedPeriods), calendar: calendar)
                 if project.occurrencesGenerated != elapsedPeriods || project.nextOccurrenceDate != occurrenceDate {
                     project.occurrencesGenerated = elapsedPeriods
                     project.nextOccurrenceDate = occurrenceDate
@@ -1652,29 +1735,46 @@ final class SpendingProjectRepository {
                 continue
             }
 
-            // —— 1. 清理 startDate 之前的项目脏流水 ——
+            // —— 1. 开始日之前的项目流水进回收站 ——
+            // 开始日后调（或用户把某笔自动流水手动改到了开始日之前）时，这些期次不再属于本项目。
+            // 它们是真实付过钱的账：带批次软删，回收站里整批可恢复；已在回收站的行不重复处理。
             let preStartRequest = Transaction.fetchRequest()
             preStartRequest.predicate = NSPredicate(
-                format: "spendingProjectId == %@ AND date < %@",
+                format: "spendingProjectId == %@ AND date < %@ AND deletedAt == nil",
                 project.id as CVarArg, project.startDate as NSDate
             )
             let preStartTransactions = (try? context.fetch(preStartRequest)) ?? []
             if !preStartTransactions.isEmpty {
+                let removedAt = Date()
+                let batch = finance.makeFinanceRecycleBatch(
+                    summary: String(localized: "「\(project.name)」开始日之前的 \(preStartTransactions.count) 笔账单"),
+                    now: removedAt
+                )
                 for tx in preStartTransactions {
-                    context.delete(tx)
+                    tx.markDeleted(batchId: batch.id, at: removedAt)
                 }
                 didMutate = true
             }
 
-            // —— 2. 以 startDate 为唯一起点，按周期从早到晚补账 ——
-            var occurrenceDate = project.startDate
-            var generatedThisSync = 0
+            // —— 2. 从补账点到今天，按周期从早到晚补账（每期日期都从开始日一次算出，不逐期累加）——
+            let watermark = fullReplayProjectIDs.contains(project.id)
+                ? anchor
+                : (project.nextOccurrenceDate.map { max($0, anchor) } ?? anchor)
+            let reopenedUntil = reopenedStartDates[project.id]
+            func needsBackfill(_ occurrenceDate: Date) -> Bool {
+                occurrenceDate >= watermark || reopenedUntil.map { occurrenceDate < $0 } == true
+            }
 
-            while occurrenceDate <= now {
+            // 从补账点起看；开始日提前时要从新开始日起看，才能覆盖到新开辟出来的那一段
+            let scansFrom = reopenedUntil == nil ? watermark : anchor
+            var index = frequency.firstIndex(onOrAfter: scansFrom, anchor: anchor, calendar: calendar)
+            while let occurrenceDate = frequency.occurrenceDate(anchor: anchor, index: index, calendar: calendar),
+                  occurrenceDate <= now {
                 if let endDate = project.endDate, occurrenceDate > endDate { break }
-                if project.maxOccurrences > 0, generatedThisSync >= Int(project.maxOccurrences) { break }
+                if project.maxOccurrences > 0, index >= Int(project.maxOccurrences) { break }
 
-                if !hasOccurrence(projectId: project.id, on: occurrenceDate, frequency: frequency, calendar: calendar) {
+                if needsBackfill(occurrenceDate),
+                   !hasOccurrence(projectId: project.id, on: occurrenceDate, since: anchor, frequency: frequency, calendar: calendar) {
                     let transaction = Transaction(context: context)
                     transaction.id = UUID()
                     transaction.amount = project.amount
@@ -1690,22 +1790,22 @@ final class SpendingProjectRepository {
                     if let accountId = project.accountId { transaction.account = finance.findAccount(by: accountId) }
                     didMutate = true
                 }
-                generatedThisSync += 1
-
-                guard let advanced = frequency.advancing(occurrenceDate, by: 1, calendar: calendar) else { break }
-                occurrenceDate = advanced
+                index += 1
             }
+            let nextOccurrence = frequency.occurrenceDate(anchor: anchor, index: index, calendar: calendar)
 
-            // —— 4. 进度只数"已发生"的流水（date <= now），与余额/统计口径一致 ——
+            // —— 4. 进度只数"已发生"且仍在账上的流水（date <= now、不在回收站），与余额/统计口径一致 ——
+            // 开始日后调被移进回收站的账单、用户手动删掉的期次，都不再算作「已发生几期」
             let occurredCountRequest = Transaction.fetchRequest()
             occurredCountRequest.predicate = NSPredicate(
-                format: "spendingProjectId == %@ AND date <= %@",
+                format: "spendingProjectId == %@ AND date <= %@ AND deletedAt == nil",
                 project.id as CVarArg, now as NSDate
             )
-            let occurredCount = Int32((try? context.count(for: occurredCountRequest)) ?? 0)
-            if project.occurrencesGenerated != occurredCount || project.nextOccurrenceDate != occurrenceDate {
+            let occurredCount = Int32((try? context.count(for:occurredCountRequest)) ?? 0)
+            if let nextOccurrence,
+               project.occurrencesGenerated != occurredCount || project.nextOccurrenceDate != nextOccurrence {
                 project.occurrencesGenerated = occurredCount
-                project.nextOccurrenceDate = occurrenceDate
+                project.nextOccurrenceDate = nextOccurrence
                 project.updatedAt = Date()
                 didMutate = true
             }
@@ -1717,10 +1817,23 @@ final class SpendingProjectRepository {
         NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
     }
 
+    /// 新开始日之前已入账、保存后会被移进回收站的期次数（编辑页提交前给用户确认用）
+    func postedOccurrenceCount(of project: SpendingProject, before date: Date) -> Int {
+        let request = Transaction.fetchRequest()
+        request.predicate = NSPredicate(
+            format: "spendingProjectId == %@ AND date < %@ AND deletedAt == nil",
+            project.id as CVarArg, date as NSDate
+        )
+        return (try? context.count(for: request)) ?? 0
+    }
+
     /// 判断某项目在指定日期所属周期窗口内是否已存在流水（周按当天、月/季/年按所属自然月去重）。
+    /// 只认不早于项目开始日的流水：开始日后调时，新开始日之前的旧账会进回收站，它们已经不属于现在的节奏，
+    /// 不能再替新节奏「占位」——否则 1 号的旧账会把同月 15 号这一期挡掉。
     private func hasOccurrence(
         projectId: UUID,
         on date: Date,
+        since startDate: Date,
         frequency: SpendingProjectFrequency,
         calendar: Calendar
     ) -> Bool {
@@ -1740,7 +1853,7 @@ final class SpendingProjectRepository {
         let request = Transaction.fetchRequest()
         request.predicate = NSPredicate(
             format: "spendingProjectId == %@ AND date >= %@ AND date < %@",
-            projectId as CVarArg, rangeStart as NSDate, rangeEnd as NSDate
+            projectId as CVarArg, max(rangeStart, startDate) as NSDate, rangeEnd as NSDate
         )
         request.fetchLimit = 1
         return ((try? context.count(for: request)) ?? 0) > 0
@@ -1784,7 +1897,8 @@ final class SpendingProjectRepository {
         project.autoGenerateTransaction = enabled
         project.updatedAt = Date()
         try context.save()
-        try syncRecurringProjects()
+        // 打开自动记账：此前仅提醒、从没记过账，从开始日起把历史各期一次补齐；关闭时只需重算下次到期日
+        try syncRecurringProjects(fullReplayProjectIDs: enabled ? [project.id] : [])
     }
 
     func updateCustomIcon(for project: SpendingProject, icon: String?) throws {
@@ -1807,7 +1921,12 @@ final class SpendingProjectRepository {
         NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
     }
 
-    /// 周期项目编辑：已发生流水保持为历史事实，新规则从下次到期生效。
+    /// 周期项目编辑：已发生流水保持为历史事实，新规则（如改频率）从补账点也就是下次到期起生效，不回头改写历史。
+    /// 开始日变了则从新开始日起看：
+    /// - 往前提：[新开始日, 旧开始日) 这一段从没处理过，会补上；
+    /// - 往后调：新开始日之前的旧账进回收站，新节奏上已经到期的期次当场补上（新开始日往往不在原来的扣款日上，
+    ///   旧补账点会把它们挡在前面）。
+    /// - Parameter now: 补账的「现在」时刻（测试注入固定时钟）
     func updateRecurringProject(
         _ project: SpendingProject,
         name: String? = nil,
@@ -1820,9 +1939,11 @@ final class SpendingProjectRepository {
         account: Account? = nil,
         autoGenerateTransaction: Bool? = nil,
         reminderEnabled: Bool? = nil,
-        reminderLeadDays: Int32? = nil
+        reminderLeadDays: Int32? = nil,
+        now: Date = Date()
     ) throws {
         guard project.isRecurring, amount > 0 else { throw FinanceError.invalidData }
+        let previousStartDate = project.startDate.startOfDay
         if let name {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { project.name = trimmed }
@@ -1840,7 +1961,19 @@ final class SpendingProjectRepository {
         if let reminderLeadDays { project.reminderLeadDays = reminderLeadDays }
         project.updatedAt = Date()
         try context.save()
-        try syncRecurringProjects()
+
+        var fullReplayProjectIDs: Set<UUID> = []
+        var reopenedStartDates: [UUID: Date] = [:]
+        if project.startDate.startOfDay < previousStartDate {
+            reopenedStartDates[project.id] = previousStartDate
+        } else if project.startDate.startOfDay > previousStartDate {
+            fullReplayProjectIDs = [project.id]
+        }
+        try syncRecurringProjects(
+            now: now,
+            fullReplayProjectIDs: fullReplayProjectIDs,
+            reopenedStartDates: reopenedStartDates
+        )
     }
 
     /// 读取项目当前贴纸位置（视图层统一走仓库入口，不直连 CoreDataStack）

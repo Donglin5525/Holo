@@ -34,6 +34,8 @@ struct HoloVisionExtractionRequest: Encodable {
     var capabilities: [String] = HoloVisionExtractionRequest.supportedCapabilities
     /// 用户自定义记账分类紧凑树（可选；无自定义分类时不编码该键，兼容老后端）
     var customCategoriesHint: String? = nil
+    /// 用户历史高频标准物品词（可选；供后端对齐 canonicalItem，无历史词时不编码该键，兼容老后端）
+    var knownItemsHint: String? = nil
     /// 方案 A 两阶段同一次动作的幂等额度键（一、二阶段共用，只扣 1 次识图额度）
     var usageActionId: String? = nil
 
@@ -172,6 +174,8 @@ struct HoloVisionTransaction: Decodable {
     // ---- 一期 M1（2026-12-20）：购物小账明细（形状真源 HoloBackend/src/vision/receiptLineItemsContract.js）----
     /// 单品消费、纯支付截图、转账或旧服务端缺键时为 nil
     let receiptDetail: HoloVisionReceiptDetail?
+    // ---- 2026-12-25：独立标准物品词（与展示名 note 解耦，仅单一明确日常物品填充，宁缺毋滥）----
+    var canonicalItem: String? = nil
 
     var isIncome: Bool { type == "income" }
 
@@ -740,8 +744,11 @@ final class HoloVisionExtractionService {
             jpegs = prepared
         }
 
-        let customCategoriesHint = await MainActor.run {
-            HoloCustomCategoryPromptBuilder.currentHint(queryText: caption)
+        let (customCategoriesHint, knownItemsHint) = await MainActor.run {
+            (
+                HoloCustomCategoryPromptBuilder.currentHint(queryText: caption),
+                TransactionLineItemRepository.shared.fetchTopNormalizedItemNamesHint()
+            )
         }
         let encodedImages = jpegs.map { $0.base64EncodedString() }
         let request = APIRequest(
@@ -758,6 +765,7 @@ final class HoloVisionExtractionService {
                 text: caption?.isEmpty == false ? caption : nil,
                 capabilities: capabilities,
                 customCategoriesHint: customCategoriesHint,
+                knownItemsHint: knownItemsHint,
                 usageActionId: usageActionId
             ),
             // 合法大 body：压缩图 base64（多图最多 4 张，10MB 防真正异常巨物）。

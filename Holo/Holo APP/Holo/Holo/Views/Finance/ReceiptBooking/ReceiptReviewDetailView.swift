@@ -839,7 +839,8 @@ struct ReceiptReviewDetailView: View {
                     sourceKey: draft.sourceKey,
                     schemaVersion: 2,
                     aiCandidate: item.note.isEmpty ? (draft.merchant ?? item.item.categoryCandidate) : item.note,
-                    tags: item.selectedTags
+                    tags: item.selectedTags,
+                    canonicalItem: item.item.canonicalItem
                 )
 
                 do {

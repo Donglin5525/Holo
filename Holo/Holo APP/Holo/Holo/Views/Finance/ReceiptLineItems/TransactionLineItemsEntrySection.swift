@@ -16,6 +16,7 @@ struct TransactionLineItemsEntrySection: View {
     let isEligibleExpense: Bool
 
     @State private var summary: TransactionLineItemSummary? = nil
+    @State private var singleItemName: String? = nil
     @State private var showDetailSheet: Bool = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var isAttaching: Bool = false
@@ -30,9 +31,15 @@ struct TransactionLineItemsEntrySection: View {
                     } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(String(localized: "购物明细 · \(summary.itemCount) 件（拆为 \(summary.categoryCount) 类）"))
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Color.holoToolText)
+                                if summary.itemCount == 1, let itemName = singleItemName, !itemName.isEmpty {
+                                    Text(String(localized: "物品归类 · \(itemName)"))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Color.holoToolText)
+                                } else {
+                                    Text(String(localized: "购物明细 · \(summary.itemCount) 件（拆为 \(summary.categoryCount) 类）"))
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Color.holoToolText)
+                                }
                                 if summary.needsReviewCount > 0 {
                                     Text(String(localized: "有 \(summary.needsReviewCount) 件规格待核对"))
                                         .font(.system(size: 12))
@@ -126,7 +133,13 @@ struct TransactionLineItemsEntrySection: View {
     }
 
     private func refreshSummary() {
-        summary = TransactionLineItemRepository.shared.fetchSummaries(for: [transactionID])[transactionID]
+        let fetched = TransactionLineItemRepository.shared.fetchSummaries(for: [transactionID])[transactionID]
+        summary = fetched
+        if fetched?.itemCount == 1 {
+            singleItemName = TransactionLineItemRepository.shared.fetchItems(for: transactionID).first?.normalizedName
+        } else {
+            singleItemName = nil
+        }
     }
 
     private func handlePickedPhotos(_ pickerItems: [PhotosPickerItem]) async {

@@ -12,6 +12,34 @@
 
 ## [Unreleased]
 
+### iOS / macOS / Backend · 截图记账电商长标题去噪与标准物品词归集（2026-12-26；后端已上线，零 CoreData Schema 改动）
+- **展示名与分析词解耦（去噪不强砍）**：升级后端纯截图记账（`vision_extraction` v9）与全能截图捕捉（`vision_capture` v4）提示词与理解单契约。遇到淘宝/天猫/京东/拼多多等电商 SEO 堆砌长标题时，展示名自动去噪压短并保留核心辨识度（如「千屿双头棉签」「PIDAN木薯猫砂」），无特征/专有名词/型号/补差价/线下门店原样保留不乱砍；多件合单严禁拿第一件顶替整单名。
+- **后台静默沉淀标准物品词与历史词库对齐**：每笔单品支出额外提取独立标准物品词 `canonicalItem`（如「棉签」「猫砂」），后端护栏自动拦截「日用品/商品/消费/补差价」等泛词、宁缺毋滥；客户端识图请求自动携带近 180 天高频标准物品词 `knownItemsHint` 供模型优先对齐防漂移；入账后无多件小账时静默写入单品 `TransactionLineItem` 供跨时间物品分析与复盘，总账列表仅多件小票显示「N件明细」角标，编辑页单品克制展示「物品归类 · XXX」。
+- **账本搜索与 AI 分析新老账单打通**：`FinanceRepository.searchTransactions` 同步检索已沉淀的标准物品词与购物明细；`ChatAgentLocalToolDispatcher` 在按 `item_keyword` 查询时对无明细的历史老账单与手动/语音账单按备注与标签兜底匹配，新老账单统一归集不漏账。
+- **验证**：后端全量测试 1531/1531 通过并已部署上线（commit `97776f533bef`，源码摘要 `3abbf3def727`）；线上同款真实模型（`deepseek-flash`）实测通过；iOS `VisionExtractionContractTests` 14/14、`VisionCaptureContractTests` 8/8、`TransactionLineItemTests` 10/10 真绿；`HoloMac`（`platform=macOS`）构建真绿。**未验证**：真机更新开发包后实测待确认。
+
+### iOS / macOS · 根治删除账户闪退、全库同病清查与防删崩门禁升级（2026-12-26；纯客户端及门禁升级，零 CoreData Schema 与后端改动）
+- **根治删除账户闪退**：真机崩溃日志实锤 `AccountListView` 的行包装结构 `AccountRowItem` 通过动态计算属性读取底层 `account.id`，且账户列表漏监听 `.financeDataDidChange`，详情页 `onDisappear` 离场删除账户后列表重绘直接读死对象触发 `SIGTRAP`。现将 `AccountRowItem.id` 改为初始化时固化的静态 `let id: UUID`，列表补齐数据变更监听、跳转前存活校验及渲染前 `.isRenderable` 过滤，`AccountDetailView` 渲染入口同步加存活守门，macOS 弹层标识改用 `safeObjectIdentifier`。
+- **全库同病同治**：清查并同步修复全部同类隐患——财务项目列表与详情（`FinanceProjectRowItem` 静态化 + 渲染守门）、习惯来源详情（`Usage` 静态化）、AI 分析范围标签列表（`AIScopeTagInfo` 静态化）、分类分析页比例条存活过滤，以及 `HabitModuleViewModel.refresh()` 防抖刷新前过滤 `.renderable`。
+- **防删崩机器门禁升级（构建期 + 提交前双卡死）**：`BuildScripts/foreach_managed_object_guard.py` 新增规则 3（全库禁止包装结构用动态 `var id` 读取托管对象 `.id`）与规则 4（禁止 `ForEach` 深层 keypath `id: \.prop.id` 未先过滤存活对象），并接入 `pre_commit_guard.py` 覆盖 iOS 与 Mac 源码；已完成「现状绿 → 注入违例精准拦截 → 清理复绿」三连自验。
+- **验证**：新增 `ManagedObjectDeletionLifecycleTests`（覆盖新建信用卡全量配置及删除账户/项目/标签防崩回归）4/4 真绿、`CreditCardDueReminderSchedulerTests` 13/13 真绿、`HoloMac`（`platform=macOS`）构建真绿、7 道构建守门全部通过。**未验证**：真机更新开发包后新建并删除信用卡账户待实测。
+
+### iOS / macOS · HoloAI 可调整日历镜像事件（2026-12-26；纯客户端即生效，零 CoreData Schema 改动；后端仅同步工具契约真源，不需要后端发版）
+- **HoloAI 能真的改「Holo」日历里的镜像事件**：带计划时间段的 Holo 任务本就同步为「Holo」专属日历里的事件，此前 AI 只会改任务，用户说「把明天的例会挪到周五」时它不知道该动哪条、也说不清。现在用户说「把明天的例会挪到周五下午三点」「把例会改名为周会」「取消明天的例会」，AI 通过改任务的计划时间段 / 标题 / 删除任务来带动日历事件。新增 `ChatAgentCalendarWriteSupport` 作为唯一写入口，**不直接写 EventKit**：同步引擎按「任务变→改事件；事件变→回流任务；双边变→新者胜」对账，AI 若直接改事件会落进「事件变」分支——已完成的任务不回流、稍后任务再变就按时间戳判胜负，两边会打架。
+- **看得见、分得清**：`query_life_data` 新增 `domain="calendar"`（只读），读取「用户勾选的日历 ∪ Holo 专属日历」，逐条标注 `editable`——只有「未完成任务 + 镜像生效」的事件可改，其余（其他日历 / 非任务镜像 / 任务已完成或归档 / 任务不存在 / 同步未开启 / 镜像已断开）一律只读并给出原因码与用户说明；结果附「谁能改、怎么改、谁不能碰」的操作指引与纸面查询卡（可调整事件走任务行，只读事件走无勾选框的只读行）。任务域查询同步带出 `planned_start / planned_end / task_id / calendar_synced`。
+- **按 ID 精确锁定**：`manage_tasks` 新增可选参数 `target_task_id`（取自日历查询的 `holo_task_id`），`IntentRouter.handleUpdateTask` 支持按 ID 直取任务，同名任务不再歧义。按 ID 改期先做时间归一：只给开始时间沿用原时长、带钟点的 `due_date` 视为新的开始时刻、跨天 / 零长 / 听不懂的时间直接拒绝不落库（不静默跳过）。删除沿用红灯确认卡（首次只弹卡），确认后删任务进回收站并由同步引擎移除事件；已完成 / 归档的任务作为历史记录按 ID 一律拦下。
+- **只读边界不许假装成功**：任务里没找到而日历里有同名只读事件时，`manage_tasks` 返回 `calendar_read_only` 与给用户的直接说明（点名事件、日历与去处），模型只补一句引导；日历未接入 / 未授权时 `domain="calendar"` 如实返回 `calendar_unavailable`。
+- **回执如实**：改完任务立即对账（`ScheduleSyncEngine.reconcileImmediately()`；对账开始返回每轮 EventKit 落地成功 / 失败的任务集合），只有事件真写成才说「日历上的「X」已挪到 …」，没写成如实说「在 Holo 里已改好，但日历上的事件没能同步」；日历同步未开启时回执不提日历。镜像任务走通用关键词链路删除时，确认卡与回执同样说明日历事件的下落。
+- **多语言**：新增 33 条词条的英文翻译（另 11 条复用既有词条），多变量英文均标明参数位次。
+- **验证**：iOS `ChatAgentCalendarTests` 17/17；回归 `ChatAgentEndToEndRegressionTests` 8/8、`ChatAgentNoteUpdateSafetyTests` 10/10、`ScheduleSyncPlannerTests` 20/20、`HabitCheckInWriteGuardTests` 30/30 真绿；`HoloMac`（`platform=macOS`）构建真绿；耦合 / 禁用 API / 测试挂载 / 视图限重 / ForEach 托管对象 / Mac 隐私文案六个守门脚本 0 新增违例；后端 `node --test tests/*.test.js` 1531/1531。`ChatAgentContractTests` 39 个用例通过，1 个（`testNumericHabitEndToEndCheckInLogMetricAndConfirmationFlow`，数值习惯打卡端到端）在测试进程启动 21–25 毫秒内因数据库尚未加载完成就写库而崩溃——该用例未等待 `waitUntilReady()`；用不含任何 AI 代码的探针受控复现（不等数据库 2/2 出错、先等数据库就绪即通过），与本改动无关，属他人在途用例，**未改**。**未验证**：真实模型端到端（按红线未调用付费模型）；模拟器无日历授权，同步引擎带动事件的真实落地未在自动化里覆盖；英文界面未实看。
+
+### iOS · 把 AI 健康洞察接回健康页（2026-12-26；纯客户端，零 CoreData Schema 改动，不需后端发版）
+- **健康页周期段恢复「HOLO 洞察」卡组**：按 11-10 健康页方案 A 拍板③与 11-11 整改口径，AI 洞察卡组挂在周期段、紧跟近 7 天趋势卡、不随切日滑动；有真结论才出对应的卡——核心洞察卡（AI 标识 + 真实日期范围徽章「近 14 天 · 起日–止日」+ 衬线标题 + 摘要 +「证据 · N 条」）与生活闭环卡（每行可点）；点卡或点行打开既有「为什么这么说」依据弹层。作息回顾卡排在其后，既有区块相对顺序不变。
+- **尚无结论时不出空卡、不放转圈**：只出一张「HOLO 洞察」卡，一句话说清现状（分析中 / 数据还在积累 / 这次分析没有完成、稍后自动再试 / 没发现规律），「分析中」只跟生成任务的真实在飞状态绑定；未授权 AI 数据处理的用户整组不出现，授权变更即时响应。
+- **恢复洞察生成触发**：11-17 健康分析方案第三步曾让「健康页出现即生成」与「回前台生成」一并退出，此后洞察既不展示也不再生成（小组件那行摘要随之停更）。现恢复：进健康页即显示缓存并按需生成（触发挂在健康页自身的出现任务上——洞察卡在首屏折叠线以下，挂在卡片自身时 iOS 26 模拟器实测不触发，会一直停在「正在分析」）；回到前台为近 7 天访问过健康页且已授权的用户后台刷新。沿用既有节流：同一份数据 6 小时内不重复生成、失败后 30 分钟不重试、每天最多 3 次手动刷新。
+- **修两处日期徽章细节**：止日取窗口内最后一天（此前会把开区间上界「明天」显示成止日）；跨年窗口起止日都带年份。
+- **验证**：iOS 与 `HoloMac` 构建真绿（共享工作区 + 冻结镜像各一轮）；`HealthInsightGenerationServiceTests` 16 条、`HealthInsightDisplayStateTests` 13 条全绿（新增生成在飞状态、页面状态推导、徽章日期与视图模型接回用例）；`HealthPhase2WalkthroughUITests` 12 条全绿（新增 3 条：授权后卡组出现且进页即离开「分析中」、未授权整组不出现、点核心洞察卡打开依据弹层）；审美 / 耦合 / 视图限重 / 右滑返回 / 测试挂载守门 0 新增违例；无头模拟器实走两次真实生成（后端 `health_insight_generation` 现网路由，返回带 3 条证据的洞察）并实拍周期段全景与依据弹层。**未验证**：真机上「回前台后台刷新」与后台租约到期取消路径待新包实测。
+
 ### iOS / macOS · 修复凭证原图弹层放大裁切与桌面端大图显示不全问题（2026-12-25；纯客户端，零 CoreData Schema 与后端改动）
 - **根治凭证原图只显示左上角的问题**：`ReceiptReviewEvidenceSheet` 原先将无边界约束的 `Image` 直接放进双向 `ScrollView([.horizontal, .vertical])`，导致高分辨率截屏按原始像素尺寸撑爆可视区、默认只露出左上角一小块。现改为直接复用共享 `ZoomableScrollView`，打开默认完整居中适配整张凭证，支持双指缩放、双击局部放大/还原，未缩放时下拉手势可穿透关闭弹层。
 - **同病同治加固共享大图组件（iOS + macOS）**：`GalleryScrollView` 覆写 `layoutSubviews()` 响应弹层展开、旋转及窗口尺寸变化自动重新居中；macOS 分支同步移除无边界双向 `ScrollView` 撑爆隐患，改为按容器宽高完整居中适配并支持双击放大/还原。

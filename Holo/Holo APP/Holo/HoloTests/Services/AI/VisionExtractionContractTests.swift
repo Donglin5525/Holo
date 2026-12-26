@@ -234,4 +234,21 @@ final class VisionExtractionContractTests: XCTestCase {
         let roundTrip = try JSONDecoder().decode(HoloVisionReceiptDetail.self, from: JSONEncoder().encode(detail))
         XCTAssertEqual(roundTrip.items[0].userSelectedCategoryId, overrideID, "确认前改选分类 ID 必须在草稿落盘后完整保留")
     }
+
+    func testCanonicalItemAndKnownItemsHintContract() throws {
+        // 真源：understandingContract.js normalizeUnderstanding（2026-12-25 新增 canonicalItem）
+        let payload = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"payment_screenshot","confidence":0.96,"paymentStatus":"completed","paymentStatusOriginalText":"实付款 ¥5.6","summary":"天猫超市购买棉签与猫砂","merchant":"天猫超市","paidAt":"2026-12-25","paymentChannel":"现金","currency":"CNY","amountOriginalText":"¥112.17","items":[],"transactions":[{"type":"expense","amount":5.6,"originalAmount":null,"refundedAmount":null,"note":"千屿双头棉签","canonicalItem":"棉签","date":"2026-12-25","amountOriginalText":"¥5.6","paymentChannel":"现金","confidence":{"amount":0.99,"direction":0.99,"paymentStatus":0.98,"date":0.96,"merchant":0.95,"paymentChannel":0.95},"categoryCandidate":"棉签","normalizedCategoryCandidate":"日用","semanticCategoryHint":"日用","transfer":null,"receiptDetail":null},{"type":"expense","amount":20,"originalAmount":null,"refundedAmount":null,"note":"定制补差价","canonicalItem":null,"date":"2026-12-25","amountOriginalText":"¥20.00","paymentChannel":"现金","confidence":{"amount":0.99,"direction":0.99,"paymentStatus":0.98,"date":0.96,"merchant":0.95,"paymentChannel":0.95},"categoryCandidate":"补差价","normalizedCategoryCandidate":"其他","semanticCategoryHint":"其他","transfer":null,"receiptDetail":null}],"rejectReason":null},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let r = try decode(payload)
+        XCTAssertEqual(r.understanding.transactions.count, 2)
+        XCTAssertEqual(r.understanding.transactions[0].note, "千屿双头棉签")
+        XCTAssertEqual(r.understanding.transactions[0].canonicalItem, "棉签")
+        XCTAssertEqual(r.understanding.transactions[1].note, "定制补差价")
+        XCTAssertNil(r.understanding.transactions[1].canonicalItem)
+
+        let reqWithHint = HoloVisionExtractionRequest(image: "<jpeg>", text: nil, knownItemsHint: "棉签、猫砂")
+        let encoded = try XCTUnwrap(String(data: JSONEncoder().encode(reqWithHint), encoding: .utf8))
+        XCTAssertTrue(encoded.contains("\"knownItemsHint\":\"棉签、猫砂\""))
+    }
 }

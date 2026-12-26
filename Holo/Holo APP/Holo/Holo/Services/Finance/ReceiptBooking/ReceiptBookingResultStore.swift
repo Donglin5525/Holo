@@ -67,6 +67,8 @@ actor ReceiptBookingResultStore {
         var transferKind: String? = nil
         var transferCounterparty: String? = nil
         var transferAwaitingReceipt: Bool? = nil
+        /// 独立标准物品词（2026-12-25）；var + 默认值保证旧草案 JSON 兼容解码为 nil
+        var canonicalItem: String? = nil
     }
 
     /// 待复核草案：只存必要纯值字段（方案 §25.1）
@@ -184,7 +186,8 @@ actor ReceiptBookingResultStore {
                 reviewNotes: item.reviewNotes.map(\.rawValue),
                 transferKind: item.transferKind,
                 transferCounterparty: item.transferCounterparty,
-                transferAwaitingReceipt: item.transferKind == nil ? nil : item.transferAwaitingReceipt
+                transferAwaitingReceipt: item.transferKind == nil ? nil : item.transferAwaitingReceipt,
+                canonicalItem: item.canonicalItem
             )
         }
         let primary = items.first

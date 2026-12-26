@@ -39,6 +39,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     private let enforceReplenishmentConfirmationGate: Bool
     private var receiptContextState: ChatAgentReceiptContextState
     private var consumedProposalIds: Set<UUID>
+    /// 上一轮助手刚问过「要给这个习惯打卡吗」：本轮用户明确答复时才用，用完即弃
+    private var carriedHabitConfirmation: PendingHabitCheckIn?
 
     init(
         writeHandler: WriteHandler? = nil,
@@ -64,6 +66,9 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         self.turnId = turnId
         self.enforceReplenishmentConfirmationGate = enforceReplenishmentConfirmationGate
         var ctx = initialReceiptContext ?? ChatAgentReceiptContextState()
+        // 待确认习惯只活一轮：先取出来备用，本轮对外发布的上下文只带本轮新产生的
+        carriedHabitConfirmation = ctx.pendingHabitCheckIn
+        ctx.pendingHabitCheckIn = nil
         if let initialPendingReplenishmentProposal {
             ctx.pendingReplenishmentProposal = initialPendingReplenishmentProposal
         }
@@ -92,6 +97,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             case "focus": return "正在查看专注记录…"
             case "memory": return "正在翻看相关记忆…"
             case "matters": return "正在查看长期事情与待解事项…"
+            case "calendar": return "正在查看日历日程…"
             case "all": return "正在全模块检索相关记录…"
             default: return "正在查看今日生活概览…"
             }
@@ -125,6 +131,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             case "focus": return "专注"
             case "memory": return "记忆"
             case "matters": return "事情"
+            case "calendar": return "日历"
             case "all": return "全模块"
             default: return "生活概览"
             }
@@ -182,7 +189,35 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 )
             }
         }
-        return Self.enrichTraceMetadata(output: rawOutput, toolCall: toolCall, domainLabel: stepDomainLabel(for: toolCall))
+        let enriched = Self.enrichTraceMetadata(output: rawOutput, toolCall: toolCall, domainLabel: stepDomainLabel(for: toolCall))
+        return trackPendingHabitCheckIn(enriched)
+    }
+
+    /// 习惯打卡因原话找不到依据被拦下时，记下「正在向用户确认哪个习惯」，供下一轮明确答复后落库
+    private func trackPendingHabitCheckIn(_ output: ChatAgentToolExecutionOutput) -> ChatAgentToolExecutionOutput {
+        guard let data = output.modelResultJSON.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pending = json["pending_habit_check_in"] as? [String: Any],
+              let habitID = (pending["habit_id"] as? String).flatMap(UUID.init(uuidString:)),
+              let habitName = pending["name"] as? String else {
+            return output
+        }
+        receiptContextState.pendingHabitCheckIn = PendingHabitCheckIn(habitId: habitID, habitName: habitName)
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: output.modelResultJSON,
+            paperCard: output.paperCard,
+            writtenAction: output.writtenAction,
+            focusCard: output.focusCard,
+            actionReceipt: output.actionReceipt,
+            dangerConfirm: output.dangerConfirm,
+            deepAnalysisRequest: output.deepAnalysisRequest,
+            receiptContextUpdate: receiptContextState,
+            stepDetail: output.stepDetail,
+            dataSource: output.dataSource,
+            recalledMemories: output.recalledMemories,
+            isError: output.isError,
+            didApplyWrite: output.didApplyWrite
+        )
     }
 
     // MARK: - 写工具执行与「改写想法」同轮确认闸
@@ -205,7 +240,15 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             )
         }
         guard let confirmedFlag = Self.noteUpdateConfirmedFlag(toolName: toolName, args: args) else {
-            return await writeHandler(toolName, args, toolCall)
+            var approvedArgs = args
+            // 上一轮刚问过「要给这个习惯打卡吗」+ 用户本轮明确答复「好/是的」→ 该习惯视为已确认
+            if toolName == .manageLifeRecords,
+               let carried = carriedHabitConfirmation,
+               ((args["action"] as? String) ?? "").lowercased() == "check_in_habit",
+               ChatAgentHabitWriteGuard.isBareConfirmation(currentUserInput ?? "") {
+                approvedArgs["confirmed_habit_id"] = carried.habitId.uuidString
+            }
+            return await writeHandler(toolName, approvedArgs, toolCall)
         }
         if confirmedFlag, noteUpdateAwaitingUser {
             return ChatAgentToolExecutionOutput(
@@ -504,6 +547,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             return await queryMemories(keyword: keyword)
         case "matters":
             return await queryMatters(keyword: keyword)
+        case "calendar":
+            return await queryCalendar(timeScope: timeScope, keyword: keyword)
         case "overview":
             return await queryOverview(timeScope: timeScope, queryMode: queryMode, keyword: keyword)
         case "all":
@@ -920,13 +965,24 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 if !(txCats + itemCats).contains(where: { $0.contains(lowerCategory) }) { return false }
             }
             if let itemKeyword, !itemKeyword.isEmpty {
-                let matchesItem = tx.lineItems.contains { item in
-                    let ledgerItem = ReceiptLedgerItem.make(
-                        from: item,
-                        fallbackMerchant: tx.receiptMeta?.merchant ?? tx.note,
-                        categoryNamesByID: dataset.categoryNamesByID
-                    )
-                    return ReceiptItemIdentityMatcher.matchesKeyword(ledgerItem, keyword: itemKeyword, aliases: dataset.itemAliases)
+                let matchesItem: Bool
+                if !tx.lineItems.isEmpty {
+                    matchesItem = tx.lineItems.contains { item in
+                        let ledgerItem = ReceiptLedgerItem.make(
+                            from: item,
+                            fallbackMerchant: tx.receiptMeta?.merchant ?? tx.note,
+                            categoryNamesByID: dataset.categoryNamesByID
+                        )
+                        return ReceiptItemIdentityMatcher.matchesKeyword(ledgerItem, keyword: itemKeyword, aliases: dataset.itemAliases)
+                    }
+                } else {
+                    // 兜底历史老账单与手动/语音记账（无小账明细时，按备注/标签精确包含匹配物品词及别名，不从纯商户名瞎猜）
+                    let lowerItemKw = itemKeyword.lowercased()
+                    let aliasTarget = dataset.itemAliases[lowerItemKw]?.lowercased()
+                    let hay = [tx.note, tx.remark].compactMap { $0?.lowercased() } + tx.tags.map { $0.lowercased() }
+                    matchesItem = hay.contains { text in
+                        text.contains(lowerItemKw) || (aliasTarget.map { text.contains($0) } ?? false)
+                    }
                 }
                 if !matchesItem { return false }
             }
@@ -1096,7 +1152,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 var subParts: [String] = [dateFmt.string(from: tx.date), tx.categoryName]
                 if let account = tx.accountName, !account.isEmpty { subParts.append(account) }
                 if let project = tx.projectName, !project.isEmpty { subParts.append("项目:\(project)") }
-                if !tx.lineItems.isEmpty { subParts.append("含 \(tx.lineItems.count) 件商品") }
+                if tx.lineItems.count >= 2 { subParts.append("含 \(tx.lineItems.count) 件商品") }
                 if !tx.tags.isEmpty { subParts.append(tx.tags.prefix(2).joined(separator: "/")) }
                 return TaskQueryCardItem(
                     id: tx.id.uuidString,
@@ -2310,6 +2366,45 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         return ChatAgentToolExecutionOutput(modelResultJSON: summaryJSON, paperCard: paperCard)
     }
 
+    // MARK: - 1.11 系统日历（domain = "calendar"，只读；镜像事件标注可改，写走 manage_tasks）
+
+    private func queryCalendar(timeScope: String, keyword: String?) async -> ChatAgentToolExecutionOutput {
+        let now = nowProvider()
+        let calendar = Calendar.current
+        let window = Self.resolveDateWindow(timeScope: timeScope, now: now, calendar: calendar)
+        // 日历是有界数据：开口的范围（全部 / 逾期）从近 31 天读起，无限上界收到未来 92 天
+        let recentStart = calendar.date(byAdding: .day, value: -31, to: calendar.startOfDay(for: now)) ?? now
+        let horizon = calendar.date(byAdding: .day, value: 92, to: now) ?? now
+        let start = window.start ?? recentStart
+        let end = window.end == .distantFuture ? horizon : window.end
+        let scopeLabel: String
+        switch (window.start == nil, window.end == .distantFuture) {
+        case (true, true): scopeLabel = String(localized: "近期与未来三个月")
+        case (true, false): scopeLabel = String(localized: "近 31 天")
+        case (false, _): scopeLabel = ChatAgentCalendarQuery.scopeLabel(timeScope: timeScope, fallback: window.label)
+        }
+
+        let fetch = await dataProvider.fetchCalendarEvents(windowStart: start, windowEnd: end)
+        let taskStates = fetch.availability == .available
+            ? await ChatAgentCalendarTaskLookup.taskStates(for: fetch.events.compactMap(\.holoTaskId))
+            : [:]
+        return ChatAgentCalendarQuery.execute(
+            ChatAgentCalendarQuery.Request(
+                availability: fetch.availability,
+                events: fetch.events,
+                taskStates: taskStates,
+                timeScope: timeScope,
+                scopeLabel: scopeLabel,
+                keyword: keyword,
+                windowStart: start,
+                windowEnd: end,
+                now: now
+            ),
+            calendar: calendar,
+            locale: .current
+        )
+    }
+
     // MARK: - 2. 深度分析触发闸门
 
     private func executeLaunchDeepAnalysis(args: [String: Any]) -> ChatAgentToolExecutionOutput {
@@ -2609,6 +2704,13 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         }
         if let list = task.listName, !list.isEmpty { dict["list"] = list }
         if let goal = task.goalTitle, !goal.isEmpty { dict["goal"] = goal }
+        // 带计划时间段的任务就是「Holo 日历」上的镜像事件：时间段与 task_id 一并给出，供 manage_tasks 精确锁定
+        if let plannedStart = task.plannedStart, let plannedEnd = task.plannedEnd {
+            dict["planned_start"] = Self.dateTimeFormatter.string(from: plannedStart)
+            dict["planned_end"] = Self.dateTimeFormatter.string(from: plannedEnd)
+            dict["task_id"] = task.id.uuidString
+            if let synced = task.calendarSynced { dict["calendar_synced"] = synced }
+        }
         if !task.tags.isEmpty { dict["tags"] = Array(task.tags.prefix(5)) }
         if !task.subtasks.isEmpty {
             dict["subtasks"] = task.subtasks.prefix(8).map { sub in
@@ -3302,7 +3404,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let isWriteTool = toolCall.function.name != ChatAgentToolName.queryLifeData.rawValue
             && toolCall.function.name != ChatAgentToolName.launchDeepAnalysis.rawValue
         let failed = (status == "error")
-            || (isWriteTool && (status == "needs_clarification" || status == "not_found"))
+            || (isWriteTool && (status == "needs_clarification" || status == "not_found" || status == "not_written"))
 
         var detail: String?
         if status == "needs_clarification" {
@@ -3313,6 +3415,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             detail = "等待确认"
         } else if status == "already_running" {
             detail = "已有进行中专注"
+        } else if status == "not_written" {
+            detail = "未写入"
         } else if status == "error" {
             detail = "未完成"
         } else if domainLabel == "账单",

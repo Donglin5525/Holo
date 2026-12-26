@@ -3576,6 +3576,19 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             }
                             ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
                         }
+                    } else if let tx = FinanceRepository.shared.findTransaction(by: txId),
+                              tx.transactionType == .expense, !tx.isTransfer, !tx.isRefund,
+                              let canonical = currentRenderData["canonicalItem"] {
+                        ReceiptLineItemAttachmentService.persistCanonicalItemIfNeeded(
+                            canonicalItem: canonical,
+                            rawDisplayName: tx.note,
+                            merchant: tx.tags?.first,
+                            amount: abs(tx.amount.decimalValue),
+                            forTransactionID: tx.id,
+                            parentCategoryID: tx.category?.id,
+                            purchasedAt: tx.date,
+                            postNotification: false
+                        )
                     }
                 }
                 if let primary = routeResult.matchedPrimaryCategory {
@@ -4027,6 +4040,18 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     }
                     ReceiptLineItemDraftStore.shared.remove(forMessageID: message.id)
                 }
+            } else if tx.transactionType == .expense, !tx.isTransfer, !tx.isRefund,
+                      let canonical = renderData["canonicalItem"] {
+                ReceiptLineItemAttachmentService.persistCanonicalItemIfNeeded(
+                    canonicalItem: canonical,
+                    rawDisplayName: tx.note,
+                    merchant: tx.tags?.first,
+                    amount: abs(tx.amount.decimalValue),
+                    forTransactionID: tx.id,
+                    parentCategoryID: tx.category?.id,
+                    purchasedAt: tx.date,
+                    postNotification: false
+                )
             }
 
             // 标记为 AI 创建（分类学习仍使用 AI 最初识别的候选词）

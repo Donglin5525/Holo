@@ -395,6 +395,46 @@ final class TransactionLineItemTests: XCTestCase {
         XCTAssertEqual(savedItems.first(where: { $0.normalizedName == "鲜牛奶" })?.categoryId, catDrink.id)
     }
 
+    func testCanonicalItemPersistHintAndLedgerSearch() async throws {
+        let ctx = CoreDataTestSupport.sharedTestContainer.viewContext
+        try CoreDataTestSupport.clearEntities(ctx, ["TransactionLineItem", "TransactionReceiptMeta", "Transaction", "Category", "Account"])
+        let itemRepo = TransactionLineItemRepository(context: ctx)
+        let finRepo = FinanceRepository(context: ctx)
+        CoreDataTestSupport.retain(itemRepo, finRepo)
+
+        let now = Date()
+        let catDaily = ctx.insertTestObject(Category.self)
+        catDaily.id = UUID(); catDaily.name = "日用"; catDaily.type = "expense"; catDaily.icon = "cart"; catDaily.color = "#C96A3B"; catDaily.sortOrder = 0
+        let tx = ctx.insertTestObject(Transaction.self)
+        tx.id = UUID(); tx.amount = NSDecimalNumber(string: "5.60"); tx.type = "expense"; tx.date = now; tx.note = "千屿双头棒"; tx.category = catDaily; tx.createdAt = now; tx.updatedAt = now
+        try ctx.save()
+
+        ReceiptLineItemAttachmentService.persistCanonicalItemIfNeeded(
+            canonicalItem: "棉签",
+            rawDisplayName: tx.note,
+            merchant: "天猫超市",
+            amount: Decimal(string: "5.60")!,
+            forTransactionID: tx.id,
+            parentCategoryID: catDaily.id,
+            purchasedAt: now,
+            repository: itemRepo,
+            postNotification: false
+        )
+
+        let items = itemRepo.fetchItems(for: tx.id)
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(items.first?.normalizedName, "棉签")
+        XCTAssertEqual(items.first?.rawName, "千屿双头棒")
+
+        // 历史高频物品词提示包含已沉淀的「棉签」
+        let hint = itemRepo.fetchTopNormalizedItemNamesHint(limit: 10)
+        XCTAssertEqual(hint, "棉签")
+
+        // 账本搜索按「棉签」即使主名称不含该词也能经标准物品词命中
+        let searched = try await finRepo.searchTransactions(keyword: "棉签")
+        XCTAssertEqual(searched.map(\.id), [tx.id])
+    }
+
     private func makeSyntheticJPEG(width: Int, height: Int) -> Data? {
         guard let ctx = CGContext(
             data: nil, width: width, height: height,

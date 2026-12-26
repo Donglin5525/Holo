@@ -253,7 +253,7 @@ struct TransactionRowView: View {
             )
         }
 
-        if !isCompact && !showsDate, let itemCount = preloadedLineItemCount, itemCount > 0 {
+        if !isCompact && !showsDate, let itemCount = preloadedLineItemCount, itemCount >= 2 {
             list.append(
                 HoloStatusSignal(
                     id: "lineItems",

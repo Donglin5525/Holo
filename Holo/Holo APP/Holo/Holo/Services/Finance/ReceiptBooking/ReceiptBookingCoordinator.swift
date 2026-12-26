@@ -97,6 +97,7 @@ final class ReceiptBookingCoordinator {
         // 产品埋点：识图记账漏斗上游（聊天图片入口；成功侧由 bill_created source=ai 承接）
         HoloProductAnalytics.shared.track(.receiptBookingStarted, ["entry": ReceiptBookingSource.chat.rawValue, "operation": HoloProductAnalytics.operationKey(operationID)])
         let sourceKey = jpegs.first.map { ReceiptBookingIdempotency.sourceKey(forNormalizedJPEG: $0) } ?? ""
+        let preparationStartedAt = Date()
         let outcome: HoloVisionExtractionService.ExtractionOutcome
         do {
             if fastAsyncMode, let usageActionId {
@@ -118,6 +119,13 @@ final class ReceiptBookingCoordinator {
             Self.trackBookingOutcome(id: operationID, step: "extract", error: error)
             throw error
         }
+
+        // 用户等的那一段到此结束：识别结果已可进入复核编辑（只记耗时与张数，不含图片或文字）
+        HoloProductAnalytics.shared.track(.receiptFirstEditable, [
+            "elapsed_ms": String(Int(Date().timeIntervalSince(preparationStartedAt) * 1000)),
+            "images": String(rawImages.count),
+            "mode": fastAsyncMode ? "fast" : "full",
+        ])
 
         let resolution = FinanceTransactionDraftResolver.shared.resolveAccount(
             channel: outcome.understanding.paymentChannel,
@@ -512,7 +520,8 @@ final class ReceiptBookingCoordinator {
             schemaVersion: understanding.schemaVersion ?? 1,
             aiCandidate: note ?? tx.categoryCandidate,
             tags: [],
-            receiptDetail: tx.receiptDetail
+            receiptDetail: tx.receiptDetail,
+            canonicalItem: tx.canonicalItem
         )
 
         do {
@@ -679,7 +688,8 @@ final class ReceiptBookingCoordinator {
                 reviewNotes: notes,
                 transferKind: tx.transfer?.kind,
                 transferCounterparty: tx.transfer?.counterparty,
-                transferAwaitingReceipt: tx.transfer?.awaitingReceipt ?? false
+                transferAwaitingReceipt: tx.transfer?.awaitingReceipt ?? false,
+                canonicalItem: tx.canonicalItem
             )
         }
         return ReceiptReviewSnapshot(

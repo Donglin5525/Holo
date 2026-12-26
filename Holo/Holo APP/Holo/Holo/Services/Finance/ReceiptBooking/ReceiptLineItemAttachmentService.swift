@@ -130,6 +130,80 @@ enum ReceiptLineItemAttachmentService {
         }
     }
 
+    /// 单品标准物品词静默沉淀（2026-12-25）：
+    /// 当主账单没有多件购物小账明细、但识图明确抽出单一标准物品词（如「棉签」「猫砂」）时，
+    /// 写入一条 1 件标准明细供后续按物品查询、频率分析与历史词库对齐复用；失败吞错记日志，绝不阻断主账单。
+    static func persistCanonicalItemIfNeeded(
+        canonicalItem: String?,
+        rawDisplayName: String?,
+        merchant: String?,
+        amount: Decimal,
+        forTransactionID transactionID: UUID,
+        parentCategoryID: UUID?,
+        purchasedAt: Date,
+        repository: TransactionLineItemRepository? = nil,
+        postNotification: Bool = false
+    ) {
+        guard let rawCanonical = canonicalItem?.trimmingCharacters(in: .whitespacesAndNewlines),
+              rawCanonical.count >= 2, rawCanonical.count <= 24,
+              amount > 0 else {
+            return
+        }
+        let repo = repository ?? .shared
+        // 已有购物明细（如多件小票或已补挂明细）时绝不覆盖
+        guard repo.fetchItems(for: transactionID).isEmpty else { return }
+
+        let cleanedRaw = rawDisplayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveRaw = (cleanedRaw?.isEmpty == false) ? cleanedRaw! : rawCanonical
+        let cleanedMerchant = merchant?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveMerchant = (cleanedMerchant?.isEmpty == false) ? cleanedMerchant : nil
+
+        let metaSnapshot = TransactionReceiptMetaSnapshot(
+            transactionId: transactionID,
+            merchant: effectiveMerchant,
+            listTotal: amount,
+            shippingFee: 0,
+            discountTotal: 0,
+            paidTotal: amount,
+            allocationModeRaw: "exact",
+            residualAmount: 0,
+            warningReason: nil
+        )
+        let itemSnapshot = TransactionLineItemSnapshot(
+            transactionId: transactionID,
+            sortOrder: 0,
+            rawName: effectiveRaw,
+            normalizedName: rawCanonical,
+            brand: nil,
+            merchant: effectiveMerchant,
+            specText: nil,
+            standardAmount: nil,
+            standardUnit: nil,
+            quantity: 1,
+            listAmount: amount,
+            paidAmount: amount,
+            unitPricePerStandard: nil,
+            unitPriceLabel: nil,
+            categoryId: parentCategoryID,
+            categoryCandidate: rawCanonical,
+            attributeTags: [],
+            needsReview: false,
+            reviewHint: nil,
+            purchasedAt: purchasedAt
+        )
+        do {
+            try repo.saveReceiptDetail(
+                for: transactionID,
+                purchasedAt: purchasedAt,
+                meta: metaSnapshot,
+                items: [itemSnapshot],
+                postNotification: postNotification
+            )
+        } catch {
+            logger.error("静默沉淀标准物品词失败（tx \(transactionID, privacy: .public)）：\(error.localizedDescription)")
+        }
+    }
+
     /// 事后补挂：对已记账的主支出单补传 1~4 张小票/订单截图，提取商品明细并挂载。
     /// 绝不新建主账单、绝不修改主账单金额。
     static func attachDetailFromImages(
