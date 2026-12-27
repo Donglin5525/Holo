@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createAppleReceiptVerifier } from "../src/subscription/appleReceiptVerifier.js";
+import { appleVerifierPreflight, createAppleReceiptVerifier } from "../src/subscription/appleReceiptVerifier.js";
 
 const PLUS_MONTHLY = "com.tangyuxuan.holo.plus.monthly";
 const EXPIRES_MS = 1758000000000;
@@ -238,7 +238,7 @@ test("production：支持配置 Mac bundleId 并拒绝未授权 bundleId", async
 
   const seenClientBundles = [];
   const verifier = createAppleReceiptVerifier(
-    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", "com.tangyuxuan.holo-app.mac"] }),
+    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", "com.tangyuxuan.holo-app.mac"], macAppAppleId: 6780000001 }),
     {
       makeVerifier: (environment, bundleId) => ({
         async verifyAndDecodeTransaction(jws) {
@@ -266,4 +266,157 @@ test("production：支持配置 Mac bundleId 并拒绝未授权 bundleId", async
     "INVALID_TRANSACTION",
     401,
   );
+});
+
+// —— Mac 正式验签器缺数字编号（Holo Mac 首发 B01）——
+
+/** payload 声明所属应用的合成 JWS（签名无效，只用于让验证器选对 bundleId 分支） */
+function jwsClaimingBundle(bundleId) {
+  const payload = Buffer.from(JSON.stringify({ bundleId })).toString("base64url");
+  return `eyJhbGciOiJFUzI1NiJ9.${payload}.sig`;
+}
+
+const MAC_JWS = jwsClaimingBundle("com.tangyuxuan.holo-app.mac");
+const MAC_BUNDLE_ID = "com.tangyuxuan.holo-app.mac";
+
+/** 只在指定环境验签通过的注入：模拟真实苹果库「沙盒验签器拒绝正式票据」的行为 */
+function strictVerifierFactory(byEnvironment) {
+  return (environment, bundleId) => ({
+    async verifyAndDecodeTransaction(jws) {
+      const decoded = byEnvironment[`${bundleId}:${environment}`]?.[jws];
+      if (!decoded) throw new Error("VERIFICATION_FAILURE");
+      return decoded;
+    },
+  });
+}
+
+test("Mac 缺数字编号 + 沙盒票据：沙盒验签器不需要编号，照常放行（审核/TestFlight 不受配置缺失影响）", async () => {
+  const verifier = createAppleReceiptVerifier(
+    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", MAC_BUNDLE_ID] }),
+    {
+      makeVerifier: strictVerifierFactory({
+        [`${MAC_BUNDLE_ID}:Sandbox`]: { [MAC_JWS]: decodedTransaction({ bundleId: MAC_BUNDLE_ID, environment: "Sandbox" }) },
+      }),
+      makeClient: makeClientFactory({
+        Sandbox: { async getTransactionInfo() { return { signedTransactionInfo: MAC_JWS }; } },
+      }),
+    },
+  );
+
+  const verified = await verifier.verify({ signedTransactionInfo: MAC_JWS });
+  assert.equal(verified.tier, "plus");
+  assert.equal(verified.environment, "Sandbox");
+});
+
+test("Mac 缺数字编号 + 正式票据：报 503 配置缺失并标明平台，而不是伪装成 401 票据无效", async () => {
+  const verifier = createAppleReceiptVerifier(
+    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", MAC_BUNDLE_ID] }),
+    {
+      // 正式票据只有 Production 验签器能验；缺编号时它根本不会被构造，沙盒验签器又因环境不符拒绝
+      makeVerifier: strictVerifierFactory({
+        [`${MAC_BUNDLE_ID}:Production`]: { [MAC_JWS]: decodedTransaction({ bundleId: MAC_BUNDLE_ID }) },
+      }),
+    },
+  );
+
+  await assert.rejects(verifier.verify({ signedTransactionInfo: MAC_JWS }), (error) => {
+    assert.equal(error.code, "SUBSCRIPTION_VERIFICATION_UNAVAILABLE");
+    assert.equal(error.status, 503);
+    assert.equal(error.details?.platform, "mac");
+    assert.equal(error.details?.reason, "APP_APPLE_ID_MISSING");
+    return true;
+  });
+});
+
+test("缺编号明确告警且不破坏另一平台：Mac 缺编号时 iOS 正式票据仍正常验单", async () => {
+  const iosJws = jwsClaimingBundle("com.tangyuxuan.holo-app");
+  const verifier = createAppleReceiptVerifier(
+    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", MAC_BUNDLE_ID] }),
+    {
+      makeVerifier: strictVerifierFactory({
+        ["com.tangyuxuan.holo-app:Production"]: { [iosJws]: decodedTransaction(), [AUTHORITATIVE_JWS]: decodedTransaction() },
+      }),
+      makeClient: makeClientFactory({
+        Production: { async getTransactionInfo() { return { signedTransactionInfo: AUTHORITATIVE_JWS }; } },
+      }),
+    },
+  );
+
+  const verified = await verifier.verify({ signedTransactionInfo: iosJws });
+  assert.equal(verified.tier, "plus");
+  assert.equal(verified.environment, "Production");
+
+  await assert.rejects(verifier.verify({ signedTransactionInfo: MAC_JWS }), (error) => {
+    assert.equal(error.code, "SUBSCRIPTION_VERIFICATION_UNAVAILABLE");
+    assert.equal(error.details?.platform, "mac");
+    return true;
+  });
+});
+
+test("iOS 缺数字编号同理报 503（platform=ios），不静默回落沙盒验签器", async () => {
+  const iosJws = jwsClaimingBundle("com.tangyuxuan.holo-app");
+  const verifier = createAppleReceiptVerifier(
+    productionConfig({ appAppleId: 0, bundleIds: ["com.tangyuxuan.holo-app"] }),
+    {
+      makeVerifier: strictVerifierFactory({}),
+    },
+  );
+
+  await assert.rejects(verifier.verify({ signedTransactionInfo: iosJws }), (error) => {
+    assert.equal(error.code, "SUBSCRIPTION_VERIFICATION_UNAVAILABLE");
+    assert.equal(error.details?.platform, "ios");
+    return true;
+  });
+});
+
+test("缺编号不误报：未授权 bundleId 仍 401；payload 不可读的多候选票据仍 401", async () => {
+  const verifier = createAppleReceiptVerifier(
+    productionConfig({ bundleIds: ["com.tangyuxuan.holo-app", MAC_BUNDLE_ID] }),
+    { makeVerifier: strictVerifierFactory({}) },
+  );
+
+  await assertGatewayError(
+    verifier.verify({ signedTransactionInfo: jwsClaimingBundle("com.example.untrusted") }),
+    "INVALID_TRANSACTION",
+    401,
+  );
+  await assertGatewayError(
+    verifier.verify({ signedTransactionInfo: "not-a-jws" }),
+    "INVALID_TRANSACTION",
+    401,
+  );
+});
+
+test("预检：production 模式逐应用报告正式验签器是否就绪；非 production 返回空清单", () => {
+  const result = appleVerifierPreflight({
+    appleVerificationMode: "production",
+    apple: { bundleId: "com.tangyuxuan.holo-app", appAppleId: 6770199832, macAppAppleId: "0" },
+  });
+  assert.equal(result.mode, "production");
+  assert.deepEqual(
+    result.apps.map(({ bundleId, productionVerifierReady }) => ({ bundleId, productionVerifierReady })),
+    [
+      { bundleId: "com.tangyuxuan.holo-app", productionVerifierReady: true },
+      { bundleId: MAC_BUNDLE_ID, productionVerifierReady: false },
+    ],
+  );
+
+  const disabled = appleVerifierPreflight({ appleVerificationMode: "disabled" });
+  assert.equal(disabled.mode, "disabled");
+  assert.deepEqual(disabled.apps, []);
+});
+
+test("真实苹果库负测：Mac 缺编号时不构造正式验签器，正式票据得到 503 而非未捕获异常", async () => {
+  // 不注入 makeVerifier：走真实 SignedDataVerifier。合成 JWS 签名无效，沙盒验签器必拒；
+  // 关键断言是「缺编号的 Production 验签器不会把苹果库的构造异常漏到外面」
+  const verifier = createAppleReceiptVerifier({
+    appleVerificationMode: "production",
+    apple: { bundleIds: ["com.tangyuxuan.holo-app", MAC_BUNDLE_ID], appAppleId: 6770199832 },
+  });
+
+  await assert.rejects(verifier.verify({ signedTransactionInfo: MAC_JWS }), (error) => {
+    assert.equal(error.code, "SUBSCRIPTION_VERIFICATION_UNAVAILABLE");
+    assert.equal(error.details?.platform, "mac");
+    return true;
+  });
 });

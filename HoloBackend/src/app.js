@@ -51,7 +51,7 @@ import { createAcceptanceStore } from "./subscription/acceptanceStore.js";
 import { createFeatureFlagStore } from "./subscription/featureFlagStore.js";
 import { verifyMigrations } from "./db/migrations.js";
 import { createEntitlementResolver } from "./subscription/entitlementResolver.js";
-import { createAppleReceiptVerifier } from "./subscription/appleReceiptVerifier.js";
+import { createAppleReceiptVerifier, reportAppleVerifierPreflight } from "./subscription/appleReceiptVerifier.js";
 import { HOLO_PLUS_PRODUCT_IDS } from "./subscription/productIds.js";
 import { createQuotaActionLedgerStore } from "./usage/quotaActionLedgerStore.js";
 import { CREDIT_RULES_V2, getQuotaRule, LEGACY_QUOTA_TYPES, QUOTA_TYPES } from "./usage/quotaPolicy.js";
@@ -257,6 +257,9 @@ export function createApp(overrides = {}) {
   });
   const appleReceiptVerifier =
     config.appleReceiptVerifier ?? createAppleReceiptVerifier(config.subscription);
+  // 启动预检：逐应用报一次正式验签器配置状态。只记日志，不阻止启动——
+  // 缺 Mac 数字编号不能拖垮已上线的 iOS 验单服务
+  reportAppleVerifierPreflight(config.subscription);
   const stepIdempotencyStore =
     config.agentStepIdempotencyStore
       ?? createStepIdempotencyStore(database.db, { responseCipher: stepResponseCipher });

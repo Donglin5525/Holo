@@ -28,6 +28,61 @@ import {
 } from "@apple/app-store-server-library";
 
 const ROOT_CERT_PATH = new URL("./certs/AppleRootCA-G3.cer", import.meta.url);
+const IOS_BUNDLE_ID = "com.tangyuxuan.holo-app";
+const MAC_BUNDLE_ID = "com.tangyuxuan.holo-app.mac";
+
+/** 每个允许的 bundleId 对应的应用数字编号（ASC → App 信息 → Apple ID）；0 = 未配置。 */
+function appAppleIdFor(apple, bundleId) {
+  const raw = bundleId === MAC_BUNDLE_ID ? apple.macAppAppleId : apple.appAppleId;
+  const value = Number(raw);
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+/**
+ * 启动 / 部署预检：逐个允许的 bundleId 报告「正式验签器能否构建」。
+ * 苹果库在 Production 下缺 appAppleId 会直接抛错；此前这类票据被静默转给沙盒验签器，
+ * 再因环境不符被拒成 401「交易无效」——用户已扣款却看起来像票据有问题。
+ * 预检只输出结论，不抛错：缺 Mac 编号不得拖垮已上线的 iOS 服务。
+ */
+export function appleVerifierPreflight(subscription = {}) {
+  const apple = subscription.apple ?? {};
+  if (subscription.appleVerificationMode !== "production") {
+    return { mode: subscription.appleVerificationMode ?? "disabled", apps: [] };
+  }
+  // 与 config.js 的 parseAllowedAppleBundleIds 同一默认：未显式配置时允许 iOS + Mac
+  const bundleIds = uniqueBundleIds(
+    apple.bundleIds?.length ? apple.bundleIds : [apple.bundleId ?? IOS_BUNDLE_ID, MAC_BUNDLE_ID],
+  );
+  if (bundleIds.length === 0) bundleIds.push(IOS_BUNDLE_ID);
+  return {
+    mode: "production",
+    apps: bundleIds.map((bundleId) => {
+      const appAppleId = appAppleIdFor(apple, bundleId);
+      return {
+        bundleId,
+        appAppleId,
+        productionVerifierReady: appAppleId > 0,
+      };
+    }),
+  };
+}
+
+/** 启动时把预检结论打到控制台（运维在容器日志里一眼能看到缺哪个变量）。 */
+export function reportAppleVerifierPreflight(subscription) {
+  const result = appleVerifierPreflight(subscription);
+  if (result.mode !== "production") return result;
+  for (const entry of result.apps) {
+    if (entry.productionVerifierReady) {
+      console.log(`[apple-verify] ${entry.bundleId} 正式验签器配置就绪（appAppleId ${entry.appAppleId}）`);
+    } else {
+      const envName = entry.bundleId === MAC_BUNDLE_ID ? "HOLO_APPLE_MAC_APP_APPLE_ID" : "HOLO_APPLE_APP_APPLE_ID";
+      console.error(
+        `[apple-verify] ${entry.bundleId} 缺应用数字编号（${envName}），该应用的正式购买无法验单；补上后重启生效`,
+      );
+    }
+  }
+  return result;
+}
 
 export function createAppleReceiptVerifier(config = {}, deps = {}) {
   const mode = config.appleVerificationMode ?? "disabled";
@@ -83,17 +138,14 @@ function createProductionVerifier(apple, deps = {}) {
     apple.bundleIds?.length ? apple.bundleIds : [apple.bundleId],
   );
   if (allowedBundleIds.length === 0) {
-    allowedBundleIds.push("com.tangyuxuan.holo-app");
+    allowedBundleIds.push(IOS_BUNDLE_ID);
   }
 
   const makeVerifier =
     deps.makeVerifier ??
     ((environment, bundleId) => {
       const targetBundleId = bundleId || apple.bundleId;
-      const targetAppAppleId =
-        targetBundleId === "com.tangyuxuan.holo-app.mac"
-          ? apple.macAppAppleId
-          : apple.appAppleId;
+      const targetAppAppleId = appAppleIdFor(apple, targetBundleId);
       return new SignedDataVerifier(
         [readFileSync(ROOT_CERT_PATH)],
         true,
@@ -238,22 +290,51 @@ function createProductionVerifier(apple, deps = {}) {
           ? [preferredBundleId, ...allowedBundleIds.filter((id) => id !== preferredBundleId)]
           : allowedBundleIds);
 
+    let productionConfigMissingFor = null;
     for (const bundleId of candidates) {
-      try {
-        return {
-          decoded: await verifierFor("Production", bundleId).verifyAndDecodeTransaction(jws),
-          bundleId,
-        };
-      } catch {
+      // 正式验签器缺数字编号时苹果库会直接抛错，不尝试；沙盒验签器不需要编号，照常尝试
+      if (appAppleIdFor(apple, bundleId) > 0) {
         try {
           return {
-            decoded: await verifierFor("Sandbox", bundleId).verifyAndDecodeTransaction(jws),
+            decoded: await verifierFor("Production", bundleId).verifyAndDecodeTransaction(jws),
             bundleId,
           };
         } catch {
-          // 继续尝试下一个允许的 bundleId
+          // 正式验签不过，交给下方沙盒验签
         }
+      } else {
+        productionConfigMissingFor = bundleId;
       }
+      try {
+        return {
+          decoded: await verifierFor("Sandbox", bundleId).verifyAndDecodeTransaction(jws),
+          bundleId,
+        };
+      } catch {
+        // 继续尝试下一个允许的 bundleId
+      }
+    }
+
+    // 票据明确属于某个应用，该应用的正式验签器缺数字编号无法构建，沙盒验签也没过：
+    // 那它只能是正式票据——在这台服务上必然验不过。这是服务端配置缺失，不是交易有问题。
+    // 报 503 并标明平台，客户端据此保留交易、配置修复后自动重试；不能落到 401，
+    // 把「已扣款未履约」伪装成「票据无效」。
+    if (productionConfigMissingFor && candidates.length === 1) {
+      const envName = productionConfigMissingFor === MAC_BUNDLE_ID
+        ? "HOLO_APPLE_MAC_APP_APPLE_ID"
+        : "HOLO_APPLE_APP_APPLE_ID";
+      console.error(
+        `[apple-verify] ${productionConfigMissingFor} 的正式验签器未配置应用数字编号（${envName}），该应用的正式购买无法验单`,
+      );
+      throw new GatewayError(
+        "SUBSCRIPTION_VERIFICATION_UNAVAILABLE",
+        "App Store verification is not configured for this app",
+        503,
+        {
+          platform: productionConfigMissingFor === MAC_BUNDLE_ID ? "mac" : "ios",
+          reason: "APP_APPLE_ID_MISSING",
+        },
+      );
     }
     throw new GatewayError("INVALID_TRANSACTION", "Transaction verification failed", 401);
   }
