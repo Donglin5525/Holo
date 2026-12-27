@@ -151,7 +151,9 @@ export function createAdminLogStore(options = {}) {
           image_bytes = ?,
           content_chars = COALESCE(?, content_chars),
           reasoning_chars = COALESCE(?, reasoning_chars),
-          tool_call_count = COALESCE(?, tool_call_count)
+          tool_call_count = COALESCE(?, tool_call_count),
+          quote_downgrades = COALESCE(?, quote_downgrades),
+          missing_decision_downgrades = COALESCE(?, missing_decision_downgrades)
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -340,6 +342,9 @@ export function createAdminLogStore(options = {}) {
           safeCount(response?.contentLength),
           safeCount(response?.reasoningLength),
           safeCount(response?.toolCallCount),
+          // 想法语义关联单候选保守降级计数（迁移 45）：纯非负整数，metadata_only 下持久可观测
+          safeCount(response?.quoteDowngrades),
+          safeCount(response?.missingDecisionDowngrades),
           rowId
         );
       } catch (err) {

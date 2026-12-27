@@ -229,11 +229,14 @@ export function validateRelateModelOutput(output, parsedRequest) {
   if (!Array.isArray(decisionsRaw) || decisionsRaw.length > RELATE_LIMITS.decisionsMaxCount) {
     return { malformed: true, reason: "decisions_shape" };
   }
-  if (parsedRequest.schemaVersion >= 2 && decisionsRaw.length !== parsedRequest.candidates.length) {
+  // schema ≥ 2：decisions 为空数组（但候选非空）仍整批拒绝，防止模型完全答非所问被静默吞成全 insufficient；
+  // 若返回了非空子集且其余条均合法，则在循环后按输入顺序将漏掉的少数候选补齐为 insufficient（不连累已合法候选）。
+  if (parsedRequest.schemaVersion >= 2 && decisionsRaw.length === 0) {
     return { malformed: true, reason: "decisions_missing" };
   }
   const seen = new Set();
   const decisions = [];
+  const downgrades = { quoteNotVerbatim: 0, missingDecisions: 0 };
   for (const item of decisionsRaw) {
     if (!item || typeof item !== "object") return { malformed: true, reason: "decision_not_object" };
     if (typeof item.candidateRef !== "string" || !allowedRefs.has(item.candidateRef)) {
@@ -281,9 +284,21 @@ export function validateRelateModelOutput(output, parsedRequest) {
       return { malformed: true, reason: "quote_shape" };
     }
     const text = parsedRequest.target.text;
-    // 证据回源契约不变；排版微差（空白/大小写/引号形态）由服务端对齐（quoteAlignment.js）
+    // 证据回源契约不变；排版微差（空白/大小写/引号形态/全半角标点/首尾包裹）由服务端对齐（quoteAlignment.js）。
+    // schema ≥ 2 的正向归属（same_thread / fits_category）若目标侧引文无法回源：
+    // 与「缺 quote」「主题侧依据无法回源」统一口径，仅将该候选降为 insufficient，
+    // 不写归属、不连累同批其余候选整批 502（2026-12-27 根治）。
+    // schema 4 的 excludes_category（可撤销既有归属）与 schema 1 维持严格整批拒绝契约。
     let quote = alignQuoteToSource(item.quote, text);
-    if (!quote) return { malformed: true, reason: "quote_not_verbatim" };
+    if (!quote) {
+      if (parsedRequest.schemaVersion >= 2
+          && (item.relation === "same_thread" || item.relation === "fits_category")) {
+        downgrades.quoteNotVerbatim += 1;
+        decisions.push({ candidateRef: item.candidateRef, relation: "insufficient", quote: null, rangeUTF16: null });
+        continue;
+      }
+      return { malformed: true, reason: "quote_not_verbatim" };
+    }
     const start = text.indexOf(quote);
     // 先核对完整引用确实来自原文，再规范成协议允许的证据长度；不信任部分匹配。
     // 模型经常复制整段，长度属于传输规范，不应使已核对的笔记无限重试。
@@ -348,5 +363,16 @@ export function validateRelateModelOutput(output, parsedRequest) {
     }
     decisions.push({ candidateRef: item.candidateRef, relation: item.relation, quote, rangeUTF16: [range[0], range[1]], ...evidence });
   }
-  return { decisions };
+  // schema ≥ 2：长上下文下模型偶发漏掉 1–2 个 candidateRef，将缺失候选补齐为 insufficient（保守不归属），
+  // 保持 decisions 长度与候选数一致，满足客户端契约；同时记录 missingDecisions 供观测。
+  if (parsedRequest.schemaVersion >= 2 && decisions.length < parsedRequest.candidates.length) {
+    for (const candidate of parsedRequest.candidates) {
+      if (!seen.has(candidate.ref)) {
+        seen.add(candidate.ref);
+        downgrades.missingDecisions += 1;
+        decisions.push({ candidateRef: candidate.ref, relation: "insufficient", quote: null, rangeUTF16: null });
+      }
+    }
+  }
+  return { decisions, downgrades };
 }

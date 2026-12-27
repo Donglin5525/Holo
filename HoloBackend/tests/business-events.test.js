@@ -332,3 +332,20 @@ test("P2 只有落库可计确认，旧回执与无回执均未知，丢弃单�
   });
   db.close();
 });
+
+test("想法语义关联单候选降级计数在 businessEvents 中独立聚合且不计入重放命中", () => {
+  const db = createDatabase({ dbPath: ":memory:" }).db;
+  const insert = db.prepare(`
+    INSERT INTO ai_call_logs (device_id, call_type, purpose, provider, model, quote_downgrades, missing_decision_downgrades, duration_ms, created_at, replay_source)
+    VALUES (?, 'chat', 'thought_semantic_relate_v1', 'qwen', 'qwen3.7-flash', ?, ?, 3200, ?, ?)
+  `);
+  const ts = new Date(NOW - HOUR).toISOString().replace("T", " ").slice(0, 19);
+  insert.run("dev-1", 2, 1, ts, null);
+  insert.run("dev-2", 1, null, ts, "upstream");
+  // 重放命中不应重复累计降级数
+  insert.run("dev-3", 5, 3, ts, "cache");
+  const entry = computeBusinessMetrics(db, { nowMs: NOW, sinceMs: NOW - 24 * HOUR }).modelCalls.byPurpose.thought_semantic_relate_v1;
+  assert.equal(entry.quoteDowngrades, 3);
+  assert.equal(entry.missingDecisionDowngrades, 1);
+  db.close();
+});

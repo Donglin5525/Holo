@@ -174,6 +174,9 @@ const RESPONSE_RULES = {
   maxSeconds: numberRule(0, 7 * 86400),
   actualSeconds: numberRule(0, 7 * 86400),
   reason: codeRule(),
+  // 想法语义关联单候选保守降级计数（2026-12-27）：纯非负整数，无用户内容
+  quoteDowngrades: integerRule(),
+  missingDecisionDowngrades: integerRule(),
 };
 
 function applyRules(rules, source) {

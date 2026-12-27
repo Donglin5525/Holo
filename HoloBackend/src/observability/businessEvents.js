@@ -421,7 +421,8 @@ function toSqliteUtcText(ms) {
 function computeModelCalls(db, sqliteCutoff) {
   const rows = db.prepare(`
     SELECT purpose, duration_ms, error_message, prompt_tokens, completion_tokens, device_id,
-           content_capture_enabled, created_at, candidate_count, schema_version, prompt_version, replay_source
+           content_capture_enabled, created_at, candidate_count, schema_version, prompt_version, replay_source,
+           quote_downgrades, missing_decision_downgrades
     FROM ai_call_logs WHERE created_at >= ?
   `).all(sqliteCutoff);
   const byPurpose = {};
@@ -434,7 +435,8 @@ function computeModelCalls(db, sqliteCutoff) {
   for (const row of rows) {
     const purpose = row.purpose ?? "unknown";
     const entry = byPurpose[purpose] ??= {
-      calls: 0, errors: 0, invalidOutputs: 0, quoteFailures: 0, upstreamStatus: {}, failureClass: {},
+      calls: 0, errors: 0, invalidOutputs: 0, quoteFailures: 0, quoteDowngrades: 0, missingDecisionDowngrades: 0,
+      upstreamStatus: {}, failureClass: {},
       durations: [], promptTokens: 0, completionTokens: 0, latest: [], errorDevices: new Map(),
       outputAtLimit: 0, promptVersions: {},
       // 重放命中（断线重连 / 跨设备复用）：没有新的上游计费，单列，不算进付费调用
@@ -463,6 +465,14 @@ function computeModelCalls(db, sqliteCutoff) {
     entry.promptTokens += row.prompt_tokens ?? 0;
     entry.completionTokens += row.completion_tokens ?? 0;
     if (row.duration_ms != null && row.error_message == null) entry.durations.push(row.duration_ms);
+    if (row.error_message == null && (!row.replay_source || row.replay_source === "upstream")) {
+      if (Number.isSafeInteger(row.quote_downgrades) && row.quote_downgrades > 0) {
+        entry.quoteDowngrades += row.quote_downgrades;
+      }
+      if (Number.isSafeInteger(row.missing_decision_downgrades) && row.missing_decision_downgrades > 0) {
+        entry.missingDecisionDowngrades += row.missing_decision_downgrades;
+      }
+    }
     let error = null;
     if (row.error_message) {
       try { error = JSON.parse(row.error_message); } catch { error = null; }

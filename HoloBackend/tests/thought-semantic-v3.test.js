@@ -199,18 +199,14 @@ test("端到端：模型输出 malformed 返回 502 且不二次调用", async (
   assert.equal(log.completion_tokens, 30);
 });
 
-test("线上同型 schema 3：连续四次换请求号，只为首次无法回源的关联付费", async () => {
+test("线上同型 schema 3：连续四次换请求号，只为首次协议无效的关联付费", async () => {
   let calls = 0;
   const { app, db } = makeApp({
     providerOverrides: stubProvider(({ messages }) => {
       calls++;
       assert.ok(messages[0].content.startsWith("你是 Holo 想法主题关联判断器"));
       assert.match(messages[0].content, /target\.text/);
-      return stubCompletion(JSON.stringify({ decisions: [
-        { candidateRef: "P0", relation: "same_thread", quote: "跑了十公里", sharedSubject: "跑步",
-          representativeRef: "R1", representativeQuote: "备战半马" },
-        { candidateRef: "P1", relation: "none" },
-      ] }));
+      return stubCompletion(JSON.stringify({ decisions: [] }));
     }),
     routes: stubRoutes(),
   });
@@ -226,9 +222,31 @@ test("线上同型 schema 3：连续四次换请求号，只为首次无法回�
   assert.equal(db.prepare("SELECT COUNT(*) n FROM background_cost_calls").get().n, 1);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM thought_organize_operations").get().n, 1);
   const log = db.prepare("SELECT error_message,prompt_version FROM ai_call_logs").get();
-  assert.equal(JSON.parse(log.error_message).code, "MODEL_OUTPUT_INVALID/quote_not_verbatim");
+  assert.equal(JSON.parse(log.error_message).code, "MODEL_OUTPUT_INVALID/decisions_missing");
   // 2026-12-23：强化双侧证据前提与全量覆盖 candidateRef 后版本 4 → 5（原保护意图不变：日志记录的是实际生效的模板版本）
   assert.equal(log.prompt_version, 5);
+});
+
+test("线上同型 schema 3：目标侧引文无法回源与漏候选均单候选降级 insufficient 并写入无隐私观测计数", async () => {
+  const { app, db } = makeApp({
+    providerOverrides: stubProvider(() => stubCompletion(JSON.stringify({ decisions: [
+      { candidateRef: "P0", relation: "same_thread", quote: "跑了十公里", sharedSubject: "跑步",
+        representativeRef: "R1", representativeQuote: "备战半马" },
+    ] }))),
+    routes: stubRoutes(),
+  });
+  const response = await postRelate(app, relateBody({ schemaVersion: 3 }));
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.deepEqual(data.decisions, [
+    { candidateRef: "P0", relation: "insufficient", quote: null, rangeUTF16: null },
+    { candidateRef: "P1", relation: "insufficient", quote: null, rangeUTF16: null },
+  ]);
+  const log = db.prepare("SELECT response_summary, error_message, quote_downgrades, missing_decision_downgrades FROM ai_call_logs").get();
+  assert.equal(log.error_message, null);
+  assert.equal(log.response_summary, null, "metadata_only 强制集下不落 response_summary 原文");
+  assert.equal(log.quote_downgrades, 1);
+  assert.equal(log.missing_decision_downgrades, 1);
 });
 
 test("端到端：非 mock provider 且隐私路由未核实返回 503", async () => {
@@ -309,7 +327,10 @@ test("V2 关联拒绝伪造主题证据，允许两个独立主题", () => {
   const d = {candidateRef: "P0", relation: "same_thread", quote, rangeUTF16: [0,7], representativeRef: "R0", representativeQuote: "左膝不舒服", sharedSubject: "个人跑步训练"};
   const none = {candidateRef:"P1",relation:"none"};
   assert.equal(validateRelateModelOutput({decisions:[d,none]}, parsed).decisions.length, 2);
-  assert.equal(validateRelateModelOutput({decisions:[d]}, parsed).malformed,true, "漏掉候选不能视为已经核对完毕");
+  const partialMissing = validateRelateModelOutput({decisions:[d]}, parsed);
+  assert.equal(partialMissing.decisions.length, 2);
+  assert.equal(partialMissing.decisions[1].relation, "insufficient", "漏掉的少数候选应保守补为 insufficient");
+  assert.equal(validateRelateModelOutput({decisions:[]}, parsed).reason, "decisions_missing", "空数组仍整批拒绝");
   const unsupported = validateRelateModelOutput({decisions:[{...d, representativeQuote:"凭空证据"},none]}, parsed);
   assert.equal(unsupported.decisions[0].relation, "insufficient");
   assert.equal(unsupported.decisions[0].quote, null, "无主题侧依据不能输出正式归属证据");
@@ -324,8 +345,9 @@ test("V2 关联拒绝伪造主题证据，允许两个独立主题", () => {
   const normalized = validateRelateModelOutput({decisions:[{...d,quote:long.target.text},none]},long);
   assert.equal(normalized.decisions[0].quote.length,119,"规范引用不能截断 emoji 的 UTF-16 代理对");
   assert.deepEqual(normalized.decisions[0].rangeUTF16,[0,119]);
-  assert.equal(validateRelateModelOutput({decisions:[{...d,quote:long.target.text+"伪造尾部"},none]},long).reason,
-    "quote_not_verbatim","不能只因前120字匹配就接受伪造长引用");
+  const forgedLong = validateRelateModelOutput({decisions:[{...d,quote:long.target.text+"伪造尾部"},none]},long);
+  assert.equal(forgedLong.decisions[0].relation, "insufficient", "不能只因前120字匹配就接受伪造长引用（单候选降级不归属）");
+  assert.equal(forgedLong.decisions[0].quote, null);
 });
 test("V2 空预设主题使用定义核对；旧协议仍拒绝空代表片段", () => {
   const candidates = [{ref:"P0", title:"跑步训练", representatives:[]}];

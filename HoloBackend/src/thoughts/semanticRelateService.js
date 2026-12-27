@@ -300,6 +300,7 @@ export function createThoughtSemanticRelateService({
         }
         return {
           decisions: validated.decisions,
+          downgrades: validated.downgrades ?? { quoteNotVerbatim: 0, missingDecisions: 0 },
           rawUsage: result?.usage ?? null,
           upstreamUsage,
           finishReason,
@@ -328,11 +329,14 @@ export function createThoughtSemanticRelateService({
       }
 
       if (captureLogs && logId) {
+        const downgrades = replay.result.downgrades;
         adminLogStore.finishAiCall(logId, {
           status: "success",
           replaySource: isReplayed ? replaySource : null,
           response: {
             finishReason: isReplayed ? `replay_${replaySource}` : replay.result.finishReason,
+            ...(downgrades?.quoteNotVerbatim > 0 ? { quoteDowngrades: downgrades.quoteNotVerbatim } : {}),
+            ...(downgrades?.missingDecisions > 0 ? { missingDecisionDowngrades: downgrades.missingDecisions } : {}),
           },
           // 命中重放缓存时日志不重复记 usage，防对账重复计费
           usage: isReplayed ? null : replay.result.rawUsage,

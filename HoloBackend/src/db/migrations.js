@@ -724,6 +724,14 @@ const MIGRATIONS = [
       ALTER TABLE ai_call_logs ADD COLUMN tool_call_count INTEGER;
     `,
   },
+  {
+    id: 45,
+    description: 'ai_call_logs 增加想法语义关联单候选降级计数列（2026-12-27）：quote_downgrades（目标侧引文无法回源降为 insufficient）与 missing_decision_downgrades（模型漏候选补 insufficient）。两列均为非负整数元数据，正文采集关闭时也可持久化观测，不含任何用户内容',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN quote_downgrades INTEGER;
+      ALTER TABLE ai_call_logs ADD COLUMN missing_decision_downgrades INTEGER;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

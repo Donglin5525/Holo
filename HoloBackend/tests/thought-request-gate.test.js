@@ -852,7 +852,7 @@ test("端到端：模型输出无效（502）不进成功缓存，重试重新�
   assert.equal(s.seen.length, 2);
 });
 
-const BAD_RELATE = OK_RELATE.replace("今晚跑步五公里感觉配速稳了很多", "完全不同的正文");
+const BAD_RELATE = JSON.stringify({ decisions: [] });
 const BAD_BRIEF = OK_BRIEF.replace("片段0", "成员没有写过的内容");
 
 test("关联冷却越过重启，证据变化可重试，过期后只放行一次并重用成功结果", async () => {

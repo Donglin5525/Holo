@@ -144,30 +144,48 @@ test("紧凑输出：模型照旧式写法带 quote:null / rangeUTF16:null 仍�
   assert.equal(result.malformed, undefined);
 });
 
-test("候选缺失 / 重复 / 外来 ref：整批拒绝，不补缺、不静默丢弃", () => {
+test("候选缺失 / 重复 / 外来 ref：部分缺失补 insufficient，空数组/重复/外来 ref 仍整批拒绝", () => {
   const parsed = parsedOf(3, 6);
   const full = validOutput(parsed);
-  assert.equal(validateRelateModelOutput({ decisions: full.decisions.slice(1) }, parsed).reason, "decisions_missing");
+  // 部分缺失（漏 1 个候选）：补齐为 insufficient，不连累已合法的其余 5 个候选
+  const partial = validateRelateModelOutput({ decisions: full.decisions.slice(1) }, parsed);
+  assert.equal(partial.malformed, undefined);
+  assert.equal(partial.decisions.length, 6);
+  assert.equal(partial.downgrades.missingDecisions, 1);
+  const filledMissing = partial.decisions.find((d) => d.candidateRef === parsed.candidates[0].ref);
+  assert.deepEqual(filledMissing, { candidateRef: parsed.candidates[0].ref, relation: "insufficient", quote: null, rangeUTF16: null });
   const dup = [...full.decisions.slice(0, 5), full.decisions[0]];
   assert.equal(validateRelateModelOutput({ decisions: dup }, parsed).reason, "candidate_ref_duplicated");
   const ghost = full.decisions.map((d, i) => (i === 0 ? { ...d, candidateRef: "GHOST" } : d));
   assert.equal(validateRelateModelOutput({ decisions: ghost }, parsed).reason, "candidate_ref_not_allowed");
-  // decisions 为空数组但候选非空：不当作「全部无归属」
+  // decisions 为空数组但候选非空：仍整批拒绝，不当作「全部无归属」
   assert.equal(validateRelateModelOutput({ decisions: [] }, parsed).reason, "decisions_missing");
 });
 
-test("引用不匹配：quote 非原文 / rangeUTF16 与首次出现位置不符 → 拒绝，不把引用错误当作有效归属", () => {
+test("引用不匹配：schema ≥ 2 正向归属目标侧 quote 非原文时单候选降级 insufficient，schema 1 与 excludes_category 仍整批拒绝", () => {
   const parsed = parsedOf(3, 3);
   const full = validOutput(parsed);
   const notVerbatim = full.decisions.map((d, i) => (i === 0 ? { ...d, quote: "这句话原文里没有" } : d));
-  assert.equal(validateRelateModelOutput({ decisions: notVerbatim }, parsed).reason, "quote_not_verbatim");
+  const downgraded = validateRelateModelOutput({ decisions: notVerbatim }, parsed);
+  assert.equal(downgraded.malformed, undefined);
+  assert.equal(downgraded.downgrades.quoteNotVerbatim, 1);
+  assert.deepEqual(downgraded.decisions[0], { candidateRef: parsed.candidates[0].ref, relation: "insufficient", quote: null, rangeUTF16: null });
+  assert.equal(downgraded.decisions[1].relation, "same_thread", "同批其他合法候选不受影响");
   // schema ≥ 2 的 range 由服务端按首次出现位置重算，模型给的错位 range 不采信也不会误判
   const wrongRange = full.decisions.map((d, i) => (i === 0 ? { ...d, rangeUTF16: [d.rangeUTF16[0] + 1, d.rangeUTF16[1] + 1] } : d));
   assert.equal(validateRelateModelOutput({ decisions: wrongRange }, parsed).malformed, undefined);
-  // schema 1 沿用模型给的 range：错位即拒绝
+  // schema 1 沿用模型给的 range 与严格整批拒绝
   const parsedV1 = parsedOf(1, 2);
   const fullV1 = validOutput(parsedV1);
+  assert.equal(validateRelateModelOutput({ decisions: fullV1.decisions.map((d, i) => (i === 0 ? { ...d, quote: "原文没有" } : d)) }, parsedV1).reason, "quote_not_verbatim");
   assert.equal(validateRelateModelOutput({ decisions: fullV1.decisions.map((d, i) => (i === 0 ? { ...d, rangeUTF16: [d.rangeUTF16[0] + 1, d.rangeUTF16[1] + 1] } : d)) }, parsedV1).reason, "range_mismatch");
+  // schema 4 excludes_category 目标侧引文不匹配仍整批拒绝
+  const parsedV4 = parsedOf(4, 6);
+  const userCat = parsedV4.candidates.find((c) => c.definitionSource === "user");
+  const badExcl = validOutput(parsedV4, (d) => (d.candidateRef === userCat.ref
+    ? { ...d, relation: "excludes_category", quote: "编造目标原文", representativeRef: "definition", representativeQuote: "纯转载不收" }
+    : d));
+  assert.equal(validateRelateModelOutput(badExcl, parsedV4).reason, "quote_not_verbatim");
 });
 
 test("主题侧依据不在候选内：该候选降为依据不足，不写归属、不阻塞其他候选", () => {

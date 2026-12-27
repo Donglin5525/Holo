@@ -208,6 +208,9 @@ export function validateSpanModelOutput(output, parsedRequest, spans = buildEvid
   if (!output || typeof output !== "object") return { malformed: true, reason: "not_object" };
   const decisionsRaw = output.decisions;
   if (!Array.isArray(decisionsRaw)) return { malformed: true, reason: "decisions_shape" };
+  if (parsedRequest.schemaVersion >= 2 && decisionsRaw.length !== parsedRequest.candidates.length) {
+    return { malformed: true, reason: "decisions_missing" };
+  }
 
   const candidateIndex = new Map(parsedRequest.candidates.map((c, i) => [c.ref, i]));
   const isV1 = parsedRequest.schemaVersion === 1;
