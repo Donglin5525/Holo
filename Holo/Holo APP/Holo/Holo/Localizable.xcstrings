@@ -5532,6 +5532,16 @@
         }
       }
     },
+    "%lld / %lld 张" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld / %2$lld"
+          }
+        }
+      }
+    },
     "%lld bpm" : {
       "localizations" : {
         "en" : {
@@ -27375,6 +27385,36 @@
         }
       }
     },
+    "完整备份：交易、分类、账户与期初余额都带着，可在新设备导入恢复" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full backup: transactions, categories, accounts and opening balances. Restore on a new device."
+          }
+        }
+      }
+    },
+    "小票图片" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receipt images"
+          }
+        }
+      }
+    },
+    "恢复小票" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receipts restored"
+          }
+        }
+      }
+    },
     "最低" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -42579,13 +42619,13 @@
         }
       }
     },
-    "导出交易记录为 CSV/JSON，可含小票图片" : {
+    "导出 CSV 表格或完整备份（JSON），可含小票图片" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export transactions as CSV/JSON, with optional receipt images"
+            "value" : "Export a CSV spreadsheet or a full backup (JSON), optionally with receipt images."
           }
         }
       }
@@ -61314,12 +61354,12 @@
         }
       }
     },
-    "支持微信、支付宝与银行账单文件" : {
+    "支持 Holo 备份、微信、支付宝与银行账单文件" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supports WeChat, Alipay, and bank statement files."
+            "value" : "Supports Holo backups, WeChat, Alipay, and bank statement files."
           }
         }
       }
@@ -63650,6 +63690,36 @@
         }
       }
     },
+    "新建 %lld · 复用 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld new · %2$lld reused"
+          }
+        }
+      }
+    },
+    "新建 %lld · 按备份更新 %lld · 复用 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld new · %2$lld updated from backup · %3$lld reused"
+          }
+        }
+      }
+    },
+    "新建 %lld 个" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld new"
+          }
+        }
+      }
+    },
     "新建 · %@" : {
       "localizations" : {
         "en" : {
@@ -64394,6 +64464,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unable to Identify Current App's Bundle ID"
+          }
+        }
+      }
+    },
+    "无法识别这个备份文件：不是 Holo 导出的 JSON，或文件已损坏。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't read this backup file: it isn't a Holo JSON export, or it's damaged."
           }
         }
       }
@@ -105183,6 +105263,16 @@
         }
       }
     },
+    "这是旧版本导出的备份：退款会按普通收入导入、转账不会恢复。建议在原设备升级 Holo 后重新导出。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This backup was exported by an older version: refunds will be imported as ordinary income and transfers won't be restored. Update Holo on the original device and export again."
+          }
+        }
+      }
+    },
     "这是明确的重要事实；除非你纠正或删除，否则会长期保留。" : {
       "localizations" : {
         "en" : {
@@ -108103,6 +108193,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "General"
+          }
+        }
+      }
+    },
+    "通用表格格式，Excel/Numbers 可直接打开" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spreadsheet format that opens directly in Excel/Numbers."
           }
         }
       }

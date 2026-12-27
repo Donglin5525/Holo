@@ -500,6 +500,9 @@ class DataImportService {
             return BillTemplateDetector.wechatFieldMapping(headers: headers)
         case .alipayBill:
             return BillTemplateDetector.alipayFieldMapping(headers: headers)
+        // 备份（JSON）不经过 CSV 列映射：预览摘要在 BackupImportService 里生成，这里只是把枚举补全
+        case .holoBackup:
+            return FieldMapping()
         case .generic:
             return genericFieldMapping(headers: headers)
         }
@@ -543,7 +546,8 @@ class DataImportService {
             transferToAccountIndex: headers.firstIndex(of: "转入账户"),
             transferFeeIndex: headers.firstIndex(of: "手续费"),
             installmentGroupIndex: headers.firstIndex(of: "分期组"),
-            remarkIndex: headers.firstIndex(of: "补充备注")
+            remarkIndex: headers.firstIndex(of: "补充备注"),
+            receiptIndex: headers.firstIndex(of: "小票")
         )
     }
     
@@ -797,6 +801,12 @@ class DataImportService {
         let remark = mapping.remarkIndex
             .flatMap { row[safe: $0]?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : $0 }
+        // 「小票」列：多个文件名用 ; 分隔（与导出侧同口径），对应「包含小票图片」压缩包 receipts/ 目录下的同名文件
+        let receiptFileNames = mapping.receiptIndex
+            .flatMap { row[safe: $0] }?
+            .split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty } ?? []
 
         // --- 类型解析（分列金额直接定类型；否则智能同义词匹配 + 金额正负回退） ---
         // 转账行按支出腿解析（账户列是转出账户），否则会被当成收入、给分类计划凭空添一个「其他收入」
@@ -888,7 +898,8 @@ class DataImportService {
             transferToAccountName: transferToAccountName,
             transferFee: transferFee,
             installmentGroupId: installmentGroupId,
-            remark: remark
+            remark: remark,
+            receiptFileNames: receiptFileNames
         )
     }
 

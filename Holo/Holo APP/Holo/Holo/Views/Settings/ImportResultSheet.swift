@@ -138,6 +138,15 @@ struct ImportResultSheet: View {
                             )
                         }
 
+                        if result.receiptsRestoredCount > 0 {
+                            resultRow(
+                                icon: "photo.on.rectangle",
+                                color: .holoPrimary,
+                                label: String(localized: "恢复小票"),
+                                value: String(localized: "\(result.receiptsRestoredCount) 张")
+                            )
+                        }
+
                         // 存盘失败提示
                         if !result.saveSucceeded {
                             HStack(spacing: 8) {
@@ -408,7 +417,9 @@ struct ImportResultSheet: View {
     }
 
     private func loadBalanceChecks() {
-        guard let batchId = result.batchId, result.successCount > 0 else {
+        // 「余额核对」是给带余额列的账单做的（以账单末行余额为准对账）；备份导入不显示——
+        // 否则会对备份里带着期初余额的账户写「为本次新建，从 ¥0 起算」，既不准确也没意义
+        guard !result.isBackupImport, let batchId = result.batchId, result.successCount > 0 else {
             balanceChecks = []
             return
         }

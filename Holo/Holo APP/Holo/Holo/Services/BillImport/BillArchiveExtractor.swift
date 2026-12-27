@@ -13,9 +13,16 @@
 //
 
 import Foundation
+import os
 import ZIPFoundation
 
 enum BillArchiveExtractor {
+
+    /// 小票图片所在目录名（与导出侧 DataExportService 的打包路径 receipts/ 对应）
+    static let receiptsDirectoryName = "receipts"
+
+    private static let receiptImageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif"]
+    private static let logger = Logger(subsystem: "com.holo.app", category: "BillArchiveExtractor")
 
     enum ExtractError: LocalizedError {
         case notArchive
@@ -43,8 +50,8 @@ enum BillArchiveExtractor {
             throw ExtractError.notArchive
         }
 
-        // 找到第一个账单数据文件（跳过 macOS 目录垃圾与隐藏文件）
-        let supportedExtensions: Set<String> = ["csv", "txt", "tsv", "xlsx"]
+        // 找到第一个数据文件（跳过 macOS 目录垃圾与隐藏文件）。json = Holo 完整备份
+        let supportedExtensions: Set<String> = ["csv", "txt", "tsv", "xlsx", "json"]
         var targetEntry: Entry?
         for entry in archive {
             let path = entry.path.lowercased()
@@ -59,11 +66,11 @@ enum BillArchiveExtractor {
             throw ExtractError.noBillFileInside
         }
 
-        let ext = (entry.path.lowercased() as NSString).pathExtension
         let destinationDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("bill_extract_\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: destinationDir, withIntermediateDirectories: true)
-        let destinationURL = destinationDir.appendingPathComponent("bill.\(ext)")
+        // 沿用压缩包里的原文件名：预览页「文件名」一行要给用户看（HOLO_日期.json / 微信支付账单….csv）
+        let destinationURL = destinationDir.appendingPathComponent((entry.path as NSString).lastPathComponent)
 
         do {
             _ = try archive.extract(entry, to: destinationURL)
@@ -72,6 +79,40 @@ enum BillArchiveExtractor {
             // 一期按方案 A1 降级路径处理——教程引导用户先在电脑上解压。
             throw ExtractError.passwordProtected
         }
+        extractReceiptImages(from: archive, to: destinationDir.appendingPathComponent(receiptsDirectoryName, isDirectory: true))
         return destinationURL
+    }
+
+    /// 数据文件旁的小票目录（解压「包含小票图片」的 Holo 导出包时一并落盘）。
+    /// 微信 / 支付宝账单包、裸 CSV/JSON 没有这一层，返回 nil
+    static func receiptImagesDirectory(for dataFileURL: URL) -> URL? {
+        let directory = dataFileURL.deletingLastPathComponent()
+            .appendingPathComponent(receiptsDirectoryName, isDirectory: true)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path), !names.isEmpty else {
+            return nil
+        }
+        return directory
+    }
+
+    /// Holo「包含小票图片」导出包里的 receipts/ 目录：逐张落到数据文件旁的同名目录，导入时按文件名取用。
+    /// 小票是附加内容——解不出来不影响账目本身（数据文件已经拿到），记日志后继续
+    private static func extractReceiptImages(from archive: Archive, to directory: URL) {
+        var entries: [Entry] = []
+        for entry in archive {
+            let path = entry.path.lowercased()
+            guard path.hasPrefix("\(receiptsDirectoryName)/"),
+                  !path.contains("__macosx"), !path.contains("/._"),
+                  receiptImageExtensions.contains((path as NSString).pathExtension) else { continue }
+            entries.append(entry)
+        }
+        guard !entries.isEmpty else { return }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for entry in entries {
+                try archive.extract(entry, to: directory.appendingPathComponent((entry.path as NSString).lastPathComponent))
+            }
+        } catch {
+            logger.error("解压小票图片失败（账单数据文件不受影响）: \(error.localizedDescription)")
+        }
     }
 }

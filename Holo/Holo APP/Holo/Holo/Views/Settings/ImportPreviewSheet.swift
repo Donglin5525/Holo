@@ -55,16 +55,20 @@ struct ImportPreviewSheet: View {
                             InstallmentImportSection(viewModel: viewModel, info: installmentInfo)
                         }
 
-                        // 字段映射（可点击编辑）
-                        mappingSection(summary)
+                        // 字段映射（可点击编辑）——备份没有「列」可映射
+                        if !viewModel.isBackupImport {
+                            mappingSection(summary)
+                        }
 
                         // 解析警告（blocking + advisory）
                         if !viewModel.parseWarnings.isEmpty {
                             parseWarningSection
                         }
 
-                        // 分类导入计划
-                        categoryMatchSection
+                        // 分类导入计划——备份的「新建 / 复用」在检测结果卡片里按账户、分类、项目分行显示
+                        if !viewModel.isBackupImport {
+                            categoryMatchSection
+                        }
 
                         // 数据预览（前 5 行）
                         previewSection(summary)
@@ -76,6 +80,19 @@ struct ImportPreviewSheet: View {
                     }
                     .padding(HoloSpacing.lg)
                 }
+                } else if case .failed(let message) = viewModel.progress {
+                    // 读取 / 导入失败：把原因说出来。此前没有这一支，文件读不出来时页面会一直停在「准备中...」
+                    VStack(spacing: HoloSpacing.md) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 32, weight: .medium))
+                            .foregroundColor(.holoToolWarning)
+                        Text(message)
+                            .holoText(.supporting)
+                            .foregroundColor(.holoToolTextSecondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, HoloSpacing.lg)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: HoloSpacing.md) {
                         ProgressView()
@@ -161,7 +178,12 @@ struct ImportPreviewSheet: View {
                 infoRow(label: String(localized: "文件名"), value: summary.fileName)
                 infoRow(label: String(localized: "识别格式"), value: summary.detectedTemplate.rawValue)
                 infoRow(label: String(localized: "总行数"), value: String(localized: "\(summary.totalRows) 条记录"))
-                infoRow(label: String(localized: "可导入"), value: String(localized: "\(summary.parseableCount) 条"))
+                if let backup = summary.backup {
+                    backupInfoRows(backup)
+                }
+                // 「可导入」= 实际将新增：扣掉库里已存在的 HOLO 交易、账单软检测默认跳过的行，与底部按钮是同一个数
+                // （此前按「能解析的行数」算，重导同一文件时会同时出现「可导入 3 条」和按钮「导入 0 条」）
+                infoRow(label: String(localized: "可导入"), value: String(localized: "\(viewModel.effectiveImportCount) 条"))
                 let newCategoryCount = viewModel.categoryImportPlan.primaryCategoriesToCreate.count
                     + viewModel.categoryImportPlan.subCategoriesToCreate.count
                 if newCategoryCount > 0 {
@@ -180,6 +202,30 @@ struct ImportPreviewSheet: View {
         .background(Color.holoToolSurface)
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
         .shadow(color: .black.opacity(0.04), radius: 4, x: 0, y: 2)
+    }
+
+    /// 备份专属：账户 / 分类 / 项目的去向与小票张数（与导入落库同一个判定，数字即结果）
+    @ViewBuilder
+    private func backupInfoRows(_ backup: BackupScanInfo) -> some View {
+        infoRow(
+            label: String(localized: "账户"),
+            value: String(localized: "新建 \(backup.accountsToCreate) · 按备份更新 \(backup.accountsToAdopt) · 复用 \(backup.accountsToReuse)")
+        )
+        infoRow(
+            label: String(localized: "分类"),
+            value: String(localized: "新建 \(backup.categoriesToCreate) · 复用 \(backup.categoriesToReuse)")
+        )
+        if backup.projectsToCreate > 0 {
+            infoRow(label: String(localized: "财务项目"), value: String(localized: "新建 \(backup.projectsToCreate) 个"))
+        }
+        if backup.receiptCount > 0 {
+            infoRow(
+                label: String(localized: "小票图片"),
+                value: backup.receiptImagesAvailable == backup.receiptCount
+                    ? String(localized: "\(backup.receiptCount) 张")
+                    : String(localized: "\(backup.receiptImagesAvailable) / \(backup.receiptCount) 张")
+            )
+        }
     }
 
     /// 信息行

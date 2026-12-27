@@ -199,25 +199,42 @@ class DataExportService {
         let transactions = try await fetchTransactions(in: dateRange)
         let categories = try await repository.getAllCategories()
         let accounts = try await repository.getAllAccounts()
+        let projectRequest = FinanceProject.fetchRequest()
+        projectRequest.predicate = NSPredicate(format: "deletedAt == nil")
+        projectRequest.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: true)]
+        let projects = DuplicateRowFilter.deduplicatingCopies(try context.fetch(projectRequest))
 
-        // 转换为 DTO
+        // 转换为 DTO。转账腿没有分类（category 为 nil 是常态），此前按「必须有分类」过滤，
+        // 转出与转入两腿在 JSON 里被整段丢掉——恢复后账户余额全错；现在只有缺账户的才跳过
         let txDTOs = transactions.compactMap { tx -> TransactionDTO? in
-            guard let category = tx.category, let account = tx.account else { return nil }
+            guard let account = tx.account else { return nil }
+            let category = tx.category
             return TransactionDTO(
                 id: tx.id.uuidString,
-                amount: tx.amount.doubleValue,
+                amount: tx.amountAsDecimal,
                 type: tx.type,
-                categoryName: category.name,
+                categoryName: category?.name ?? "",
                 accountName: account.name,
                 accountId: account.id.uuidString,
-                categoryId: category.id.uuidString,
+                categoryId: category?.id.uuidString,
                 date: tx.date,
                 note: tx.note,
                 tags: tx.tags,
                 createdAt: tx.createdAt,
                 updatedAt: tx.updatedAt,
                 remark: tx.remark,
-                receipts: receiptPlan?.fileNamesByTransactionID[tx.id]
+                receipts: receiptPlan?.fileNamesByTransactionID[tx.id],
+                refundOfTransactionId: tx.refundOfTransactionId?.uuidString,
+                transferGroupId: tx.transferGroupId?.uuidString,
+                transferFeeOfGroupId: tx.transferFeeOfGroupId?.uuidString,
+                isReconciliationAdjustment: tx.isReconciliationAdjustment,
+                installmentGroupId: tx.installmentGroupId?.uuidString,
+                installmentIndex: tx.installmentGroupId == nil ? nil : Int(tx.installmentIndex),
+                installmentTotal: tx.installmentGroupId == nil ? nil : Int(tx.installmentTotal),
+                financeProjectId: tx.financeProjectId?.uuidString,
+                importSource: tx.importSource,
+                importSourceRef: tx.importSourceRef,
+                importBalance: tx.importBalance?.decimalValue
             )
         }
 
@@ -243,12 +260,33 @@ class DataExportService {
                 isDefault: acc.isDefault,
                 icon: acc.customIcon,
                 color: acc.color,
-                initialBalance: acc.initialBalance.doubleValue,
+                initialBalance: acc.initialBalance.decimalValue,
                 sortOrder: Int(acc.sortOrder),
                 isArchived: acc.isArchived,
                 notes: acc.notes,
                 createdAt: acc.createdAt,
-                updatedAt: acc.updatedAt
+                updatedAt: acc.updatedAt,
+                billingDay: acc.billingDay?.intValue,
+                dueDay: acc.dueDay?.intValue,
+                creditLimit: acc.creditLimit?.decimalValue,
+                dueReminderEnabled: acc.dueReminderEnabled,
+                dueReminderLeadDays: Int(acc.dueReminderLeadDays)
+            )
+        }
+
+        let projectDTOs = projects.map { project -> FinanceProjectDTO in
+            FinanceProjectDTO(
+                id: project.id.uuidString,
+                name: project.name,
+                icon: project.icon,
+                color: project.color,
+                note: project.note,
+                startDate: project.startDate,
+                endDate: project.endDate,
+                budgetAmount: project.budgetAmount?.decimalValue,
+                status: project.status,
+                createdAt: project.createdAt,
+                updatedAt: project.updatedAt
             )
         }
         
@@ -257,7 +295,8 @@ class DataExportService {
             exportDate: Date(),
             transactions: txDTOs,
             categories: catDTOs,
-            accounts: accDTOs
+            accounts: accDTOs,
+            financeProjects: projectDTOs
         )
         
         let encoder = JSONEncoder()

@@ -427,6 +427,7 @@ extension FinanceRepository {
         defaultAccountName: String? = nil,
         skipRowIndices: Set<Int> = [],
         installmentAssignments: [Int: InstallmentImportRecognizer.Assignment] = [:],
+        receiptImagesDirectory: URL? = nil,
         onProgress: @escaping (Int, Int) -> Void
     ) async -> BatchImportResult {
         let batchId = UUID()
@@ -439,7 +440,7 @@ extension FinanceRepository {
         // 在后台 context 执行所有 Core Data 操作
         let bgContext = CoreDataStack.shared.newBackgroundContext()
 
-        return await bgContext.perform {
+        let (outcome, receiptPairs) = await bgContext.perform { () -> (BatchImportResult, [(UUID, [String])]) in
 
             var successCount = 0
             var failedItems: [(index: Int, error: String)] = []
@@ -488,6 +489,8 @@ extension FinanceRepository {
             var pendingIdentityRefunds: [(item: ImportTransactionItem, row: Int)] = []
             // 本批次已写入的交易 id（身份路径的批内幂等；save 后库里有，随 reset 清空）
             var batchTransactionIds = Set<UUID>()
+            // 「包含小票图片」的 HOLO 导出包：刚写入的交易 id → 它的小票文件名，账目全部落库后再分块挂图
+            var receiptPairs: [(UUID, [String])] = []
 
             /// 导入指纹：去重检查与落库两处必须同源——分期行带期次后缀，少了一处同一文件重导就永远对不上
             func fingerprint(_ item: ImportTransactionItem, at row: Int) -> String {
@@ -567,6 +570,9 @@ extension FinanceRepository {
                     successCount += 1
                     batchCount += 1
                     batchTransactionIds.insert(outId)
+                    if !item.receiptFileNames.isEmpty {
+                        receiptPairs.append((outId, item.receiptFileNames))
+                    }
                 } catch {
                     failedItems.append((index: row + 1, error: error.localizedDescription))
                 }
@@ -620,6 +626,9 @@ extension FinanceRepository {
                 transaction.importSource = importSourceToken
                 transaction.importSourceRef = item.sourceRef
                 transaction.importBalance = item.importBalance.map { NSDecimalNumber(decimal: $0) }
+                if !item.receiptFileNames.isEmpty {
+                    receiptPairs.append((id, item.receiptFileNames))
+                }
                 successCount += 1
                 batchCount += 1
                 batchTransactionIds.insert(id)
@@ -951,6 +960,9 @@ extension FinanceRepository {
                     refund.importBatchId = batchId
                     refund.importOriginalUpdatedAt = now
                     refund.importFingerprint = fingerprint(item, at: pending.row)
+                    if !item.receiptFileNames.isEmpty {
+                        receiptPairs.append((refundId, item.receiptFileNames))
+                    }
                     successCount += 1
                     refundLinkedCount += 1
                 }
@@ -976,8 +988,18 @@ extension FinanceRepository {
             )
             result.refundLinkedCount = refundLinkedCount
             result.refundUnmatchedCount = refundUnmatchedCount
-            return result
+            return (result, receiptPairs)
         }
+
+        var result = outcome
+        if let receiptImagesDirectory, !receiptPairs.isEmpty {
+            result.receiptsRestoredCount = await FinanceRepository.restoreReceipts(
+                receiptPairs.map { (transactionID: $0.0, fileNames: $0.1) },
+                from: receiptImagesDirectory,
+                in: bgContext
+            )
+        }
+        return result
     }
 
     /// 账单导入补一笔关联退款（与 addRefundTransaction 同形：income、沿用原分类/账户、refundOfTransactionId 指回原交易）。

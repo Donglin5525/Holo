@@ -42,7 +42,7 @@ struct ImportExportView: View {
                 icon: "square.and.arrow.up",
                 iconColor: .holoPrimary,
                 title: String(localized: "导出数据"),
-                subtitle: String(localized: "导出交易记录为 CSV/JSON，可含小票图片")
+                subtitle: String(localized: "导出 CSV 表格或完整备份（JSON），可含小票图片")
             ) {
                 showExportSheet = true
             }
@@ -54,7 +54,7 @@ struct ImportExportView: View {
                 icon: "square.and.arrow.down",
                 iconColor: .holoSuccess,
                 title: String(localized: "导入数据"),
-                subtitle: String(localized: "支持微信、支付宝与银行账单文件")
+                subtitle: String(localized: "支持 Holo 备份、微信、支付宝与银行账单文件")
             ) {
                 showFilePicker = true
             }
@@ -260,9 +260,9 @@ struct ImportExportView: View {
     
     // MARK: - 操作方法
 
-    /// 导入支持的文件类型：文本账单 + Excel + 压缩包
+    /// 导入支持的文件类型：文本账单 + Excel + 压缩包 + Holo 备份（JSON）
     static var supportedImportTypes: [UTType] {
-        var types: [UTType] = [.commaSeparatedText, .plainText, .spreadsheet]
+        var types: [UTType] = [.commaSeparatedText, .plainText, .spreadsheet, .json]
         let byExtension = ["csv", "txt", "tsv", "xlsx", "zip", "xls"]
             .compactMap { UTType(filenameExtension: $0) }
         types.append(contentsOf: byExtension)

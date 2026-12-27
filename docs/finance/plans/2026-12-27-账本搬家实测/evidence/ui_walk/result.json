@@ -1,6 +1,6 @@
 {
- "time": "2026-12-27 04:12:25",
- "pass": 41,
+ "time": "2026-12-27 13:26:20",
+ "pass": 61,
  "fail": 0,
  "checks": [
   {
@@ -114,6 +114,16 @@
    "detail": ""
   },
   {
+   "check": "导出选项：JSON 说明写明可在新设备导入恢复",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "「保存到文件」确实落进了「我的 iPhone」（JSON 备份，本次新文件）",
+   "pass": true,
+   "detail": "/Users/tangyuxuan/Library/Developer/CoreSimulator/Devices/6ACB6149-B291-45FA-8AB8-EE9E7E4E96E9/data/Containers/Shared/AppGroup/87D49D93-BF89-4B78-B393-0A497447104D/File Provider Storage/HOLO_2026-12-27.zip"
+  },
+  {
    "check": "空白设备账本为空",
    "pass": true,
    "detail": ""
@@ -207,6 +217,96 @@
    "check": "第三次导入：预览按钮「导入 0 条」",
    "pass": true,
    "detail": "导入 0 条"
+  },
+  {
+   "check": "第三次导入：预览「可导入 0 条」与按钮同一个数（此前并存「可导入 3 条 / 导入 0 条」）",
+   "pass": true,
+   "detail": "3 条记录 / 0 条 / 数据预览（前 3 条） / 导入 0 条"
+  },
+  {
+   "check": "空白设备账本为空（JSON 腿）",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "JSON 预览：识别格式 Holo 备份",
+   "pass": true,
+   "detail": "Holo 备份"
+  },
+  {
+   "check": "JSON 预览：总行数 5 条记录（转账三条腿各算一条）",
+   "pass": true,
+   "detail": "5 条记录"
+  },
+  {
+   "check": "JSON 预览：按钮「导入 5 条」= 可导入 5 条",
+   "pass": true,
+   "detail": "导入 5 条 / ['5 条', '导入 5 条']"
+  },
+  {
+   "check": "JSON 预览：账户去向写明「新建 1」与「按备份更新」（新设备预置账户被备份里的同名账户更新）",
+   "pass": true,
+   "detail": "新建 1 · 按备份更新 5 · 复用 0 / 新建 1 · 复用 183"
+  },
+  {
+   "check": "JSON 预览：没有字段映射 / 科目导入计划区块",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "JSON 预览：小票图片 1 张",
+   "pass": true,
+   "detail": "1 张"
+  },
+  {
+   "check": "JSON 结果页：导入完成 · 成功导入 5 条 · 已关联退款 · 新建账户 1 个",
+   "pass": true,
+   "detail": "5 条 / 1 笔 / 1 个 / 1 个"
+  },
+  {
+   "check": "JSON 结果页：恢复小票 1 张",
+   "pass": true,
+   "detail": "恢复小票"
+  },
+  {
+   "check": "JSON 结果页：不再出现对备份没有意义的「余额核对」区块",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "JSON 导入：本月支出 ¥702.00（与源设备一致）",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "JSON 导入：「已退 ¥300.00」与备注都在",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "JSON 导入：uiwalk-card ¥1,500.00——期初余额 1,000 随备份回来了（CSV 导入只有 ¥500）",
+   "pass": true,
+   "detail": "¥298.00 / ¥1,500.00 / ¥1,202.00 / 现金、默认、现金 · CASH、-¥1,202.00、负债 / 微信、数字钱包 · WALLET、¥0.00、当前余额 / 支付宝、数字钱包 · WALLET、¥0.00、当前余额 / 储蓄卡、储蓄卡 · SAVINGS、¥0.00、当前余额 / 信用卡、信用卡 · CREDIT、¥0.00、当前余额 / Uiwalk-card、储蓄卡 · SAVINGS、¥1,500.00、当前余额"
+  },
+  {
+   "check": "JSON 导入：现金 −¥1,202.00（与源设备一致）",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "check": "JSON 导入：账户页没有出现第二个「现金」（备份里的同名预置账户是更新、不是新建）",
+   "pass": true,
+   "detail": "现金、默认、现金 · CASH、-¥1,202.00、负债"
+  },
+  {
+   "check": "JSON 导入：小票图片挂回了原账（详情页出现票根 / 相册标记）",
+   "pass": true,
+   "detail": "相册 · 今天 13:25 / 票根、1 张 · 再贴 / 补充购物明细、上传小票或订单截图、选图 ›"
+  },
+  {
+   "check": "JSON 重导：预览按钮「导入 0 条」（幂等）",
+   "pass": true,
+   "detail": "导入 0 条"
   }
  ],
  "source_rows": [
@@ -217,8 +317,8 @@
   "午餐、退款、¥300.00"
  ],
  "new_rows": [
-  "自 现金 转入、转账、Uiwalktransfer · 含手续费 ¥2.00、+¥500.00、Uiwalk-card",
   "转出至 Uiwalk-card、转账、Uiwalktransfer · 含手续费 ¥2.00、−¥500.00",
+  "自 现金 转入、转账、Uiwalktransfer · 含手续费 ¥2.00、+¥500.00、Uiwalk-card",
   "转账手续费、其他、财务费用、Uiwalktransfer、¥2.00",
   "午餐、餐饮、Uiwalk remark, with “quotes”、已退 ¥300.00、¥1,000.00",
   "午餐、退款、¥300.00"

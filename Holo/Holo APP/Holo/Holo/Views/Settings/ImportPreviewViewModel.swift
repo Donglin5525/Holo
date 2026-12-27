@@ -90,6 +90,11 @@ final class ImportPreviewViewModel: ObservableObject {
     /// 预览时已算出的「库里已存在」的 HOLO 交易数（带交易ID 的文件重导时，这些行会被跳过）
     @Published private(set) var existingIdentityCount: Int = 0
 
+    /// Holo 备份（JSON）：账户 / 分类 / 项目在本机「新建 / 按备份更新 / 复用」的结论（与导入落库同一判定）；其他文件为 nil
+    @Published private(set) var backupStructure: BackupStructureResolution?
+
+    var isBackupImport: Bool { scanSummary?.backup != nil }
+
     /// 应用 AI 匹配后的有效导入条数（排除软检测自动跳过、排除库里已存在的 HOLO 交易）
     var effectiveImportCount: Int {
         var count = max(0, parsedItemCount - existingIdentityCount)
@@ -213,7 +218,18 @@ final class ImportPreviewViewModel: ObservableObject {
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let summary = try DataImportService.shared.scanCSV(url: url, fieldMapping: overrideMapping)
+                // Holo 备份（JSON）走备份读取；其余（CSV / 账单）走流式扫描
+                let isBackup = url.pathExtension.lowercased() == "json"
+                let summary: ImportScanSummary
+                if isBackup {
+                    summary = BackupImportService.makeSummary(
+                        for: try BackupImportService.load(from: url),
+                        fileName: url.lastPathComponent,
+                        receiptImagesDirectory: BillArchiveExtractor.receiptImagesDirectory(for: url)
+                    )
+                } else {
+                    summary = try DataImportService.shared.scanCSV(url: url, fieldMapping: overrideMapping)
+                }
 
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -228,7 +244,11 @@ final class ImportPreviewViewModel: ObservableObject {
                     } else {
                         self.existingIdentityCount = 0
                     }
-                    await self.performCategoryMatching(with: summary)
+                    if isBackup {
+                        await self.performBackupMatching(fileName: url)
+                    } else {
+                        await self.performCategoryMatching(with: summary)
+                    }
                     self.handleBillPostScan(with: summary)
                 }
             } catch {
@@ -423,6 +443,23 @@ final class ImportPreviewViewModel: ObservableObject {
         return overrides
     }
 
+    // MARK: - 备份的结构判定（账户 / 分类 / 项目：新建 / 按备份更新 / 复用）
+
+    /// 预览页显示的数字必须等于导入时落库的结果：两处走 FinanceRepository.resolveBackupStructure 同一个判定
+    private func performBackupMatching(fileName url: URL) async {
+        guard var info = scanSummary?.backup,
+              let backup = try? BackupImportService.load(from: url),
+              let resolution = try? await FinanceRepository.shared.previewBackupStructure(backup) else { return }
+        backupStructure = resolution
+        info.accountsToCreate = resolution.accountsToCreate
+        info.accountsToAdopt = resolution.accountsToAdopt
+        info.accountsToReuse = resolution.accountsToReuse
+        info.categoriesToCreate = resolution.categoriesToCreate
+        info.categoriesToReuse = resolution.categoriesToReuse
+        info.projectsToCreate = resolution.projectsToCreate
+        scanSummary?.backup = info
+    }
+
     // MARK: - 分类匹配（基于已有分类做精确复用判断）
 
     /// 用扫描摘要收集的 incoming 描述符 + 已有分类，算出真实的"复用 vs 新建"
@@ -488,6 +525,7 @@ final class ImportPreviewViewModel: ObservableObject {
         matchStats = (0, 0, 0, 0)
         duplicateResult = nil
         existingIdentityCount = 0
+        backupStructure = nil
         // 重扫会重新识别分期，疑似组 id 全新，确认状态归零
         confirmedSuspectedIds = []
         ignoredSuspectedIds = []
@@ -498,6 +536,12 @@ final class ImportPreviewViewModel: ObservableObject {
 
     func performImport() {
         guard let summary = scanSummary, !isImporting else { return }
+
+        // Holo 备份：按 id 幂等落库，账户 / 分类 / 项目按预览时的结论落位，小票随压缩包一并恢复
+        if summary.backup != nil {
+            performBackupImport(summary: summary)
+            return
+        }
 
         progress = .importing(current: 0, total: summary.totalRows)
 
@@ -531,7 +575,8 @@ final class ImportPreviewViewModel: ObservableObject {
                 accountOverrides: accountOverrides,
                 defaultAccountName: defaultAccount,
                 skipRowIndices: skipRows,
-                installmentAssignments: installmentAssignments
+                installmentAssignments: installmentAssignments,
+                receiptImagesDirectory: BillArchiveExtractor.receiptImagesDirectory(for: url)
             ) { current, total in
                 Task { @MainActor in
                     self.progress = .importing(current: current, total: total)
@@ -555,6 +600,44 @@ final class ImportPreviewViewModel: ObservableObject {
             progress = .completed(result)
             dismiss()
             onComplete(result)
+        }
+    }
+
+    private func performBackupImport(summary: ImportScanSummary) {
+        progress = .importing(current: 0, total: summary.totalRows)
+        let url = fileURL
+
+        Task {
+            do {
+                let backup = try BackupImportService.load(from: url)
+                let result = try await FinanceRepository.shared.importBackup(
+                    backup,
+                    receiptImagesDirectory: BillArchiveExtractor.receiptImagesDirectory(for: url)
+                ) { current, total in
+                    Task { @MainActor in
+                        self.progress = .importing(current: current, total: total)
+                    }
+                }
+
+                if let batchId = result.batchId, result.successCount > 0 {
+                    ImportBatchRecordService.record(ImportBatchRecord(
+                        id: batchId,
+                        fileName: summary.fileName,
+                        importedAt: Date(),
+                        successCount: result.successCount,
+                        failedCount: result.failedItems.count,
+                        skippedDuplicateCount: result.skippedDuplicateCount,
+                        newCategoriesCount: result.newCategoriesCount,
+                        newAccountsCount: result.newAccountsCount
+                    ))
+                }
+
+                progress = .completed(result)
+                dismiss()
+                onComplete(result)
+            } catch {
+                progress = .failed(error.localizedDescription)
+            }
         }
     }
 }
