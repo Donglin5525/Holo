@@ -16,7 +16,7 @@ import { injectServerPrompt, injectPromptTypeMessages } from "../prompts/serverP
 import { getPrompt } from "../prompts/promptRegistry.js";
 import { generateDeepReport, DeepReportError } from "./deepReport/engine.js";
 import { insightMaxTokensFor } from "../config.js";
-import { checkInsightOutput, insightRepairInstruction, healthDataAvailable } from "./insightOutputValidator.js";
+import { checkInsightOutput, insightRepairInstruction, healthDataAvailable, extractAllowedNumbersFromMaterial } from "./insightOutputValidator.js";
 import { backgroundSubject } from "../usage/backgroundCostGuard.js";
 import { validateAgentLoopContent } from "../agentResponseValidator.js";
 import { GatewayError, describeError } from "../errors.js";
@@ -1412,6 +1412,7 @@ export function createCloudAnalysisExecutor({
     // 素材里的 periodType 是分档依据（快照由 iOS 组装，字段可信）。
     let periodType = null;
     let healthAvailable = false;
+    let allowedNumbers = null;
     try {
       const parsedContext = JSON.parse(contextJSON);
       replayProfileBrief = parsedContext?.profileBrief ?? null;
@@ -1419,6 +1420,7 @@ export function createCloudAnalysisExecutor({
       // 健康素材是否可用：与提示词「健康全空不生成健康卡」同口径；无素材时的健康卡按编造拒绝
       // 真实形态是对象 { kind, … }；只有 fullyAvailable / partiallyAvailable 才算有健康数据
       healthAvailable = healthDataAvailable(parsedContext?.health);
+      allowedNumbers = extractAllowedNumbersFromMaterial(parsedContext);
     } catch {
       // 素材不是合法 JSON：按无档案、未知周期处理
     }
@@ -1476,7 +1478,7 @@ export function createCloudAnalysisExecutor({
       content = response?.choices?.[0]?.message?.content ?? "";
       recordReplayStep("deep_analysis", "done");
       recordReplayStep("verify_facts", "running");
-      verdict = checkInsightOutput(content, { healthAvailable });
+      verdict = checkInsightOutput(content, { healthAvailable, allowedNumbers });
       if (verdict.ok) {
         content = verdict.output;
         recordReplayStep("verify_facts", "done", "回放内容与格式校验通过");

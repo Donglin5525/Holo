@@ -39,7 +39,22 @@ export function resolveSelectedDomains(snapshot) {
   return { domains, isAll: false, includeCrossDomain };
 }
 
-const TZ_OFFSET_MS = 8 * 3600 * 1000;
+const DEFAULT_TZ_OFFSET_MS = 8 * 3600 * 1000;
+let activeTzOffsetMs = DEFAULT_TZ_OFFSET_MS;
+
+/** 解析客户端时区偏移（分钟）；未传时兼容默认 UTC+8 */
+export function resolveTzOffsetMs(snapshot) {
+  const raw = snapshot?.timeZoneOffsetMinutes
+    ?? snapshot?.timezoneOffsetMinutes
+    ?? snapshot?.clientTimezoneOffsetMinutes
+    ?? snapshot?.answerTask?.timeZoneOffsetMinutes;
+  const mins = Number(raw);
+  if (Number.isFinite(mins) && mins >= -12 * 60 && mins <= 14 * 60) {
+    return mins * 60 * 1000;
+  }
+  return DEFAULT_TZ_OFFSET_MS;
+}
+
 const WD = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 const fmt2 = (n) => (Math.round(n * 100) / 100).toFixed(2);
@@ -50,7 +65,7 @@ const median = (xs) => {
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
-const localDate = (ms) => new Date(ms + TZ_OFFSET_MS);
+const localDate = (ms) => new Date(ms + activeTzOffsetMs);
 const ymd = (ms) => localDate(ms).toISOString().slice(0, 10);
 const md = (ms) => localDate(ms).toISOString().slice(5, 10);
 const weekday = (ms) => WD[localDate(ms).getUTCDay()];
@@ -95,10 +110,10 @@ function monthSpans(snapshot) {
   const startMs = genMs - days * 86400_000;
   const endMs = genMs;
   const spans = [];
-  let cur = Date.UTC(new Date(startMs + TZ_OFFSET_MS).getUTCFullYear(), new Date(startMs + TZ_OFFSET_MS).getUTCMonth(), 1) - TZ_OFFSET_MS;
+  let cur = Date.UTC(new Date(startMs + activeTzOffsetMs).getUTCFullYear(), new Date(startMs + activeTzOffsetMs).getUTCMonth(), 1) - activeTzOffsetMs;
   for (;;) {
     const d = localDate(cur);
-    const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - TZ_OFFSET_MS;
+    const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - activeTzOffsetMs;
     if (cur >= endMs) break;
     const label = `${d.getUTCMonth() + 1}月`;
     const full = cur >= startMs && next <= endMs;
@@ -856,7 +871,7 @@ function habitSection(S, snapshot, w, rows, skipCurrent) {
     if (parts.length) S.add(`${name}按月：${parts.join("；")}。`);
   }
   const genDay = localDate(w.genMs);
-  const yesterdayEnd = Date.UTC(genDay.getUTCFullYear(), genDay.getUTCMonth(), genDay.getUTCDate()) - TZ_OFFSET_MS - 1;
+  const yesterdayEnd = Date.UTC(genDay.getUTCFullYear(), genDay.getUTCMonth(), genDay.getUTCDate()) - activeTzOffsetMs - 1;
   for (const [name, rs] of by) {
     if (rs[0].type !== "check") {
       if (rs[0].type === "count") {
@@ -1192,6 +1207,9 @@ function scopeSnapshotToGoal(snapshot, relatedHabitNames) {
 }
 
 export function computeFactSheet(rawSnapshot) {
+  const previousTz = activeTzOffsetMs;
+  activeTzOffsetMs = resolveTzOffsetMs(rawSnapshot);
+  try {
   const w = resolveAnalysisWindow(rawSnapshot);
   // 2026-11-20 报告改版：组件与事实同一次计算（目标复盘走目标组件，其余走通用组件）
   const goal = rawSnapshot?.goalReview ? computeGoalComponents(rawSnapshot, w) : null;
@@ -1237,8 +1255,35 @@ export function computeFactSheet(rawSnapshot) {
     for (const line of comp.factLines) S.add(line);
   }
   const domainList = [...scope.domains];
+  // 账本逐日金额绑定：供数字核对做「日期 + 金额」错绑检查（2026-12-27 财务可信度专项）。
+  // 每笔给出 原价 / 实付 / 退款 三个可被正文引用的金额，按发生在哪一天归集。
+  const financeRowBindings = rows
+    .filter((r) => expense(r) && Number.isFinite(r.t))
+    .map((r) => {
+      const parts = ymd(r.t).split("-").map(Number);
+      const values = [Number(r.amount)];
+      const refunded = Number(r.refunded) || 0;
+      if (refunded > 0) values.push(Number(r.grossAmount) || (Number(r.amount) + refunded), refunded);
+      return { month: parts[1], day: parts[2], values };
+    });
+  // 非财务逐日指标绑定：供数字核对做「日期 + 睡眠/步数/习惯数值」错绑检查（2026-12-27 全局可信度统一改造）
+  const metricRowBindings = [];
+  const pushMetricBinding = (occurredAt, kind, value) => {
+    const t = Date.parse(occurredAt);
+    const n = Number(value);
+    if (!Number.isFinite(t) || !Number.isFinite(n)) return;
+    const parts = ymd(t).split("-").map(Number);
+    metricRowBindings.push({ month: parts[1], day: parts[2], kind, values: [n] });
+  };
+  for (const r of snapshot?.datasets?.["health.sleep"]?.rows ?? []) pushMetricBinding(r.occurredAt, "sleep", r.value);
+  for (const r of snapshot?.datasets?.["health.steps"]?.rows ?? []) pushMetricBinding(r.occurredAt, "steps", r.value);
+  for (const r of snapshot?.datasets?.["habit.daily"]?.rows ?? []) {
+    if (r.type === "count" || r.type === "measure") pushMetricBinding(r.occurredAt, "habit", r.value);
+  }
   return {
     ...S.build(),
+    financeRowBindings,
+    metricRowBindings,
     window: w,
     components: comp.components,
     goal: goal ? { title: goal.goalTitle, skeleton: goal.skeleton } : null,
@@ -1250,4 +1295,7 @@ export function computeFactSheet(rawSnapshot) {
       includeCrossDomain: scope.includeCrossDomain,
     },
   };
+  } finally {
+    activeTzOffsetMs = previousTz;
+  }
 }

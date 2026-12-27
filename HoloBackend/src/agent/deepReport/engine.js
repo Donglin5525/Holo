@@ -164,11 +164,14 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
   // 2) 数字核对（程序）→ 修复 → 仍不符的句子保守删除
   onStage("verify_facts", "running", null);
   const allowed = sheet.whitelist;
-  const numFlagged1 = flagSentenceNumbers(report, allowed);
+  // 白名单之外再核一层「日期 + 金额」与「日期 + 非财务指标」错绑（真实数值配错日期、A 行日期配 B 行数值）
+  const bindings = sheet.financeRowBindings ?? [];
+  const metricBindings = sheet.metricRowBindings ?? [];
+  const numFlagged1 = flagSentenceNumbers(report, allowed, bindings, metricBindings);
   stats.flaggedNumbers = numFlagged1.length;
   if (numFlagged1.length) {
     report = stripDeleted(await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `程序核对发现下面这些句子里的数字在事实清单里找不到：\n${numFlagged1.map((f) => `- 「${f.sentence}」（找不到：${f.numbers.join("、")}）`).join("\n")}\n请只改这些句子：换成事实清单里的数字，或去掉数字改用文字描述；不要新增清单里没有的内容；其他内容一字不改。直接输出修改后的完整全文，不要解释。` }], { purpose: "cloud_deep_report_repair", route: routes.writer }));
-    const numFlagged2 = flagSentenceNumbers(report, allowed).filter((f) => numFlagged1.some((x) => x.sentence === f.sentence));
+    const numFlagged2 = flagSentenceNumbers(report, allowed, bindings, metricBindings).filter((f) => numFlagged1.some((x) => x.sentence === f.sentence));
     if (numFlagged2.length) {
       // 删句预算全管线共享（设计 §4.3：单份最多 3 句）
       const del = deleteSentences(report, numFlagged2.map((f) => f.sentence), { maxCount: 3 - stats.deleted.length });

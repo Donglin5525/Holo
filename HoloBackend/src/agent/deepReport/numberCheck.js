@@ -178,13 +178,139 @@ export function splitSentences(text) {
   return parts.map((s) => s.trim()).filter(Boolean);
 }
 
-/** 逐句核对：返回数字白名单里找不到的句子 */
-export function flagSentenceNumbers(text, allowed) {
+/**
+ * 逐句核对：返回数字白名单里找不到的句子。
+ * 传入 bindings（账本里每一天各笔的金额）时，同时核对「一个日期 + 金额」的错绑；
+ * 传入 metricBindings（非财务逐日指标，如睡眠小时/步数/习惯数值/任务数）时，同时核对「一个日期 + 指标」的错绑。
+ */
+export function flagSentenceNumbers(text, allowed, bindings = [], metricBindings = []) {
   const flagged = [];
   for (const sentence of splitSentences(text)) {
     const stats = [...extractStats(sentence, { decimals: true }), ...extractCountedStats(sentence)];
     const bad = stats.filter((x) => !statMatches(x, allowed));
-    if (bad.length) flagged.push({ sentence, numbers: bad.map((b) => b.raw) });
+    const bind = flagDateAmountMisbindings(sentence, bindings)[0];
+    const metricBind = flagDateMetricMisbindings(sentence, metricBindings)[0];
+    const numbers = bad.map((b) => b.raw);
+    if (bind) numbers.push(...bind.numbers);
+    if (metricBind) numbers.push(...metricBind.numbers);
+    if (numbers.length) flagged.push({ sentence, numbers });
+  }
+  return flagged;
+}
+
+// ── 日期—金额错绑核对（2026-12-27 HoloAI 财务可信度专项）────────────────────
+// 数字白名单是逐个数字看的：「真实金额配错误日期」「A 行的日期配 B 行的金额」，
+// 每个数字单独都在清单里，白名单拦不住（用户实报：AI 把 106 元的猫砂写到了另一个日期上）。
+// 规则：一句话只点名一个具体日期（12月5日 / 12-05）且写了带单位的金额（¥、元、块）时，
+// 每个金额都必须是账本里「这一天」某一笔的原价 / 实付 / 退款之一（精确到分）；对不上即标记。
+// 多个日期、或没有带单位的金额时不核——跨行合计、比例、日均等合法说法不受影响。
+
+const MONEY_RE = /[¥￥]\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(万|千|k|K)?|([0-9][0-9,]*(?:\.[0-9]+)?)\s*(万|千)?\s*(?:元|块钱|块)(?![a-zA-Z])/g;
+const DAY_RE = /(?<![0-9.])([0-9]{1,2})\s*月\s*([0-9]{1,2})\s*[日号](?![0-9])|(?<![0-9])([0-9]{1,2})-([0-9]{1,2})(?![0-9])/g;
+
+/** 带单位的金额：¥1,659 / 106.57 元 / 3 万 / 500 块 */
+export function extractMoneyMentions(text) {
+  const out = [];
+  for (const m of String(text).matchAll(MONEY_RE)) {
+    const raw = m[1] ?? m[3];
+    const unit = m[2] ?? m[4];
+    let v = Number(String(raw).replace(/,/g, ""));
+    if (unit === "万") v *= 10000;
+    else if (unit === "千" || unit === "k" || unit === "K") v *= 1000;
+    if (Number.isFinite(v)) out.push({ raw: m[0].trim(), value: v });
+  }
+  return out;
+}
+
+/** 具体到日的日期：12月5日 / 12-05（「12月」这种只到月的不算） */
+export function extractDayMentions(text) {
+  const out = [];
+  for (const m of String(text).matchAll(DAY_RE)) {
+    const month = Number(m[1] ?? m[3]);
+    const day = Number(m[2] ?? m[4]);
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) out.push({ raw: m[0].trim(), month, day });
+  }
+  return out;
+}
+
+/**
+ * 逐句找「一个日期 + 带单位金额」且金额不属于那一天任何一笔的句子。
+ * bindings: [{ month, day, values: [原价, 实付, 退款…] }]
+ */
+export function flagDateAmountMisbindings(text, bindings) {
+  if (!Array.isArray(bindings) || bindings.length === 0) return [];
+  const flagged = [];
+  for (const sentence of splitSentences(text)) {
+    const days = extractDayMentions(sentence);
+    if (days.length !== 1) continue;
+    const money = extractMoneyMentions(sentence);
+    if (money.length === 0) continue;
+    const { month, day } = days[0];
+    const values = bindings.filter((b) => b.month === month && b.day === day).flatMap((b) => b.values);
+    const bad = money.filter((m) => !values.some((v) => Math.abs(Math.abs(Number(v)) - Math.abs(m.value)) < 0.005));
+    if (bad.length) flagged.push({ sentence, numbers: bad.map((b) => `${b.raw}（日期与金额对不上）`), binding: true });
+  }
+  return flagged;
+}
+
+// ── 全域非财务「日期—指标」错绑核对（2026-12-27 HoloAI 全局可信度统一改造）──────────
+// 规则与日期—金额同源：一句话点名具体日期且带有非财务指标单位（小时/步/ml/升/kg/分钟）时，
+// 按分句逐段绑定「最近日期 + 指标值」，校验该指标值是否确实存在于那一天的真实记录中。
+const METRIC_UNIT_RE = /([0-9][0-9,]*(?:\.[0-9]+)?)\s*(小时|个小时|h\b|步|ml|mL|ML|毫升|升|L(?![a-zA-Z])|kg|KG|公斤|斤|分钟|min\b)/g;
+
+function normalizeMetricKindAndValue(rawNum, rawUnit) {
+  const num = Number(String(rawNum).replace(/,/g, ""));
+  if (!Number.isFinite(num)) return null;
+  const u = rawUnit.toLowerCase();
+  if (u === "小时" || u === "个小时" || u === "h") return { kind: "sleep", value: num, tolerance: 0.15 };
+  if (u === "步") return { kind: "steps", value: num, tolerance: Math.max(5, num * 0.02) };
+  if (u === "ml" || u === "毫升") return { kind: "habit", value: num, tolerance: Math.max(0.5, num * 0.02) };
+  if (u === "升" || u === "l") return { kind: "habit", value: num * 1000, altValue: num, tolerance: Math.max(0.5, num * 0.02) };
+  if (u === "kg" || u === "公斤") return { kind: "weight", value: num, tolerance: 0.15 };
+  if (u === "斤") return { kind: "weight", value: num / 2, altValue: num, tolerance: 0.15 };
+  if (u === "分钟" || u === "min") return { kind: "duration", value: num, tolerance: 1 };
+  return null;
+}
+
+/**
+ * 逐分句校验「一个日期 + 带单位非财务指标」是否与该日真实记录一致。
+ * metricBindings: [{ month, day, kind: "sleep"|"steps"|"habit"|"weight"|"duration", values: [number] }]
+ */
+export function flagDateMetricMisbindings(text, metricBindings) {
+  if (!Array.isArray(metricBindings) || metricBindings.length === 0) return [];
+  const flagged = [];
+  for (const sentence of splitSentences(text)) {
+    // 按中文逗号/分号拆分子句，支持「12月5日睡了 5.1 小时，12月6日睡了 8.2 小时」这种并列句
+    const clauses = sentence.split(/[，,；;]/).map((c) => c.trim()).filter(Boolean);
+    const badAll = [];
+    for (const clause of clauses) {
+      const days = extractDayMentions(clause);
+      if (days.length !== 1) continue;
+      const { month, day } = days[0];
+      const matches = [...clause.matchAll(METRIC_UNIT_RE)];
+      if (matches.length === 0) continue;
+      for (const m of matches) {
+        const parsed = normalizeMetricKindAndValue(m[1], m[2]);
+        if (!parsed) continue;
+        // 仅当 bindings 中存在该 kind 的绑定记录时才校验，避免无此域绑定时误杀
+        const hasKindInBindings = metricBindings.some((b) => b.kind === parsed.kind);
+        if (!hasKindInBindings) continue;
+        const dayValues = metricBindings
+          .filter((b) => b.month === month && b.day === day && b.kind === parsed.kind)
+          .flatMap((b) => b.values);
+        const matched = dayValues.some((v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n)) return false;
+          if (Math.abs(n - parsed.value) <= parsed.tolerance) return true;
+          if (parsed.altValue !== undefined && Math.abs(n - parsed.altValue) <= parsed.tolerance) return true;
+          return false;
+        });
+        if (!matched) {
+          badAll.push(`${m[0].trim()}（${month}月${day}日指标对不上）`);
+        }
+      }
+    }
+    if (badAll.length) flagged.push({ sentence, numbers: badAll, binding: true });
   }
   return flagged;
 }

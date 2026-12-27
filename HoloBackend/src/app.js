@@ -16,7 +16,7 @@ import { createStepIdempotencyStore } from "./agent/stepIdempotencyStore.js";
 import { createStepResponseCipher } from "./agent/stepResponseCipher.js";
 import { getPrompt, listPrompts, listPromptMetadata, setDatabase } from "./prompts/promptRegistry.js";
 import { normalizeChineseNumbers } from "./chineseNumberConverter.js";
-import { collectInsight, insightHasHealth, validatedInsight } from "./agent/insightDelivery.js";
+import { collectInsight, insightAllowedNumbers, insightHasHealth, validatedInsight } from "./agent/insightDelivery.js";
 import { loadConfig, insightMaxTokensFor } from "./config.js";
 import { createAdminLogStore } from "./admin/adminLogStore.js";
 import { messageContentLength } from "./admin/aiCallLogProjection.js";
@@ -1455,7 +1455,12 @@ export function createApp(overrides = {}) {
         if (purpose === "insight") {
           insightUsage = result.usage ?? null;
           const choice = result.choices[0];
-          const content = validatedInsight(choice.message.content, choice.finish_reason, insightHasHealth(request.messages));
+          const content = validatedInsight(
+            choice.message.content,
+            choice.finish_reason,
+            insightHasHealth(request.messages),
+            insightAllowedNumbers(request.messages),
+          );
           upstreamRequest.clientSignal?.throwIfAborted();
           result = { ...result, choices: [{ ...choice, message: { ...choice.message, content } }] };
         }
@@ -3671,7 +3676,7 @@ function streamChat(context, provider, request, options = {}) {
             try { controller.enqueue(encoder.encode(": hb\n\n")); } catch { cancel.abort(); }
           }, 10_000);
           const content = await collectInsight(provider, { ...request, clientSignal, includeUsage: true },
-            options.insightHealth, usage => { capturedUsage = usage; });
+            options.insightHealth, usage => { capturedUsage = usage; }, insightAllowedNumbers(request.messages));
           clientSignal.throwIfAborted();
           outputLength = content.length;
           finishReason = "stop";

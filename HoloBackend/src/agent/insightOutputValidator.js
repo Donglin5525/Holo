@@ -7,6 +7,8 @@
 // 证据、正文和卡片类型均不能猜测，格式错误走已有的单次修复和额度释放路径。
 // 取 JSON 的三层降级与 iOS 一致：原文 → ```json 代码块 → 首个 { 到最后一个 }。
 
+import { flagSentenceNumbers, extractStats, extractCountedStats } from "./deepReport/numberCheck.js";
+
 export const INSIGHT_SUMMARY_MAX_CHARS = 240;
 export const INSIGHT_CARDS_MIN = 1;
 export const INSIGHT_CARDS_MAX = 8;
@@ -50,6 +52,7 @@ export const INSIGHT_SCHEMA_DETAILS = Object.freeze([
   "title", "summary", "summary_too_long", "suggested_questions", "used_memory_ids", "cards_count",
   "card_required", "card_type", "card_evidence", "card_severity", "card_hint", "card_memory_candidate",
   "card_dup_id", "health_hint_conflict", "health_without_context", "card_leaked_internal_field",
+  "fabricated_number", "unsafe_causal_or_medical",
 ]);
 
 /** 修复指令只按白名单原因生成，不回填模型原文 */
@@ -72,6 +75,8 @@ const REPAIR_INSTRUCTIONS = Object.freeze({
   health_hint_conflict: 'type=health 的卡片 moduleHint 只能是 "health" 或省略。',
   health_without_context: "素材中没有可用的健康数据，不要生成任何健康相关的卡片，也不要在 summary 里提健康。",
   card_leaked_internal_field: "卡片标题、正文与 evidence.label 必须使用自然中文表述，严禁出现 dataAvailability、partiallyAvailable、recordedDayCount、workoutSessionCount 等 JSON 英文字段名或英文枚举值。",
+  fabricated_number: "summary 或卡片正文中出现了素材中不存在的数字。请只引用输入素材里真实存在的数字，或去掉未核实的数字改用客观定性描述。",
+  unsafe_causal_or_medical: "严禁使用「直接导致」「必然引起」「确诊」「抑郁症」「焦虑症」等强因果或医疗诊断断言，请改为客观并列观察。",
 });
 
 /** 可进入一次受控修复的原因；其余（上游失败等）不修复 */
@@ -164,23 +169,107 @@ function normalizeHealthCards(payload, healthAvailable) {
   return null;
 }
 
+// 2026-12-27 全局可信度统一改造：无健康数据时的全文健康断言拦截（精准防误杀想法卡提及他人）+ 强因果/医疗词拦截
+const IMPLICIT_HEALTH_CLAIM_RE = /(?:日均睡眠|睡眠时长|睡眠不足|睡眠质量|只?睡了\s*\d|深睡|浅睡|走了\s*\d+\s*步|日均步数|静息心率|HRV|体脂率|体重\s*\d|你的?失眠|连续\s*\d+\s*[天晚].*睡)/;
+const UNSAFE_CAUSAL_MEDICAL_RE = /(?:直接导致|必然导致|间接导致|必然引起|确诊为|抑郁症|焦虑症|建议就医)/;
+
+const METADATA_KEYS = new Set([
+  "schemaVersion", "version", "protocolVersion", "periodType", "kind",
+  "recordedDayCount", "totalDayCount", "missingDayCount",
+]);
+
+/** 从周期回放的原始用户素材（JSON 对象或字符串）中递归提取业务统计数字，构建数字白名单 */
+export function extractAllowedNumbersFromMaterial(rawMaterial) {
+  let obj = rawMaterial;
+  if (typeof rawMaterial === "string") {
+    try { obj = JSON.parse(rawMaterial); } catch { obj = rawMaterial; }
+  }
+  const whitelist = [];
+  const seen = new Set();
+  const addNum = (v, counted = false) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) return;
+    const key = `${counted ? "c:" : ""}${v.toFixed(2)}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      whitelist.push(counted ? { value: v, counted: true } : { value: v, counted: false });
+    }
+    // 同时登记整数/百分比换算形态，避免 0.85 ↔ 85% 误杀
+    if (!counted && v > 0 && v <= 1) {
+      const pct = Math.round(v * 1000) / 10;
+      const pk = `p:${pct.toFixed(2)}`;
+      if (!seen.has(pk)) { seen.add(pk); whitelist.push({ value: pct, counted: false }); }
+    }
+  };
+  const visit = (node) => {
+    if (node == null) return;
+    if (typeof node === "number") {
+      addNum(node, false);
+      if (node > 0) addNum(node, true);
+      return;
+    }
+    if (typeof node === "string") {
+      for (const s of extractStats(node, { decimals: true })) addNum(s.value, false);
+      for (const s of extractCountedStats(node)) addNum(s.value, true);
+      return;
+    }
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (typeof node === "object") {
+      for (const [k, val] of Object.entries(node)) {
+        if (METADATA_KEYS.has(k)) continue;
+        visit(val);
+      }
+    }
+  };
+  visit(obj);
+  return whitelist;
+}
+
+function checkFactuality(payload, { healthAvailable, allowedNumbers }) {
+  const texts = [payload.summary ?? ""];
+  for (const card of payload.cards ?? []) {
+    if (card.title) texts.push(card.title);
+    if (card.body) texts.push(card.body);
+  }
+  for (const t of texts) {
+    if (UNSAFE_CAUSAL_MEDICAL_RE.test(t)) return "unsafe_causal_or_medical";
+    if (!healthAvailable && IMPLICIT_HEALTH_CLAIM_RE.test(t)) return "health_without_context";
+  }
+  if (Array.isArray(allowedNumbers) && allowedNumbers.length >= 2) {
+    for (const t of texts) {
+      // 过滤 <1 的微小差值（如「比上期多 0.4 小时」），严格拦截所有 >=1 的编造统计数值与计数
+      const flagged = flagSentenceNumbers(t, allowedNumbers).filter((f) =>
+        f.numbers.some((raw) => {
+          const n = parseFloat(String(raw).replace(/,/g, ""));
+          return !Number.isFinite(n) || Math.abs(n) >= 1;
+        })
+      );
+      if (flagged.length > 0) return "fabricated_number";
+    }
+  }
+  return null;
+}
+
 /**
  * @param {unknown} output 模型返回的文本
- * @param {{ healthAvailable?: boolean }} [options] 素材是否含可用健康数据（默认 true）；为 false 时拒绝健康卡
+ * @param {{ healthAvailable?: boolean, allowedNumbers?: Array }} [options] 素材是否含可用健康数据（默认 true）；allowedNumbers 为素材数字白名单
  * @returns {{ ok: true, output: string }
  *   | { ok: false, reason: "empty" | "invalid_json" }
  *   | { ok: false, reason: "invalid_schema", detail: INSIGHT_SCHEMA_DETAILS[number] }}
  */
-export function checkInsightOutput(output, { healthAvailable = true } = {}) {
+export function checkInsightOutput(output, { healthAvailable = true, allowedNumbers = null } = {}) {
   if (typeof output !== "string" || output.trim() === "") return { ok: false, reason: "empty" };
 
   for (const candidate of parseCandidates(output)) {
     const payload = tryParseObject(candidate);
     if (!payload) continue;
-    // 先按原始卡型做结构校验（缺 type / 未知 type 按 card_type 拒绝，字段组顺序不变），再做健康规范化——
+    // 先按原始卡型做结构校验（缺 type / 未知 type 按 card_type 拒绝，字段组顺序不变），再做健康规范化与事实核验——
     // 顺序反了会把「带健康证据的非法卡型」洗成 overview 而漏掉拒绝（2026-12-22 二次复审）
     const detail = schemaProblem(payload)
-      ?? normalizeHealthCards(payload, healthAvailable);
+      ?? normalizeHealthCards(payload, healthAvailable)
+      ?? checkFactuality(payload, { healthAvailable, allowedNumbers });
     if (detail) return { ok: false, reason: "invalid_schema", detail };
     if (payload.suggestedQuestions === undefined) payload.suggestedQuestions = [];
     for (const card of payload.cards) {
