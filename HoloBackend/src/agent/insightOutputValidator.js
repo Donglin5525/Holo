@@ -178,7 +178,7 @@ const METADATA_KEYS = new Set([
   "recordedDayCount", "totalDayCount", "missingDayCount",
 ]);
 
-/** 从周期回放的原始用户素材（JSON 对象或字符串）中递归提取业务统计数字，构建数字白名单 */
+/** 从周期回放的原始用户素材（JSON 对象或字符串）中递归提取业务统计数字与指标角色约束，构建数字白名单 */
 export function extractAllowedNumbersFromMaterial(rawMaterial) {
   let obj = rawMaterial;
   if (typeof rawMaterial === "string") {
@@ -186,6 +186,15 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
   }
   const whitelist = [];
   const seen = new Set();
+  const roleConstraints = {
+    taskCompleted: new Set(),
+    taskTotal: new Set(),
+    taskOverdue: new Set(),
+    taskPending: new Set(),
+    financeNet: new Set(),
+    financeGross: new Set(),
+    financeRefund: new Set(),
+  };
   const addNum = (v, counted = false) => {
     if (typeof v !== "number" || !Number.isFinite(v)) return;
     const key = `${counted ? "c:" : ""}${v.toFixed(2)}`;
@@ -200,7 +209,32 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
       if (!seen.has(pk)) { seen.add(pk); whitelist.push({ value: pct, counted: false }); }
     }
   };
-  const visit = (node) => {
+  const collectRoleValue = (sectionHint, key, val) => {
+    if (typeof val !== "number" || !Number.isFinite(val)) return;
+    const sec = String(sectionHint ?? "").toLowerCase();
+    const k = String(key ?? "").toLowerCase();
+    if (sec.includes("task") || k.includes("task")) {
+      if (k === "completed" || k === "completedcount" || k === "completedtasks" || k === "donecount") {
+        roleConstraints.taskCompleted.add(val);
+      } else if (k === "total" || k === "totalcount" || k === "totaltasks" || k === "allcount") {
+        roleConstraints.taskTotal.add(val);
+      } else if (k === "overdue" || k === "overduecount" || k === "overduetasks") {
+        roleConstraints.taskOverdue.add(val);
+      } else if (k === "pending" || k === "pendingcount" || k === "remainingcount" || k === "incompletecount") {
+        roleConstraints.taskPending.add(val);
+      }
+    }
+    if (sec.includes("finance") || k.includes("expense") || k.includes("refund") || k.includes("gross") || k.includes("net")) {
+      if (k === "netexpense" || k === "totalexpense" || k === "actualexpense" || k === "netamount") {
+        roleConstraints.financeNet.add(Math.round(val * 100) / 100);
+      } else if (k === "grossexpense" || k === "grossamount" || k === "originalexpense") {
+        roleConstraints.financeGross.add(Math.round(val * 100) / 100);
+      } else if (k === "refunded" || k === "refundedtotal" || k === "totalrefund" || k === "refundamount") {
+        roleConstraints.financeRefund.add(Math.round(val * 100) / 100);
+      }
+    }
+  };
+  const visit = (node, sectionHint = "") => {
     if (node == null) return;
     if (typeof node === "number") {
       addNum(node, false);
@@ -213,18 +247,89 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
       return;
     }
     if (Array.isArray(node)) {
-      for (const item of node) visit(item);
+      for (const item of node) visit(item, sectionHint);
       return;
     }
     if (typeof node === "object") {
       for (const [k, val] of Object.entries(node)) {
         if (METADATA_KEYS.has(k)) continue;
-        visit(val);
+        collectRoleValue(sectionHint, k, val);
+        const nextHint = /^(?:tasks?|finance|habits?|health|goals?|thoughts?)$/i.test(k) ? k : sectionHint;
+        visit(val, nextHint);
       }
     }
   };
-  visit(obj);
+  visit(obj, "");
+  Object.defineProperty(whitelist, "roleConstraints", {
+    value: {
+      taskCompleted: [...roleConstraints.taskCompleted],
+      taskTotal: [...roleConstraints.taskTotal],
+      taskOverdue: [...roleConstraints.taskOverdue],
+      taskPending: [...roleConstraints.taskPending],
+      financeNet: [...roleConstraints.financeNet],
+      financeGross: [...roleConstraints.financeGross],
+      financeRefund: [...roleConstraints.financeRefund],
+    },
+    enumerable: false,
+    configurable: true,
+  });
   return whitelist;
+}
+
+const numInSet = (val, arr, tol = 0.005) => Array.isArray(arr) && arr.some((x) => Math.abs(Number(x) - Number(val)) <= tol);
+
+/**
+ * 周期回放指标角色一致性核验：
+ * - 拦截任务「总数冒充完成数」（如总计 8、完成 5，正文写「完成了 8 项任务」），保留「共 8 项、完成 5 项」；
+ * - 拦截财务「原价冒充实付」「实付冒充退款」。
+ */
+function checkInsightRoleConsistency(text, rc) {
+  if (!rc) return false;
+  const clauses = String(text).split(/[，,。！？!?；;\n]/).map((c) => c.trim()).filter(Boolean);
+  for (const clause of clauses) {
+    // 1) 任务完成数 vs 总数 vs 逾期数
+    if (rc.taskCompleted.length > 0) {
+      // 「完成了 8 项任务」「完成 8 个任务」「任务完成 8 项」「完成了 8 项」（当句中提到了任务或在任务卡里）
+      for (const m of clause.matchAll(/(?:完成了?|达成(?:了)?|做完了?)\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
+        const n = Number(m[1]);
+        if (!numInSet(n, rc.taskCompleted, 0.001)) return true;
+      }
+    }
+    if (rc.taskTotal.length > 0) {
+      for (const m of clause.matchAll(/(?:共有?|总计|一共|总共|全部)\s*(\d+)\s*(?:项|个|条|件)\s*任务/g)) {
+        const n = Number(m[1]);
+        if (!numInSet(n, rc.taskTotal, 0.001)) return true;
+      }
+    }
+    if (rc.taskOverdue.length > 0) {
+      for (const m of clause.matchAll(/逾期(?:了)?\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
+        const n = Number(m[1]);
+        if (!numInSet(n, rc.taskOverdue, 0.001)) return true;
+      }
+    }
+    // 2) 财务原价 vs 退款 vs 实付
+    if (rc.financeNet.length > 0 || rc.financeGross.length > 0 || rc.financeRefund.length > 0) {
+      for (const m of clause.matchAll(/(实付|净付|净支出|实际支出|原价|退款前|退款|退回|退了)\s*[¥￥]?\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:元|块)?/g)) {
+        const label = m[1];
+        const v = Number(String(m[2]).replace(/,/g, ""));
+        if (!Number.isFinite(v)) continue;
+        if (/实付|净付|净支出|实际支出/.test(label)) {
+          if (rc.financeNet.length > 0 && !numInSet(v, rc.financeNet) && (numInSet(v, rc.financeGross) || numInSet(v, rc.financeRefund))) {
+            return true;
+          }
+        } else if (/原价|退款前/.test(label)) {
+          if (rc.financeGross.length > 0 && !numInSet(v, rc.financeGross) && (numInSet(v, rc.financeNet) || numInSet(v, rc.financeRefund))) {
+            return true;
+          }
+        } else if (/退款|退回|退了/.test(label)) {
+          if (rc.financeRefund.length > 0 && !numInSet(v, rc.financeRefund) && (numInSet(v, rc.financeNet) || numInSet(v, rc.financeGross))) {
+            return true;
+          }
+        }
+      }
+    }
+  }
+  return false;
 }
 
 function checkFactuality(payload, { healthAvailable, allowedNumbers }) {
@@ -237,9 +342,11 @@ function checkFactuality(payload, { healthAvailable, allowedNumbers }) {
     if (UNSAFE_CAUSAL_MEDICAL_RE.test(t)) return "unsafe_causal_or_medical";
     if (!healthAvailable && IMPLICIT_HEALTH_CLAIM_RE.test(t)) return "health_without_context";
   }
-  if (Array.isArray(allowedNumbers) && allowedNumbers.length >= 2) {
+  if (Array.isArray(allowedNumbers)) {
+    const rc = allowedNumbers.roleConstraints ?? null;
     for (const t of texts) {
-      // 过滤 <1 的微小差值（如「比上期多 0.4 小时」），严格拦截所有 >=1 的编造统计数值与计数
+      if (checkInsightRoleConsistency(t, rc)) return "fabricated_number";
+      // 仅对明确表示微小差值的 <1 数字放行，严格拦截所有 >=1 的编造统计数值与计数（不再对单数字素材豁免）
       const flagged = flagSentenceNumbers(t, allowedNumbers).filter((f) =>
         f.numbers.some((raw) => {
           const n = parseFloat(String(raw).replace(/,/g, ""));

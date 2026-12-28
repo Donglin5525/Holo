@@ -1,8 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { flagSentenceNumbers, flagDateMetricMisbindings } from "../src/agent/deepReport/numberCheck.js";
+import { flagSentenceNumbers, flagDateMetricMisbindings, flagFinanceRoleMisbindings } from "../src/agent/deepReport/numberCheck.js";
 import { computeFactSheet, resolveTzOffsetMs } from "../src/agent/deepReport/factComputator.js";
+import { generateDeepReport } from "../src/agent/deepReport/engine.js";
 import { checkInsightOutput, extractAllowedNumbersFromMaterial } from "../src/agent/insightOutputValidator.js";
+import { validatedInsight } from "../src/agent/insightDelivery.js";
 
 describe("HoloAI 非财务个人数据可信度后端防线", () => {
   it("flagDateMetricMisbindings 拦截非财务「日期—睡眠/习惯」错绑，放行正确绑定", () => {
@@ -125,5 +127,93 @@ describe("HoloAI 非财务个人数据可信度后端防线", () => {
     });
     const v3 = checkInsightOutput(truthfulReplay, { healthAvailable: false, allowedNumbers });
     assert.equal(v3.ok, true);
+  });
+
+  it("P0 永久回归：深报拦截原价 1659 冒充实付、拦截修订改写新错数 8877、语义检查空输出也不漏过", async () => {
+    const question = "这个月宠物花了多少";
+    const snapshot = {
+      generatedAt: "2026-12-26T18:00:00+08:00",
+      question,
+      datasets: {
+        "finance.transactions": {
+          rows: [
+            { type: "expense", amount: 316, grossAmount: 1659, refunded: 1343, occurredAt: "2026-12-12T12:00:00+08:00", category: "宠物" },
+          ],
+        },
+      },
+    };
+    const makeReport = (n) => `# 宠物开销\n\n以下按退款后的净额统计。\n\n12月12日治疗实付 ${n} 元。\n\n请核对治疗单据及到账记录。`;
+
+    // 1) 正确对照：实付 316 元完整保留
+    const okRes = await generateDeepReport({
+      snapshot, question, routes: {}, checkerSystemPrompt: "检查",
+      buildWriterMessages: (c) => [{ role: "user", content: c }],
+      callModel: async (_, { purpose }) => purpose.endsWith("checker") ? '{"problems":[]}' : makeReport(316),
+    });
+    assert.equal(okRes.stats.flaggedNumbers, 0);
+    assert.equal(JSON.stringify(okRes.result).includes("316"), true);
+
+    // 2) 原价 1659 写成实付：即使语义检查判通过，必须被程序拦截剔除（正文与摘要绝不能出现 1659 当实付）
+    const grossAsNet = await generateDeepReport({
+      snapshot, question, routes: {}, checkerSystemPrompt: "检查",
+      buildWriterMessages: (c) => [{ role: "user", content: c }],
+      callModel: async (_, { purpose }) => purpose.endsWith("checker") ? '{"problems":[]}' : makeReport(1659),
+    });
+    assert.ok(grossAsNet.stats.flaggedNumbers >= 1);
+    const grossVisibleText = [grossAsNet.result.summary ?? "", ...(grossAsNet.result.claims ?? []).map((c) => c.displayText ?? "")].join("\n");
+    assert.equal(grossVisibleText.includes("1659"), false, `正文不应保留原价冒充实付：${grossVisibleText}`);
+
+    // 3) 初稿 9988，修订轮改写成新错数 8877，且语义检查空输出：绝不得交付 8877
+    const repairMutated = await generateDeepReport({
+      snapshot, question, routes: {}, checkerSystemPrompt: "检查",
+      buildWriterMessages: (c) => [{ role: "user", content: c }],
+      callModel: async (_, { purpose }) => {
+        if (purpose.endsWith("checker")) throw new Error("EMPTY_MODEL_OUTPUT");
+        return purpose.endsWith("repair") ? makeReport(8877) : makeReport(9988);
+      },
+    });
+    const repairVisibleText = [repairMutated.result.summary ?? "", ...(repairMutated.result.claims ?? []).map((c) => c.displayText ?? "")].join("\n");
+    assert.equal(repairVisibleText.includes("8877"), false);
+    assert.equal(repairVisibleText.includes("9988"), false);
+
+    // 4) 语义修复轮把原本正确的 316 改写成错数 7766：最终程序核验必须拦截
+    const semanticMutated = await generateDeepReport({
+      snapshot, question, routes: {}, checkerSystemPrompt: "检查",
+      buildWriterMessages: (c) => [{ role: "user", content: c }],
+      callModel: async (_, { purpose }) => {
+        if (purpose.endsWith("checker")) return JSON.stringify({ problems: [{ sentence: "请核对治疗单据及到账记录。", issue: "措辞生硬" }] });
+        if (purpose.endsWith("repair")) return makeReport(7766);
+        return makeReport(316);
+      },
+    });
+    const semanticVisibleText = [semanticMutated.result.summary ?? "", ...(semanticMutated.result.claims ?? []).map((c) => c.displayText ?? "")].join("\n");
+    assert.equal(semanticVisibleText.includes("7766"), false);
+
+    // 5) 月度无日期角色错绑：原价 2322.57 写成实付必须被拦，原价 1659 退 1343 实付 316 合法放行
+    const roleSummary = { netValues: [316, 979.57], grossValues: [1659, 2322.57], refundValues: [1343], hasRefund: true };
+    assert.equal(flagFinanceRoleMisbindings("本月宠物实付 2322.57 元。", [], roleSummary).length, 1);
+    assert.equal(flagFinanceRoleMisbindings("治疗退款 316 元。", [], roleSummary).length, 1);
+    assert.equal(flagFinanceRoleMisbindings("治疗原价 1659 元，退款 1343 元，实付 316 元。", [], roleSummary).length, 0);
+  });
+
+  it("P0 永久回归：周期回放拒绝将任务总数 8 冒充完成数，保留「共 8 项、完成 5 项」，并覆盖单数字素材", () => {
+    const allowed = extractAllowedNumbersFromMaterial({ tasks: { completed: 5, total: 8 }, habits: { completionRate: 0.75 } });
+    const makeReplay = (body) => JSON.stringify({
+      title: "本周生活回放",
+      summary: body,
+      suggestedQuestions: [],
+      usedMemoryIDs: [],
+      cards: [{ id: "c1", type: "task", title: "任务进展", body, evidence: [{ id: "e1", label: "任务统计" }] }],
+    });
+
+    assert.doesNotThrow(() => validatedInsight(makeReplay("本周完成了 5 项任务。"), "stop", false, allowed));
+    assert.doesNotThrow(() => validatedInsight(makeReplay("本周共 8 项任务，完成了 5 项。"), "stop", false, allowed));
+    assert.throws(() => validatedInsight(makeReplay("本周完成了 8 项任务。"), "stop", false, allowed), /INVALID_INSIGHT_JSON/);
+    assert.throws(() => validatedInsight(makeReplay("本周完成了 98 项任务。"), "stop", false, allowed), /INVALID_INSIGHT_JSON/);
+
+    // 单数字素材不再跳过数字核验
+    const singleAllowed = extractAllowedNumbersFromMaterial({ tasks: { completed: 3 } });
+    assert.doesNotThrow(() => validatedInsight(makeReplay("本周完成了 3 项任务。"), "stop", false, singleAllowed));
+    assert.throws(() => validatedInsight(makeReplay("本周完成了 12 项任务。"), "stop", false, singleAllowed), /INVALID_INSIGHT_JSON/);
   });
 });

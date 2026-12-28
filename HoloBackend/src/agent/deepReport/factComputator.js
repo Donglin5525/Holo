@@ -1255,17 +1255,73 @@ export function computeFactSheet(rawSnapshot) {
     for (const line of comp.factLines) S.add(line);
   }
   const domainList = [...scope.domains];
-  // 账本逐日金额绑定：供数字核对做「日期 + 金额」错绑检查（2026-12-27 财务可信度专项）。
-  // 每笔给出 原价 / 实付 / 退款 三个可被正文引用的金额，按发生在哪一天归集。
+  // 账本逐日金额绑定：供数字核对做「日期 + 金额 + 业务角色」错绑检查（2026-12-28 全域可信度 P0 治理）。
+  // 每笔区分 net（实付）/ gross（原价）/ refunded（退款），同时保留 values 兼容旧调用方。
   const financeRowBindings = rows
     .filter((r) => expense(r) && Number.isFinite(r.t))
     .map((r) => {
       const parts = ymd(r.t).split("-").map(Number);
-      const values = [Number(r.amount)];
+      const net = Number(r.amount);
       const refunded = Number(r.refunded) || 0;
-      if (refunded > 0) values.push(Number(r.grossAmount) || (Number(r.amount) + refunded), refunded);
-      return { month: parts[1], day: parts[2], values };
+      const gross = refunded > 0 ? (Number(r.grossAmount) || (net + refunded)) : net;
+      const values = [net];
+      if (refunded > 0) values.push(gross, refunded);
+      return { month: parts[1], day: parts[2], net, gross, refunded, values };
     });
+  // 财务聚合角色白名单：供未点名具体日期时的月度/分类级「原价 vs 退款 vs 实付」角色核验
+  const financeRoleSummary = (() => {
+    const netSet = new Set();
+    const grossSet = new Set();
+    const refundSet = new Set();
+    const addRoleVal = (set, v) => {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) set.add(Math.round(n * 100) / 100);
+    };
+    const expenseRows = rows.filter((r) => expense(r) && Number.isFinite(r.t));
+    for (const r of expenseRows) {
+      const net = Number(r.amount) || 0;
+      const refunded = Number(r.refunded) || 0;
+      const gross = refunded > 0 ? (Number(r.grossAmount) || (net + refunded)) : net;
+      addRoleVal(netSet, net);
+      addRoleVal(grossSet, gross);
+      if (refunded > 0) addRoleVal(refundSet, refunded);
+    }
+    const collectBucket = (bucketRows) => {
+      if (!bucketRows.length) return;
+      let sumNet = 0;
+      let sumGross = 0;
+      let sumRefund = 0;
+      for (const r of bucketRows) {
+        const net = Number(r.amount) || 0;
+        const refunded = Number(r.refunded) || 0;
+        const gross = refunded > 0 ? (Number(r.grossAmount) || (net + refunded)) : net;
+        sumNet += net;
+        sumGross += gross;
+        sumRefund += refunded;
+      }
+      addRoleVal(netSet, sumNet);
+      addRoleVal(grossSet, sumGross);
+      if (sumRefund > 0) addRoleVal(refundSet, sumRefund);
+    };
+    collectBucket(expenseRows);
+    const curExp = expenseRows.filter((r) => inWin(r.t, wFin.startMs, wFin.endMs));
+    collectBucket(curExp);
+    const prevExp = wFin.hasPrev ? expenseRows.filter((r) => inWin(r.t, wFin.prevStartMs, wFin.startMs - 1)) : [];
+    collectBucket(prevExp);
+    const byCategory = new Map();
+    for (const r of curExp) {
+      const k = r.category || "未分类";
+      if (!byCategory.has(k)) byCategory.set(k, []);
+      byCategory.get(k).push(r);
+    }
+    for (const bucket of byCategory.values()) collectBucket(bucket);
+    return {
+      netValues: [...netSet],
+      grossValues: [...grossSet],
+      refundValues: [...refundSet],
+      hasRefund: refundSet.size > 0,
+    };
+  })();
   // 非财务逐日指标绑定：供数字核对做「日期 + 睡眠/步数/习惯数值」错绑检查（2026-12-27 全局可信度统一改造）
   const metricRowBindings = [];
   const pushMetricBinding = (occurredAt, kind, value) => {
@@ -1283,6 +1339,7 @@ export function computeFactSheet(rawSnapshot) {
   return {
     ...S.build(),
     financeRowBindings,
+    financeRoleSummary,
     metricRowBindings,
     window: w,
     components: comp.components,

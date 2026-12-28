@@ -86,20 +86,31 @@ function semanticProblemsOf(json) {
 }
 
 /** 保守删句：只删 sentences 里仍原样存在的句子，且受数量与篇幅上限约束 */
-function deleteSentences(text, sentences, { maxCount = 3, maxShare = 0.25 }) {
+function deleteSentences(text, sentences, { maxCount = 3, maxShare = 0.25, force = false } = {}) {
   const bodyLen = text.replace(/\s/g, "").length;
-  let removed = 0;
   let removedLen = 0;
   const deleted = [];
   for (const s of sentences) {
-    if (deleted.length >= maxCount || removedLen + s.length > bodyLen * maxShare) break;
+    if (!force && (deleted.length >= maxCount || removedLen + s.length > bodyLen * maxShare)) break;
     if (!text.includes(s)) continue;
     text = text.replace(s, "");
     deleted.push(s);
     removedLen += s.length;
-    removed += 1;
   }
   return { text, deleted };
+}
+
+/** 极端兜底：当所有带错数句子被强制剥离后正文为空时，仅交付事实清单里 100% 可证明的确定性摘要，绝不交付错数 */
+function buildVerifiedFallbackReport(title, sheet) {
+  const safeTitle = title && title.trim() ? title.trim() : "个人数据分析";
+  const verifiedLines = (sheet?.entries ?? [])
+    .slice(0, 6)
+    .map((e) => String(e.text ?? "").trim())
+    .filter(Boolean);
+  const body = verifiedLines.length
+    ? verifiedLines.join("\n\n")
+    : "当前记录中暂未整理出可供核实的具体指标，建议补充更多记录后再生成深度报告。";
+  return `# ${safeTitle}\n\n## 已核实的数据摘要\n\n${body}\n\n数据说明：为确保数据准确，以上内容仅保留经程序逐条核实后的确定性记录。`;
 }
 
 function assertReportShape(text) {
@@ -161,24 +172,29 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
   // 已删句子永不复活：修复轮若原样吐回旧稿（实测会发生），把删过的句子再剥一次
   const stripDeleted = (text) => stats.deleted.reduce((acc, d) => (acc.includes(d) ? acc.replace(d, "") : acc), text);
 
-  // 2) 数字核对（程序）→ 修复 → 仍不符的句子保守删除
+  // 2) 数字与业务角色核对（程序）→ 修复 → 全量复验（不再只留首轮逐字相同句，防止修复轮改写产生新错数）
   onStage("verify_facts", "running", null);
   const allowed = sheet.whitelist;
-  // 白名单之外再核一层「日期 + 金额」与「日期 + 非财务指标」错绑（真实数值配错日期、A 行日期配 B 行数值）
+  // 白名单之外再核「日期 + 金额」「金额业务角色（实付/原价/退款）」「日期 + 非财务指标」错绑
   const bindings = sheet.financeRowBindings ?? [];
+  const financeRoleSummary = sheet.financeRoleSummary ?? null;
   const metricBindings = sheet.metricRowBindings ?? [];
-  const numFlagged1 = flagSentenceNumbers(report, allowed, bindings, metricBindings);
+  const numFlagged1 = flagSentenceNumbers(report, allowed, bindings, metricBindings, financeRoleSummary);
   stats.flaggedNumbers = numFlagged1.length;
   if (numFlagged1.length) {
-    report = stripDeleted(await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `程序核对发现下面这些句子里的数字在事实清单里找不到：\n${numFlagged1.map((f) => `- 「${f.sentence}」（找不到：${f.numbers.join("、")}）`).join("\n")}\n请只改这些句子：换成事实清单里的数字，或去掉数字改用文字描述；不要新增清单里没有的内容；其他内容一字不改。直接输出修改后的完整全文，不要解释。` }], { purpose: "cloud_deep_report_repair", route: routes.writer }));
-    const numFlagged2 = flagSentenceNumbers(report, allowed, bindings, metricBindings).filter((f) => numFlagged1.some((x) => x.sentence === f.sentence));
+    report = stripDeleted(await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `程序核对发现下面这些句子里的数字或业务含义（如原价/退款/实付）与事实清单不符：\n${numFlagged1.map((f) => `- 「${f.sentence}」（问题：${f.numbers.join("、")}）`).join("\n")}\n请只改这些句子：换成事实清单里对应口径的准确数字，或去掉数字改用文字描述；不要新增清单里没有的数字；其他内容一字不改。直接输出修改后的完整全文，不要解释。` }], { purpose: "cloud_deep_report_repair", route: routes.writer }));
+    // 全量重验：包括修复轮新改写或新引入的错误数字/错绑，绝不能只筛首轮原句
+    const numFlagged2 = flagSentenceNumbers(report, allowed, bindings, metricBindings, financeRoleSummary);
     if (numFlagged2.length) {
-      // 删句预算全管线共享（设计 §4.3：单份最多 3 句）
-      const del = deleteSentences(report, numFlagged2.map((f) => f.sentence), { maxCount: 3 - stats.deleted.length });
+      const del = deleteSentences(report, numFlagged2.map((f) => f.sentence), { force: true });
       report = del.text;
       stats.deleted.push(...del.deleted);
     }
-    assertReportShape(report);
+    try {
+      assertReportShape(report);
+    } catch {
+      report = buildVerifiedFallbackReport(parsed.title, sheet);
+    }
   }
 
   // 3) 语义核对（模型）→ 修复 → 复核；两次都点名且修复未改掉的句子保守删除
@@ -189,7 +205,7 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     { role: "user", content: `${profileBlock}${confirmedBlock}【事实清单】\n${sheet.text}\n【报告】\n${report}` },
   ];
   // 核对员空输出（推理模型把输出上限全用在思考上，2026-11-21 评测 5/27 次撞顶）只跳过该轮核对：
-  // 数字核对已在前面完成，报告照常交付；写作/修复空输出仍按失败处理
+  // 下方仍有最终强制程序数字/角色核对兜底，确保绝不交付错数；写作/修复空输出仍按失败处理
   const runChecker = async (msgs) => {
     try {
       return parseJSONLoose(await callModel(msgs, { purpose: "cloud_deep_report_checker", route: routes.checker, responseFormat: { type: "json_object" } }));
@@ -210,11 +226,26 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     stats.secondCheckProblems = problems2.length;
     const both = problems2.filter((p2) => problems1.some((p1) => p1.sentence === p2.sentence)).map((p) => p.sentence);
     if (both.length) {
-      const del = deleteSentences(report, both, { maxCount: 3 - stats.deleted.length });
+      const del = deleteSentences(report, both, { maxCount: Math.max(0, 3 - stats.deleted.length) });
       report = del.text;
       stats.deleted.push(...del.deleted);
     }
+  }
+
+  // 3b) 交付前最终强制程序核验（2026-12-28 全域可信度 P0 治理）：
+  // 无论语义修复是否改写正文、语义检查器是否空输出或漏判，实际交付前必须再过一次确定性核验；
+  // 任何仍带错误数字/角色错绑/日期错绑的句子无条件剥离，绝不允许因删句预算耗尽而放行错数。
+  const finalFlagged = flagSentenceNumbers(report, allowed, bindings, metricBindings, financeRoleSummary);
+  if (finalFlagged.length) {
+    stats.flaggedNumbers += finalFlagged.length;
+    const del = deleteSentences(report, finalFlagged.map((f) => f.sentence), { force: true });
+    report = del.text;
+    stats.deleted.push(...del.deleted);
+  }
+  try {
     assertReportShape(report);
+  } catch {
+    report = buildVerifiedFallbackReport(parsed.title, sheet);
   }
 
   const fixedTotal = stats.flaggedNumbers + stats.semanticProblems;

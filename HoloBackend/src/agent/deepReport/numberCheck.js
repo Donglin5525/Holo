@@ -180,18 +180,21 @@ export function splitSentences(text) {
 
 /**
  * 逐句核对：返回数字白名单里找不到的句子。
- * 传入 bindings（账本里每一天各笔的金额）时，同时核对「一个日期 + 金额」的错绑；
- * 传入 metricBindings（非财务逐日指标，如睡眠小时/步数/习惯数值/任务数）时，同时核对「一个日期 + 指标」的错绑。
+ * 传入 bindings（账本里每一天各笔的金额与角色）时，同时核对「一个日期 + 金额 + 业务角色」的错绑；
+ * 传入 metricBindings（非财务逐日指标，如睡眠小时/步数/习惯数值/任务数）时，同时核对「一个日期 + 指标」的错绑；
+ * 传入 financeRoleSummary 时，核对未点名具体日期的「原价 vs 退款 vs 实付」角色错绑。
  */
-export function flagSentenceNumbers(text, allowed, bindings = [], metricBindings = []) {
+export function flagSentenceNumbers(text, allowed, bindings = [], metricBindings = [], financeRoleSummary = null) {
   const flagged = [];
   for (const sentence of splitSentences(text)) {
     const stats = [...extractStats(sentence, { decimals: true }), ...extractCountedStats(sentence)];
     const bad = stats.filter((x) => !statMatches(x, allowed));
     const bind = flagDateAmountMisbindings(sentence, bindings)[0];
+    const roleBind = flagFinanceRoleMisbindings(sentence, bindings, financeRoleSummary)[0];
     const metricBind = flagDateMetricMisbindings(sentence, metricBindings)[0];
     const numbers = bad.map((b) => b.raw);
     if (bind) numbers.push(...bind.numbers);
+    if (roleBind) numbers.push(...roleBind.numbers);
     if (metricBind) numbers.push(...metricBind.numbers);
     if (numbers.length) flagged.push({ sentence, numbers });
   }
@@ -208,18 +211,104 @@ export function flagSentenceNumbers(text, allowed, bindings = [], metricBindings
 const MONEY_RE = /[¥￥]\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(万|千|k|K)?|([0-9][0-9,]*(?:\.[0-9]+)?)\s*(万|千)?\s*(?:元|块钱|块)(?![a-zA-Z])/g;
 const DAY_RE = /(?<![0-9.])([0-9]{1,2})\s*月\s*([0-9]{1,2})\s*[日号](?![0-9])|(?<![0-9])([0-9]{1,2})-([0-9]{1,2})(?![0-9])/g;
 
-/** 带单位的金额：¥1,659 / 106.57 元 / 3 万 / 500 块 */
+/** 带单位的金额：¥1,659 / 106.57 元 / 3 万 / 500 块（附带在文本中的偏移，便于判断紧邻业务角色） */
 export function extractMoneyMentions(text) {
   const out = [];
-  for (const m of String(text).matchAll(MONEY_RE)) {
+  const src = String(text);
+  for (const m of src.matchAll(MONEY_RE)) {
     const raw = m[1] ?? m[3];
     const unit = m[2] ?? m[4];
     let v = Number(String(raw).replace(/,/g, ""));
     if (unit === "万") v *= 10000;
     else if (unit === "千" || unit === "k" || unit === "K") v *= 1000;
-    if (Number.isFinite(v)) out.push({ raw: m[0].trim(), value: v });
+    if (Number.isFinite(v)) out.push({ raw: m[0].trim(), value: v, index: m.index ?? 0, length: m[0].length });
   }
   return out;
+}
+
+const ROLE_NET_RE = /(?:实付|净付|净支出|实际支出|实际付了?|净花了?|实际花了?|退款后实付|扣完?退款后|扣除退款后|折后实付|净消费)\s*(?:为|是|共|合计|约)?\s*$/;
+const ROLE_GROSS_RE = /(?:原价|退款前|退前|原始金额|原始支出|原本|未退款前)\s*(?:为|是|共|合计|约)?\s*$/;
+const ROLE_REFUND_RE = /(?:退款|退回|退了|已退|退还|退单|返还)\s*(?:为|是|共|合计|约)?\s*$/;
+
+/** 根据金额紧邻前文（最多 16 字且不跨分句标点）推断该金额在句中宣称的财务角色 */
+export function inferMoneyRole(text, mentionIndex) {
+  const start = Math.max(0, mentionIndex - 16);
+  let prefix = String(text).slice(start, mentionIndex);
+  const lastBreak = Math.max(
+    prefix.lastIndexOf("，"),
+    prefix.lastIndexOf(","),
+    prefix.lastIndexOf("；"),
+    prefix.lastIndexOf(";"),
+    prefix.lastIndexOf("。"),
+    prefix.lastIndexOf("\n")
+  );
+  if (lastBreak >= 0) prefix = prefix.slice(lastBreak + 1);
+  if (ROLE_NET_RE.test(prefix)) return "net";
+  if (ROLE_REFUND_RE.test(prefix)) return "refund";
+  if (ROLE_GROSS_RE.test(prefix)) return "gross";
+  return null;
+}
+
+const moneyEqual = (a, b) => Math.abs(Math.abs(Number(a)) - Math.abs(Number(b))) < 0.005;
+
+/**
+ * 财务金额业务角色核验：拦截「原价当实付」「实付当退款」「退款当原价」等真数字错含义表达。
+ * 1) 有具体日期时，按该日记录的 net / gross / refunded 分别精确到分比对；
+ * 2) 无具体日期但有 financeRoleSummary 时，检查金额是否属于所宣称角色（仅属于互斥角色即拦截）。
+ */
+export function flagFinanceRoleMisbindings(text, bindings = [], roleSummary = null) {
+  const hasStructuredBindings = Array.isArray(bindings) && bindings.some((b) => typeof b?.net === "number");
+  const hasSummary = Boolean(roleSummary && roleSummary.hasRefund);
+  if (!hasStructuredBindings && !hasSummary) return [];
+
+  const flagged = [];
+  for (const sentence of splitSentences(text)) {
+    const clauses = sentence.split(/[，,；;]/).map((c) => c.trim()).filter(Boolean);
+    const bad = [];
+    let carriedDay = null;
+    for (const clause of clauses) {
+      const days = extractDayMentions(clause);
+      const money = extractMoneyMentions(clause);
+      const activeDay = days.length === 1 ? days[0] : (days.length === 0 ? carriedDay : null);
+      if (days.length === 1 && money.length === 0) carriedDay = days[0];
+      else if (days.length > 0 || money.length > 0) carriedDay = null;
+
+      for (const m of money) {
+        const role = inferMoneyRole(clause, m.index);
+        if (!role) continue;
+        if (activeDay && hasStructuredBindings) {
+          const dayRows = bindings.filter((b) => b.month === activeDay.month && b.day === activeDay.day && typeof b.net === "number");
+          if (dayRows.length > 0) {
+            const roleMatched = dayRows.some((r) => {
+              if (role === "net") return moneyEqual(r.net, m.value);
+              if (role === "gross") return moneyEqual(r.gross, m.value);
+              if (role === "refund") return r.refunded > 0 && moneyEqual(r.refunded, m.value);
+              return true;
+            });
+            if (!roleMatched) {
+              const roleLabel = role === "net" ? "实付" : role === "gross" ? "原价" : "退款";
+              bad.push(`${m.raw}（与${activeDay.month}月${activeDay.day}日${roleLabel}不符）`);
+            }
+            continue;
+          }
+        }
+        if (hasSummary) {
+          const inNet = (roleSummary.netValues ?? []).some((v) => moneyEqual(v, m.value));
+          const inGross = (roleSummary.grossValues ?? []).some((v) => moneyEqual(v, m.value));
+          const inRefund = (roleSummary.refundValues ?? []).some((v) => moneyEqual(v, m.value));
+          if (role === "net" && !inNet && (inGross || inRefund)) {
+            bad.push(`${m.raw}（不是实付金额）`);
+          } else if (role === "refund" && !inRefund && (inNet || inGross)) {
+            bad.push(`${m.raw}（不是退款金额）`);
+          } else if (role === "gross" && !inGross && (inNet || inRefund)) {
+            bad.push(`${m.raw}（不是原价金额）`);
+          }
+        }
+      }
+    }
+    if (bad.length) flagged.push({ sentence, numbers: bad, roleBinding: true });
+  }
+  return flagged;
 }
 
 /** 具体到日的日期：12月5日 / 12-05（「12月」这种只到月的不算） */

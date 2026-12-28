@@ -148,28 +148,22 @@ test("引擎全链：写作 → 数字修复 → 语义修复 → 映射旧契�
   executorPack.database.db.close();
 });
 
-test("保守删句：修复无效时最多删 3 句", async () => {
-  // 夹杂足够多的正常段落：删句上限还受「不超过正文 25%」约束，太短的报告会少删
+test("终审数字红线：修复无效时即使超过 3 句也不得交付任何错数（2026-12-28 P0 升级）", async () => {
+  // 2026-12-28 P0 治理：旧版「最多删 3 句、第 4 句错数放行」已废止；任何带错数的句子绝不允许进入最终报告。
   const badReport = `# 标题\n\n导语段。\n\n错了1句 11111 元。\n\n错了2句 22222 元。\n\n错了3句 33333 元。\n\n错了4句 44444 元。\n\n正常的第1段，讲一点生活里的观察。\n\n正常的第2段，讲一点生活里的观察。\n\n正常的第3段，讲一点生活里的观察。\n\n正常的第4段，讲一点生活里的观察。\n\n正常的第5段，讲一点生活里的观察。\n\n正常的第6段，讲一点生活里的观察。\n\n数据说明：无。`;
   const records = [];
   const pack = makeExecutor([
     badReport,
-    badReport, // 数字修复原样返回（数字删句预算用掉 3 句，只剩「错了4句」）
-    // 核对员只能看到删句后的报告（与真实模型一致，不会点名已删除的句子）
-    () => ({ choices: [{ message: { content: JSON.stringify({ problems: [
-      { sentence: "错了4句 44444 元。", issue: "数字错误" },
-    ] }) } }] }),
-    badReport, // 语义修复也原样返回
-    () => ({ choices: [{ message: { content: JSON.stringify({ problems: [
-      { sentence: "错了4句 44444 元。", issue: "数字错误" },
-    ] }) } }] }),
+    badReport, // 数字修复原样返回，全部 4 句错数均须被强制剥离
+    () => ({ choices: [{ message: { content: JSON.stringify({ problems: [] }) } }] }),
   ], records);
   const task = pack.store.create({ deviceId: "dev", question: "q", taskType: "deep_report" });
   pack.store.attachSnapshot({ id: task.id, snapshot: JSON.stringify(snapshot()) });
   assert.equal(await pack.executor.run(task.id), "completed");
   const result = JSON.parse(pack.store.getDecrypted(task.id, ["result"]).result);
-  const deleted = result.claims.filter((c) => c.displayText.startsWith("错了")).length;
-  assert.equal(deleted, 1, "4 句问题句最多删 3 句：数字核对删 3，预算用尽后第 4 句保留");
+  const remainingWrong = result.claims.filter((c) => c.displayText.startsWith("错了")).length;
+  assert.equal(remainingWrong, 0, "超过 3 句预算也不得放行任何错数句子");
+  assert.equal(result.claims.some((c) => c.displayText.includes("正常的第1段")), true, "正常段落完整保留");
 });
 
 test("writer 缺标题：给一次补写机会", async () => {

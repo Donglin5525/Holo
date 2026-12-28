@@ -98,8 +98,8 @@ test("computeFactSheet 为财务快照产出逐日金额绑定（原价 / 实付
   const sheet = computeFactSheet(snapshot);
   assert.ok(Array.isArray(sheet.financeRowBindings));
   assert.equal(sheet.financeRowBindings.length, 2, "收入不进金额绑定");
-  assert.deepEqual(sheet.financeRowBindings[0], { month: 12, day: 12, values: [316, 1659, 1343] });
-  assert.deepEqual(sheet.financeRowBindings[1], { month: 12, day: 25, values: [106.57] });
+  assert.deepEqual(sheet.financeRowBindings[0], { month: 12, day: 12, net: 316, gross: 1659, refunded: 1343, values: [316, 1659, 1343] });
+  assert.deepEqual(sheet.financeRowBindings[1], { month: 12, day: 25, net: 106.57, gross: 106.57, refunded: 0, values: [106.57] });
   // 端到端：事实清单自带的日期金额叙述不会被自己拦下
   const dayLine = "12月12日 治疗：支出 1659.00 元，退款 1343.00 元，实际支出 316.00 元。";
   assert.deepEqual(flagDateAmountMisbindings(dayLine, sheet.financeRowBindings), []);
