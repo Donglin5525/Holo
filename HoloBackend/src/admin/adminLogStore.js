@@ -153,7 +153,9 @@ export function createAdminLogStore(options = {}) {
           reasoning_chars = COALESCE(?, reasoning_chars),
           tool_call_count = COALESCE(?, tool_call_count),
           quote_downgrades = COALESCE(?, quote_downgrades),
-          missing_decision_downgrades = COALESCE(?, missing_decision_downgrades)
+          missing_decision_downgrades = COALESCE(?, missing_decision_downgrades),
+          vision_image_type = COALESCE(?, vision_image_type),
+          vision_unrelated_category = COALESCE(?, vision_unrelated_category)
         WHERE rowid = ?
       `),
       listLogs: db.prepare(`
@@ -345,6 +347,9 @@ export function createAdminLogStore(options = {}) {
           // 想法语义关联单候选保守降级计数（迁移 45）：纯非负整数，metadata_only 下持久可观测
           safeCount(response?.quoteDowngrades),
           safeCount(response?.missingDecisionDowngrades),
+          // 识图图型与无关图分类枚举（迁移 46）：经 projectResponseMeta 白名单投影的受控枚举，不含图片内容
+          typeof response?.imageType === "string" ? response.imageType : null,
+          typeof response?.unrelatedCategory === "string" ? response.unrelatedCategory : null,
           rowId
         );
       } catch (err) {
@@ -408,6 +413,8 @@ export function createAdminLogStore(options = {}) {
         ...(row.content_chars != null ? { contentLength: row.content_chars } : {}),
         ...(row.reasoning_chars != null ? { reasoningLength: row.reasoning_chars } : {}),
         ...(row.tool_call_count != null ? { toolCallCount: row.tool_call_count } : {}),
+        ...(row.vision_image_type != null ? { imageType: row.vision_image_type } : {}),
+        ...(row.vision_unrelated_category != null ? { unrelatedCategory: row.vision_unrelated_category } : {}),
       }),
       error: !error.ok
         ? { code: LEGACY_ERROR_UNREADABLE }

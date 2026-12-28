@@ -61,6 +61,18 @@ export const UNDERSTANDING_IMAGE_TYPES = [
   "unrelated",
 ];
 
+// 无关图细分类枚举（2026-12-28）：仅 imageType === "unrelated" 时填充，其余图型恒为 null；
+// 只记受控英文枚举，绝不记录图片内容或自由文本，用于区分误触（锁屏/桌面）与误截（聊天/商品页/图表）。
+export const UNRELATED_CATEGORIES = [
+  "system_screen",
+  "chat",
+  "product_or_cart",
+  "summary_chart",
+  "content_feed",
+  "photo",
+  "other",
+];
+
 const DEFAULT_REJECT_REASONS = {
   personal_transfer: "这笔转账或红包已经退回、过期或没有完成，不用记账",
   transfer_screenshot: "这是还款、提现或理财这类资金挪动，不计入收支",
@@ -421,9 +433,17 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false, all
     }
   }
 
+  const unrelatedCategoryRaw = typeof source.unrelatedCategory === "string"
+    ? source.unrelatedCategory.trim().toLowerCase()
+    : "";
+  const unrelatedCategory = imageType === "unrelated"
+    ? (UNRELATED_CATEGORIES.includes(unrelatedCategoryRaw) ? unrelatedCategoryRaw : "other")
+    : null;
+
   const understanding = {
     schemaVersion: UNDERSTANDING_SCHEMA_VERSION,
     imageType,
+    unrelatedCategory,
     confidence,
     paymentStatus,
     paymentStatusOriginalText,

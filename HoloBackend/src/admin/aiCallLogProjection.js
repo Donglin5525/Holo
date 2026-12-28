@@ -151,6 +151,7 @@ const RESPONSE_RULES = {
   labels: listRule(labelRule, 16),
   riskLevel: codeRule(),
   imageType: codeRule(),
+  unrelatedCategory: codeRule(32),
   captureIntent: codeRule(),
   confidence: numberRule(0, 100),
   gate: (value) => {

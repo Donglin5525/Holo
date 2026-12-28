@@ -732,6 +732,14 @@ const MIGRATIONS = [
       ALTER TABLE ai_call_logs ADD COLUMN missing_decision_downgrades INTEGER;
     `,
   },
+  {
+    id: 46,
+    description: 'ai_call_logs 增加识图图型与无关图分类枚举列（2026-12-28）：vision_image_type 与 vision_unrelated_category。两列均为受控英文短枚举，正文采集关闭时也可持久化观测，不含任何图片内容或文字',
+    up: `
+      ALTER TABLE ai_call_logs ADD COLUMN vision_image_type TEXT;
+      ALTER TABLE ai_call_logs ADD COLUMN vision_unrelated_category TEXT;
+    `,
+  },
 ];
 
 function computeChecksum(sql) {

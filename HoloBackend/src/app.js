@@ -2379,6 +2379,7 @@ export function createApp(overrides = {}) {
             stage: "vision_extraction",
             outcome: understanding.imageType,
             imageType: understanding.imageType,
+            unrelatedCategory: understanding.unrelatedCategory,
             imageCount,
             confidence: understanding.confidence,
             paymentStatus: understanding.paymentStatus,
