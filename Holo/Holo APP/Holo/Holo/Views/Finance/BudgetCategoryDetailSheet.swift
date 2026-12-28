@@ -157,10 +157,12 @@ struct BudgetCategoryDetailSheet: View {
 
     private func editBudgetButton(_ overview: CategoryBudgetOverview) -> some View {
         Button {
-            if overview.statuses.count > 1 {
-                showEditPicker = true
-            } else if let status = overview.statuses.first {
-                editingStatus = status
+            gateCategoryBudget {
+                if overview.statuses.count > 1 {
+                    showEditPicker = true
+                } else if let status = overview.statuses.first {
+                    editingStatus = status
+                }
             }
         } label: {
             HStack {
@@ -176,6 +178,14 @@ struct BudgetCategoryDetailSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: HoloRadius.lg))
         }
         .buttonStyle(.plain)
+    }
+
+    private func gateCategoryBudget(_ open: @escaping () -> Void) {
+        guard HoloEntitlementState.shared.isPlusActive else {
+            HoloPlusActionCoordinator.shared.requirePlus(context: .budget, resume: open)
+            return
+        }
+        open()
     }
 
     private func editPickerLabel(_ status: BudgetStatus) -> String {

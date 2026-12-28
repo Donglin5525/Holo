@@ -520,7 +520,7 @@ struct BudgetDetailView: View {
         }
     }
 
-    /// 预算编辑为 Plus 权益：非 Plus 弹付费墙，购买成功后回开原入口；存量预算展示不受影响
+    /// 分类预算与超支结转为 Plus 权益：非 Plus 弹付费墙，购买成功后回开原入口；存量预算展示不受影响
     private func gateBudget(_ open: @escaping () -> Void) {
         guard HoloEntitlementState.shared.isPlusActive else {
             HoloPlusActionCoordinator.shared.requirePlus(context: .budget, resume: open)
@@ -593,7 +593,13 @@ struct BudgetDetailView: View {
     private func strictBinding(_ accountId: UUID) -> Binding<Bool> {
         Binding(
             get: { budgetSettings.isEnabled(for: accountId) },
-            set: { $0 ? budgetSettings.enable(for: accountId) : budgetSettings.disable(for: accountId) }
+            set: { newValue in
+                if newValue {
+                    gateBudget { budgetSettings.enable(for: accountId) }
+                } else {
+                    budgetSettings.disable(for: accountId)
+                }
+            }
         )
     }
 
@@ -601,7 +607,7 @@ struct BudgetDetailView: View {
 
     private var editBudgetButton: some View {
         Button {
-            gateBudget { showBudgetEditor = true }
+            showBudgetEditor = true
         } label: {
             HStack {
                 Image(systemName: "slider.horizontal.3")

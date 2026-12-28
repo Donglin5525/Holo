@@ -75,6 +75,7 @@ enum HoloPlusBenefits {
             .init(
                 icon: "creditcard",
                 name: String(localized: "财务进阶工具"),
+                detail: String(localized: "账户总预算免费；Plus 解锁分类预算、超支结转与自定义周期"),
                 freeValue: .text(String(localized: "提醒限 3 张卡")),
                 plusValue: .text(String(localized: "全解锁"))
             ),

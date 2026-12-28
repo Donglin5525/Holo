@@ -238,7 +238,14 @@ final class HoloPlusGateTests: XCTestCase {
         let budget = HoloPlusPaywallPresentation.make(for: .budget)
         XCTAssertTrue(budget.items[0].title.contains("财务进阶工具"))
         XCTAssertFalse(budget.items[0].detail.contains("分期"))
+        XCTAssertTrue(budget.items[0].detail.contains("分类预算"))
+        XCTAssertTrue(budget.items[0].detail.contains("超支结转"))
+        XCTAssertTrue(budget.subtitle.contains("账户总预算"))
         XCTAssertFalse(presentation.items.contains { $0.id == "feat.finance" })
+
+        // 2026-12-28 方案 A：账户总预算放开给免费用户，分类预算与超支结转归 Plus
+        let financeTools = HoloPlusBenefits.all.first { $0.name == "财务进阶工具" }
+        XCTAssertEqual(financeTools?.detail, "账户总预算免费；Plus 解锁分类预算、超支结转与自定义周期")
     }
 }
 

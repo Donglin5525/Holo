@@ -96,8 +96,37 @@ struct BudgetSettingsSheet: View {
     private var strictModeBinding: Binding<Bool> {
         Binding(
             get: { account.isRenderable && budgetSettings.isEnabled(for: account.id) },
-            set: { guard account.isRenderable else { return }; $0 ? budgetSettings.enable(for: account.id) : budgetSettings.disable(for: account.id) }
+            set: { newValue in
+                guard account.isRenderable else { return }
+                if newValue {
+                    gatePlusBudget { budgetSettings.enable(for: account.id) }
+                } else {
+                    budgetSettings.disable(for: account.id)
+                }
+            }
         )
+    }
+
+    /// 分段切换拦截：账户总预算免费开放，切到分类预算需 Plus
+    private var modeBinding: Binding<BudgetSheetMode> {
+        Binding(
+            get: { mode },
+            set: { newMode in
+                if newMode == .category {
+                    gatePlusBudget { mode = .category }
+                } else {
+                    mode = newMode
+                }
+            }
+        )
+    }
+
+    private func gatePlusBudget(_ action: @escaping () -> Void) {
+        guard HoloEntitlementState.shared.isPlusActive else {
+            HoloPlusActionCoordinator.shared.requirePlus(context: .budget, resume: action)
+            return
+        }
+        action()
     }
 
     private var modeSegments: [HoloSegmentItem<BudgetSheetMode>] {
@@ -195,7 +224,7 @@ struct BudgetSettingsSheet: View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
                 if !isEditMode {
-                    HoloBoxedSegment(items: modeSegments, selection: $mode)
+                    HoloBoxedSegment(items: modeSegments, selection: modeBinding)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
                 }
@@ -519,6 +548,12 @@ struct BudgetSettingsSheet: View {
     }
 
     private func saveBudget() {
+        if isCategoryMode && !HoloEntitlementState.shared.isPlusActive {
+            HoloPlusActionCoordinator.shared.requirePlus(context: .budget) {
+                saveBudget()
+            }
+            return
+        }
         do {
             if let budget = existingBudget {
                 try BudgetRepository.shared.updateBudget(

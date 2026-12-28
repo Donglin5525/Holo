@@ -140,6 +140,166 @@ final class FinanceProjectWalkthroughUITests: XCTestCase {
         XCTAssertTrue(button(matchingIdentifier: "finance.addProject").firstMatch.exists, "右滑后应回到项目列表")
         XCTAssertEqual(app.state, .runningForeground)
     }
+
+    /// 2026-12-28 方案 A 无头走查：免费用户可创建/编辑账户总预算，分类预算与超支结转弹 Plus 付费墙
+    func test_budgetFreeTier_walkthrough() throws {
+        let shotDir = NSTemporaryDirectory() + "holo_budget_free_walkthrough"
+        try? FileManager.default.createDirectory(atPath: shotDir, withIntermediateDirectories: true)
+        func snap(_ name: String) {
+            let png = XCUIScreen.main.screenshot().pngRepresentation
+            try? png.write(to: URL(fileURLWithPath: "\(shotDir)/\(name).png"))
+        }
+        func dismissPaywallIfShown() {
+            let closeBtns = [
+                app.buttons["关闭"].firstMatch,
+                app.buttons["Close"].firstMatch,
+                app.buttons["xmark"].firstMatch,
+            ]
+            for btn in closeBtns where btn.exists && btn.isHittable {
+                btn.tap()
+                return
+            }
+            // 兜底：点右上角或左上角关闭按钮
+            let paywallNavButtons = app.navigationBars.buttons
+            if paywallNavButtons.count > 0 {
+                paywallNavButtons.element(boundBy: 0).tap()
+                return
+            }
+            app.swipeDown()
+        }
+
+        // 1. 首页 → 财务 → 账户 Tab
+        let financeBtn = app.buttons["财务"].firstMatch
+        XCTAssertTrue(financeBtn.waitForExistence(timeout: 10), "首页应出现财务入口")
+        financeBtn.tap()
+
+        let accountsTab = button(matchingIdentifier: "finance.bottomTab.accounts")
+        XCTAssertTrue(accountsTab.waitForExistence(timeout: 8), "财务页应出现账户 Tab")
+        accountsTab.tap()
+        _ = button(matchingIdentifier: "finance.addAccount").waitForExistence(timeout: 8)
+
+        // 进第一个账户详情（预置现金/默认账户）
+        let accountNames = ["现金", "默认账户", "微信", "支付宝", "银行卡"]
+        var enteredAccount = false
+        for name in accountNames {
+            let candidate = app.staticTexts[name].firstMatch
+            if candidate.exists && candidate.isHittable {
+                candidate.tap()
+                enteredAccount = true
+                break
+            }
+        }
+        if !enteredAccount {
+            // 兜底点列表中第一个可点文本
+            let firstCell = app.scrollViews.buttons.firstMatch
+            if firstCell.waitForExistence(timeout: 5) {
+                firstCell.tap()
+                enteredAccount = true
+            }
+        }
+        XCTAssertTrue(enteredAccount, "应成功进入一个账户详情页")
+        sleep(1)
+
+        // 2. 触发总预算设置（免费应直接打开，不弹付费墙）
+        let emptyBudgetBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '点击设置月度预算'")).firstMatch
+        if emptyBudgetBtn.waitForExistence(timeout: 4) {
+            emptyBudgetBtn.tap()
+        } else {
+            // 若已有预算，点右上角更多菜单 → 预算设置
+            let moreBtn = app.navigationBars.buttons.element(boundBy: max(0, app.navigationBars.buttons.count - 1))
+            XCTAssertTrue(moreBtn.waitForExistence(timeout: 5))
+            moreBtn.tap()
+            let budgetMenu = app.buttons["预算设置"].firstMatch
+            XCTAssertTrue(budgetMenu.waitForExistence(timeout: 5))
+            budgetMenu.tap()
+        }
+
+        let sheetTitle = app.staticTexts.matching(NSPredicate(format: "label == '新建预算' OR label == '预算设置'")).firstMatch
+        XCTAssertTrue(sheetTitle.waitForExistence(timeout: 8), "免费用户应直接进入预算设置弹层，不应被付费墙拦截")
+        let paywallTitle = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '财务进阶工具全解锁' OR label CONTAINS '解锁 Holo Plus'")).firstMatch
+        XCTAssertFalse(paywallTitle.exists, "进入总预算设置不应弹付费墙")
+        snap("01_free_total_budget_sheet")
+
+        // 3. 在新建态切到「分类预算」分段 → 应弹 Plus 付费墙
+        let categorySeg = app.buttons["分类预算"].firstMatch
+        if categorySeg.waitForExistence(timeout: 3) {
+            categorySeg.tap()
+            let paywallAppeared = app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS '分类预算' AND label CONTAINS '超支结转'")
+            ).firstMatch.waitForExistence(timeout: 8)
+            XCTAssertTrue(paywallAppeared, "免费用户切到分类预算应弹出含分类预算/超支结转说明的付费墙")
+            snap("02_category_segment_paywall")
+            dismissPaywallIfShown()
+            sleep(1)
+        }
+
+        // 4. 点「超支结转到下月」开关 → 应弹 Plus 付费墙
+        let strictToggle = app.switches["超支结转到下月"].firstMatch
+        if strictToggle.waitForExistence(timeout: 4) {
+            strictToggle.tap()
+            let paywallAppeared = app.staticTexts.matching(
+                NSPredicate(format: "label CONTAINS '分类预算' AND label CONTAINS '超支结转'")
+            ).firstMatch.waitForExistence(timeout: 8)
+            XCTAssertTrue(paywallAppeared, "免费用户开启超支结转到下月应弹出付费墙")
+            snap("03_strict_rollover_paywall")
+            dismissPaywallIfShown()
+            sleep(1)
+        }
+
+        // 5. 输入金额 3000 并创建/保存总预算
+        let amountBtn = app.buttons.matching(NSPredicate(format: "label CONTAINS '¥' OR label == '金额'")).firstMatch
+        XCTAssertTrue(amountBtn.waitForExistence(timeout: 5), "应找到金额输入按钮")
+        amountBtn.tap()
+        sleep(1)
+        let key3 = app.buttons["3"].firstMatch
+        XCTAssertTrue(key3.waitForExistence(timeout: 5), "点击金额后应弹出计算键盘")
+        key3.tap()
+        for _ in 0..<3 {
+            app.buttons["0"].firstMatch.tap()
+        }
+        // 收起键盘再点底栏主按钮「创建」/「保存」（兼容图标键的本地化 label）
+        let startDateRow = app.buttons.matching(NSPredicate(format: "label CONTAINS '起始日期'")).firstMatch
+        if startDateRow.exists && startDateRow.isHittable {
+            startDateRow.tap()
+            sleep(1)
+        }
+        let saveBtn = app.buttons.matching(NSPredicate(format: "label == '创建' OR label == '保存'")).firstMatch
+        if saveBtn.waitForExistence(timeout: 5) && saveBtn.isHittable {
+            saveBtn.tap()
+        } else {
+            // 若键盘仍开着，点右下角确认键区域
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.87, dy: 0.93)).tap()
+        }
+
+        // 验证回到账户详情页并展示月度预算进度卡
+        let monthlyBudgetLabel = app.staticTexts["月度预算"].firstMatch
+        XCTAssertTrue(monthlyBudgetLabel.waitForExistence(timeout: 8), "创建总预算后账户详情页应显示月度预算进度卡")
+        snap("04_account_budget_created")
+
+        // 6. 返回账本首页 → 点击预算进度条进入预算详情页 → 点分类预算「添加」应弹付费墙
+        let backBtn = app.navigationBars.buttons.element(boundBy: 0)
+        if backBtn.exists { backBtn.tap() }
+        let ledgerTab = button(matchingIdentifier: "finance.bottomTab.ledger")
+        if ledgerTab.waitForExistence(timeout: 5) { ledgerTab.tap() }
+        let budgetSummary = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '预算'")).firstMatch
+        if budgetSummary.waitForExistence(timeout: 8) {
+            snap("05_ledger_budget_bar")
+            budgetSummary.tap()
+            let detailCategoryTitle = app.staticTexts["分类预算"].firstMatch
+            XCTAssertTrue(detailCategoryTitle.waitForExistence(timeout: 8), "点账本预算行应打开预算详情页")
+            snap("06_budget_detail")
+
+            let addCategoryBtn = app.buttons["添加"].firstMatch
+            if addCategoryBtn.waitForExistence(timeout: 5) {
+                addCategoryBtn.tap()
+                let paywallAppeared = app.staticTexts.matching(
+                    NSPredicate(format: "label CONTAINS '分类预算' AND label CONTAINS '超支结转'")
+                ).firstMatch.waitForExistence(timeout: 8)
+                XCTAssertTrue(paywallAppeared, "预算详情页免费用户点分类预算添加应弹出付费墙")
+                snap("07_detail_category_paywall")
+            }
+        }
+    }
 }
 
 private extension XCUIElement {

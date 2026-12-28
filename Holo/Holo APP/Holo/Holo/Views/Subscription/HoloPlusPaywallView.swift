@@ -938,7 +938,7 @@ struct HoloPlusPaywallPresentation {
                     id: "feat.billImport",
                     axis: .finance,
                     title: String(localized: "账单智能导入与财务进阶"),
-                    detail: String(localized: "批量导入账单文件并自动匹配分类，同步解锁预算与自定义周期"),
+                    detail: String(localized: "批量导入账单文件并自动匹配分类，同步解锁分类预算与自定义周期"),
                     badge: unlockTag,
                     isFeatured: true
                 )
@@ -962,12 +962,12 @@ struct HoloPlusPaywallPresentation {
         case .budget, .billingCycle, .creditCardReminder, .subscriptionReminder:
             return (
                 String(localized: "财务进阶工具"),
-                String(localized: "日常手动记账永久免费；升级 Holo Plus 解锁全套财务进阶管理。"),
+                String(localized: "日常手动记账与账户总预算永久免费；升级 Holo Plus 解锁全套财务进阶管理。"),
                 HoloPlusPaywallBenefitItem(
                     id: "feat.finance",
                     axis: .finance,
                     title: String(localized: "财务进阶工具全解锁"),
-                    detail: String(localized: "含预算、自定义周期及不限张数信用卡与订阅提醒"),
+                    detail: String(localized: "含分类预算、超支结转、自定义周期及不限张数信用卡与订阅提醒"),
                     badge: unlockTag,
                     isFeatured: true
                 )

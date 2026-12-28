@@ -379,7 +379,7 @@ struct AccountDetailView: View {
             }
 
             Button {
-                gateBudget { showBudgetSettings = true }
+                showBudgetSettings = true
             } label: {
                 Label("预算设置", systemImage: "chart.line.uptrend.xyaxis")
             }
@@ -668,7 +668,7 @@ struct AccountDetailView: View {
 
     private var budgetEmptyCard: some View {
         Button {
-            gateBudget { showBudgetSettings = true }
+            showBudgetSettings = true
         } label: {
             HStack(spacing: HoloSpacing.md) {
                 Image(systemName: "chart.line.uptrend.xyaxis")
@@ -756,7 +756,7 @@ struct AccountDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
     }
 
-    /// 预算为 Plus 权益：非 Plus 弹付费墙，购买成功后回开原入口；存量预算展示不受影响
+    /// 分类预算为 Plus 权益：非 Plus 弹付费墙，购买成功后回开原入口；存量预算展示不受影响
     private func gateBudget(_ open: @escaping () -> Void) {
         guard HoloEntitlementState.shared.isPlusActive else {
             HoloPlusActionCoordinator.shared.requirePlus(context: .budget, resume: open)
