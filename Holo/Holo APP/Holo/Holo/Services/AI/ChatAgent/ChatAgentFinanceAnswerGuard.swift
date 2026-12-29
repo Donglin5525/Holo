@@ -116,20 +116,45 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
         return (visibleLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines), dropped)
     }
 
-    /// 小句分隔符：逗号、分号、破折号（——）。日期与金额的绑定、近似数的剔除都按小句算，
-    /// 不同小句里的日期和金额互不牵连（「到 12 月 26 日为止，餐饮实付 ¥600，其中治疗原价 ¥1,659」不是错绑）
+    /// 小句分隔符：中文逗号、分号、非千分位英文逗号、破折号（——）。
+    /// 数值保护优先于小句切分：千分位数字内部逗号（如 ¥5,579.57 / 1,659）与成对括号内部绝不切分，
+    /// 根治金额被切半截（579.57）与悬空右括号截断，并修复句首破折号越界风险。
     private static let clauseSeparators: Set<Character> = ["，", ",", "；", ";"]
     private static let clauseTrims: Set<Character> = ["，", ",", "；", ";", "—", " ", "\n", "\t"]
 
-    /// 把一句按小句拆开；每个元素是（去掉首尾分隔符的小句正文，原小句末尾的分隔符）
-    private static func clauses(of sentence: String) -> [(body: String, trailing: String)] {
+    private static func isASCIIDigit(_ ch: Character) -> Bool {
+        ch >= "0" && ch <= "9"
+    }
+
+    private static func isThousandsComma(at index: String.Index, in text: String) -> Bool {
+        guard text[index] == ",", index > text.startIndex else { return false }
+        let next = text.index(after: index)
+        guard next < text.endIndex else { return false }
+        let prev = text.index(before: index)
+        return isASCIIDigit(text[prev]) && isASCIIDigit(text[next])
+    }
+
+    /// 把一句按安全小句拆开（保护千分位逗号与成对括号）；每个元素是（去掉首尾分隔符的小句正文，原小句末尾的分隔符）
+    static func clauses(of sentence: String) -> [(body: String, trailing: String)] {
         var pieces: [String] = []
         var current = ""
+        var parenDepth = 0
         var cursor = sentence.startIndex
         while cursor < sentence.endIndex {
             let character = sentence[cursor]
+            if character == "（" || character == "(" {
+                parenDepth += 1
+            } else if (character == "）" || character == ")") && parenDepth > 0 {
+                parenDepth -= 1
+            }
             current.append(character)
-            if clauseSeparators.contains(character) || (character == "—" && sentence[sentence.index(before: cursor)] == "—") {
+
+            let isDoubleDash = character == "—"
+                && cursor > sentence.startIndex
+                && sentence[sentence.index(before: cursor)] == "—"
+            let isClauseComma = character == "," && !isThousandsComma(at: cursor, in: sentence)
+            let isNonCommaSeparator = character == "，" || character == "；" || character == ";"
+            if parenDepth == 0 && (isNonCommaSeparator || isClauseComma || isDoubleDash) {
                 pieces.append(current)
                 current = ""
             }
@@ -152,6 +177,23 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             result.append((body, trailing))
         }
         return result
+    }
+
+    /// 检查小句拼接/清理后的终态文本是否发生可见截断损坏（行首裸残缺数字、未闭合括号）
+    private static func hasVisibleCorruption(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.range(of: #"^\d{1,3}(?:\.\d{1,2})?[，,；;。]"#, options: .regularExpression) != nil {
+            return true
+        }
+        let openCN = trimmed.filter { $0 == "（" }.count
+        let closeCN = trimmed.filter { $0 == "）" }.count
+        let openEN = trimmed.filter { $0 == "(" }.count
+        let closeEN = trimmed.filter { $0 == ")" }.count
+        if closeCN != openCN || closeEN != openEN {
+            return true
+        }
+        return false
     }
 
     /// 这句话被拦，是不是只因为它把某个真实数字说成了约数（「实付 979.57 元，共 6 笔，日均约 37.7 元」）。
@@ -190,6 +232,10 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
         if let last = joined.last, clauseSeparators.contains(last) {
             joined.removeLast()
             if joined.last != "。" { joined.append("。") }
+        }
+        // 终态完整性自检：若拼接后仍存在行首残缺数字或未闭合括号，宁可整句丢弃（退回程序陈述），绝不交付残缺句
+        if hasVisibleCorruption(joined) {
+            return nil
         }
         return joined
     }
@@ -394,53 +440,63 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
         var steps = 0
         while steps < 18, lower > sentence.startIndex {
             let previous = sentence.index(before: lower)
-            if clauseDelimiters.contains(sentence[previous]) { break }
+            if clauseDelimiters.contains(sentence[previous]) && !isThousandsComma(at: previous, in: sentence) { break }
             lower = previous
             steps += 1
         }
         var upper = range.upperBound
         steps = 0
         while steps < 8, upper < sentence.endIndex {
-            if clauseDelimiters.contains(sentence[upper]) { break }
+            if clauseDelimiters.contains(sentence[upper]) && !isThousandsComma(at: upper, in: sentence) { break }
             upper = sentence.index(after: upper)
             steps += 1
         }
         return String(sentence[lower..<upper])
     }
 
-    /// 根据金额紧邻前文（不跨分句标点，最多 16 字）推断正文宣称的财务业务角色（实付 / 原价 / 退款）。
+    /// 根据金额紧邻前文（不跨非千分位分句标点，最多 24 字）推断正文宣称的财务业务角色（实付 / 原价 / 退款）。
+    /// 优先级：复合明确角色（如「退款前一共花了」→ gross、「退款后实际自付」→ net）> 退款词 > 普通消费动词（花了/支出 → net）。
     private static func inferAmountRole(for mention: Mention, in sentence: String) -> FactRecord.AmountRole? {
         guard let range = mention.range else { return nil }
         var lower = range.lowerBound
         var steps = 0
-        while steps < 16, lower > sentence.startIndex {
+        while steps < 24, lower > sentence.startIndex {
             let previous = sentence.index(before: lower)
-            if clauseDelimiters.contains(sentence[previous]) { break }
+            if clauseDelimiters.contains(sentence[previous]) && !isThousandsComma(at: previous, in: sentence) { break }
             lower = previous
             steps += 1
         }
         let prefix = String(sentence[lower..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
         guard !prefix.isEmpty else { return nil }
 
-        if prefix.range(
-            of: #"(?:实付|净付|净支出|实际支出|实际付了?|净花了?|实际花了?|净消费|退款后实付|扣完?退款后|扣除退款后|折后实付|net\s+spend|actually\s+spent|net\s+paid)\s*(?:为|是|共|合计|约)?$"#,
-            options: [.regularExpression, .caseInsensitive]
-        ) != nil {
-            return .net
+        let patterns: [(FactRecord.AmountRole, String, Int)] = [
+            (.gross, #"(?:原价|退款前|退前|原始金额|原始支出|原本|未退款前|before\s+refund|gross(?:\s+amount)?|original\s+price)(?:[^，,。；;]{0,6}?)(?:花了?|支出|消费|共计?|合计|为|是|约)?"#, 3),
+            (.net, #"(?:(?:退款后|扣完?退款后|扣除退款后|折后)(?:[^，,。；;]{0,6}?))?(?:实付|净付|净支出|实际支出|实际付了?|实际自付|只?自付了?|净花了?|实际花了?|最终支出|最终花了?|实际承担|净消费|net\s+spend|actually\s+spent|actually\s+paid|net\s+paid|final\s+spend)(?:\s*(?:为|是|共|合计|约))?"#, 3),
+            (.refund, #"(?:退款(?!前|后)|退回|退了|已退|退还|退单|返还|退款拿回|refunded|refund)(?:\s*(?:为|是|共|合计|约))?"#, 2),
+            (.net, #"(?:一共花了?|总共花了?|花了|花费|支出|消费|spent)(?:\s*(?:为|是|共|合计|约))?"#, 1),
+        ]
+
+        var best: (role: FactRecord.AmountRole, endOffset: Int, priority: Int)? = nil
+        let ns = prefix as NSString
+        let fullRange = NSRange(location: 0, length: ns.length)
+        for (role, pattern, priority) in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let matches = regex.matches(in: prefix, range: fullRange)
+            guard let last = matches.last else { continue }
+            let endOffset = last.range.location + last.range.length
+            let tail = ns.substring(from: endOffset).trimmingCharacters(in: .whitespaces)
+            guard tail.count <= 4, tail.rangeOfCharacter(from: .decimalDigits) == nil else { continue }
+            if let current = best {
+                if abs(endOffset - current.endOffset) <= 4 {
+                    if priority > current.priority { best = (role, endOffset, priority) }
+                } else if endOffset > current.endOffset {
+                    best = (role, endOffset, priority)
+                }
+            } else {
+                best = (role, endOffset, priority)
+            }
         }
-        if prefix.range(
-            of: #"(?:退款|退回|退了|已退|退还|退单|返还|refunded|refund)\s*(?:为|是|共|合计|约)?$"#,
-            options: [.regularExpression, .caseInsensitive]
-        ) != nil {
-            return .refund
-        }
-        if prefix.range(
-            of: #"(?:原价|退款前|退前|原始金额|原始支出|未退款前|before\s+refund|gross\s+amount|original\s+price)\s*(?:为|是|共|合计|约)?$"#,
-            options: [.regularExpression, .caseInsensitive]
-        ) != nil {
-            return .gross
-        }
-        return nil
+        return best?.role
     }
 
     private static func isIncomeOnlySentence(_ sentence: String) -> Bool {
@@ -524,6 +580,15 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             let isBullet = line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("• ")
                 || line.range(of: #"^\d+[.、)]\s*"#, options: .regularExpression) != nil
             if isTableLine || isBullet {
+                // 剥离列表时，若上一保留行是悬空冒号引导句（如「这个月有两笔：」「按类别拆开：」），顺手清理末尾引导句，避免正文留下空洞冒号
+                if !skippingTable, let last = kept.last {
+                    let cleanedPrev = stripTrailingListIntro(last)
+                    if cleanedPrev.isEmpty {
+                        kept.removeLast()
+                    } else if cleanedPrev != last {
+                        kept[kept.count - 1] = cleanedPrev
+                    }
+                }
                 skippingTable = true
                 continue
             }
@@ -535,6 +600,16 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             kept.append(rawLine)
         }
         return kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 剥离列表上方残留的悬空冒号引导句（「...净额。这个月有两笔：」→「...净额。」；整行都是「按类别拆开：」→""）
+    private static func stripTrailingListIntro(_ line: String) -> String {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasSuffix("：") || trimmed.hasSuffix(":") else { return line }
+        let parts = splitSentences(trimmed)
+        guard parts.count >= 1 else { return line }
+        let keptParts = parts.dropLast()
+        return keptParts.joined().trimmingCharacters(in: .whitespaces)
     }
 
     // MARK: - 近似数

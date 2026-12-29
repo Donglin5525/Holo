@@ -216,4 +216,89 @@ describe("HoloAI 非财务个人数据可信度后端防线", () => {
     assert.doesNotThrow(() => validatedInsight(makeReplay("本周完成了 3 项任务。"), "stop", false, singleAllowed));
     assert.throws(() => validatedInsight(makeReplay("本周完成了 12 项任务。"), "stop", false, singleAllowed), /INVALID_INSIGHT_JSON/);
   });
+
+  it("P0-3/P0-4 永久回归：千分位与近义词财务角色错绑、非财务被动语序/全称断言/跨域完成率隔离", async () => {
+    const { generateDeepReport } = await import("../src/agent/deepReport/engine.js");
+    const question = "这个月宠物花了多少";
+    const snapshot = {
+      generatedAt: "2026-12-26T18:00:00+08:00",
+      question,
+      datasets: {
+        "finance.transactions": {
+          rows: [
+            { type: "expense", amount: 316, grossAmount: 1659, refunded: 1343, occurredAt: "2026-12-12T12:00:00+08:00", category: "宠物", note: "治疗" },
+          ],
+        },
+      },
+    };
+    const runReport = async (sentence) => {
+      const report = `# 宠物开销\n\n以下按退款后的净额统计。\n\n12月12日${sentence}。\n\n请核对治疗单据及到账记录。`;
+      return generateDeepReport({
+        snapshot,
+        question,
+        routes: {},
+        checkerSystemPrompt: "检查",
+        buildWriterMessages: (content) => [{ role: "user", content }],
+        callModel: async (_, { purpose }) => (purpose.endsWith("checker") ? '{"problems":[]}' : report),
+      });
+    };
+
+    // 正确对照（含千分位与原价/退款/实付并存）必须保留
+    for (const okText of [
+      "治疗实付 316 元",
+      "治疗原价 ¥1,659.00，退款 1,343 元，实付 316 元",
+      "治疗退款前一共花了 1,659 元，退款后实际自付 316 元",
+    ]) {
+      const { result, stats } = await runReport(okText);
+      assert.equal(stats.flaggedNumbers, 0, `正确表达不应误杀: ${okText}`);
+      assert.ok(JSON.stringify(result).includes(okText), `正确表达应保留在最终结果: ${okText}`);
+    }
+
+    // 07 复验全部错绑变体（千分位、最终支出、花了、实际花了、差1分、退款当实付）必须拦截
+    for (const badText of [
+      "治疗实付 1659 元",
+      "治疗实付 1,659 元",
+      "治疗实际花了 1659 元",
+      "治疗花了 1659 元",
+      "治疗最终支出 1659 元",
+      "治疗最终支出 1,659.00 元",
+      "治疗实付 316.01 元",
+      "治疗实付 1343 元",
+    ]) {
+      const { result, stats } = await runReport(badText);
+      assert.ok(stats.flaggedNumbers >= 1, `错误表达必须标记: ${badText}`);
+      assert.equal(JSON.stringify(result).includes(badText), false, `错误表达绝不能保留在最终结果: ${badText}`);
+    }
+
+    // 周期回放：被动语序、全称断言、跨域比例错绑（任务完成率 62.5% vs 习惯完成率 75%）
+    const allowed = extractAllowedNumbersFromMaterial({ tasks: { completed: 5, total: 8 }, habits: { completionRate: 0.75 } });
+    const makeReplay = (body) => JSON.stringify({
+      title: "本周生活回放",
+      summary: body,
+      suggestedQuestions: [],
+      usedMemoryIDs: [],
+      cards: [{ id: "c1", type: "task", title: "任务进展", body, evidence: [{ id: "e1", label: "任务统计" }] }],
+    });
+    for (const okBody of [
+      "本周完成了 5 项任务。",
+      "本周共 8 项任务，完成 5 项，另有 3 项未完成。",
+      "本周任务完成率为 62.5%，习惯完成率为 75%。",
+      "Completed 5 tasks this week; habit completion rate is 75%.",
+    ]) {
+      assert.doesNotThrow(() => validatedInsight(makeReplay(okBody), "stop", false, allowed), `正确回放不应误杀: ${okBody}`);
+    }
+    for (const badBody of [
+      "本周完成了 8 项任务。",
+      "本周已完成的任务有 8 项。",
+      "本周 8 项已完成任务表现不错。",
+      "本周 8 项任务均已完成。",
+      "本周全部任务已完成。",
+      "本周任务完成率为 75%。",
+      "本周习惯完成率为 62.5%。",
+      "Completed 8 tasks this week.",
+      "All 8 tasks completed this week.",
+    ]) {
+      assert.throws(() => validatedInsight(makeReplay(badBody), "stop", false, allowed), /INVALID_INSIGHT_JSON/, `错误回放必须拦截: ${badBody}`);
+    }
+  });
 });

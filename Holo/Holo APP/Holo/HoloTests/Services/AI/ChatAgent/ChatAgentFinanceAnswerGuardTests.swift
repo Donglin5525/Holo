@@ -525,4 +525,76 @@ final class ChatAgentFinanceAnswerGuardTests: XCTestCase {
             in: "你还买了一袋「皇家猫粮」。", facts: facts, isListTurn: false, userInput: "这个月宠物花了多少"
         ))
     }
+
+    /// 2026-12-29 P0-3 永久回归：
+    /// 1) 千分位金额在近似数拆分时绝不被切半截（复现 S02_month_compare_then_pet#3T1 的 5,579.57 -> 579.57 事故）；
+    /// 2) 句首破折号不越界崩溃；
+    /// 3) 括号内部不被切半截导致悬空右括号；
+    /// 4) 07 复验千分位/近义词财务角色错绑全部拦截，正确对照（含退款前一共花了/退款后实际自付）全部保留；
+    /// 5) 剥离列表后不留悬空冒号引导行。
+    func testP03ThousandsCommaTruncationAndRoleMisbinding1229() {
+        // 1) 复现 S02#3T1：5,579.57 + 近 4,778（近似数）+ 801.65
+        var acc = ChatAgentFinanceFactAccumulator()
+        acc.add(.amount, Decimal(string: "5579.57")!, scope: .current, role: .net)
+        acc.add(.amount, Decimal(string: "801.65")!, scope: .baseline, role: .net)
+        acc.add(.amount, Decimal(string: "4777.92")!, scope: .neutral, role: .delta)
+        let s02Fact = ChatAgentFinanceFactRecord(
+            queryID: "s02",
+            isListMode: false,
+            tokens: acc.tokens,
+            rows: [],
+            periods: [
+                .init(scope: .current, label: "12月1日–12月26日", start: day(12, 1), end: day(12, 26)),
+                .init(scope: .baseline, label: "11月", start: day(11, 1), end: day(11, 30)),
+            ],
+            orderedTransactionIDs: [],
+            programCaption: "12月支出实付 ¥5,579.57，比11月（¥801.65）多 ¥4,777.92。",
+            caveats: [],
+            scope: .init(timeScope: "this_month", queryMode: "summary", keyword: nil, excludeKeyword: nil, itemKeyword: nil, merchant: nil, account: nil, category: nil, compareScope: "last_month", analysisFocus: nil, asOf: day(12, 26)),
+            generatedAt: day(12, 26)
+        )
+        let s02Input = "这个月（12月1日–26日）实付 ¥5,579.57，比上个月多了近 ¥4,778——不过上个月的基数只有 ¥801.65，所以涨幅看着夸张，主要是结构变了。"
+        let s02Out = ChatAgentFinanceAnswerGuard.resolve(modelText: s02Input, facts: [s02Fact]).visibleText
+        XCTAssertFalse(s02Out.hasPrefix("579.57"), "千分位金额绝不能被切半截：\(s02Out)")
+        XCTAssertTrue(s02Out.contains("5,579.57"), "精确小句里的完整千分位金额 ¥5,579.57 应完整保留：\(s02Out)")
+        XCTAssertTrue(s02Out.contains("801.65"), "精确小句里的 ¥801.65 应完整保留：\(s02Out)")
+
+        // 2) 句首破折号不越界崩溃
+        let dashClauses = ChatAgentFinanceAnswerGuard.clauses(of: "——实付 ¥316，其余平稳。")
+        XCTAssertFalse(dashClauses.isEmpty)
+
+        // 3) 括号内部近似数不留下悬空右括号
+        let facts = [incidentRecord()]
+        let parenInput = "宠物用品约 529 元（主要是处方粮、乳铁蛋白、猫砂），宠物医疗 451 元（2 笔）。"
+        let parenOut = ChatAgentFinanceAnswerGuard.resolve(modelText: parenInput, facts: facts).visibleText
+        XCTAssertFalse(parenOut.contains("主要是处方粮、乳铁蛋白、猫砂）"), "绝不能留下悬空右括号：\(parenOut)")
+        let openCN = parenOut.filter { $0 == "（" }.count
+        let closeCN = parenOut.filter { $0 == "）" }.count
+        XCTAssertEqual(openCN, closeCN, "最终正文括号必须闭合：\(parenOut)")
+
+        // 4) 07 复验千分位与近义词财务角色错绑
+        for bad in [
+            "小石头治疗实付 1,659 元。",
+            "小石头治疗最终支出 1659 元。",
+            "小石头治疗最终支出 ¥1,659.00。",
+            "小石头治疗花了 1659 元。",
+            "小石头治疗花了 1,659 元。",
+            "小石头治疗实际花了 1,659 元。",
+            "12月12日小石头治疗最终支出 1,659 元。",
+        ] {
+            XCTAssertFalse(resolve(bad, facts: facts).contains(bad), "必须拦截千分位/近义词角色错绑：\(bad)")
+        }
+        for good in [
+            "小石头治疗原价 ¥1,659.00，退款 ¥1,343，实付 ¥316。",
+            "12月宠物退款前一共花了 2,322.57 元，退款后实际自付 979.57 元。",
+        ] {
+            XCTAssertEqual(resolve(good, facts: facts), good, "正确表达不应误杀：\(good)")
+        }
+
+        // 5) 列表剥离后不留悬空冒号引导句
+        let listText = "服饰这一栏看到的是扣完之后的净额。这个月有两笔：\n- 外套 ¥500\n- 跑鞋 ¥0\n另外还有一笔退款。"
+        let stripped = ChatAgentFinanceAnswerGuard.stripStructuredLists(listText)
+        XCTAssertFalse(stripped.contains("这个月有两笔："), "剥离列表后不应保留悬空冒号引导句：\(stripped)")
+        XCTAssertTrue(stripped.contains("服饰这一栏看到的是扣完之后的净额。"))
+    }
 }

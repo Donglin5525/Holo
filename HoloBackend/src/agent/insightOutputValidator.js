@@ -7,7 +7,7 @@
 // 证据、正文和卡片类型均不能猜测，格式错误走已有的单次修复和额度释放路径。
 // 取 JSON 的三层降级与 iOS 一致：原文 → ```json 代码块 → 首个 { 到最后一个 }。
 
-import { flagSentenceNumbers, extractStats, extractCountedStats } from "./deepReport/numberCheck.js";
+import { flagSentenceNumbers, extractStats, extractCountedStats, splitClausesSafe, inferMoneyRole, extractMoneyMentions } from "./deepReport/numberCheck.js";
 
 export const INSIGHT_SUMMARY_MAX_CHARS = 240;
 export const INSIGHT_CARDS_MIN = 1;
@@ -191,10 +191,13 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
     taskTotal: new Set(),
     taskOverdue: new Set(),
     taskPending: new Set(),
+    taskCompletionRatePct: new Set(),
+    habitCompletionRatePct: new Set(),
     financeNet: new Set(),
     financeGross: new Set(),
     financeRefund: new Set(),
   };
+  const normalizeRatePct = (v) => (v > 0 && v <= 1 ? Math.round(v * 1000) / 10 : Math.round(v * 10) / 10);
   const addNum = (v, counted = false) => {
     if (typeof v !== "number" || !Number.isFinite(v)) return;
     const key = `${counted ? "c:" : ""}${v.toFixed(2)}`;
@@ -222,6 +225,13 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
         roleConstraints.taskOverdue.add(val);
       } else if (k === "pending" || k === "pendingcount" || k === "remainingcount" || k === "incompletecount") {
         roleConstraints.taskPending.add(val);
+      } else if (k === "completionrate" || k === "rate" || k === "taskcompletionrate") {
+        roleConstraints.taskCompletionRatePct.add(normalizeRatePct(val));
+      }
+    }
+    if (sec.includes("habit") || k.includes("habit")) {
+      if (k === "completionrate" || k === "rate" || k === "habitcompletionrate" || k === "adherencerate") {
+        roleConstraints.habitCompletionRatePct.add(normalizeRatePct(val));
       }
     }
     if (sec.includes("finance") || k.includes("expense") || k.includes("refund") || k.includes("gross") || k.includes("net")) {
@@ -251,6 +261,21 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
       return;
     }
     if (typeof node === "object") {
+      // 确定性派生任务完成率与未完成数（若素材同时给出 completed 与 total）
+      if (String(sectionHint).toLowerCase().includes("task")) {
+        const comp = typeof node.completed === "number" ? node.completed : (typeof node.completedCount === "number" ? node.completedCount : null);
+        const tot = typeof node.total === "number" ? node.total : (typeof node.totalCount === "number" ? node.totalCount : null);
+        if (comp != null && tot != null && tot > 0) {
+          const derivedPct = Math.round((comp / tot) * 1000) / 10;
+          roleConstraints.taskCompletionRatePct.add(derivedPct);
+          addNum(derivedPct, false);
+          const remaining = tot - comp;
+          if (remaining >= 0) {
+            roleConstraints.taskPending.add(remaining);
+            addNum(remaining, true);
+          }
+        }
+      }
       for (const [k, val] of Object.entries(node)) {
         if (METADATA_KEYS.has(k)) continue;
         collectRoleValue(sectionHint, k, val);
@@ -266,6 +291,8 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
       taskTotal: [...roleConstraints.taskTotal],
       taskOverdue: [...roleConstraints.taskOverdue],
       taskPending: [...roleConstraints.taskPending],
+      taskCompletionRatePct: [...roleConstraints.taskCompletionRatePct],
+      habitCompletionRatePct: [...roleConstraints.habitCompletionRatePct],
       financeNet: [...roleConstraints.financeNet],
       financeGross: [...roleConstraints.financeGross],
       financeRefund: [...roleConstraints.financeRefund],
@@ -280,49 +307,81 @@ const numInSet = (val, arr, tol = 0.005) => Array.isArray(arr) && arr.some((x) =
 
 /**
  * 周期回放指标角色一致性核验：
- * - 拦截任务「总数冒充完成数」（如总计 8、完成 5，正文写「完成了 8 项任务」），保留「共 8 项、完成 5 项」；
- * - 拦截财务「原价冒充实付」「实付冒充退款」。
+ * - 拦截任务「总数冒充完成数」（含主动/被动/定语/英文语序），保留「共 8 项、完成 5 项，另有 3 项未完成」；
+ * - 拦截任务无数字全称错误（completed < total 时写「8 项任务均已完成」「全部任务已完成」）；
+ * - 拦截跨域完成率错绑（拿习惯完成率 75% 冒充任务完成率 62.5%，或反向错绑）；
+ * - 拦截财务「原价冒充实付/花了/最终支出」「实付冒充退款」（完整支持千分位 1,659）。
  */
 function checkInsightRoleConsistency(text, rc) {
   if (!rc) return false;
-  const clauses = String(text).split(/[，,。！？!?；;\n]/).map((c) => c.trim()).filter(Boolean);
-  for (const clause of clauses) {
-    // 1) 任务完成数 vs 总数 vs 逾期数
-    if (rc.taskCompleted.length > 0) {
-      // 「完成了 8 项任务」「完成 8 个任务」「任务完成 8 项」「完成了 8 项」（当句中提到了任务或在任务卡里）
-      for (const m of clause.matchAll(/(?:完成了?|达成(?:了)?|做完了?)\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
-        const n = Number(m[1]);
-        if (!numInSet(n, rc.taskCompleted, 0.001)) return true;
+  const sentences = String(text).split(/[。！？!?\n]/).map((s) => s.trim()).filter(Boolean);
+  for (const sentence of sentences) {
+    const clauses = splitClausesSafe(sentence);
+    for (const clause of clauses) {
+      // 1) 任务完成数（主动、被动、定语、英文）
+      if (rc.taskCompleted.length > 0) {
+        for (const m of clause.matchAll(/(?:完成了?|达成(?:了)?|做完了?)\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
+          if (!numInSet(Number(m[1]), rc.taskCompleted, 0.001)) return true;
+        }
+        for (const m of clause.matchAll(/(?:已完成的?任务(?:有|为|共|共?计|达到)?\s*(\d+)\s*(?:项|个|条|件)|(\d+)\s*(?:项|个|条|件)\s*已完成的?任务)/g)) {
+          const n = Number(m[1] ?? m[2]);
+          if (!numInSet(n, rc.taskCompleted, 0.001)) return true;
+        }
+        for (const m of clause.matchAll(/\b(?:completed\s+(\d+)\s+tasks?|(\d+)\s+tasks?\s+completed)\b/gi)) {
+          const n = Number(m[1] ?? m[2]);
+          if (!numInSet(n, rc.taskCompleted, 0.001)) return true;
+        }
       }
-    }
-    if (rc.taskTotal.length > 0) {
-      for (const m of clause.matchAll(/(?:共有?|总计|一共|总共|全部)\s*(\d+)\s*(?:项|个|条|件)\s*任务/g)) {
-        const n = Number(m[1]);
-        if (!numInSet(n, rc.taskTotal, 0.001)) return true;
+      // 2) 任务总数
+      if (rc.taskTotal.length > 0) {
+        for (const m of clause.matchAll(/(?:共有?|总计|一共|总共|全部)\s*(\d+)\s*(?:项|个|条|件)\s*任务/g)) {
+          if (!numInSet(Number(m[1]), rc.taskTotal, 0.001)) return true;
+        }
       }
-    }
-    if (rc.taskOverdue.length > 0) {
-      for (const m of clause.matchAll(/逾期(?:了)?\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
-        const n = Number(m[1]);
-        if (!numInSet(n, rc.taskOverdue, 0.001)) return true;
-      }
-    }
-    // 2) 财务原价 vs 退款 vs 实付
-    if (rc.financeNet.length > 0 || rc.financeGross.length > 0 || rc.financeRefund.length > 0) {
-      for (const m of clause.matchAll(/(实付|净付|净支出|实际支出|原价|退款前|退款|退回|退了)\s*[¥￥]?\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:元|块)?/g)) {
-        const label = m[1];
-        const v = Number(String(m[2]).replace(/,/g, ""));
-        if (!Number.isFinite(v)) continue;
-        if (/实付|净付|净支出|实际支出/.test(label)) {
-          if (rc.financeNet.length > 0 && !numInSet(v, rc.financeNet) && (numInSet(v, rc.financeGross) || numInSet(v, rc.financeRefund))) {
+      // 3) 任务无数字全称/否定错误（当存在未完成任务时，严禁说「均已完成」「全部完成」）
+      if (rc.taskCompleted.length > 0 && rc.taskTotal.length > 0) {
+        const hasIncomplete = rc.taskCompleted.every((c) => rc.taskTotal.some((t) => c < t));
+        if (hasIncomplete) {
+          if (/(?:(?:全部|所有|整[周月年]的?)\s*(?:\d+\s*(?:项|个|条|件)\s*)?任务\s*(?:均|都|全部|全都|悉数)?\s*已?完成|任务\s*(?:均|都|全部|全都|悉数)\s*已?完成|(?:均|都|全部|全都)\s*已完成.*任务|\ball\s+(?:\d+\s+)?tasks?\s+(?:are\s+|were\s+)?completed\b)/i.test(clause)) {
             return true;
           }
-        } else if (/原价|退款前/.test(label)) {
-          if (rc.financeGross.length > 0 && !numInSet(v, rc.financeGross) && (numInSet(v, rc.financeNet) || numInSet(v, rc.financeRefund))) {
+        }
+        const hasAnyCompleted = rc.taskCompleted.some((c) => c > 0);
+        if (hasAnyCompleted && /(?:没有完成任何任务|一项任务都没完成|任务完成数为\s*0|0\s*项任务完成)/.test(clause)) {
+          return true;
+        }
+      }
+      // 4) 任务逾期数
+      if (rc.taskOverdue.length > 0) {
+        for (const m of clause.matchAll(/逾期(?:了)?\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
+          if (!numInSet(Number(m[1]), rc.taskOverdue, 0.001)) return true;
+        }
+      }
+      // 5) 跨域完成率隔离：任务完成率 vs 习惯完成率
+      if (rc.taskCompletionRatePct?.length > 0) {
+        for (const m of clause.matchAll(/(?:任务(?:的)?完成率(?:为|是|达|达到|约)?\s*(\d+(?:\.\d+)?)\s*%|task\s+completion\s+rate\s+(?:is|was|of)?\s*(\d+(?:\.\d+)?)\s*%)/gi)) {
+          const pct = Number(m[1] ?? m[2]);
+          if (!numInSet(pct, rc.taskCompletionRatePct, 0.25)) return true;
+        }
+      }
+      if (rc.habitCompletionRatePct?.length > 0) {
+        for (const m of clause.matchAll(/(?:习惯(?:的)?(?:完成率|打卡率|坚持率)(?:为|是|达|达到|约)?\s*(\d+(?:\.\d+)?)\s*%|habit\s+completion\s+rate\s+(?:is|was|of)?\s*(\d+(?:\.\d+)?)\s*%)/gi)) {
+          const pct = Number(m[1] ?? m[2]);
+          if (!numInSet(pct, rc.habitCompletionRatePct, 0.25)) return true;
+        }
+      }
+      // 6) 财务原价 vs 退款 vs 实付（与深度报告同源：支持千分位与「最终支出/花了」）
+      if (rc.financeNet.length > 0 || rc.financeGross.length > 0 || rc.financeRefund.length > 0) {
+        for (const m of extractMoneyMentions(clause)) {
+          const role = inferMoneyRole(clause, m.index);
+          if (!role) continue;
+          if (role === "net" && rc.financeNet.length > 0 && !numInSet(m.value, rc.financeNet) && (numInSet(m.value, rc.financeGross) || numInSet(m.value, rc.financeRefund))) {
             return true;
           }
-        } else if (/退款|退回|退了/.test(label)) {
-          if (rc.financeRefund.length > 0 && !numInSet(v, rc.financeRefund) && (numInSet(v, rc.financeNet) || numInSet(v, rc.financeGross))) {
+          if (role === "gross" && rc.financeGross.length > 0 && !numInSet(m.value, rc.financeGross) && (numInSet(m.value, rc.financeNet) || numInSet(m.value, rc.financeRefund))) {
+            return true;
+          }
+          if (role === "refund" && rc.financeRefund.length > 0 && !numInSet(m.value, rc.financeRefund) && (numInSet(m.value, rc.financeNet) || numInSet(m.value, rc.financeGross))) {
             return true;
           }
         }

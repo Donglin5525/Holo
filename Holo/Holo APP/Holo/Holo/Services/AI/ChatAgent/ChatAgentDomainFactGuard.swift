@@ -295,9 +295,9 @@ nonisolated enum ChatAgentDomainFactGuard {
             return "越界因果或医疗断言(\(hit))"
         }
 
-        // 检查 A：逐分句「单日期 + 带单位指标」绑定核对
+        // 检查 A：逐分句「单日期 + 带单位指标」绑定核对（保护千分位逗号如 8,500 步与括号边界）
         if !dayBindings.isEmpty {
-            let clauses = sentence.components(separatedBy: CharacterSet(charactersIn: "，,；;"))
+            let clauses = splitClausesSafe(sentence)
             for clause in clauses {
                 let days = extractDayMentions(clause)
                 guard days.count == 1 else { continue }
@@ -427,6 +427,40 @@ nonisolated enum ChatAgentDomainFactGuard {
         if start < line.endIndex {
             out.append(String(line[start...]))
         }
+        return out
+    }
+
+    /// 安全切分小句：保护千分位数字内部英文逗号（如 8,500 步）与成对括号
+    private static func splitClausesSafe(_ sentence: String) -> [String] {
+        var out: [String] = []
+        var current = ""
+        var parenDepth = 0
+        var idx = sentence.startIndex
+        while idx < sentence.endIndex {
+            let ch = sentence[idx]
+            if ch == "（" || ch == "(" { parenDepth += 1 }
+            else if (ch == "）" || ch == ")") && parenDepth > 0 { parenDepth -= 1 }
+
+            let isThousandsComma: Bool = {
+                guard ch == ",", idx > sentence.startIndex else { return false }
+                let next = sentence.index(after: idx)
+                guard next < sentence.endIndex else { return false }
+                let prev = sentence.index(before: idx)
+                return sentence[prev] >= "0" && sentence[prev] <= "9"
+                    && sentence[next] >= "0" && sentence[next] <= "9"
+            }()
+            let isBreak = parenDepth == 0 && (ch == "，" || ch == "；" || ch == ";" || (ch == "," && !isThousandsComma))
+            if isBreak {
+                let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { out.append(trimmed) }
+                current = ""
+            } else {
+                current.append(ch)
+            }
+            idx = sentence.index(after: idx)
+        }
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { out.append(trimmed) }
         return out
     }
 }

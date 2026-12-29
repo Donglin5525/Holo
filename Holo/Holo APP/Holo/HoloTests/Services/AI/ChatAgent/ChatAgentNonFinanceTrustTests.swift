@@ -397,4 +397,33 @@ final class ChatAgentNonFinanceTrustTests: XCTestCase {
         XCTAssertFalse(reply.contains("12月5日睡了 5.1 小时"), "查写混合轮次绝不可跳过非财务出口核验")
         XCTAssertTrue(reply.contains("8.2"), "拦截错绑句后应附上经核验的程序陈述")
     }
+
+    /// 2026-12-29 P0-4 同源千分位回归：12月5日走了 8,500 步、12月6日走了 3,200 步，
+    /// 英文千分位逗号绝不能被当作小句分隔符切碎；正确归属放行，交换日期必须拦截。
+    func testDomainFactGuardPreservesThousandsCommaAndCatchesSwappedSteps() {
+        let fact = ChatAgentDomainFactRecord(
+            domain: "health",
+            scopeLabel: "近 2 天",
+            programCaption: "12月5日步数 8,500 步，12月6日步数 3,200 步。",
+            allowedMetrics: [8500, 3200],
+            dayBindings: [
+                .init(month: 12, day: 5, kind: .steps, value: 8500),
+                .init(month: 12, day: 6, kind: .steps, value: 3200),
+            ]
+        )
+        let good = ChatAgentDomainFactGuard.resolve(
+            modelText: "12月5日走了 8,500 步，12月6日走了 3,200 步。",
+            facts: [fact],
+            userInput: "这两天走了多少步"
+        )
+        XCTAssertFalse(good.didIntervene, "带千分位逗号的正确步数不应误杀：\(good.droppedSentences)")
+
+        let swapped = ChatAgentDomainFactGuard.resolve(
+            modelText: "12月5日走了 3,200 步，12月6日走了 8,500 步。",
+            facts: [fact],
+            userInput: "这两天走了多少步"
+        )
+        XCTAssertTrue(swapped.didIntervene, "交换日期的千分位步数必须拦截")
+        XCTAssertFalse(swapped.visibleText.contains("12月5日走了 3,200 步"))
+    }
 }

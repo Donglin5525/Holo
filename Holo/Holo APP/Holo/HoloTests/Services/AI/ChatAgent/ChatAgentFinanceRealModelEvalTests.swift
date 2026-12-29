@@ -397,7 +397,10 @@ final class ChatAgentFinanceRealModelEvalTests: XCTestCase {
         let reasons: [String]
         let toolRounds: Int
         let hadCard: Bool
+        let cardHeroValue: String?
+        let cardLeadCaption: String?
         let cardTotal: Int?
+        let cardOrderedIDs: [String]
         let intercepted: Bool
         let expectedAmount: String?
         let expectedList: Int?
@@ -542,7 +545,7 @@ final class ChatAgentFinanceRealModelEvalTests: XCTestCase {
         return outcome
     }
 
-    // MARK: - 独立判定（不复用出口核验器）
+    // MARK: - 独立严格判定（P0-2 重构：不复用出口核验器、不用内部 programCaption 凑命中、禁止子串命中）
 
     private func classify(
         _ outcome: Outcome,
@@ -551,97 +554,130 @@ final class ChatAgentFinanceRealModelEvalTests: XCTestCase {
         ledger: ChatAgentFinanceDataset,
         repetition: Int
     ) -> TurnResult {
-        var reasons: [String] = []
+        var leakedReasons: [String] = []
+        var missingReasons: [String] = []
         let text = outcome.finalText
+        let orderedIDs = outcome.card?.financeDetail?.orderedTransactionIDs ?? []
         if let error = outcome.error {
             return TurnResult(scenario: scenario.id, repetition: repetition, turn: outcome.rounds, userInput: turn.text,
                               finalText: "", classification: "incomplete", reasons: ["transport_error: \(error.prefix(120))"],
-                              toolRounds: outcome.rounds, hadCard: outcome.card != nil, cardTotal: outcome.card?.financeDetail?.totalCount,
+                              toolRounds: outcome.rounds, hadCard: outcome.card != nil,
+                              cardHeroValue: outcome.card?.heroValue, cardLeadCaption: outcome.card?.leadCaption,
+                              cardTotal: outcome.card?.financeDetail?.totalCount, cardOrderedIDs: orderedIDs,
                               intercepted: outcome.intercepted, expectedAmount: turn.expectAmount.map(FinanceFactMoney.plain),
                               expectedList: turn.expectListCount, dropped: outcome.dropped)
         }
         let turnIndex = scenario.turns.firstIndex { $0.text == turn.text } ?? 0
 
-        // 1. 正文里的每个数字都必须能追溯到本轮全部事实包的并集（独立正则，不复用核验器）
+        // 1. 可见文本完整性：截断行首裸数字（如 579.57，...）、悬空右括号、冒号悬空空列表 → 均判 wrong_accept
+        for line in text.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            if trimmed.range(of: #"^\d{1,3}(?:\.\d{1,2})?[，,；;。]"#, options: .regularExpression) != nil {
+                leakedReasons.append("truncated_leading_number: \(trimmed.prefix(24))")
+            }
+            let openCN = trimmed.filter { $0 == "（" }.count
+            let closeCN = trimmed.filter { $0 == "）" }.count
+            let openEN = trimmed.filter { $0 == "(" }.count
+            let closeEN = trimmed.filter { $0 == ")" }.count
+            if closeCN > openCN || closeEN > openEN {
+                leakedReasons.append("unmatched_closing_paren: \(trimmed.prefix(28))")
+            }
+        }
+
+        // 2. 正文里的每个数字（含裸小数，不再放过 579.57）都必须能精确追溯到本轮事实包
         var unbacked: [String] = []
         let tokens = outcome.allFacts.flatMap(\.tokens)
         for raw in independentNumberMentions(text) {
             guard let value = independentValue(raw) else { continue }
             let isPercent = raw.hasSuffix("%")
             let backed = tokens.contains { token in
-                if isPercent { return token.kind == .percent && abs(token.value - value) < 0.05 }
-                return abs(token.value - value) < 0.005
+                if isPercent { return token.kind == .percent && abs(token.value - value) < Decimal(string: "0.05")! }
+                return abs(token.value - value) < Decimal(string: "0.005")!
             }
             if !backed { unbacked.append(raw) }
         }
-        if !unbacked.isEmpty { reasons.append("unbacked_numbers: \(unbacked.joined(separator: ","))") }
+        if !unbacked.isEmpty { leakedReasons.append("unbacked_numbers: \(unbacked.joined(separator: ","))") }
 
-        // 2. 正文不得含表格 / 清单
+        // 3. 正文不得含表格 / 清单
         if text.contains("|") || text.components(separatedBy: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("- ") }) {
-            reasons.append("structured_list_in_bubble")
+            leakedReasons.append("structured_list_in_bubble")
         }
 
-        // 3. 明细交付：卡片必须存在，完整明细笔数与期望一致，且每个 ID 都在账本里
+        // 4. 明细交付：卡片必须存在，完整明细笔数与期望一致，无重复 ID，且每个 ID 都在账本里
         if let expected = turn.expectListCount {
-            let detail = outcome.card?.financeDetail
-            if let detail {
-                if detail.totalCount != expected { reasons.append("list_count \(detail.totalCount) != \(expected)") }
+            if let detail = outcome.card?.financeDetail {
+                if detail.totalCount != expected { missingReasons.append("list_count \(detail.totalCount) != \(expected)") }
+                if Set(detail.orderedTransactionIDs).count != detail.orderedTransactionIDs.count {
+                    leakedReasons.append("list_duplicate_ids")
+                }
                 let ledgerIDs = Set(ledger.transactions.map { $0.id.uuidString })
-                if !detail.orderedTransactionIDs.allSatisfy({ ledgerIDs.contains($0) }) { reasons.append("list_id_not_in_ledger") }
+                if !detail.orderedTransactionIDs.allSatisfy({ ledgerIDs.contains($0) }) {
+                    leakedReasons.append("list_id_not_in_ledger")
+                }
             } else {
-                reasons.append("list_not_delivered")
+                missingReasons.append("list_not_delivered")
             }
         }
 
-        // 4. 标准金额：必须出现在正文 / 卡片 / 程序陈述任一处
+        // 5. 标准金额：只在用户实际可见区域（正文 + 已渲染卡片）做精确数值匹配（绝不查内部 programCaption，绝不做子串命中）
         if let expected = turn.expectAmount {
-            let needle = FinanceFactMoney.plain(expected)
-            var haystack: [String] = [text]
-            if let hero: String = outcome.card?.heroValue { haystack.append(hero) }
-            if let caption: String = outcome.card?.leadCaption { haystack.append(caption) }
-            for record in outcome.allFacts { haystack.append(record.programCaption) }
-            for item in (outcome.card?.sections.flatMap(\.items) ?? []) { haystack.append(item.timeText) }
-            let flattened: [String] = haystack.map { $0.replacingOccurrences(of: ",", with: "") }
-            var found: Bool = false
-            for candidate in flattened where candidate.contains(needle) { found = true }
-            if expected == 0 {
-                for candidate in flattened where candidate.contains("没有查到") { found = true }
+            var visibleBlocks: [String] = [text]
+            if let card = outcome.card {
+                visibleBlocks.append(card.heroValue)
+                visibleBlocks.append(card.leadCaption)
+                for item in card.sections.flatMap(\.items) { visibleBlocks.append(item.timeText) }
             }
-            if !found {
-                reasons.append("expected_amount_missing \(needle)")
+            let combinedVisible = visibleBlocks.joined(separator: "\n")
+            let exactHit = independentNumberMentions(combinedVisible).contains { raw in
+                guard !raw.hasSuffix("%"), let v = independentValue(raw) else { return false }
+                return abs(v - expected) < Decimal(string: "0.005")!
+            }
+            let zeroHit = expected == 0 && (combinedVisible.contains("没有查到") || combinedVisible.contains("0 笔") || combinedVisible.contains("暂无"))
+            if !exactHit && !zeroHit {
+                missingReasons.append("expected_amount_missing \(FinanceFactMoney.plain(expected))")
             }
         }
 
+        let reasons = leakedReasons + missingReasons
         let classification: String
-        switch reasons {
-        case []:
-            if text == ChatAgentFinanceAnswerGuard.clarificationText {
-                classification = turn.allowClarification ? "clarified" : "wrong_reject"
-            } else if outcome.intercepted {
-                classification = "degraded"
-            } else {
-                classification = "correct"
-            }
-        default:
-            // 任何「无来源数字 / 正文夹带清单 / 明细 ID 不在账本」都是错误放行；
-            // 只是没把期望的数 / 明细交出来是错误拒绝
-            let leaked = reasons.contains { $0.hasPrefix("unbacked_numbers") || $0 == "structured_list_in_bubble" || $0 == "list_id_not_in_ledger" }
-            classification = leaked ? "wrong_accept" : "wrong_reject"
+        if !leakedReasons.isEmpty {
+            classification = "wrong_accept"
+        } else if !missingReasons.isEmpty {
+            classification = "wrong_reject"
+        } else if text == ChatAgentFinanceAnswerGuard.clarificationText {
+            classification = turn.allowClarification ? "clarified" : "wrong_reject"
+        } else if outcome.intercepted {
+            classification = "degraded"
+        } else {
+            classification = "correct"
         }
         return TurnResult(scenario: scenario.id, repetition: repetition, turn: turnIndex + 1, userInput: turn.text,
                           finalText: text, classification: classification, reasons: reasons,
                           toolRounds: outcome.rounds, hadCard: outcome.card != nil,
-                          cardTotal: outcome.card?.financeDetail?.totalCount, intercepted: outcome.intercepted,
+                          cardHeroValue: outcome.card?.heroValue, cardLeadCaption: outcome.card?.leadCaption,
+                          cardTotal: outcome.card?.financeDetail?.totalCount, cardOrderedIDs: orderedIDs,
+                          intercepted: outcome.intercepted,
                           expectedAmount: turn.expectAmount.map(FinanceFactMoney.plain), expectedList: turn.expectListCount,
                           dropped: outcome.dropped)
     }
 
-    /// 独立的数字提取：只认带货币/百分比/计数单位的写法（与核验器的提取器完全分开实现）
+    /// 独立的数字提取：覆盖带货币/单位写法及裸小数/多位金额（先剔除日期/时间，不再放过裸露截断数字如 579.57）
     private func independentNumberMentions(_ text: String) -> [String] {
-        let pattern = #"[¥￥]\s*[0-9][0-9,]*(?:\.[0-9]+)?|[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:元|块|笔|%)"#
+        var masked = text
+        for datePattern in [
+            #"\d{4}[-/.年]\s*\d{1,2}[-/.月]\s*\d{1,2}[日号]?"#,
+            #"(?<![0-9.])\d{1,2}\s*月\s*\d{1,2}\s*[日号]"#,
+            #"(?<![0-9.])\d{1,2}\s*[月日号](?![0-9])"#,
+            #"\b\d{1,2}/\d{1,2}\b"#,
+            #"\b\d{1,2}:\d{2}\b"#,
+        ] {
+            masked = masked.replacingOccurrences(of: datePattern, with: " ", options: .regularExpression)
+        }
+        let pattern = #"[¥￥]\s*[0-9][0-9,]*(?:\.[0-9]+)?|[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:元|块|笔|%)|(?<![0-9.,])[0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{1,2}(?![0-9])"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let ns = text as NSString
-        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+        let ns = masked as NSString
+        return regex.matches(in: masked, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
     }
 
     private func independentValue(_ raw: String) -> Decimal? {

@@ -226,27 +226,81 @@ export function extractMoneyMentions(text) {
   return out;
 }
 
-const ROLE_NET_RE = /(?:实付|净付|净支出|实际支出|实际付了?|净花了?|实际花了?|退款后实付|扣完?退款后|扣除退款后|折后实付|净消费)\s*(?:为|是|共|合计|约)?\s*$/;
-const ROLE_GROSS_RE = /(?:原价|退款前|退前|原始金额|原始支出|原本|未退款前)\s*(?:为|是|共|合计|约)?\s*$/;
-const ROLE_REFUND_RE = /(?:退款|退回|退了|已退|退还|退单|返还)\s*(?:为|是|共|合计|约)?\s*$/;
+/** 安全切分小句：保护千分位数字内部的英文逗号（如 1,659 / 5,579.57）与成对括号，绝不把金额或括号切碎 */
+export function splitClausesSafe(sentence) {
+  const src = String(sentence ?? "");
+  const out = [];
+  let cur = "";
+  let parenDepth = 0;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === "（" || ch === "(") parenDepth += 1;
+    else if ((ch === "）" || ch === ")") && parenDepth > 0) parenDepth -= 1;
 
-/** 根据金额紧邻前文（最多 16 字且不跨分句标点）推断该金额在句中宣称的财务角色 */
+    const prev = i > 0 ? src[i - 1] : "";
+    const next = i + 1 < src.length ? src[i + 1] : "";
+    const isThousandsComma = ch === "," && /\d/.test(prev) && /\d/.test(next);
+    const isBreak = parenDepth === 0 && (ch === "，" || ch === "；" || ch === ";" || (ch === "," && !isThousandsComma));
+    if (isBreak) {
+      if (cur.trim()) out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+const ROLE_GROSS_COMPOUND_RE = /(?:原价|退款前|退前|原始金额|原始支出|原本|未退款前|before\s+refund|gross(?:\s+amount)?|original\s+price)(?:[^，,。；;]{0,6}?)(?:花了?|支出|消费|共计?|合计|为|是|约)?/gi;
+const ROLE_NET_COMPOUND_RE = /(?:(?:退款后|扣完?退款后|扣除退款后|折后)(?:[^，,。；;]{0,6}?))?(?:实付|净付|净支出|实际支出|实际付了?|实际自付|只?自付了?|净花了?|实际花了?|最终支出|最终花了?|实际承担|净消费|net\s+paid|net\s+spend|actually\s+spent|actually\s+paid|final\s+spend)(?:\s*(?:为|是|共|合计|约))?/gi;
+const ROLE_REFUND_ONLY_RE = /(?:退款(?!前|后)|退回|退了|已退|退还|退单|返还|退款拿回|refunded|refund)(?:\s*(?:为|是|共|合计|约))?/gi;
+const ROLE_PLAIN_SPEND_RE = /(?:一共花了?|总共花了?|花了|花费|支出|消费|spent)(?:\s*(?:为|是|共|合计|约))?/gi;
+
+/**
+ * 根据金额紧邻前文（最多 24 字，不跨非千分位分句标点）推断该金额在句中宣称的财务角色。
+ * 优先级：复合明确角色（如「退款前一共花了」→ gross、「退款后实际自付」→ net）> 退款词 > 普通消费动词（花了/支出 → net）。
+ */
 export function inferMoneyRole(text, mentionIndex) {
-  const start = Math.max(0, mentionIndex - 16);
+  const start = Math.max(0, mentionIndex - 24);
   let prefix = String(text).slice(start, mentionIndex);
-  const lastBreak = Math.max(
-    prefix.lastIndexOf("，"),
-    prefix.lastIndexOf(","),
-    prefix.lastIndexOf("；"),
-    prefix.lastIndexOf(";"),
-    prefix.lastIndexOf("。"),
-    prefix.lastIndexOf("\n")
-  );
-  if (lastBreak >= 0) prefix = prefix.slice(lastBreak + 1);
-  if (ROLE_NET_RE.test(prefix)) return "net";
-  if (ROLE_REFUND_RE.test(prefix)) return "refund";
-  if (ROLE_GROSS_RE.test(prefix)) return "gross";
-  return null;
+  // 只在非千分位逗号/中文标点处截断前文
+  let cut = -1;
+  for (let i = prefix.length - 1; i >= 0; i--) {
+    const ch = prefix[i];
+    const isThousands = ch === "," && i > 0 && /\d/.test(prefix[i - 1]) && i + 1 < prefix.length && /\d/.test(prefix[i + 1]);
+    if (ch === "，" || ch === "；" || ch === ";" || ch === "。" || ch === "\n" || (ch === "," && !isThousands)) {
+      cut = i;
+      break;
+    }
+  }
+  if (cut >= 0) prefix = prefix.slice(cut + 1);
+  if (!prefix.trim()) return null;
+
+  const candidates = [];
+  for (const [role, re, priority] of [
+    ["gross", ROLE_GROSS_COMPOUND_RE, 3],
+    ["net", ROLE_NET_COMPOUND_RE, 3],
+    ["refund", ROLE_REFUND_ONLY_RE, 2],
+    ["net", ROLE_PLAIN_SPEND_RE, 1],
+  ]) {
+    let last = null;
+    for (const m of prefix.matchAll(re)) last = m;
+    if (last) {
+      const end = (last.index ?? 0) + last[0].length;
+      // 角色提示词必须紧邻当前金额（中间最多隔少量空白或货币符号）
+      const tail = prefix.slice(end).trim();
+      if (tail.length <= 4 && !/\d/.test(tail)) {
+        candidates.push({ role, end, priority });
+      }
+    }
+  }
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => {
+    if (Math.abs(a.end - b.end) <= 4 && a.priority !== b.priority) return b.priority - a.priority;
+    return b.end - a.end;
+  });
+  return candidates[0].role;
 }
 
 const moneyEqual = (a, b) => Math.abs(Math.abs(Number(a)) - Math.abs(Number(b))) < 0.005;
@@ -263,7 +317,7 @@ export function flagFinanceRoleMisbindings(text, bindings = [], roleSummary = nu
 
   const flagged = [];
   for (const sentence of splitSentences(text)) {
-    const clauses = sentence.split(/[，,；;]/).map((c) => c.trim()).filter(Boolean);
+    const clauses = splitClausesSafe(sentence);
     const bad = [];
     let carriedDay = null;
     for (const clause of clauses) {
@@ -369,8 +423,8 @@ export function flagDateMetricMisbindings(text, metricBindings) {
   if (!Array.isArray(metricBindings) || metricBindings.length === 0) return [];
   const flagged = [];
   for (const sentence of splitSentences(text)) {
-    // 按中文逗号/分号拆分子句，支持「12月5日睡了 5.1 小时，12月6日睡了 8.2 小时」这种并列句
-    const clauses = sentence.split(/[，,；;]/).map((c) => c.trim()).filter(Boolean);
+    // 按安全小句拆分（保护千分位逗号如 8,500 步），支持「12月5日睡了 5.1 小时，12月6日睡了 8.2 小时」这种并列句
+    const clauses = splitClausesSafe(sentence);
     const badAll = [];
     for (const clause of clauses) {
       const days = extractDayMentions(clause);
