@@ -630,6 +630,9 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **后端 · 修复 Mac 版 Apple 登录在服务端校验持续失败（`apple_audience_mismatch`）导致无法绑定跨设备会员的问题（2026-12-27；线上配置已重载生效，生产配置模板已同步入库，零客户端与 CoreData Schema 改动）**：
+  - **根因**：线上生产环境配置及 `HoloBackend/deploy/env.production.example` 中的 `HOLO_APPLE_CLIENT_IDS` 覆盖了代码默认值，仅包含 iOS 与旧包标识而漏配了 Mac 版 `com.tangyuxuan.holo-app.mac`，导致 Mac 端完成本机 Apple 授权后，向服务端发起设备绑定、撤销凭证登记及诊断会话均返回 401，设置页持续停在「跨设备会员尚未同步，请重新验证 Apple 账号」。
+  - **修复**：已备份线上 `.env.production` 并补齐 `com.tangyuxuan.holo-app.mac` 重载容器生效（`env.production.example` 已在 `17f221a3a` 同步补齐），公网健康与线上请求核验正常。
 - **iOS / macOS · 修复真机与 Mac 开发构建找不到财务演示种子入口的编译报错（2026-12-28；纯客户端，零 CoreData Schema 与后端改动）**：
   - `HoloFinanceTrustDemoSeed` 改为与 `HoloStorySeeder` 一致的条件编译结构：类型入口在所有 `DEBUG` 构建可见，具体演示数据注入逻辑仍严格限制在 `targetEnvironment(simulator)` 内，真机与 Mac 运行时直接跳过；已验证 iOS 真机与 `HoloMac` 双端 Debug 构建真绿。
 - **iOS · 彻底修复睡眠小组件（及健康、每日看板小组件健康区）持续停在「待同步」的问题，并重设计睡眠分期视觉（2026-12-29；纯客户端改动，零 CoreData Schema 与后端改动）**：
