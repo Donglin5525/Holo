@@ -2215,6 +2215,7 @@ actor StubChatAgentTransport: ChatAgentTransport {
     private var rounds: [ChatAgentRoundOutcome]
     private(set) var recordedUsageActionIds: [String] = []
     private(set) var recordedToolCounts: [Int] = []
+    private(set) var recordedToolChoices: [String] = []
     private(set) var recordedMessagesByRound: [[ChatAgentMessageDTO]] = []
 
     init(rounds: [ChatAgentRoundOutcome]) {
@@ -2227,8 +2228,25 @@ actor StubChatAgentTransport: ChatAgentTransport {
         usageActionId: String,
         onTextDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> ChatAgentRoundOutcome {
+        try await streamChatAgentRound(
+            messages: messages,
+            tools: tools,
+            toolChoice: "auto",
+            usageActionId: usageActionId,
+            onTextDelta: onTextDelta
+        )
+    }
+
+    func streamChatAgentRound(
+        messages: [ChatAgentMessageDTO],
+        tools: [ChatAgentToolDefinition],
+        toolChoice: String,
+        usageActionId: String,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> ChatAgentRoundOutcome {
         recordedUsageActionIds.append(usageActionId)
         recordedToolCounts.append(tools.count)
+        recordedToolChoices.append(toolChoice)
         recordedMessagesByRound.append(messages)
         let next = rounds.isEmpty
             ? ChatAgentRoundOutcome(textContent: "", toolCalls: [], finishReason: "stop")
@@ -2293,6 +2311,165 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         await CoreDataStack.shared.waitUntilReady()
+    }
+
+    // MARK: - 0. 2026-12-30「买烟 25」假记账、强制 tool_choice 与防历史毒化永久回归
+
+    func testHallucinatedWriteClaimCatchesYiJiHaoAndBareAmountBooking() {
+        XCTAssertTrue(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim("烟已记好，25 块走现金。"))
+        XCTAssertTrue(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim("已记好，25 块。"))
+        XCTAssertTrue(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim("25 元记作烟酒，用微信。"))
+        XCTAssertFalse(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim("刚才没有成功写入这条记录，你可以再发一次试试。"))
+        XCTAssertFalse(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim("要帮你把 25 块记在现金账户吗？"))
+    }
+
+    func testDirectWriteCommandSkipsMemoryRecallOnlyForClearShortWrites() {
+        XCTAssertTrue(ChatAgentHabitWriteGuard.isDirectWriteCommand("买烟 25", habitNames: ["喝水"]))
+        XCTAssertTrue(ChatAgentHabitWriteGuard.isDirectWriteCommand("记一笔账 买烟 25", habitNames: ["喝水"]))
+        XCTAssertTrue(ChatAgentHabitWriteGuard.isDirectWriteCommand("喝水打卡", habitNames: ["喝水"]))
+        XCTAssertTrue(ChatAgentHabitWriteGuard.isDirectWriteCommand("明天下午3点开会", habitNames: []))
+
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("昨天买烟花了多少钱？", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("山姆这单哪三样最贵", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("买烟 25，我平时用哪个账户？", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("今天好累啊", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("睡了6小时有点困", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("今天工作了8小时好累", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("我今年30岁了", habitNames: []))
+        XCTAssertFalse(ChatAgentHabitWriteGuard.isDirectWriteCommand("连续3天没睡好", habitNames: []))
+    }
+
+    func testDirectWriteCommandCatchesSilentBrushOffWithoutClaimWords() async throws {
+        // 红队场景：用户说「买烟 25」，模型第 1 轮不调工具且不说「已记录/已记好」，只说「好的，25 块。」
+        // 依然必须触发 tool_choice="required" 纠偏；若第 2 轮仍 0 写工具，绝不放行口头糊弄。
+        let transport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(textContent: "好的，25 块。", toolCalls: [], finishReason: "stop"),
+            ChatAgentRoundOutcome(textContent: "收到，25。", toolCalls: [], finishReason: "stop"),
+        ])
+        let dispatcher = StubChatAgentDispatcher()
+        let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
+
+        let finalReply = try await runtime.runTurn(
+            historyMessages: [],
+            userInput: "买烟 25",
+            userWriteIntentConfirmed: true,
+            isDirectWriteCommand: true,
+            onEvent: { _ in }
+        )
+
+        let choices = await transport.recordedToolChoices
+        XCTAssertEqual(choices, ["auto", "required"])
+        XCTAssertFalse(finalReply.contains("收到"))
+        XCTAssertTrue(finalReply.contains("没有成功写入"))
+    }
+
+    func testAllActiveCategoryTreeIncludesDefaultAndCustomCategoriesForChatAgent() {
+        let lifeId = UUID()
+        let socialId = UUID()
+        let items: [HoloCustomCategoryPromptBuilder.Item] = [
+            .init(id: lifeId, name: "日常", type: .expense, parentId: nil, isDefault: true, isSystem: false, sortIndex: 0),
+            .init(id: UUID(), name: "烟酒", type: .expense, parentId: lifeId, isDefault: false, isSystem: false, sortIndex: 1),
+            .init(id: socialId, name: "人情", type: .expense, parentId: nil, isDefault: true, isSystem: false, sortIndex: 2),
+            .init(id: UUID(), name: "工资", type: .income, parentId: nil, isDefault: true, isSystem: false, sortIndex: 3),
+        ]
+        let allTree = HoloCustomCategoryPromptBuilder.buildCompactTree(from: items, includeDefaults: true)
+        XCTAssertNotNil(allTree)
+        XCTAssertTrue(allTree?.contains("烟酒") == true)
+        XCTAssertTrue(allTree?.contains("人情") == true)
+        XCTAssertTrue(allTree?.contains("工资") == true)
+    }
+
+    func testReceiptComposerCancelsEarlierFailedAttemptWhenLaterRoundSelfHeals() {
+        // 复现 2026-12-30 00:50 真实事故：第 1 轮买烟成功 + 给妈妈转账误调 record_transfer 失败；
+        // 第 2 轮改调 record_expense 成功落库 3000。收口绝不再误报「另有 1 项没有完成。」
+        let outcomes: [ChatAgentReceiptComposer.WriteOutcome] = [
+            .init(applied: true, summary: "已记录支出 ¥25（烟酒）", userMessage: nil, toolName: "manage_finance", roundIndex: 1),
+            .init(applied: false, summary: nil, userMessage: nil, toolName: "manage_finance", roundIndex: 1),
+            .init(applied: true, summary: "已记录支出 ¥3000（人情）", userMessage: nil, toolName: "manage_finance", roundIndex: 2),
+        ]
+        let reply = ChatAgentReceiptComposer.resolveReply(hadWriteAttempt: true, outcomes: outcomes, modelText: "")
+        XCTAssertTrue(reply.contains("¥25"))
+        XCTAssertTrue(reply.contains("¥3000"))
+        XCTAssertFalse(reply.contains("没有完成"), "已被后续轮次自愈成功的失败尝试不得再误报未完成")
+
+        // 对照：真正未自愈的同轮失败仍须如实提示
+        let realFailure: [ChatAgentReceiptComposer.WriteOutcome] = [
+            .init(applied: true, summary: "已记录支出 ¥25（烟酒）", userMessage: nil, toolName: "manage_finance", roundIndex: 1),
+            .init(applied: false, summary: nil, userMessage: nil, toolName: "manage_tasks", roundIndex: 1),
+        ]
+        let realFailureReply = ChatAgentReceiptComposer.resolveReply(hadWriteAttempt: true, outcomes: realFailure, modelText: "")
+        XCTAssertTrue(realFailureReply.contains("另有 1 项没有完成"))
+    }
+
+    func testBuildManageFinanceFieldsSplitsCompositeCategoryPaths() {
+        let slash = ChatAgentLocalWriteAdapter.buildManageFinanceFields(
+            action: "record_expense",
+            args: ["amount": 25, "category": "日常/烟酒"]
+        )
+        XCTAssertEqual(slash["primaryCategory"], "日常")
+        XCTAssertEqual(slash["subCategory"], "烟酒")
+        XCTAssertEqual(slash["categoryCandidate"], "烟酒")
+
+        let paren = ChatAgentLocalWriteAdapter.buildManageFinanceFields(
+            action: "record_expense",
+            args: ["amount": 3000, "category": "人情（孝敬父母）"]
+        )
+        XCTAssertEqual(paren["primaryCategory"], "人情")
+        XCTAssertEqual(paren["subCategory"], "孝敬父母")
+
+        let single = ChatAgentLocalWriteAdapter.buildManageFinanceFields(
+            action: "record_expense",
+            args: ["amount": 25, "category": "烟酒"]
+        )
+        XCTAssertNil(single["primaryCategory"], "单个科目名不强制占 primaryCategory，防止误杀二级自定义科目")
+        XCTAssertEqual(single["categoryCandidate"], "烟酒")
+        XCTAssertEqual(single["semanticCategoryHint"], "烟酒")
+    }
+
+    func testWriteClaimCorrectionForcesRequiredToolChoiceAndNeverLeaksSecondHallucination() async throws {
+        // 模拟 2026-12-29 23:33 真实事故：第 1 轮口头假记账 -> 第 2 轮纠偏强制 tool_choice="required"；
+        // 若第 2 轮仍 0 工具并继续说「烟已记好，25 块走现金。」，绝不放行给用户。
+        let transport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(textContent: "已记录，25 元。", toolCalls: [], finishReason: "stop"),
+            ChatAgentRoundOutcome(textContent: "烟已记好，25 块走现金。", toolCalls: [], finishReason: "stop"),
+        ])
+        let dispatcher = StubChatAgentDispatcher()
+        let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
+
+        let intercepts = LockedBox<[ChatAgentIntercept]>([])
+        let finalReply = try await runtime.runTurn(
+            historyMessages: [],
+            userInput: "买烟 25",
+            userWriteIntentConfirmed: true,
+            onEvent: { event in
+                if case .intercepted(let kind) = event {
+                    intercepts.append(kind)
+                }
+            }
+        )
+
+        let choices = await transport.recordedToolChoices
+        XCTAssertEqual(choices, ["auto", "required"], "纠偏轮必须强制 tool_choice=required")
+        XCTAssertFalse(finalReply.contains("已记好"), "绝不允许将未落库的假记账话术放行给用户")
+        XCTAssertTrue(finalReply.contains("没有成功写入"))
+        XCTAssertEqual(intercepts.snapshot(), [.writeClaimCorrection, .unfoundedClaimDropped])
+    }
+
+    func testHistoryBuilderStripsUnpersistedYiJiHaoPoisoningPairs() {
+        let entries: [ChatAgentHistoryEntry] = [
+            ChatAgentHistoryEntry(role: "user", content: "买烟 25", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "烟已记好，25 块走现金。", intent: AIIntent.query.rawValue, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "user", content: "买烟 25", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "已记好，25 块。", intent: AIIntent.query.rawValue, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "user", content: "今天好累", intent: nil, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+            ChatAgentHistoryEntry(role: "assistant", content: "辛苦了，早点休息。", intent: AIIntent.query.rawValue, hasExecutionBatch: false, hasExecutedBatch: false, hasAppliedWriteFlag: false),
+        ]
+
+        let built = ChatViewModel.buildChatAgentHistoryMessages(from: entries)
+        let texts = built.compactMap(\.content)
+        XCTAssertFalse(texts.contains(where: { $0.contains("买烟 25") || $0.contains("已记好") }), "未落库的假记账问答对必须连根剔除，防止 Few-Shot 毒化")
+        XCTAssertTrue(texts.contains("今天好累"))
+        XCTAssertTrue(texts.contains("辛苦了，早点休息。"))
     }
 
     // MARK: - 1. 工具 Schema 完整性

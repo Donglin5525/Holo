@@ -338,6 +338,15 @@ final class FinanceTransactionDraftResolver {
                     }) {
                         return fallbackSub
                     }
+                    // 若该一级科目下没有叫「其他/日常」的子类，优先取用户排序下的第一个有效二级科目；
+                    // 若该一级科目本身就是无子类的独立科目，直接落在该一级科目上，不白白退回「待分类」。
+                    let childSubs = categories
+                        .filter { $0.isSubCategory && $0.parentId == parent.id }
+                        .sorted(by: Category.precedesInUserOrder)
+                    if let firstChild = childSubs.first {
+                        return firstChild
+                    }
+                    return parent
                 }
             }
         }

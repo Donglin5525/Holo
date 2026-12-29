@@ -154,6 +154,45 @@ nonisolated enum ChatAgentHabitWriteGuard {
         return habitNames.contains { checkInVerdict(habitName: $0, userText: text) == .confirmed }
     }
 
+    /// 极简明确写指令（如「买烟 25」「记一笔账 买烟 25」「午饭 32」「喝水打卡」「明天下午3点开会」「体重 68.5」）：
+    /// 短句、不含问号与查询/分析词、不含情绪倾诉词，且命中明确写结构（而非泛泛含数字的闲聊如「睡了6小时有点困」）。
+    /// 用于：① 跳过无关对话前直觉记忆召回防干扰；② 模型 0 工具且无澄清提问时兜底触发强制工具纠偏；③ 清洗未落库短确认毒化历史。
+    static func isDirectWriteCommand(_ text: String, habitNames: [String]) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 28 else { return false }
+        let nonDirectPattern = #"[？?]|多少|几笔|几次|几天|怎么样|如何|咋样|为什么|为啥|分析|复盘|总结|对比|统计|查询|查一下|查下|看看|看下|有没有|是不是|要不要|能不能|买贵|比价|补货|什么时候|多久|哪几样|哪三样|排行|趋势|吗$|呢$|么$"#
+        guard trimmed.range(of: nonDirectPattern, options: .regularExpression) == nil else { return false }
+
+        let emotionalChatPattern = #"好累|好困|累死|困死|压力大|烦死|焦虑|难过|难受|失眠|没睡好|睡不着|撑不住|无聊|郁闷|崩溃|想哭|头疼|有点困|有点累"#
+        guard trimmed.range(of: emotionalChatPattern, options: .regularExpression) == nil else { return false }
+
+        let normalized = normalize(trimmed)
+        let explicitWriteVerbs = [
+            "记一", "记下", "记个", "记上", "记账", "帮我记", "打卡", "签到",
+            "花了", "买了", "付了", "支付", "收款", "收入", "收到", "转账", "退款", "报销",
+            "新建", "创建", "建个", "建一", "添加", "加个", "提醒",
+            "删除", "删掉", "改成", "改到", "改为", "改一下", "调整", "完成",
+            "延期", "推到", "推迟", "顺延", "暂停", "恢复", "归档",
+            "设为", "设个", "设置", "称了", "量了", "体重",
+        ]
+        if explicitWriteVerbs.contains(where: { normalized.contains($0) }) { return true }
+
+        // 极简「品名 + 金额」或「金额 + 品名」（如「买烟 25」「午饭 32」「咖啡18」「28.5买菜」「打车45块」），
+        // 明确排除时长/年龄/频次等非金额单位（「睡了6小时」「今年30岁」「连续3天」）。
+        let nonMoneyNumberPattern = #"\d+(?:\.\d+)?\s*(?:小时|分钟|分|秒|天|周|星期|个月|月|年|岁|次|遍|个|条|篇|步|公里|km|米|杯|斤|两|kg|g|ml|l)\b"#
+        let hasBareAmount = (
+            trimmed.range(of: #"^[^\d]{1,12}\s*\d+(?:\.\d{1,2})?\s*(?:元|块|块钱|¥|rmb)?$"#, options: [.regularExpression, .caseInsensitive]) != nil
+            || trimmed.range(of: #"^(?:¥|rmb)?\s*\d+(?:\.\d{1,2})?\s*(?:元|块|块钱)?\s*[^\d]{1,12}$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        ) && trimmed.range(of: nonMoneyNumberPattern, options: [.regularExpression, .caseInsensitive]) == nil
+        if hasBareAmount { return true }
+
+        // 极简未来日程/时间任务（如「明天下午3点开会」「今晚8点拿快递」）
+        let futureSchedulePattern = #"(?:今天|今晚|明天|后天|大后天|下周|周[一二三四五六日末]).*(?:\d{1,2}\s*[点时:：]|上午|下午|晚上).{2,}"#
+        if trimmed.range(of: futureSchedulePattern, options: .regularExpression) != nil { return true }
+
+        return habitNames.contains { checkInVerdict(habitName: $0, userText: trimmed) == .confirmed }
+    }
+
     // MARK: - 分句与判定
 
     private static let clauseSeparators: Set<Character> = Set("，。！？；,.!?;、\n")

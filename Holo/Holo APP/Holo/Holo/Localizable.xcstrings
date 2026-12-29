@@ -105734,6 +105734,16 @@
         }
       }
     },
+    "刚才没有成功写入这条记录，你可以再发一次试试。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This record wasn't saved just now. Please try sending it again."
+          }
+        }
+      }
+    },
     "这次没有形成可信结论" : {
       "localizations" : {
         "en" : {

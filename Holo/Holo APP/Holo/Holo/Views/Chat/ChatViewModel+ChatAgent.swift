@@ -115,7 +115,7 @@ extension ChatViewModel {
     ) async throws {
         let restoredReceiptContext = latestReceiptContextFromHistory(excluding: [userMessageId, aiMessageId])
         var history = buildChatAgentHistory(excluding: [userMessageId, aiMessageId])
-        if let catalogMsg = buildActiveEntityCatalogMessage() {
+        if let catalogMsg = buildActiveEntityCatalogMessage(queryText: text) {
             history.insert(catalogMsg, at: 0)
         }
         let restoredFinanceScope = latestFinanceScopeFromHistory(excluding: [userMessageId, aiMessageId])
@@ -141,9 +141,15 @@ extension ChatViewModel {
         turnState.latestReceiptContext = restoredReceiptContext
         self.activeThinkingTrace = turnState.trace
 
+        // 「口头声称已记录」的纠偏只在用户原话确实表达了写入意图时允许，纯闲聊不触发
+        let activeHabitNames = HabitRepository.shared.activeHabits.map(\.name)
+        let userWriteIntentConfirmed = ChatAgentHabitWriteGuard.declaresWriteIntent(text, habitNames: activeHabitNames)
+        let skipPreTurnMemoryRecall = ChatAgentHabitWriteGuard.isDirectWriteCommand(text, habitNames: activeHabitNames)
+
         // 第 1 层（常驻档案状态）+ 第 2 层（对话前直觉召回高相关记忆）
+        // 极简明确写指令（如「买烟 25」「喝水打卡」）跳过无关记忆直觉召回，防止记忆上下文干扰工具决策
         let memoryContext = await ChatMemoryRecallCoordinator.recallForTurn(
-            userInput: text,
+            userInput: skipPreTurnMemoryRecall ? "" : text,
             purpose: nil,
             consumer: .chat,
             limit: 4
@@ -151,16 +157,13 @@ extension ChatViewModel {
         turnState.trace.usedProfileBrief = memoryContext.hasProfileBrief
         self.activeThinkingTrace = turnState.trace
 
-        // 「口头声称已记录」的纠偏只在用户原话确实表达了写入意图时允许，纯闲聊不触发
-        let activeHabitNames = HabitRepository.shared.activeHabits.map(\.name)
-        let userWriteIntentConfirmed = ChatAgentHabitWriteGuard.declaresWriteIntent(text, habitNames: activeHabitNames)
-
         let finalText = try await runtime.runTurn(
             historyMessages: history,
             userInput: text,
             usageActionId: usageActionId,
             memoryEnvelope: memoryContext.envelopeText.isEmpty ? nil : memoryContext.envelopeText,
             userWriteIntentConfirmed: userWriteIntentConfirmed,
+            isDirectWriteCommand: skipPreTurnMemoryRecall,
             previousFinanceScope: restoredFinanceScope,
             previousAuditSnapshot: restoredAuditSnapshot,
             previousTurnState: restoredTurnState,
@@ -615,7 +618,8 @@ extension ChatViewModel {
             AIIntent.updateAnniversary.rawValue,
         ]
         let poisonedShortReceipts: Set<String> = [
-            "已记录", "已记录。", "已记下", "已记账", "已取消", "已取消。", "已创建", "已更新", "已修改", "已完成", "已打卡"
+            "已记录", "已记录。", "已记下", "已记好", "已记好。", "记好了", "记好了。",
+            "已记账", "已取消", "已取消。", "已创建", "已更新", "已修改", "已完成", "已打卡"
         ]
 
         var conversationMsgs: [ChatAgentMessageDTO] = []
@@ -671,9 +675,21 @@ extension ChatViewModel {
                     continue
                 }
 
-                // 无真实落库证据却口头宣称「已记录/已取消」的旧毒样本 → 连同触发句一起剔除
+                // 无真实落库证据却口头宣称「已记录/已记好/已取消」的旧毒样本 → 连同触发句一起剔除
+                let pairedUserTextForPoisonCheck = conversationMsgs.last?.role == "user" ? (conversationMsgs.last?.content ?? "") : ""
+                let isUnpersistedShortWriteConfirmation: Bool = {
+                    guard !pairedUserTextForPoisonCheck.isEmpty,
+                          ChatAgentHabitWriteGuard.isDirectWriteCommand(pairedUserTextForPoisonCheck, habitNames: []),
+                          trimmed.count <= 36,
+                          !trimmed.contains("？"), !trimmed.contains("?") else {
+                        return false
+                    }
+                    let failureTokens = ["未", "没有", "无法", "不能", "失败", "取消", "暂不支持", "请确认", "需要确认", "抱歉"]
+                    return !failureTokens.contains(where: { trimmed.contains($0) })
+                }()
                 let isPoisonedHallucination = poisonedShortReceipts.contains(trimmed)
                     || ChatAgentRuntime.looksLikeHallucinatedWriteClaim(trimmed)
+                    || isUnpersistedShortWriteConfirmation
                 if isPoisonedHallucination {
                     if conversationMsgs.last?.role == "user" {
                         conversationMsgs.removeLast()
@@ -768,10 +784,11 @@ extension ChatViewModel {
     /// 注入极轻量的用户当前活跃实体目录（习惯/目标/进行中项目/财务账户/近期未完成任务），
     /// 让自由对话引擎像老引擎一样一眼认出「今天给猫换水了 → 打卡『猫咪换水』」「日本旅行买机票 → 挂靠项目『日本旅行』」，
     /// 彻底解决无上下文时的「睁眼瞎」误判（纯本地内存读取，零网络、零延迟）。
-    private func buildActiveEntityCatalogMessage() -> ChatAgentMessageDTO? {
+    private func buildActiveEntityCatalogMessage(queryText: String? = nil) -> ChatAgentMessageDTO? {
         HabitRepository.shared.setup()
         TodoRepository.shared.setup()
         FinanceRepository.shared.setup()
+        let categoryCatalog = HoloCustomCategoryPromptBuilder.currentAllActiveHint(queryText: queryText)
         let habits = HabitRepository.shared.activeHabits
             .filter { !$0.isArchived }
             .prefix(20)
@@ -809,7 +826,10 @@ extension ChatViewModel {
         if !habits.isEmpty { lines.append("- 活跃习惯（用户说做过其中某项时优先用原名调 check_in_habit 打卡，勿误建新任务）：\(habits.joined(separator: "、"))") }
         if !goals.isEmpty { lines.append("- 活跃目标：\(goals.joined(separator: "、"))") }
         if !projects.isEmpty { lines.append("- 进行中财务项目：\(projects.joined(separator: "、"))") }
-        if !accounts.isEmpty { lines.append("- 活跃财务账户：\(accounts.joined(separator: "、"))") }
+        if let categoryCatalog, !categoryCatalog.isEmpty {
+            lines.append("- 活跃记账科目（记账时请根据交易语义，从以下用户真实科目目录中挑选最贴切的一级或二级科目原名填入 category，不要硬套目录里没有的分类）：\n\(categoryCatalog)")
+        }
+        if !accounts.isEmpty { lines.append("- 活跃财务账户（仅本人名下两个账户互转才用 record_transfer；资金流出给他人属支出，走 record_expense）：\(accounts.joined(separator: "、"))") }
         if !tasks.isEmpty { lines.append("- 近期未完成任务（改期/完成/删改优先匹配原名）：\(tasks.joined(separator: "、"))") }
 
         guard !lines.isEmpty else { return nil }

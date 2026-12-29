@@ -29,19 +29,20 @@ enum HoloCustomCategoryPromptBuilder {
     /// 超过 200 个极端重度用户时，二级分类智能召回 + 常用补齐的总上限（一级分类始终全量保留）。
     static let extremeSubCategoryBudget = 180
 
-    /// 纯函数：从全量启用分类中提炼紧凑树状文本；无自定义分类时返回 nil。
-    static func buildCompactTree(from allItems: [Item], queryText: String? = nil) -> String? {
+    /// 纯函数：从全量启用分类中提炼紧凑树状文本。
+    /// - includeDefaults: false 仅提炼用户自定义分类（老轨道默认）；true 提炼全部活跃支出/收入科目（含内置与自定义，供自由对话精准匹配「烟酒」「人情」等真实科目）。
+    static func buildCompactTree(from allItems: [Item], queryText: String? = nil, includeDefaults: Bool = false) -> String? {
         let activeItems = allItems.filter { !$0.isSystem && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        let customItems = activeItems.filter { !$0.isDefault }
-        guard !customItems.isEmpty else { return nil }
+        let targetItems = includeDefaults ? activeItems : activeItems.filter { !$0.isDefault }
+        guard !targetItems.isEmpty else { return nil }
 
         let byID = Dictionary(activeItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let customSubItems = customItems.filter { $0.parentId != nil }
+        let targetSubItems = targetItems.filter { $0.parentId != nil }
         let allowedSubIDs: Set<UUID>?
 
-        if customItems.count > fullInclusionThreshold {
+        if targetItems.count > fullInclusionThreshold {
             allowedSubIDs = selectSubCategoryIDsForExtremeCatalog(
-                customSubItems: customSubItems,
+                customSubItems: targetSubItems,
                 byID: byID,
                 queryText: queryText,
                 budget: extremeSubCategoryBudget
@@ -53,14 +54,14 @@ enum HoloCustomCategoryPromptBuilder {
         let expenseLine = formatTypeLine(
             label: "支出",
             type: .expense,
-            customItems: customItems,
+            customItems: targetItems,
             byID: byID,
             allowedSubIDs: allowedSubIDs
         )
         let incomeLine = formatTypeLine(
             label: "收入",
             type: .income,
-            customItems: customItems,
+            customItems: targetItems,
             byID: byID,
             allowedSubIDs: allowedSubIDs
         )
@@ -72,8 +73,19 @@ enum HoloCustomCategoryPromptBuilder {
     /// 同步读取当前用户自定义分类并构建紧凑树状文本（仅主线程调用）。
     @MainActor
     static func currentHint(queryText: String? = nil) -> String? {
+        buildCompactTree(from: loadActiveItemsSync(), queryText: queryText, includeDefaults: false)
+    }
+
+    /// 同步读取全部活跃记账科目（含系统默认与用户自定义的一级/二级科目），供自由对话精准匹配真实科目。
+    @MainActor
+    static func currentAllActiveHint(queryText: String? = nil) -> String? {
+        buildCompactTree(from: loadActiveItemsSync(), queryText: queryText, includeDefaults: true)
+    }
+
+    @MainActor
+    private static func loadActiveItemsSync() -> [Item] {
         let categories = FinanceRepository.shared.getAllCategoriesSync()
-        let items = categories.enumerated().map { idx, cat in
+        return categories.enumerated().map { idx, cat in
             Item(
                 id: cat.id,
                 name: cat.name,
@@ -84,7 +96,6 @@ enum HoloCustomCategoryPromptBuilder {
                 sortIndex: idx
             )
         }
-        return buildCompactTree(from: items, queryText: queryText)
     }
 
     // MARK: - Private Helpers

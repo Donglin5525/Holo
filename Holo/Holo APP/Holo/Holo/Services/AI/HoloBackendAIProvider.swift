@@ -885,6 +885,22 @@ extension HoloBackendAIProvider: ChatAgentTransport {
         usageActionId: String,
         onTextDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> ChatAgentRoundOutcome {
+        try await streamChatAgentRound(
+            messages: messages,
+            tools: tools,
+            toolChoice: "auto",
+            usageActionId: usageActionId,
+            onTextDelta: onTextDelta
+        )
+    }
+
+    func streamChatAgentRound(
+        messages: [ChatAgentMessageDTO],
+        tools: [ChatAgentToolDefinition],
+        toolChoice: String,
+        usageActionId: String,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> ChatAgentRoundOutcome {
         try ensureDataProcessingConsent()
         let profileBrief = HoloProfileService.shared.loadProfile().notEmpty
         let headers = [
@@ -895,7 +911,7 @@ extension HoloBackendAIProvider: ChatAgentTransport {
             messages: messages,
             stream: true,
             tools: tools,
-            toolChoice: "auto",
+            toolChoice: toolChoice,
             parallelToolCalls: true,
             usageActionId: usageActionId,
             profileBrief: profileBrief

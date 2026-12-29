@@ -21,6 +21,31 @@ protocol ChatAgentTransport: Sendable {
         usageActionId: String,
         onTextDelta: @escaping @Sendable (String) async -> Void
     ) async throws -> ChatAgentRoundOutcome
+
+    func streamChatAgentRound(
+        messages: [ChatAgentMessageDTO],
+        tools: [ChatAgentToolDefinition],
+        toolChoice: String,
+        usageActionId: String,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> ChatAgentRoundOutcome
+}
+
+extension ChatAgentTransport {
+    func streamChatAgentRound(
+        messages: [ChatAgentMessageDTO],
+        tools: [ChatAgentToolDefinition],
+        toolChoice: String,
+        usageActionId: String,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> ChatAgentRoundOutcome {
+        try await streamChatAgentRound(
+            messages: messages,
+            tools: tools,
+            usageActionId: usageActionId,
+            onTextDelta: onTextDelta
+        )
+    }
 }
 
 nonisolated struct ChatAgentWrittenAction: Equatable, Sendable {
@@ -371,6 +396,7 @@ final class ChatAgentRuntime: Sendable {
         usageActionId: String = UUID().uuidString,
         memoryEnvelope: String? = nil,
         userWriteIntentConfirmed: Bool = true,
+        isDirectWriteCommand: Bool = false,
         previousFinanceScope: ChatAgentFinanceQueryScope? = nil,
         previousAuditSnapshot: HarnessIndependentAudit.SnapshotPoint? = nil,
         previousTurnState: HarnessTurnState? = nil,
@@ -422,6 +448,7 @@ final class ChatAgentRuntime: Sendable {
         var executedToolCallIDs = Set<String>()
         var hasExecutedWriteTool = false
         var hasAttemptedHallucinationRecovery = false
+        var forceToolChoiceRequiredNextRound = false
         var cachedOutputsByID: [String: ChatAgentToolExecutionOutput] = [:]
         let writeIdempotencyGuard = HarnessWriteIdempotencyGuard()
         var activeTurnState = previousTurnState
@@ -489,9 +516,13 @@ final class ChatAgentRuntime: Sendable {
                 totalToolSchemaCharsSaved += max(0, fullToolsChars - sentChars)
             }
 
+            let effectiveToolChoice = (forceToolChoiceRequiredNextRound && !toolsForThisRound.isEmpty) ? "required" : "auto"
+            forceToolChoiceRequiredNextRound = false
+
             let roundOutcome = try await transport.streamChatAgentRound(
                 messages: conversation,
                 tools: toolsForThisRound,
+                toolChoice: effectiveToolChoice,
                 usageActionId: usageActionId,
                 // 最后一个分片仍可能带工具调用。确认整轮性质前，任何正文都不能进气泡。
                 onTextDelta: { _ in }
@@ -517,27 +548,47 @@ final class ChatAgentRuntime: Sendable {
                     await onEvent(.completed(finalText: draftFallback, roundsUsed: roundsUsed))
                     return draftFallback
                 }
-                // 反假装落库守门（2026-12-27 全局改造）：
+                // 反假装落库守门（2026-12-27 全局改造 + 2026-12-30 红队补强）：
                 // 1. 0 工具调用时维持原有严格拦断（纯闲聊丢弃，有写意图纠偏）；
                 // 2. 即使本轮已查过数据（!executedToolCallIDs.isEmpty），只要用户明确表达写意图且 !hasExecutedWriteTool，
-                //    模型却口头宣称「已完成/已设提醒/已记录」→ 同样拦截纠偏，根治「先查后假装落库」！
+                //    模型却口头宣称「已完成/已设提醒/已记录/已记好」→ 同样拦截纠偏，根治「先查后假装落库」；
+                // 3. 当用户输入是极简明确写指令（isDirectWriteCommand）且整轮 0 工具调用时，
+                //    只要模型回复既不是澄清提问（无问号）也不是明确拒绝/失败说明，无论措辞是否含「已记」字样
+                //    （如「好的，25 块。」「收到，25。」），一律触发强制 tool_choice="required" 纠偏，绝不放行口头糊弄。
+                let looksLikeHallucinatedWrite = ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim(
+                    candidateText,
+                    afterReadTool: !executedToolCallIDs.isEmpty
+                )
+                let looksLikeSilentWriteBrushOff: Bool = {
+                    guard isDirectWriteCommand, executedToolCallIDs.isEmpty, !candidateText.isEmpty else { return false }
+                    if candidateText.contains("？") || candidateText.contains("?") { return false }
+                    let refusalTokens = ["未", "没有", "无法", "不能", "失败", "暂不支持", "取消", "需要确认", "请确认", "抱歉"]
+                    return !refusalTokens.contains(where: { candidateText.contains($0) })
+                }()
                 if !hasExecutedWriteTool,
-                   !hasAttemptedHallucinationRecovery,
-                   roundsUsed <= maxToolRounds,
-                   ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim(candidateText, afterReadTool: !executedToolCallIDs.isEmpty),
+                   (looksLikeHallucinatedWrite || looksLikeSilentWriteBrushOff),
                    (executedToolCallIDs.isEmpty || userWriteIntentConfirmed) {
-                    hasAttemptedHallucinationRecovery = true
                     guard userWriteIntentConfirmed else {
                         // 用户没有表达写入意图，模型却口头说「已记录」：没有可纠偏的写入，这句不能给用户看
                         await onEvent(.intercepted(.unfoundedClaimDropped))
                         await onEvent(.completed(finalText: "", roundsUsed: roundsUsed))
                         return ""
                     }
-                    await onEvent(.intercepted(.writeClaimCorrection))
-                    conversation.append(.assistant(candidateText))
-                    // 纠偏不等于强写：拿不准是否该记时先查询核对，用户原话没有依据的项如实说明
-                    conversation.append(.user("【系统核验失败】你刚才没有发起任何写操作工具调用，用户的数据并未写入或修改。用户的上一条输入已表达操作意图：请针对其中能在原话里找到明确依据的内容调用对应的写工具（manage_finance / manage_tasks / manage_life_records / manage_focus_and_context）完成实际落库；原话里没有依据或拿不准的内容不要写，再如实向用户说明。严禁在未落库时回复已记录、已完成或已设好提醒。"))
-                    continue
+                    if !hasAttemptedHallucinationRecovery, roundsUsed <= maxToolRounds {
+                        hasAttemptedHallucinationRecovery = true
+                        forceToolChoiceRequiredNextRound = true
+                        await onEvent(.intercepted(.writeClaimCorrection))
+                        conversation.append(.assistant(candidateText))
+                        // 纠偏不等于强写：拿不准是否该记时先查询核对，用户原话没有依据的项如实说明
+                        conversation.append(.user("【系统核验失败】你刚才没有发起任何写操作工具调用，用户的数据并未写入或修改。用户的上一条输入已表达明确操作意图：请直接调用对应的写工具（manage_finance / manage_tasks / manage_life_records / manage_focus_and_context）完成实际落库，不要只做查询也不要口头糊弄；原话里没有依据或拿不准的内容不要写，再如实向用户说明。严禁在未落库时回复已记录、已记好、好的或已完成。"))
+                        continue
+                    }
+                    // 硬底线：即使纠偏重试后仍未调用写工具，也绝不允许把「已记好/已记录/好的，25块」等假承诺放行给用户，
+                    // 彻底杜绝欺骗用户与毒化下一轮历史。
+                    await onEvent(.intercepted(.unfoundedClaimDropped))
+                    let honestFallback = String(localized: "刚才没有成功写入这条记录，你可以再发一次试试。")
+                    await onEvent(.completed(finalText: honestFallback, roundsUsed: roundsUsed))
+                    return honestFallback
                 }
                 if executedToolCallIDs.isEmpty,
                    !hasExecutedWriteTool,
@@ -579,6 +630,7 @@ final class ChatAgentRuntime: Sendable {
                    roundsUsed <= maxToolRounds,
                    Self.looksLikeRawToolCallText(candidateText) {
                     hasAttemptedHallucinationRecovery = true
+                    forceToolChoiceRequiredNextRound = true
                     await onEvent(.intercepted(.rawToolTextDropped))
                     conversation.append(.assistant(candidateText))
                     conversation.append(.user("【系统核验失败】你刚才把工具调用写成了纯文本（如 [TOOL_CALL]），客户端无法执行。请改为通过原生 tool_calls 机制直接发起工具调用，严禁在正文输出 [TOOL_CALL] 或 JSON 工具文本。"))
@@ -813,7 +865,9 @@ final class ChatAgentRuntime: Sendable {
                         await onEvent(.writeToolResolved(ChatAgentWriteOutcome(
                             applied: applied,
                             summary: output.writtenAction?.summaryText,
-                            userMessage: applied ? nil : Self.userMessage(in: output.modelResultJSON)
+                            userMessage: applied ? nil : Self.userMessage(in: output.modelResultJSON),
+                            toolName: call.function.name,
+                            roundIndex: roundsUsed
                         )))
                     }
                 }

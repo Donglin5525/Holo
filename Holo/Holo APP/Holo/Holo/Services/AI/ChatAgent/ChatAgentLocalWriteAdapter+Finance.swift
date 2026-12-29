@@ -853,9 +853,17 @@ extension ChatAgentLocalWriteAdapter {
         }
         if let cat = args["category"] as? String, !cat.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let trimmed = cat.trimmingCharacters(in: .whitespacesAndNewlines)
-            fields["category"] = trimmed
-            fields["categoryCandidate"] = trimmed
-            fields["semanticCategoryHint"] = trimmed
+            if let (primary, sub) = splitCompositeCategoryPath(trimmed) {
+                fields["primaryCategory"] = primary
+                fields["subCategory"] = sub
+                fields["category"] = sub
+                fields["categoryCandidate"] = sub
+                fields["semanticCategoryHint"] = primary
+            } else {
+                fields["category"] = trimmed
+                fields["categoryCandidate"] = trimmed
+                fields["semanticCategoryHint"] = trimmed
+            }
         }
         if let note = args["note"] as? String, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             fields["note"] = note.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -891,5 +899,38 @@ extension ChatAgentLocalWriteAdapter {
         }
         _ = action
         return fields
+    }
+
+    /// 拆解模型可能输出的父子复合科目路径（如「日常/烟酒」「日常 - 烟酒」「日常 > 烟酒」「日常（烟酒）」）。
+    /// 非复合路径返回 nil，交由下游按二级精确命中或一级语义命中处理。
+    nonisolated static func splitCompositeCategoryPath(_ raw: String) -> (primary: String, sub: String)? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // 括号形态：「一级（二级）」或「一级(二级)」
+        if let range = trimmed.range(of: #"^([^（(]+?)\s*[（(]([^）)]+?)[）)]$"#, options: .regularExpression) {
+            let matched = String(trimmed[range])
+            if let openIdx = matched.firstIndex(where: { $0 == "（" || $0 == "(" }),
+               let closeIdx = matched.lastIndex(where: { $0 == "）" || $0 == ")" }),
+               openIdx < closeIdx {
+                let primary = matched[..<openIdx].trimmingCharacters(in: .whitespacesAndNewlines)
+                let sub = matched[matched.index(after: openIdx)..<closeIdx].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !primary.isEmpty, !sub.isEmpty, !sub.contains("、"), !sub.contains(",") {
+                    return (primary, sub)
+                }
+            }
+        }
+
+        // 分隔符形态：「一级/二级」「一级->二级」「一级>二级」「一级 - 二级」「一级—二级」
+        for sep in ["->", "→", "/", ">", "—", " - "] {
+            if let sepRange = trimmed.range(of: sep) {
+                let primary = trimmed[..<sepRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                let sub = trimmed[sepRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !primary.isEmpty, !sub.isEmpty {
+                    return (primary, sub)
+                }
+            }
+        }
+        return nil
     }
 }

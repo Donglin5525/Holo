@@ -19,14 +19,37 @@ nonisolated enum ChatAgentReceiptComposer {
         let summary: String?
         /// 未落库时写给用户看的说明（工具没有提供则为 nil）
         let userMessage: String?
+        /// 触发该回执的写工具名（用于识别跨轮自愈：前轮误调失败、后轮同工具改参数成功时抵消旧失败）
+        let toolName: String?
+        /// 发生轮次（1-based；0 表示调用方未显式传入轮次，不做跨轮抵消）
+        let roundIndex: Int
+
+        init(
+            applied: Bool,
+            summary: String?,
+            userMessage: String?,
+            toolName: String? = nil,
+            roundIndex: Int = 0
+        ) {
+            self.applied = applied
+            self.summary = summary
+            self.userMessage = userMessage
+            self.toolName = toolName
+            self.roundIndex = roundIndex
+        }
     }
 
     static func resolveReply(hadWriteAttempt: Bool, outcomes: [WriteOutcome], modelText: String) -> String {
         guard hadWriteAttempt else { return modelText }
 
-        let appliedSummaries = outcomes.filter(\.applied).compactMap(\.summary).filter { !$0.isEmpty }
-        let failedNotes = outcomes.filter { !$0.applied }.compactMap(\.userMessage).filter { !$0.isEmpty }
-        let silentFailures = outcomes.filter { !$0.applied && ($0.userMessage ?? "").isEmpty }.count
+        // 跨轮自愈抵消：若模型在第 R 轮误调某写工具失败（如把「给妈妈转账 3000」先误调为 record_transfer），
+        // 随后在 R+1 轮用同一写工具（manage_finance）纠正参数并成功落库，则前轮失败已被自愈覆盖，
+        // 不再向用户误报「另有 1 项没有完成」。
+        let effectiveOutcomes = filterSupersededFailures(outcomes)
+
+        let appliedSummaries = effectiveOutcomes.filter(\.applied).compactMap(\.summary).filter { !$0.isEmpty }
+        let failedNotes = effectiveOutcomes.filter { !$0.applied }.compactMap(\.userMessage).filter { !$0.isEmpty }
+        let silentFailures = effectiveOutcomes.filter { !$0.applied && ($0.userMessage ?? "").isEmpty }.count
 
         if !appliedSummaries.isEmpty {
             var parts = appliedSummaries + failedNotes
@@ -48,5 +71,40 @@ nonisolated enum ChatAgentReceiptComposer {
             return String(localized: "这次没有完成记录。")
         }
         return modelText
+    }
+
+    private static func filterSupersededFailures(_ outcomes: [WriteOutcome]) -> [WriteOutcome] {
+        var remainingRecoveryBudget: [String: Int] = [:]
+        // 统计每个工具在更晚轮次里成功落库的次数，按工具逐个抵消更早轮次的失败尝试
+        var result: [WriteOutcome] = []
+        for idx in outcomes.indices.reversed() {
+            let item = outcomes[idx]
+            if item.applied {
+                result.append(item)
+                if let tool = item.toolName, !tool.isEmpty, item.roundIndex > 0 {
+                    // 仅用后续轮次的成功去抵消更早轮次的失败，通过按 roundIndex 区分
+                    remainingRecoveryBudget["\(tool)#\(item.roundIndex)", default: 0] += 1
+                }
+            } else {
+                var recoveredByLaterRound = false
+                if let tool = item.toolName, !tool.isEmpty, item.roundIndex > 0 {
+                    let prefix = "\(tool)#"
+                    if let matchedKey = remainingRecoveryBudget.keys.first(where: { key in
+                        guard key.hasPrefix(prefix),
+                              let laterRound = Int(key.dropFirst(prefix.count)),
+                              laterRound > item.roundIndex,
+                              (remainingRecoveryBudget[key] ?? 0) > 0 else { return false }
+                        return true
+                    }) {
+                        remainingRecoveryBudget[matchedKey, default: 0] -= 1
+                        recoveredByLaterRound = true
+                    }
+                }
+                if !recoveredByLaterRound {
+                    result.append(item)
+                }
+            }
+        }
+        return result.reversed()
     }
 }

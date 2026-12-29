@@ -15,6 +15,12 @@
 > 1.2.5（2026-12-21 ~ 2026-12-26）已发布变更已归档至根目录 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ### Features
+- **iOS / iPadOS / macOS + 后端 · 自由对话意图识别与写操作稳定性根治（2026-12-30；后端已部署上线至 `7c74f7ccf824`，零 CoreData Schema 与接口字段改动）**：
+  - **后端规则按需瘦身（`chat_agent` v14）**：将 2,263 字购物小账与补货专项细则抽离为按需片段 `_chat_agent_receipt_rules`，仅在对话或工具回执涉及小票/单品/比价/补货时由 `serverPromptPolicy.js` 自动注入；日常极简记账、任务、打卡与普通查询常驻规则瘦身 ~37%，并在第一铁律中补齐体重记录（`log_weight`）指引。
+  - **客户端极简写操作免记忆干扰 + 纠偏轮协议层强制工具调用**：`ChatAgentHabitWriteGuard.isDirectWriteCommand` 识别极简明确写指令（如「买烟 25」「记一笔账 买烟 25」「喝水打卡」），跳过无关的对话前直觉记忆召回避免注意力稀释；`ChatAgentRuntime` 在触发反假装落库纠偏时，下一轮自动向后端透传 `tool_choice: "required"` 协议层强制触发工具调用。
+  - **硬底线封死假记账放行与历史毒化**：升级 `ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim` 覆盖「已记好」「记作/记入」「金额 + 走现金/微信」等全部漏网变体；对极简明确写指令（排除带数字的情绪倾诉）若模型 0 工具且无澄清提问、无明确拒绝（即使不说「已记」只说「好的，25 块」），同样强制触发 `tool_choice: "required"` 纠偏；若纠偏后仍 0 次调用写工具，绝不放行假回执，改为诚实提示；`buildChatAgentHistoryMessages` 连根剔除未落库的短确认假记账问答对，存量毒化历史开箱即自愈。
+  - **自由对话补齐活跃记账科目目录、本地落库最后一公里与通用语义映射**：`HoloCustomCategoryPromptBuilder.currentAllActiveHint` 与 `ChatViewModel+ChatAgent.buildActiveEntityCatalogMessage` 同步向自由对话注入每个用户自己的全部活跃支出/收入科目树（含内置与自定义一级/二级科目），补齐 12 月 12 日切新轨道时的能力遗漏；`ChatAgentLocalWriteAdapter.splitCompositeCategoryPath` 与 `FinanceTransactionDraftResolver` 补齐父/子复合科目路径拆解、独立一级自定义科目与无「其他/日常」子类的一级科目落库兜底，杜绝模型选对科目却在本地退回「待分类」；后端提示词仅约束通用语义原则（资金流出给他人属支出走 `record_expense`、按交易语义匹配该用户当前科目目录中最贴切科目，绝不硬编码具体科目名；纯情绪倾诉与否定句不误触发打卡或心情记录），仅本人账户间互转走 `record_transfer`；`ChatAgentReceiptComposer` 新增跨轮自愈抵消，前轮误调写工具失败、后轮同工具纠正成功时不再误报「另有 1 项没有完成」。
+  - **验证**：后端全量 1,564/1,564 真绿；线上同款 `qwen3.8-flash` 36 场景多用户科目体系综合压测 35/36（财务全系列 24/24、任务与习惯正反例 6/6、纯闲聊与带数字情绪倾诉 4/4 零误触发、0 假记账）；iOS `ChatAgentEndToEndRegressionTests` 16/16 真绿；`HoloMac` 独立构建验证通过。
 - **iOS / iPadOS / macOS + 后端 · 截图识图拒识类型脱敏观测与被拒引导文案升级（2026-12-28；后端已部署上线至 `a7b5109e665d`，零 CoreData Schema 改动）**：
   - **后端无关图细分类可观测（全版本老客户端即生效）**：识图提示词 `vision_extraction`（线上 v12）与契约层新增受控英文枚举 `unrelatedCategory`（区分系统锁屏/桌面 `system_screen`、普通聊天 `chat`、商品页/购物车 `product_or_cart`、账单图表 `summary_chart`、内容信息流 `content_feed`、照片 `photo`、其他 `other`），非法或自由文本一律钳回 `other`；数据库迁移 #46 在 `ai_call_logs` 新增 `vision_image_type` 与 `vision_unrelated_category` 两列独立元数据，在关闭正文采集的生产环境下持久可查且不含任何图片内容。
   - **iOS 拒识引导文案与跨端契约同步**：`ReceiptBookingModels.swift` 将无关图被拒提示升级为覆盖全量支持范围的引导文案（「请截取付款成功页、已付款订单、账单明细或小票；如误触触发，可在快捷指令里调整触发方式」），中英文词条同步补齐；`HoloVisionUnderstanding` 与 `VisionExtractionContractTests` 同步对齐后端字段并跑绿（15/15），`HoloMac` 独立构建真绿。
