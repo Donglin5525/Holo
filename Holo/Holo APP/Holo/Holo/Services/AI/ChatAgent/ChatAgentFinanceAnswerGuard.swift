@@ -513,10 +513,10 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             .trimmingCharacters(in: .whitespaces)
         let suffix = String(sentence[range.upperBound..<upper]).trimmingCharacters(in: .whitespaces)
 
-        // 后置角色优先（「316元由我承担」「1343元退回」）
-        if suffix.range(of: #"^(?:由我承担|自付|实付|净付)"#, options: .regularExpression) != nil { return .net }
-        if suffix.range(of: #"^(?:退回|退款|已退|退还|返还)"#, options: .regularExpression) != nil { return .refund }
-        if suffix.range(of: #"^(?:原价|退款前)"#, options: .regularExpression) != nil { return .gross }
+        // 后置角色优先（「316元由我承担」「1343元退回」，兼容裸数字匹配后紧跟「元/块」单位）
+        if suffix.range(of: #"^(?:元|块钱|块)?\s*(?:由我承担|自付|实付|净付)"#, options: .regularExpression) != nil { return .net }
+        if suffix.range(of: #"^(?:元|块钱|块)?\s*(?:退回|退款|已退|退还|返还)"#, options: .regularExpression) != nil { return .refund }
+        if suffix.range(of: #"^(?:元|块钱|块)?\s*(?:原价|退款前)"#, options: .regularExpression) != nil { return .gross }
 
         guard !prefix.isEmpty else { return nil }
         // 「原价减掉退款后是 X」「扣除退款后一共支付了 X」→ X 必然是 .net，不被前面「原价/退款」抢走
