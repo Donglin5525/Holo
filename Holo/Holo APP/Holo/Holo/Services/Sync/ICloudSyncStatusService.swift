@@ -52,8 +52,8 @@ nonisolated enum CloudKitRuntimeAvailability {
 
     static var isAvailable: Bool {
         #if DEBUG && os(macOS)
-        // 隔离验收模式：CloudKit 整体关闭，合成数据不上开发库
-        if MacAcceptanceEnvironment.isRequested { return false }
+        // 隔离验收模式：CloudKit 整体关闭，合成数据不上开发库（直读启动参数，与 HoloMac Debug 工具解耦，避免干净提交缺符号）
+        if ProcessInfo.processInfo.arguments.contains("--mac-acceptance-store") { return false }
         #endif
 
         #if targetEnvironment(simulator)
