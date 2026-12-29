@@ -51,6 +51,11 @@ nonisolated enum CloudKitRuntimeAvailability {
     }
 
     static var isAvailable: Bool {
+        #if DEBUG && os(macOS)
+        // 隔离验收模式：CloudKit 整体关闭，合成数据不上开发库
+        if MacAcceptanceEnvironment.isRequested { return false }
+        #endif
+
         #if targetEnvironment(simulator)
         let runningOnSimulator = true
         #else
@@ -105,6 +110,43 @@ nonisolated enum CloudKitRuntimeAvailability {
             return nil
         }
         return String(data: data, encoding: .ascii) ?? String(data: data, encoding: .utf8)
+    }
+}
+
+/// Mac 首屏「iCloud 同步条」该说什么。判定抽成纯函数供单测；视图只负责画。
+nonisolated enum MacFirstLaunchSyncSignal: Equatable {
+    /// 不显示任何同步文案（已登录且首轮流成已过）
+    case idle
+    /// 账号可用但从未完成过一次下载，或此刻正在下载
+    case receiving
+    case noAccount
+    case unavailable
+    /// 下载方向有未解除的错误（附带错误文案，条上给「重试」）
+    case importFailed(String)
+
+    /// - Parameters:
+    ///   - isAvailable: 本构建是否启用 CloudKit
+    ///   - isInitialSyncPending: 账号可用且从未完成过一次下载
+    ///   - importErrorMessage: 仅下载方向的未解除错误；上传方向的错误不在这条上展示
+    static func resolve(
+        isAvailable: Bool,
+        accountStatus: CKAccountStatus,
+        isInitialSyncPending: Bool,
+        isDownloading: Bool,
+        importErrorMessage: String?
+    ) -> MacFirstLaunchSyncSignal {
+        guard isAvailable else { return .idle }
+        if let importErrorMessage { return .importFailed(importErrorMessage) }
+        switch accountStatus {
+        case .available:
+            return isInitialSyncPending || isDownloading ? .receiving : .idle
+        case .noAccount:
+            return .noAccount
+        case .restricted, .temporarilyUnavailable, .couldNotDetermine:
+            return .unavailable
+        @unknown default:
+            return .unavailable
+        }
     }
 }
 
@@ -241,6 +283,57 @@ final class ICloudSyncStatusService: ObservableObject {
             && accountStatus == .available
             && lastExportTime != nil
             && lastImportTime == nil
+    }
+
+    private static let foregroundNudgeCooldown: TimeInterval = 60
+    private var lastForegroundNudgeTime: Date?
+
+    /// 判定纯函数（单测入口）：切回前台时是否需要自动轻推一次同步。
+    /// 满足：CloudKit 可用 + 当前未在同步 + 距上次自动轻推 ≥ 冷却期 + 距最近一次同步完成 ≥ 冷却期。
+    static func shouldNudgeOnForeground(
+        isAvailable: Bool,
+        isSyncing: Bool,
+        lastNudgeTime: Date?,
+        lastExportTime: Date?,
+        lastImportTime: Date?,
+        now: Date = Date(),
+        cooldown: TimeInterval = foregroundNudgeCooldown
+    ) -> Bool {
+        guard isAvailable, !isSyncing else { return false }
+        if let lastNudgeTime, now.timeIntervalSince(lastNudgeTime) < cooldown {
+            return false
+        }
+        let latestCompleted = [lastExportTime, lastImportTime].compactMap { $0 }.max()
+        if let latestCompleted, now.timeIntervalSince(latestCompleted) < cooldown {
+            return false
+        }
+        return true
+    }
+
+    /// 切回前台时的静默轻推：不弹 toast、不改手动同步状态，仅在超过冷却期且未在同步时
+    /// 刷新账号态并写入一次轻量探针，催动系统尽快完成挂起变更的上传与同步周期激活。
+    func nudgeSyncOnForegroundIfNeeded(now: Date = Date()) async {
+        guard Self.shouldNudgeOnForeground(
+            isAvailable: CloudKitRuntimeAvailability.isAvailable,
+            isSyncing: isSyncing,
+            lastNudgeTime: lastForegroundNudgeTime,
+            lastExportTime: lastExportTime,
+            lastImportTime: lastImportTime,
+            now: now
+        ) else {
+            return
+        }
+
+        lastForegroundNudgeTime = now
+        await updateAccountStatus()
+        guard accountStatus == .available, !isSyncing else { return }
+
+        do {
+            _ = try await writeSyncProbe(reason: "foreground")
+            logger.debug("回前台自动轻推 iCloud 同步已递交")
+        } catch {
+            logger.info("回前台自动轻推 iCloud 同步失败：\(error.localizedDescription)")
+        }
     }
 
     func requestManualSync() async {
@@ -618,7 +711,7 @@ final class ICloudSyncStatusService: ObservableObject {
         defaults.set(checkedAt, forKey: lastStatusCheckTimeKey)
     }
 
-    private func writeSyncProbe() async throws -> Date {
+    private func writeSyncProbe(reason: String = "manual") async throws -> Date {
         await CoreDataStack.shared.waitUntilReady()
         let requestedAt = Date()
 
@@ -633,7 +726,7 @@ final class ICloudSyncStatusService: ObservableObject {
                 probe.setValue(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, forKey: "id")
             }
             probe.setValue(requestedAt, forKey: "updatedAt")
-            probe.setValue("manual", forKey: "reason")
+            probe.setValue(reason, forKey: "reason")
             probe.setValue(UUID().uuidString, forKey: "nonce")
 
             if context.hasChanges {

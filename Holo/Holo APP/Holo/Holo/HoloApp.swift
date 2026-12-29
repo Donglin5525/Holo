@@ -517,7 +517,8 @@ struct HoloApp: App {
                     }
                 }
             }
-            // §7.2：设备解锁（protected data 可用）后由 Scheduler 恢复等待解锁的 Agent 任务
+            // §7.2：设备解锁（protected data 可用）后由 Scheduler 恢复等待解锁的 Agent 任务，
+            // 并补刷健康/睡眠小组件（锁屏期间 HealthKit 加密不可读）
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: UIApplication.protectedDataDidBecomeAvailableNotification
@@ -632,6 +633,10 @@ struct HoloApp: App {
                 // 跨设备会员绑定回前台续办（B1）：退避到期的重试与 Apple 侧撤销的发现都靠这条入口；
                 // 已绑定 / 已被拒 / 未到时间的由绑定状态机就地判定，不发请求。与 Mac 每次窗口激活同口径
                 Task { await AppleSignInAuthService.shared.refreshCredentialState() }
+                // iCloud 同步回前台轻推（与 Mac 激活同口径，60s 冷却且无 toast 打扰）
+                if CloudKitRuntimeAvailability.isAvailable {
+                    Task { await ICloudSyncStatusService.shared.nudgeSyncOnForegroundIfNeeded() }
+                }
                 Task.detached(priority: .utility) {
                     try? await Task.sleep(for: .seconds(1.5))
                     await ThoughtSemanticChangeFeed.shared.reconcileAllThoughts()

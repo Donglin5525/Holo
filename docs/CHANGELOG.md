@@ -844,6 +844,10 @@
 - **iOS**: 修复首页底部导航高亮残留——进入「记忆长廊」再退回首页，底部导航的「记忆长廊」一直保持选中态不消失。「个人」走 sheet 在 `onDismiss` 兜底复位，而「记忆长廊」走常驻导航栈，退回时无清理逻辑；改为在 `onChange(of: activeScreen)` 统一入口里「回到首页（activeScreen == nil）即复位 selectedTab」，覆盖所有常驻模块，不只是记忆长廊
 
 ### Improvements
+- **iOS / iPadOS / macOS · 加快 Mac 与 iOS 之间的 iCloud 同步响应：补齐 Mac 静默推送通道与双端回前台自动轻推（2026-12-27；纯客户端，零 CoreData Schema 与后端改动）**：
+  - **补齐 Mac 端 APNs 静默推送通道**：`HoloMac.entitlements` 补齐 `com.apple.developer.aps-environment`，`HoloMacApp` 新增 `HoloMacAppDelegate` 在冷启动完成时调用无参 `NSApplication.shared.registerForRemoteNotifications()`（不弹通知授权弹窗），使 Mac 端能够第一时间接收苹果 CloudKit 变更静默推送并自动拉取，消除此前只能等待系统低频巡检的延迟。
+  - **双端回前台自动静默轻推**：`ICloudSyncStatusService` 新增 `shouldNudgeOnForeground` 判定与 `nudgeSyncOnForegroundIfNeeded()` 静默轻推入口（60 秒冷却期、正在同步或近 60 秒内刚完成同步时自动跳过、不弹 toast 打扰），接入 iOS `HoloApp` 后台回前台与 Mac `HoloMacAppDelegate.applicationDidBecomeActive`（跳过冷启动首激活）。
+  - **验证**：`ICloudSyncStatusServiceTests` 25/25 真绿（含新增回前台冷却判定单测），`HoloMac` 独立构建及签名权限核验真绿。
 - **iOS + iPadOS + macOS · 财务账户页及全 App 大数据量长列表滑动卡顿根治（2026-12-16；纯客户端，零模型与后端改动）**：
   - **账户详情与账户总览页**：`AccountDetailView` 交易流水改为 `LazyVStack` 按屏懒加载，按日分组与日期标题移入 `loadData()` 预计算缓存，并接入 `.renderable` 防线；`FinanceRepository` 新增两列字典投影批量退款汇总 `fetchRefundTotalsByOriginalID`，`TransactionRowView` 新增 `preloadedTransferRecord` 预取通道并消除同帧重复查询，彻底根治千笔账单逐行 `.task` N+1 查库；`AccountListView` 消除进页重复计算净资产与逐次构造 `NumberFormatter`，`AccountCardMaterial` 多层渐变与噪点混合层离屏光栅化并移除非当前态空跑阴影。
   - **财务其余长列表与下钻页**：`FinanceProjectDetailView`、`FinanceTagDetailView`（含历史补标弹层）、`CategoryDetailSheet`、`BudgetCategoryDetailSheet`、`ScopeCategoryDrillDownView`、`FinanceEvidenceReviewView` 统一改为 `LazyVStack` + 预计算分组缓存 + 退款/转账批量预取 + 静态 `DateFormatter`。

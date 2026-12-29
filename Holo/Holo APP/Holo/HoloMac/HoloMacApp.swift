@@ -10,10 +10,56 @@
 //
 
 import SwiftUI
+import AppKit
 import CoreText
+import os.log
+
+/// Mac 端应用代理：负责启动期注册无弹窗静默远程推送（接收 CloudKit 变更提醒），
+/// 并在切回窗口时按冷却策略自动轻推同步。
+@MainActor
+final class HoloMacAppDelegate: NSObject, NSApplicationDelegate {
+    private static let logger = Logger(subsystem: "com.tangyuxuan.Holo", category: "MacRemotePush")
+    private var hasActivatedOnce = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // 通知代理 + 类别注册必须最先做（与 iOS HoloApp 同序）：
+        // - macOS 只把启动早期的「点通知拉起 App」响应交给代理，晚于首帧设置会丢掉这次点击；
+        // - 没设代理时 App 在前台不显示任何通知——用户正开着 Holo 写东西，提醒恰恰不响；
+        // - 类别没注册时通知没有「完成 / 延期」按钮。
+        // 此前 Mac 入口从未做这两步，本机创建的任务提醒即便排上也是哑的。
+        TodoNotificationService.shared.setupDelegate()
+        TodoNotificationService.shared.registerNotificationCategories()
+
+        // 产品埋点：启动尝试（与 iOS 同一位置；失败静默）
+        HoloProductAnalytics.shared.trackLaunchAttempt(background: false)
+        // 上次崩溃 / 卡顿诊断补报：不等业务库就绪——启动早期就崩的用户等不到那一步
+        Task { await HoloProductAnalytics.shared.uploadPendingDiagnosticsIfNeeded() }
+
+        if CloudKitRuntimeAvailability.isAvailable {
+            // 无参注册只开通静默远程推送通道（CloudKit 订阅依赖），不弹系统通知权限窗
+            NSApplication.shared.registerForRemoteNotifications()
+        }
+    }
+
+    func application(_ application: NSApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Self.logger.info("Mac 静默远程通知注册失败（不影响本地使用）：\(error.localizedDescription, privacy: .public)")
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // 冷启动首次激活时 NSPersistentCloudKitContainer 会自动跑首轮同步，跳过重复轻推
+        guard hasActivatedOnce else {
+            hasActivatedOnce = true
+            return
+        }
+        if CloudKitRuntimeAvailability.isAvailable {
+            Task { await ICloudSyncStatusService.shared.nudgeSyncOnForegroundIfNeeded() }
+        }
+    }
+}
 
 @main
 struct HoloMacApp: App {
+    @NSApplicationDelegateAdaptor(HoloMacAppDelegate.self) private var appDelegate
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
 
@@ -222,6 +268,35 @@ struct HoloMacApp: App {
             await CategoryLearningStore.shared.bootstrap()
             await ThoughtTagConvergenceJob.shared.resumePersistedJobIfNeeded()
         }
+
+        // 产品埋点：首启事件 + 积压补报（独立于 AI 能力，iOS 在同一位置做）
+        HoloProductAnalytics.shared.trackFirstLaunchIfNeeded()
+        Task { await HoloProductAnalytics.shared.uploadIfNeeded() }
+
+        // 通知权限状态 + 快照（变化才上报）；与 iOS 启动链同口径
+        TodoNotificationService.shared.checkAuthorizationStatus()
+        await HoloProductAnalytics.shared.trackNotificationPermissionSnapshot()
+
+        // 各模块滚动提醒重排（目标风险 / 早报 / 习惯 / 周报 / 账单 / 预算 / 信用卡）。
+        // 每个调度器自带「用户开关 + 系统授权」守卫：未授权或没开只清理不排期，
+        // 不会在用户没要求时开通知。此前 Mac 从不重排 → 手机上开过的习惯 / 账单提醒在 Mac 永远不出。
+        await HoloMacApp.rescheduleRollingReminders()
+    }
+
+    /// 与 iOS 启动链 / 回前台链同一组滚动提醒重排；波次间让出主线程
+    @MainActor
+    static func rescheduleRollingReminders() async {
+        GoalNotificationService.shared.rescheduleAll()
+        await Task.yield()
+        await DailyBriefScheduler.shared.handleAppActivity()
+        await HabitReminderScheduler.shared.handleAppActivity()
+        await WeeklyBriefScheduler.shared.handleAppActivity()
+        await WeeklyReviewScheduler.shared.handleAppActivity()
+        await Task.yield()
+        await BillDueReminderScheduler.shared.handleAppActivity()
+        await BudgetOverrunNotificationService.shared.handleAppActivity()
+        await BudgetCarryoverNotificationService.shared.handleAppActivity()
+        await CreditCardDueReminderScheduler.shared.handleAppActivity()
     }
 }
 

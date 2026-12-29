@@ -390,4 +390,111 @@ final class ICloudSyncStatusServiceTests: XCTestCase {
         XCTAssertNil(service.lastExportTime)
         XCTAssertNil(service.lastErrorMessage)
     }
+
+    // MARK: - 回前台自动轻推冷却判定
+
+    @MainActor
+    func testForegroundNudgeRequiresAvailableAndIdle() {
+        let now = Date()
+        XCTAssertFalse(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: false, isSyncing: false,
+            lastNudgeTime: nil, lastExportTime: nil, lastImportTime: nil, now: now
+        ))
+        XCTAssertFalse(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: true, isSyncing: true,
+            lastNudgeTime: nil, lastExportTime: nil, lastImportTime: nil, now: now
+        ))
+        XCTAssertTrue(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: true, isSyncing: false,
+            lastNudgeTime: nil, lastExportTime: nil, lastImportTime: nil, now: now
+        ))
+    }
+
+    @MainActor
+    func testForegroundNudgeRespectsCooldownAndRecentSync() {
+        let now = Date()
+        // 距上次轻推不足 60 秒 → 拦截
+        XCTAssertFalse(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: true, isSyncing: false,
+            lastNudgeTime: now.addingTimeInterval(-30),
+            lastExportTime: nil, lastImportTime: nil, now: now
+        ))
+        // 距最近一次导入不足 60 秒 → 拦截
+        XCTAssertFalse(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: true, isSyncing: false,
+            lastNudgeTime: nil,
+            lastExportTime: now.addingTimeInterval(-300),
+            lastImportTime: now.addingTimeInterval(-20),
+            now: now
+        ))
+        // 距最近一次导出不足 60 秒 → 拦截
+        XCTAssertFalse(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: true, isSyncing: false,
+            lastNudgeTime: nil,
+            lastExportTime: now.addingTimeInterval(-15),
+            lastImportTime: now.addingTimeInterval(-300),
+            now: now
+        ))
+        // 超过冷却期且空闲 → 放行
+        XCTAssertTrue(ICloudSyncStatusService.shouldNudgeOnForeground(
+            isAvailable: true, isSyncing: false,
+            lastNudgeTime: now.addingTimeInterval(-61),
+            lastExportTime: now.addingTimeInterval(-120),
+            lastImportTime: now.addingTimeInterval(-90),
+            now: now
+        ))
+    }
+
+    // MARK: - Mac 首屏同步条（Holo Mac 首发 C01/C02）
+
+    /// 全新 Mac 用户：账号可用、从未完成过一次下载 → 转圈「正在接收」（不是「已同步」）
+    func test_macFirstLaunchSignal_accountAvailableNeverImported_isReceiving() {
+        XCTAssertEqual(
+            MacFirstLaunchSyncSignal.resolve(
+                isAvailable: true, accountStatus: .available,
+                isInitialSyncPending: true, isDownloading: false, importErrorMessage: nil),
+            .receiving)
+    }
+
+    /// 下载已完成过、此刻没在下载 → 不显示同步文案（不能一直转圈）
+    func test_macFirstLaunchSignal_importSettled_isIdle() {
+        XCTAssertEqual(
+            MacFirstLaunchSyncSignal.resolve(
+                isAvailable: true, accountStatus: .available,
+                isInitialSyncPending: false, isDownloading: false, importErrorMessage: nil),
+            .idle)
+    }
+
+    /// 未登录 iCloud / 账号受限 / 探测不出 → 各自的说明，绝不转圈
+    func test_macFirstLaunchSignal_noAccountOrUnavailable_neverSpins() {
+        for status in [CKAccountStatus.noAccount, .restricted, .temporarilyUnavailable, .couldNotDetermine] {
+            let signal = MacFirstLaunchSyncSignal.resolve(
+                isAvailable: true, accountStatus: status,
+                isInitialSyncPending: true, isDownloading: false, importErrorMessage: nil)
+            XCTAssertNotEqual(signal, .receiving, "\(status) 不该转圈")
+        }
+        XCTAssertEqual(
+            MacFirstLaunchSyncSignal.resolve(
+                isAvailable: true, accountStatus: .noAccount,
+                isInitialSyncPending: true, isDownloading: false, importErrorMessage: nil),
+            .noAccount)
+    }
+
+    /// 下载失败优先于一切：用户要知道「接收失败」并拿到重试，而不是继续转圈或显示空库
+    func test_macFirstLaunchSignal_importError_wins() {
+        XCTAssertEqual(
+            MacFirstLaunchSyncSignal.resolve(
+                isAvailable: true, accountStatus: .available,
+                isInitialSyncPending: true, isDownloading: true, importErrorMessage: "接收失败"),
+            .importFailed("接收失败"))
+    }
+
+    /// 构建未启用 CloudKit → 不显示任何 iCloud 文案
+    func test_macFirstLaunchSignal_cloudKitUnavailable_isIdle() {
+        XCTAssertEqual(
+            MacFirstLaunchSyncSignal.resolve(
+                isAvailable: false, accountStatus: .available,
+                isInitialSyncPending: true, isDownloading: false, importErrorMessage: nil),
+            .idle)
+    }
 }
