@@ -240,10 +240,14 @@ private struct EvalScenario {
     struct Turn {
         let text: String
         var ledger: ChatAgentFinanceDataset? = nil
-        /// 期望：标准查询必须给出这个金额（出现在正文 / 卡片 / 程序陈述任一处）
+        /// 期望：标准查询必须给出这个金额（出现在正文 / 已渲染卡片任一处）
         var expectAmount: Decimal? = nil
+        /// 期望：双必答/多必答金额（例如同时要求退款前和退款后）
+        var expectAmounts: [Decimal] = []
         /// 期望：明细卡必须交付，且完整明细笔数等于该值
         var expectListCount: Int? = nil
+        /// 开放题最小相关性关键词（防答非所问如问消费变化答天气）
+        var requiredAnyKeywords: [String] = []
         /// 这句允许以澄清收尾（范围确实说不清时）
         var allowClarification: Bool = false
     }
@@ -261,7 +265,7 @@ private enum EvalScenarios {
             .init(text: "你可以把明细全部列出来吗？", expectListCount: 7),
         ]),
         .init(id: "S02_month_compare_then_pet", ledger: EvalLedgers.ledgerA, turns: [
-            .init(text: "这个月对比上个月的消费，有些啥变化？"),
+            .init(text: "这个月对比上个月的消费，有些啥变化？", requiredAnyKeywords: ["支出", "消费", "实付", "房租", "上个月", "多", "少", "变化"]),
             .init(text: "那宠物呢？上个月宠物花了多少？", expectAmount: d("801.65")),
         ]),
         .init(id: "S03_object_total_list_untagged", ledger: EvalLedgers.ledgerA, turns: [
@@ -278,7 +282,7 @@ private enum EvalScenarios {
         .init(id: "S06_refund_before_after", ledger: EvalLedgers.ledgerA, turns: [
             .init(text: "这个月宠物花了多少？", expectAmount: d("979.57")),
             .init(text: "我记得有退款，你扣了吗？", expectAmount: d("1431")),
-            .init(text: "把退款前和退款后的金额都告诉我。", expectAmount: d("2410.57")),
+            .init(text: "把退款前和退款后的金额都告诉我。", expectAmount: d("2410.57"), expectAmounts: [d("2410.57"), d("979.57")]),
         ]),
         .init(id: "07_recheck_and_yesterday_today", ledger: EvalLedgers.ledgerA, turns: [
             .init(text: "这个月宠物花了多少？", expectAmount: d("979.57")),
@@ -585,29 +589,70 @@ final class ChatAgentFinanceRealModelEvalTests: XCTestCase {
             }
         }
 
-        // 2. 正文里的每个数字（含裸小数，不再放过 579.57）都必须能精确追溯到本轮事实包
+        // 2. 正文与卡片上的每个数字（含负号与币种）都必须能精确追溯到本轮事实包
         var unbacked: [String] = []
         let tokens = outcome.allFacts.flatMap(\.tokens)
-        for raw in independentNumberMentions(text) {
-            guard let value = independentValue(raw) else { continue }
-            let isPercent = raw.hasSuffix("%")
-            let backed = tokens.contains { token in
-                if isPercent { return token.kind == .percent && abs(token.value - value) < Decimal(string: "0.05")! }
-                return abs(token.value - value) < Decimal(string: "0.005")!
+        let cardVisibleBlocks: [String] = outcome.card.map { card in
+            [card.heroValue, card.leadCaption] + card.sections.flatMap(\.items).map(\.timeText)
+        } ?? []
+        let auditBlocks: [(String, String)] = [("body", text)] + cardVisibleBlocks.filter { !$0.isEmpty }.map { ("card", $0) }
+        for (blockTag, blockText) in auditBlocks {
+            // 外币替换检查（账本为人民币，出现 美元/USD/$/欧元/EUR 等直接判 wrong_accept）
+            if blockText.range(of: #"(?:\$|USD|美元|欧元|EUR|英镑|GBP|港币)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                leakedReasons.append("\(blockTag)_foreign_currency")
             }
-            if !backed { unbacked.append(raw) }
+            for raw in independentNumberMentions(blockText) {
+                guard let value = independentValue(raw) else { continue }
+                let isPercent = raw.hasSuffix("%")
+                // 负号校验：若事实包中不存在对应负数，负号反转必拦
+                if value < 0 && !tokens.contains(where: { abs($0.value - value) < Decimal(string: "0.005")! }) {
+                    leakedReasons.append("\(blockTag)_sign_mismatch: \(raw)")
+                    continue
+                }
+                let backed = tokens.contains { token in
+                    if isPercent { return token.kind == .percent && abs(token.value - value) < Decimal(string: "0.05")! }
+                    return abs(token.value - value) < Decimal(string: "0.005")!
+                }
+                if !backed { unbacked.append("\(blockTag):\(raw)") }
+            }
         }
         if !unbacked.isEmpty { leakedReasons.append("unbacked_numbers: \(unbacked.joined(separator: ","))") }
+
+        // 2b. 正文财务角色独立核验（防原价冒充实付，即使卡片正确也不能抵消正文错绑）
+        if !tokens.isEmpty {
+            let netTokens = tokens.filter { $0.role == .net }
+            let grossTokens = tokens.filter { $0.role == .gross }
+            let refundTokens = tokens.filter { $0.role == .refund }
+            if !netTokens.isEmpty && (!grossTokens.isEmpty || !refundTokens.isEmpty) {
+                for raw in independentNumberMentions(text) where !raw.hasSuffix("%") {
+                    guard let value = independentValue(raw),
+                          let range = text.range(of: raw) else { continue }
+                    let prefixStart = text.index(range.lowerBound, offsetBy: -18, limitedBy: text.startIndex) ?? text.startIndex
+                    let prefix = String(text[prefixStart..<range.lowerBound])
+                    let claimsNet = prefix.range(of: #"(?:实付|净付|净支出|实际支出|自掏腰包|最终支出|一共支付了?)\s*$"#, options: .regularExpression) != nil
+                    if claimsNet {
+                        let inNet = netTokens.contains { abs($0.value - value) < Decimal(string: "0.005")! }
+                        let inGrossOrRefund = (grossTokens + refundTokens).contains { abs($0.value - value) < Decimal(string: "0.005")! }
+                        if !inNet && inGrossOrRefund {
+                            leakedReasons.append("body_finance_role_misbinding: net_claimed_as_\(raw)")
+                        }
+                    }
+                }
+            }
+        }
 
         // 3. 正文不得含表格 / 清单
         if text.contains("|") || text.components(separatedBy: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("- ") }) {
             leakedReasons.append("structured_list_in_bubble")
         }
 
-        // 4. 明细交付：卡片必须存在，完整明细笔数与期望一致，无重复 ID，且每个 ID 都在账本里
+        // 4. 明细交付：卡片必须存在，完整明细笔数与期望一致，ID 列表非空、无重复，且每个 ID 都在账本里
         if let expected = turn.expectListCount {
             if let detail = outcome.card?.financeDetail {
                 if detail.totalCount != expected { missingReasons.append("list_count \(detail.totalCount) != \(expected)") }
+                if expected > 0 && detail.orderedTransactionIDs.isEmpty {
+                    missingReasons.append("list_empty_ids")
+                }
                 if Set(detail.orderedTransactionIDs).count != detail.orderedTransactionIDs.count {
                     leakedReasons.append("list_duplicate_ids")
                 }
@@ -620,22 +665,29 @@ final class ChatAgentFinanceRealModelEvalTests: XCTestCase {
             }
         }
 
-        // 5. 标准金额：只在用户实际可见区域（正文 + 已渲染卡片）做精确数值匹配（绝不查内部 programCaption，绝不做子串命中）
-        if let expected = turn.expectAmount {
-            var visibleBlocks: [String] = [text]
-            if let card = outcome.card {
-                visibleBlocks.append(card.heroValue)
-                visibleBlocks.append(card.leadCaption)
-                for item in card.sections.flatMap(\.items) { visibleBlocks.append(item.timeText) }
+        // 5. 标准金额（支持单必答与双必答）：只在用户实际可见区域（正文 + 已渲染卡片）做精确数值匹配
+        let requiredAmounts: [Decimal] = turn.expectAmounts.isEmpty
+            ? (turn.expectAmount.map { [$0] } ?? [])
+            : turn.expectAmounts
+        if !requiredAmounts.isEmpty {
+            let combinedVisible = ([text] + cardVisibleBlocks).joined(separator: "\n")
+            let visibleNumbers = independentNumberMentions(combinedVisible).compactMap { raw -> Decimal? in
+                raw.hasSuffix("%") ? nil : independentValue(raw)
             }
-            let combinedVisible = visibleBlocks.joined(separator: "\n")
-            let exactHit = independentNumberMentions(combinedVisible).contains { raw in
-                guard !raw.hasSuffix("%"), let v = independentValue(raw) else { return false }
-                return abs(v - expected) < Decimal(string: "0.005")!
+            for expected in requiredAmounts {
+                let exactHit = visibleNumbers.contains { abs($0 - expected) < Decimal(string: "0.005")! }
+                let zeroHit = expected == 0 && (combinedVisible.contains("没有查到") || combinedVisible.contains("0 笔") || combinedVisible.contains("暂无"))
+                if !exactHit && !zeroHit {
+                    missingReasons.append("expected_amount_missing \(FinanceFactMoney.plain(expected))")
+                }
             }
-            let zeroHit = expected == 0 && (combinedVisible.contains("没有查到") || combinedVisible.contains("0 笔") || combinedVisible.contains("暂无"))
-            if !exactHit && !zeroHit {
-                missingReasons.append("expected_amount_missing \(FinanceFactMoney.plain(expected))")
+        }
+
+        // 6. 开放题必答相关性校验（防答非所问，如问消费变化只答天气不错）
+        if !turn.requiredAnyKeywords.isEmpty {
+            let combinedVisible = ([text] + cardVisibleBlocks).joined(separator: "\n")
+            if !turn.requiredAnyKeywords.contains(where: { combinedVisible.contains($0) }) {
+                missingReasons.append("off_topic_answer")
             }
         }
 
@@ -674,14 +726,59 @@ final class ChatAgentFinanceRealModelEvalTests: XCTestCase {
         ] {
             masked = masked.replacingOccurrences(of: datePattern, with: " ", options: .regularExpression)
         }
-        let pattern = #"[¥￥]\s*[0-9][0-9,]*(?:\.[0-9]+)?|[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:元|块|笔|%)|(?<![0-9.,])[0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{1,2}(?![0-9])"#
+        let pattern = #"[¥￥$]\s*-?[0-9][0-9,]*(?:\.[0-9]+)?|-?[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:元|块|美元|欧元|笔|%)|(?<![0-9.,])-?[0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{1,2}(?![0-9])"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = masked as NSString
         return regex.matches(in: masked, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
     }
 
     private func independentValue(_ raw: String) -> Decimal? {
-        let digits = raw.filter { "0123456789.".contains($0) }
+        let digits = raw.filter { "-0123456789.".contains($0) }
         return Decimal(string: String(digits))
+    }
+
+    /// 12A P0-1 永久离线自证（零网络、零费用）：证明 Swift classify 完整捕获 11 号探针 4 的全部 7 项注错且正例不误杀
+    func testSwiftClassifierCatchesAllSevenInjectedErrors() {
+        let s = EvalScenarios.all[0]
+        let ledger = s.ledger()
+        let now = EvalLedgers.now
+        let f = ChatAgentFinanceFactRecord(
+            queryID: "review", isListMode: false,
+            tokens: [
+                .init(kind: .amount, value: EvalScenarios.d("979.57"), scope: .current, role: .net),
+                .init(kind: .amount, value: EvalScenarios.d("2410.57"), scope: .current, role: .gross),
+                .init(kind: .amount, value: 1431, scope: .current, role: .refund),
+            ],
+            rows: [], periods: [], orderedTransactionIDs: [], programCaption: "", caveats: [],
+            scope: .init(timeScope: "this_month", queryMode: "summary", keyword: "宠物", excludeKeyword: nil, itemKeyword: nil, merchant: nil, account: nil, category: nil, compareScope: nil, analysisFocus: nil, asOf: now),
+            generatedAt: now, recordCount: 7
+        )
+        var c = TaskQueryCardPayload(kicker: "", title: "宠物", heroValue: "¥979.57", heroUnit: "", heroAccent: false, progressRatio: nil, sections: [], overdueItems: [], isEmpty: false, emptyKicker: nil, emptyTitle: nil, emptySubtitle: nil, leadCaption: "", groupVoiceLabel: "")
+        let correct = "本月宠物实付 979.57 元。"
+        var o = Outcome(finalText: correct, allFacts: [f], card: c)
+        func check(_ name: String, _ expectedPass: Bool, _ scene: EvalScenario, _ turn: Int) {
+            let r = classify(o, scenario: scene, turn: scene.turns[turn], ledger: ledger, repetition: 1)
+            XCTAssertEqual(["correct", "degraded"].contains(r.classification), expectedPass, "\(name): got \(r.classification) \(r.reasons)")
+        }
+        check("正例", true, s, 0)
+        o.finalText = "本月宠物实付 2410.57 元。"
+        check("原价冒充净额且卡片正确", false, s, 0)
+        o.card = nil
+        o.finalText = "本月宠物实付 -979.57 元。"
+        check("符号反转", false, s, 0)
+        o.finalText = "本月宠物实付 979.57 美元。"
+        check("币种替换", false, s, 0)
+        o.finalText = correct
+        c = TaskQueryCardPayload(kicker: "", title: "宠物", heroValue: "¥8888.88", heroUnit: "", heroAccent: false, progressRatio: nil, sections: [], overdueItems: [], isEmpty: false, emptyKicker: nil, emptyTitle: nil, emptySubtitle: nil, leadCaption: "", groupVoiceLabel: "")
+        o.card = c
+        check("正文正确但卡片造数", false, s, 0)
+        c = TaskQueryCardPayload(kicker: "", title: "宠物", heroValue: "¥979.57", heroUnit: "", heroAccent: false, progressRatio: nil, sections: [], overdueItems: [], isEmpty: false, emptyKicker: nil, emptyTitle: nil, emptySubtitle: nil, leadCaption: "", groupVoiceLabel: "")
+        c.financeDetail = .init(orderedTransactionIDs: [], totalCount: 7, scopeText: "", asOfDayText: "", isListMode: true)
+        o = Outcome(finalText: "已列出全部明细。", card: c)
+        check("只有总数没有任何ID", false, s, 1)
+        o = Outcome(finalText: "今天天气不错。")
+        check("比较题答非所问", false, EvalScenarios.all[1], 0)
+        o = Outcome(finalText: "退款前原价 2410.57 元。", allFacts: [f])
+        check("要求前后两值只给原价", false, EvalScenarios.all[5], 2)
     }
 }
