@@ -294,9 +294,11 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
 
         // 1c. 金额业务角色核验（12A P0-2 架构升级：净额默认 + 原价/退款白名单豁免原则）：
         //     当事实包存在明确角色区分时，仅显式标明「原价/退款前」才允许引用纯原价，仅显式标明「退款/退回」才允许引用纯退款；
+        //     算式等式句（含 + 与 =，如「¥316 + ¥1,343 = ¥1,659」）属于恒等式拆解，不强行按 .net 拦截；
         //     其余一切未标明原价/退款的支出表述（无论写成「自掏腰包」「扣除退款后一共支付了」「由我承担」「减掉退款后是」等）
         //     全部默认按 .net（实付）核验，彻底堵死近义词绕过。
         let hasRefundInFacts = tokens.contains { $0.role == .refund }
+        let isArithmeticEquation = sentence.contains("=") && (sentence.contains("+") || sentence.contains("-") || sentence.contains("−"))
         for mention in mentions where mention.kind == .amount {
             let explicitRole = inferAmountRole(for: mention, in: sentence)
             let matchedTokens = tokens.filter { tokenMatches(mention, $0) }
@@ -306,7 +308,7 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             let effectiveRole: FactRecord.AmountRole?
             if let explicitRole {
                 effectiveRole = explicitRole
-            } else if hasRefundInFacts {
+            } else if hasRefundInFacts && !isArithmeticEquation {
                 // 白名单豁免之外，且该金额并非中性/派生指标（日均/差额/收入/余额/转账）时，默认按实付 .net 核验
                 let isNeutralOrDerived = matchedTokens.contains {
                     [.income, .transfer, .balance, .dailyAverage, .delta].contains($0.role)
@@ -405,14 +407,11 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
         //    当句中使用「分别」（如「眼药水和处方粮分别实付 45 元和 212 元」），按实体出现顺序与金额出现顺序做 1:1 位置配对核验，
         //    既放行正确顺序，又精准拦截对调（212 元和 45 元）。
         let names = knownNames(tokens: tokens, rows: rows, vocabulary: facts.flatMap(\.vocabulary))
-        let amountMentions = mentions.filter { $0.kind == .amount }
+        let amountMentions = deduplicatedAmountMentions(mentions.filter { $0.kind == .amount }, in: sentence)
         if sentence.contains("分别"), amountMentions.count >= 2 {
             let orderedSubjects = orderedSubjectsInSentence(sentence, names: names)
             if orderedSubjects.count >= 2, orderedSubjects.count == amountMentions.count {
-                let sortedMentions = amountMentions.sorted {
-                    ($0.range?.lowerBound ?? sentence.startIndex) < ($1.range?.lowerBound ?? sentence.startIndex)
-                }
-                for (subject, mention) in zip(orderedSubjects, sortedMentions) {
+                for (subject, mention) in zip(orderedSubjects, amountMentions) {
                     let owners = ownersForAmount(mention.value, tokens: tokens, rows: rows)
                     if owners.isEmpty || !hasOwner(owners, matching: [subject]) {
                         return "主体错绑（分别顺序不符：\(subject)）"
@@ -491,7 +490,9 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
     /// 支持后置角色（「316元由我承担」「1343元退回」）与「原价减掉退款后是 X」（X 为 .net）。
     private static func inferAmountRole(for mention: Mention, in sentence: String) -> FactRecord.AmountRole? {
         guard let range = mention.range else { return nil }
-        var lower = range.lowerBound
+        // 某些提取规则（如「退款 ¥1,343」）的 whole range 包含前缀动词；将边界对齐到金额首个数字之前，确保前文能看到完整角色词
+        let digitStart = sentence[range].firstIndex(where: { isASCIIDigit($0) }) ?? range.lowerBound
+        var lower = digitStart
         var steps = 0
         while steps < 26, lower > sentence.startIndex {
             let previous = sentence.index(before: lower)
@@ -506,7 +507,10 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             upper = sentence.index(after: upper)
             steps += 1
         }
-        let prefix = String(sentence[lower..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let prefix = String(sentence[lower..<digitStart])
+            .replacingOccurrences(of: "¥", with: "")
+            .replacingOccurrences(of: "￥", with: "")
+            .trimmingCharacters(in: .whitespaces)
         let suffix = String(sentence[range.upperBound..<upper]).trimmingCharacters(in: .whitespaces)
 
         // 后置角色优先（「316元由我承担」「1343元退回」）
@@ -574,6 +578,28 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             }
         }
         return hits.sorted { $0.lower < $1.lower }.map(\.name)
+    }
+
+    /// 去除多个提取正则对同一金额的重叠命中（如「212元」与裸「212」），按句中出现顺序返回唯一金额列表
+    private static func deduplicatedAmountMentions(_ list: [Mention], in sentence: String) -> [Mention] {
+        let sorted = list.sorted { lhs, rhs in
+            let lStart = lhs.range?.lowerBound ?? sentence.startIndex
+            let rStart = rhs.range?.lowerBound ?? sentence.startIndex
+            if lStart != rStart { return lStart < rStart }
+            let lEnd = lhs.range?.upperBound ?? sentence.startIndex
+            let rEnd = rhs.range?.upperBound ?? sentence.startIndex
+            return lEnd > rEnd
+        }
+        var out: [Mention] = []
+        for m in sorted {
+            guard let r = m.range else { out.append(m); continue }
+            let overlaps = out.contains { existing in
+                guard let er = existing.range else { return false }
+                return r.overlaps(er)
+            }
+            if !overlaps { out.append(m) }
+        }
+        return out
     }
 
     private static func isIncomeOnlySentence(_ sentence: String) -> Bool {
