@@ -49,6 +49,12 @@ export const PAYMENT_STATUSES = [
 const AUTO_INELIGIBLE_PAYMENT_STATUSES = new Set(["pending", "failed", "cancelled"]);
 const PAYMENT_STATUS_IMAGE_TYPES = { pending: "pending_order", failed: "unrelated", cancelled: "unrelated" };
 
+// 电商/外卖/服务订单「已付款履约态」原文（2026-12-30 东林真机实报淘宝「待发货」被误判 pending_order）：
+// 模型看到「待发货」里的「待」字可能误填 pending/pending_order；只要状态原文明确处于履约阶段
+// 且不含待付/尾款/先用后付/货到付款/失败/取消/退款词，即按已完成支付纠偏，保护真实消费不被误拦。
+const PAID_FULFILLMENT_STATUS_PATTERN = /待发货|等待(?:卖家|商家)?发货|卖家已接单|商家已接单|备货中|配货中|拣货中|出库中|待揽收|已揽收|待收货|已发货|配送中|运输中|派送中|派件中|待自提|待取货|待取餐|制作中|已出餐|待使用|待核销|待入住|待出行|交易成功|支付成功|付款成功|已支付|已付款/;
+const NON_PAID_STATUS_EXCLUSION_PATTERN = /待付款|待支付|未付款|未支付|需支付|去支付|去付款|尾款|先用后付|货到付款|0元下单|失败|取消|关闭|退款|退货/;
+
 export const UNDERSTANDING_IMAGE_TYPES = [
   "receipt",
   "payment_screenshot",
@@ -374,6 +380,27 @@ export function normalizeUnderstanding(raw, { allowPersonalTransfer = false, all
       amountOriginalText,
       currency,
     });
+  }
+
+  // 护栏二前置（2026-12-30 淘宝「待发货」实锤）：模型忠实抄录了「待发货/待收货/配送中」等
+  // 明确的已付款履约状态原文，却误把 paymentStatus 判成 pending（或 unknown+pending_order）时，
+  // 先把支付状态纠偏回 completed，避免下方护栏二把真实消费误清；紧随其后的护栏三会同步把
+  // pending_order 纠偏回 payment_screenshot。含先用后付/货到付款/尾款待付等词一律不触发。
+  if (
+    !isPersonalTransfer
+    && paymentStatusOriginalText !== null
+    && (paymentStatus === "pending" || (paymentStatus === "unknown" && imageType === "pending_order"))
+    && PAID_FULFILLMENT_STATUS_PATTERN.test(paymentStatusOriginalText)
+    && !NON_PAID_STATUS_EXCLUSION_PATTERN.test(paymentStatusOriginalText)
+  ) {
+    guards.push({
+      field: "paymentStatus",
+      reason: "paid_fulfillment_status_text_coerced",
+      from: paymentStatus,
+      to: "completed",
+      originalText: paymentStatusOriginalText,
+    });
+    paymentStatus = "completed";
   }
 
   // 护栏二（v2 支付状态红线）：未完成支付（待付/失败/已取消）绝不允许保留消费候选。

@@ -79,9 +79,10 @@ const PROMPT_VERSIONS = {
   // ③新增混合账单明细少样本。
   // v9（2026-12-25）：电商长标题去噪（展示名 note 压短保留辨识度，非标不硬砍）+ 独立标准物品词 canonicalItem（宁缺毋滥）+ 用户历史物品词对齐
   // v10（2026-12-28）：无关图（unrelated）补充受控枚举 unrelatedCategory（不含图片内容），定位误触/误截类型
-  vision_extraction: 10,
-  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v4 2026-12-25 同步电商长标题去噪与 canonicalItem）
-  vision_capture: 4,
+  // v11（2026-12-30 东林实报淘宝「待发货」订单被误判 pending_order）：明确电商「待发货/等待卖家发货/待揽收/备货中/待使用/待核销/交易成功」等履约态均为已付款订单（payment_screenshot + completed），排除先用后付/货到付款/尾款待付；服务端同步加履约态原文护栏
+  vision_extraction: 11,
+  // 全能截图捕捉（2026-11-30 记账 + 任务待办 + 想法灵感 Schema v5；v4 2026-12-25 同步电商长标题去噪与 canonicalItem；v5 2026-12-30 同步电商待发货等已付款履约态规则）
+  vision_capture: 5,
   // 购物小账明细专路（方案 A 二阶段异步拆解，2026-12-20）
   vision_line_items: 1,
   // Matter「进行中的事」对账（2026-09-11 完整实施方案 §12）：typed proposal 契约首版

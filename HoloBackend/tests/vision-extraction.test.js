@@ -649,11 +649,48 @@ test("一致性护栏：unknown 状态不触发改写（只信模型明确的 co
   assert.equal(understanding.imageType, "pending_order");
 });
 
-test("一致性：prompt 必须含外卖订单已付款规则与示例（2026-09-23 实锤场景）", () => {
+test("一致性护栏：电商「待发货」被误判 pending+pending_order 时按原文纠偏，交易存活（2026-12-30 实锤）", () => {
+  const { understanding, guards } = normalizeUnderstanding({
+    imageType: "pending_order",
+    confidence: 0.92,
+    paymentStatus: "pending",
+    paymentStatusOriginalText: "待发货",
+    merchant: "某宠物用品旗舰店",
+    currency: "CNY",
+    amountOriginalText: "实付款 ¥129.9",
+    transactions: [{ type: "expense", amount: 129.9, note: "宠物驱虫喷雾", amountOriginalText: "实付款 ¥129.9" }],
+  });
+  assert.equal(understanding.paymentStatus, "completed");
+  assert.equal(understanding.imageType, "payment_screenshot");
+  assert.equal(understanding.transactions.length, 1);
+  assert.equal(understanding.transactions[0].amount, 129.9);
+  assert.equal(understanding.rejectReason, null);
+  assert.ok(guards.some((g) => g.reason === "paid_fulfillment_status_text_coerced"));
+  assert.ok(guards.some((g) => g.reason === "completed_status_pending_type_coerced"));
+});
+
+test("一致性护栏：先用后付/货到付款/待付尾款的「待发货」绝不误纠偏，照常拒识", () => {
+  for (const statusText of ["待发货（先用后付）", "待发货 货到付款", "待付尾款", "待付款"]) {
+    const { understanding } = normalizeUnderstanding({
+      imageType: "pending_order",
+      paymentStatus: "pending",
+      paymentStatusOriginalText: statusText,
+      transactions: [{ type: "expense", amount: 129.9, note: "测试商品", amountOriginalText: "¥129.9" }],
+    });
+    assert.equal(understanding.imageType, "pending_order", `${statusText} 必须维持未支付拒识`);
+    assert.equal(understanding.transactions.length, 0, `${statusText} 不允许保留交易`);
+  }
+});
+
+test("一致性：prompt 必须含外卖与电商待发货已付款规则（2026-09-23 / 2026-12-30 实锤场景）", () => {
   const prompt = getPrompt("vision_extraction");
   assert.ok(
     prompt.content.includes("商家已接单"),
     "prompt 必须点名「商家已接单」类外卖页为已支付",
+  );
+  assert.ok(
+    prompt.content.includes("待发货"),
+    "prompt 必须点名淘宝/京东等电商「待发货」页为已支付",
   );
   assert.ok(prompt.content.includes("【外卖订单示例】"), "外卖订单少样本示例是本次实锤的修复主体");
   assert.ok(
@@ -663,6 +700,11 @@ test("一致性：prompt 必须含外卖订单已付款规则与示例（2026-09
   assert.ok(
     prompt.content.includes("仅限「待付款」"),
     "pending_order 定义必须限定待付款状态",
+  );
+  const capturePrompt = getPrompt("vision_capture");
+  assert.ok(
+    capturePrompt.content.includes("待发货"),
+    "vision_capture prompt 必须同步包含电商「待发货」已付款规则",
   );
 });
 
