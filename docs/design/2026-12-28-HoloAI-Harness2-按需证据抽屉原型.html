@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HoloAI Harness 2.0 · 按需证据抽屉原型（V3 轻量排序与筛选）</title>
+  <style>
+    :root {
+      --bg: #FDFCF8;
+      --paper-warm: #F6F2E9;
+      --ink: #2F2B26;
+      --ink-deep: #1C1916;
+      --ink-mid: #6E685F;
+      --ink-soft: #9E978D;
+      --rule: rgba(47, 43, 38, 0.12);
+      --rule-strong: rgba(47, 43, 38, 0.28);
+      --action: #EA580C;
+      --on-action: #FFFFFF;
+      --success: #3A6E4D;
+      --warning: #93450A;
+      --error: #A8432F;
+      --scrim: rgba(20, 18, 16, 0.36);
+      --frame-bg: #EBE6DD;
+    }
+
+    [data-theme="dark"] {
+      --bg: #121213;
+      --paper-warm: #1C1B1A;
+      --ink: #ECE7DD;
+      --ink-deep: #F7F4EE;
+      --ink-mid: #A39D92;
+      --ink-soft: #78736A;
+      --rule: rgba(236, 231, 221, 0.12);
+      --rule-strong: rgba(236, 231, 221, 0.26);
+      --action: #FF8A5C;
+      --on-action: #1C1C1E;
+      --success: #86C399;
+      --warning: #FFBE6A;
+      --error: #EDA49B;
+      --scrim: rgba(0, 0, 0, 0.65);
+      --frame-bg: #080809;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+      background: var(--frame-bg);
+      color: var(--ink);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 16px 48px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .serif { font-family: "Songti SC", "STSong", "Iowan Old Style", Georgia, serif; }
+    .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+    /* 顶部评审栏 */
+    .review-bar {
+      width: 100%;
+      max-width: 960px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 26px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--rule-strong);
+    }
+
+    .review-title h1 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--ink-deep);
+      letter-spacing: -0.01em;
+    }
+
+    .review-title p {
+      font-size: 12.5px;
+      color: var(--ink-mid);
+      margin-top: 3px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .seg-btn {
+      border: 0.5px solid var(--rule-strong);
+      background: transparent;
+      color: var(--ink-mid);
+      font-size: 12.5px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .seg-btn:hover { color: var(--ink-deep); }
+    .seg-btn.active {
+      background: var(--ink-deep);
+      color: var(--bg);
+      border-color: var(--ink-deep);
+      font-weight: 500;
+    }
+
+    .theme-btn {
+      border: 0.5px solid var(--rule-strong);
+      background: transparent;
+      color: var(--ink-deep);
+      font-size: 12.5px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    /* 主舞台 */
+    .stage {
+      width: 100%;
+      max-width: 960px;
+      display: grid;
+      grid-template-columns: 393px 1fr;
+      gap: 40px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .stage { grid-template-columns: 1fr; justify-items: center; }
+    }
+
+    /* iPhone 实机画布 */
+    .phone {
+      width: 393px;
+      height: 812px;
+      background: var(--bg);
+      border-radius: 46px;
+      border: 8px solid #171614;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 24px 56px rgba(24, 20, 14, 0.16);
+    }
+
+    [data-theme="dark"] .phone { border-color: #080808; }
+
+    .status-bar {
+      height: 46px;
+      padding: 14px 26px 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-deep);
+      flex-shrink: 0;
+    }
+
+    .nav-bar {
+      height: 44px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 0.5px solid var(--rule);
+      flex-shrink: 0;
+    }
+
+    .nav-back { font-size: 14px; color: var(--ink-mid); }
+    .nav-title { font-size: 15.5px; font-weight: 600; color: var(--ink-deep); }
+    .nav-spacer { width: 32px; }
+
+    /* 对话区 */
+    .chat-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .msg-user {
+      align-self: flex-end;
+      max-width: 82%;
+      background: var(--paper-warm);
+      color: var(--ink-deep);
+      padding: 11px 15px;
+      border-radius: 18px 18px 4px 18px;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .msg-ai {
+      align-self: flex-start;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ai-text {
+      font-size: 15px;
+      line-height: 1.68;
+      color: var(--ink);
+    }
+
+    .ai-text strong { font-weight: 600; color: var(--ink-deep); }
+
+    /* 极轻核验入口 */
+    .evidence-trigger-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 0.5px solid var(--rule);
+    }
+
+    .evidence-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: transparent;
+      border: none;
+      padding: 4px 0;
+      color: var(--ink-mid);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+
+    .evidence-pill:hover { color: var(--ink-deep); }
+
+    .evidence-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--success);
+      flex-shrink: 0;
+    }
+    .evidence-dot.warn { background: var(--warning); }
+    .evidence-dot.blocked { background: var(--error); }
+
+    .evidence-link {
+      background: none;
+      border: none;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--action);
+      cursor: pointer;
+      padding: 4px 0;
+    }
+
+    .composer {
+      padding: 10px 18px 26px;
+      border-top: 0.5px solid var(--rule);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .composer-input {
+      height: 40px;
+      border-radius: 20px;
+      background: var(--paper-warm);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      font-size: 14px;
+      color: var(--ink-soft);
+    }
+
+    /* ===== 底部按需证据抽屉（V3：严格对齐 + 多条时轻露排序与筛选） ===== */
+    .sheet-scrim {
+      position: absolute;
+      inset: 0;
+      background: var(--scrim);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+      z-index: 20;
+    }
+    .sheet-scrim.open { opacity: 1; pointer-events: auto; }
+
+    .sheet {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-height: 84%;
+      background: var(--bg);
+      border-top-left-radius: 24px;
+      border-top-right-radius: 24px;
+      border-top: 0.5px solid var(--rule-strong);
+      transform: translateY(102%);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+    }
+    .sheet.open { transform: translateY(0); }
+
+    .sheet-handle {
+      width: 36px;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--rule-strong);
+      margin: 10px auto 4px;
+      flex-shrink: 0;
+    }
+
+    .sheet-header {
+      padding: 10px 24px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 0.5px solid var(--rule);
+      flex-shrink: 0;
+    }
+
+    .sheet-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink-deep);
+    }
+
+    .sheet-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .header-text-btn {
+      background: none;
+      border: none;
+      font-size: 13px;
+      color: var(--ink-mid);
+      cursor: pointer;
+      padding: 4px 0;
+    }
+    .header-text-btn:hover { color: var(--ink-deep); }
+
+    .sheet-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 24px 24px;
+    }
+    .sheet-body::-webkit-scrollbar { display: none; }
+
+    /* 口径眉标 */
+    .scope-kicker {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--ink-soft);
+      margin-bottom: 16px;
+      gap: 8px;
+    }
+
+    .status-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--success);
+      flex-shrink: 0;
+    }
+    .status-tag.warn { color: var(--warning); }
+    .status-tag.blocked { color: var(--error); }
+
+    /* 账本对账式核算区 */
+    .ledger-block {
+      padding: 15px 18px;
+      background: var(--paper-warm);
+      border-radius: 14px;
+      margin-bottom: 20px;
+    }
+
+    .ledger-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 4.5px 0;
+      font-size: 13.5px;
+      color: var(--ink-mid);
+    }
+
+    .ledger-line .val {
+      color: var(--ink);
+      font-weight: 500;
+      text-align: right;
+      min-width: 108px;
+    }
+
+    .ledger-line.refund .val { color: var(--success); }
+
+    .ledger-divider {
+      height: 0.5px;
+      background: var(--rule-strong);
+      margin: 9px 0 11px;
+    }
+
+    .ledger-total {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+
+    .ledger-total-label {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-deep);
+    }
+
+    .ledger-total-sub {
+      font-size: 12px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+    }
+
+    .ledger-total-val {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--ink-deep);
+      text-align: right;
+      line-height: 1.1;
+    }
+
+    .ledger-total-val.blocked {
+      font-size: 20px;
+      color: var(--error);
+    }
+
+    /* 分区头 + 轻量筛选与排序栏（仅 >5 条时出现） */
+    .list-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 0.5px solid var(--rule-strong);
+      gap: 12px;
+    }
+
+    .list-header-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-mid);
+      letter-spacing: 0.04em;
+    }
+
+    .list-header-right {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+
+    /* 轻量文字 Tab + 右侧排序切换（零重胶囊、严格基线对齐） */
+    .filter-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .filter-tab {
+      position: relative;
+      background: none;
+      border: none;
+      padding: 2px 0 10px;
+      margin-bottom: -10.5px;
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      cursor: pointer;
+      transition: color 0.15s ease;
+    }
+
+    .filter-tab:hover { color: var(--ink); }
+
+    .filter-tab.active {
+      color: var(--ink-deep);
+      font-weight: 600;
+    }
+
+    .filter-tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 1.5px;
+      background: var(--ink-deep);
+    }
+
+    .sort-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: none;
+      border: none;
+      padding: 2px 0;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-mid);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .sort-btn:hover { color: var(--ink-deep); }
+    .sort-btn.is-sorted { color: var(--action); }
+
+    /* 明细表：严格顶部对齐、固定行高、右侧等宽右对齐 */
+    .record-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      padding: 12px 0;
+      border-bottom: 0.5px solid var(--rule);
+      gap: 16px;
+    }
+    .record-row:last-child { border-bottom: none; }
+
+    .record-left { flex: 1; min-width: 0; }
+
+    .record-title {
+      font-size: 14.5px;
+      font-weight: 500;
+      line-height: 20px;
+      color: var(--ink-deep);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .record-sub {
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+    }
+
+    .record-right {
+      flex-shrink: 0;
+      text-align: right;
+    }
+
+    .record-amount {
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 20px;
+      color: var(--ink-deep);
+    }
+
+    .record-refund {
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--success);
+      margin-top: 2px;
+    }
+
+    .editorial-note {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 0.5px solid var(--rule);
+      font-size: 13.5px;
+      line-height: 1.7;
+      color: var(--ink-mid);
+    }
+
+    /* 底栏 */
+    .sheet-footer {
+      padding: 12px 24px 26px;
+      border-top: 0.5px solid var(--rule);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      width: 100%;
+      height: 46px;
+      border-radius: 13px;
+      border: none;
+      background: var(--action);
+      color: var(--on-action);
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .toast {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      bottom: 84px;
+      background: var(--ink-deep);
+      color: var(--bg);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      text-align: center;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 40;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* 右侧说明 */
+    .spec-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      padding-top: 8px;
+    }
+
+    .spec-block {
+      border-top: 0.5px solid var(--rule-strong);
+      padding-top: 14px;
+    }
+    .spec-block:first-child { border-top: none; padding-top: 0; }
+    .spec-block h2 { font-size: 15px; font-weight: 600; color: var(--ink-deep); margin-bottom: 8px; }
+    .spec-block ul {
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--ink-mid);
+    }
+    .spec-block li strong { color: var(--ink-deep); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="review-bar">
+    <div class="review-title">
+      <h1>HoloAI · 按需证据抽屉原型（V3 轻量排序与筛选）</h1>
+      <p>场景 1（12 笔）可直接点「全部 / 含退款」与右侧「日期 ↓ / 金额 ↓ / 金额 ↑」实测手感；场景 2–4 条数 ≤ 5 自动隐藏控件</p>
+    </div>
+    <div class="controls">
+      <button class="seg-btn active" onclick="selectScenario('finance_many', this)">1. 多笔账单(12笔)</button>
+      <button class="seg-btn" onclick="selectScenario('audit_defend', this)">2. 质疑独立复查</button>
+      <button class="seg-btn" onclick="selectScenario('health_sparse', this)">3. 睡眠稀疏(2晚)</button>
+      <button class="seg-btn" onclick="selectScenario('health_denied', this)">4. 健康撤权受限</button>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()">切换深色</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="phone">
+      <div class="status-bar">
+        <span class="num">09:41</span>
+        <span>5G · 92%</span>
+      </div>
+      <div class="nav-bar">
+        <span class="nav-back">‹ 返回</span>
+        <span class="nav-title">HoloAI</span>
+        <span class="nav-spacer"></span>
+      </div>
+
+      <div class="chat-scroll" id="chatScroll"></div>
+
+      <div class="composer">
+        <div class="composer-input">问问你的生活记录…</div>
+      </div>
+
+      <div class="sheet-scrim" id="scrim" onclick="closeSheet()"></div>
+      <div class="sheet" id="sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-header">
+          <div class="sheet-title" id="sheetTitle">账单核验依据</div>
+          <div class="sheet-header-actions">
+            <button class="header-text-btn" id="recheckBtn" onclick="triggerRecheck()">重新核对</button>
+            <button class="header-text-btn" onclick="closeSheet()">关闭</button>
+          </div>
+        </div>
+        <div class="sheet-body" id="sheetBody"></div>
+        <div class="sheet-footer" id="sheetFooter"></div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+
+    <div class="spec-panel">
+      <div class="spec-block">
+        <h2>V3 轻量排序与筛选分寸</h2>
+        <ul>
+          <li><strong>少时隐藏（≤ 5 条）</strong>：如场景 2（1 笔）和场景 3（2 晚），不出现任何筛选或排序按钮，保持纯粹阅读感。</li>
+          <li><strong>多时轻露（&gt; 5 条）</strong>：如场景 1（12 笔），分区头自动变成「左侧极简下划线筛选 + 右侧单按钮排序切换」，零重型下拉框、零胶囊堆砌。</li>
+          <li><strong>3 态循环排序</strong>：点右侧按钮在 <code>日期 ↓</code> → <code>金额 ↓</code>（一眼看最大头）→ <code>金额 ↑</code> 间切换；非默认排序时以品牌深橙高亮提示。</li>
+          <li><strong>按需差异筛选</strong>：只有数据里确实含退款时，才露出 <code>含退款 2</code>，1 秒把所有有退款差异的单据滤出来核对。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SCENARIOS = {
+      finance_many: {
+        user: '这季度宠物一共花了多少钱？',
+        aiHtml: '本季度宠物实际净支出 <strong>¥2,168.57</strong>（共 12 笔，原始支出 ¥3,701.57，已扣减 2 笔退款合计 ¥1,533.00）。大头集中在年度体检、主粮囤货与洗护。',
+        dotClass: '',
+        pillText: '核验依据 · 12 笔账单（含 2 笔退款）',
+        sheetTitle: '账单核验依据',
+        recheckLabel: '重新核对',
+        scopeText: '2026.10.01 – 12.28 · 宠物 · 全部账户',
+        statusClass: '',
+        statusText: '已核验',
+        ledgerLines: [
+          { label: '原始支出（12 笔）', value: '¥3,701.57', cls: '' },
+          { label: '扣减退款（2 笔）', value: '− ¥1,533.00', cls: 'refund' }
+        ],
+        totalLabel: '实际净支出',
+        totalSub: '按原单所属周期扣减退款',
+        totalValue: '¥2,168.57',
+        totalBlocked: false,
+        listTitle: '原始明细',
+        listRight: '共 12 笔',
+        supportsControls: true,
+        rows: [
+          { title: '宠物医院 · 年度体检与驱虫', sub: '12月22日 · 招商银行', dateOrder: 20261222, amountVal: 428.00, amount: '¥428.00', refund: '', hasRefund: false },
+          { title: '品牌旗舰店 · 冻干与主粮囤货', sub: '12月18日 · 支付宝', dateOrder: 20261218, amountVal: 312.57, amount: '¥312.57', refund: '已退 ¥1,343.00', hasRefund: true },
+          { title: '宠物用品 · 豆腐猫砂 4 袋', sub: '12月11日 · 微信支付', dateOrder: 20261211, amountVal: 119.00, amount: '¥119.00', refund: '', hasRefund: false },
+          { title: '线下宠物店 · 洗护修毛', sub: '12月06日 · 招商银行', dateOrder: 20261206, amountVal: 120.00, amount: '¥120.00', refund: '', hasRefund: false },
+          { title: '宠物医疗 · 疫苗加强针', sub: '11月28日 · 招商银行', dateOrder: 20261128, amountVal: 260.00, amount: '¥260.00', refund: '', hasRefund: false },
+          { title: '山姆会员店 · 猫条零食礼盒', sub: '11月19日 · 招商银行', dateOrder: 20261119, amountVal: 149.00, amount: '¥149.00', refund: '', hasRefund: false },
+          { title: '电商自营 · 自动饮水机滤芯', sub: '11月12日 · 支付宝', dateOrder: 20261112, amountVal: 86.00, amount: '¥86.00', refund: '已退 ¥190.00', hasRefund: true },
+          { title: '线下宠物店 · 洗护与耳道清洁', sub: '11月03日 · 微信支付', dateOrder: 20261103, amountVal: 158.00, amount: '¥158.00', refund: '', hasRefund: false },
+          { title: '品牌旗舰店 · 处方罐头 12 罐', sub: '10月25日 · 支付宝', dateOrder: 20261025, amountVal: 216.00, amount: '¥216.00', refund: '', hasRefund: false },
+          { title: '宠物用品 · 冬季保暖窝垫', sub: '10月16日 · 微信支付', dateOrder: 20261016, amountVal: 168.00, amount: '¥168.00', refund: '', hasRefund: false },
+          { title: '宠物用品 · 混合猫砂 3 袋', sub: '10月09日 · 微信支付', dateOrder: 20261009, amountVal: 94.00, amount: '¥94.00', refund: '', hasRefund: false },
+          { title: '社区宠物店 · 指甲修剪与营养膏', sub: '10月02日 · 支付宝', dateOrder: 20261002, amountVal: 58.00, amount: '¥58.00', refund: '', hasRefund: false }
+        ],
+        note: '',
+        primaryBtn: '在账本中查看全部 12 笔明细'
+      },
+      audit_defend: {
+        user: '不对吧，我记得宠物花了三千七百多，算错了吧？',
+        aiHtml: '我刚绕过缓存重新核对了本地账本，之前的数字没有算错：原始支出确实是 <strong>¥3,701.57</strong>，但其中有 2 笔订单合计退款 <strong>¥1,533.00</strong>，扣减后实际净支出仍为 <strong>¥2,168.57</strong>。',
+        dotClass: '',
+        pillText: '已独立复查 · 与原结论一致',
+        sheetTitle: '独立复查依据',
+        recheckLabel: '再次核对',
+        scopeText: '2026.10.01 – 12.28 · 宠物 · 绕缓存重算',
+        statusClass: '',
+        statusText: '结论一致',
+        ledgerLines: [
+          { label: '上次核验结果（12 笔）', value: '¥2,168.57', cls: '' },
+          { label: '刚刚重算结果（12 笔）', value: '¥2,168.57', cls: '' },
+          { label: '两次差额', value: '¥0.00', cls: 'refund' }
+        ],
+        totalLabel: '复查后净支出',
+        totalSub: '原支出 ¥3,701.57，差额来自 2 笔退款',
+        totalValue: '¥2,168.57',
+        totalBlocked: false,
+        listTitle: '关键差异单据',
+        listRight: '2 笔含退款',
+        supportsControls: false,
+        rows: [
+          { title: '品牌旗舰店 · 冻干与主粮囤货', sub: '12月18日 · 原付 ¥1,655.57', dateOrder: 20261218, amountVal: 312.57, amount: '¥312.57', refund: '已退 ¥1,343.00', hasRefund: true },
+          { title: '电商自营 · 自动饮水机滤芯', sub: '11月12日 · 原付 ¥276.00', dateOrder: 20261112, amountVal: 86.00, amount: '¥86.00', refund: '已退 ¥190.00', hasRefund: true }
+        ],
+        note: '',
+        primaryBtn: '在账本中查看原单'
+      },
+      health_sparse: {
+        user: '最近 7 天我睡得怎么样，是不是越来越差？',
+        aiHtml: '近 7 天只记录到 <strong>2 晚</strong> 睡眠数据（平均 <strong>7.65 小时</strong>：12 月 24 日 7.8 小时、12 月 26 日 7.5 小时），其余 5 天无记录。由于有效样本不足，目前无法判断是否呈下降趋势。',
+        dotClass: 'warn',
+        pillText: '核验依据 · 仅覆盖 2 / 7 天',
+        sheetTitle: '健康核验依据',
+        recheckLabel: '重新读取',
+        scopeText: '近 7 天 · Apple 健康',
+        statusClass: 'warn',
+        statusText: '样本稀疏',
+        ledgerLines: [
+          { label: '有效记录天数', value: '2 / 7 天', cls: '' },
+          { label: '缺失天数（未补零）', value: '5 天', cls: '' }
+        ],
+        totalLabel: '有效均值',
+        totalSub: '样本不足 4 晚，暂不做趋势结论',
+        totalValue: '7.65 小时',
+        totalBlocked: false,
+        listTitle: '逐日原始记录',
+        listRight: '共 2 晚',
+        supportsControls: false,
+        rows: [
+          { title: '12月26日 夜间睡眠', sub: 'Apple Watch 同步', dateOrder: 20261226, amountVal: 7.5, amount: '7.50 小时', refund: '', hasRefund: false },
+          { title: '12月24日 夜间睡眠', sub: 'Apple Watch 同步', dateOrder: 20261224, amountVal: 7.8, amount: '7.80 小时', refund: '', hasRefund: false }
+        ],
+        note: '其余 5 天未采集到睡眠记录，已保持留白，未按 0 补齐或插值推测。',
+        primaryBtn: '打开健康模块'
+      },
+      health_denied: {
+        user: '我这周平均每天走多少步？',
+        aiHtml: '目前未开启 Apple 健康的读取权限，我无法读取你的步数记录，因此不能给出这周的平均步数。开启权限后我可以立刻为你核对。',
+        dotClass: 'blocked',
+        pillText: '无法核验 · Apple 健康未授权',
+        sheetTitle: '数据权限状态',
+        recheckLabel: '',
+        scopeText: 'Apple 健康 · 步数与睡眠',
+        statusClass: 'blocked',
+        statusText: '未授权',
+        ledgerLines: [
+          { label: '步数 / 睡眠 / 心率', value: '读取已关闭', cls: '' },
+          { label: '本地手动记录（体重/心情）', value: '可正常查询', cls: '' }
+        ],
+        totalLabel: '核验状态',
+        totalSub: '已拦截一切估算，不把无权限说成 0 步',
+        totalValue: '无法核验',
+        totalBlocked: true,
+        listTitle: '',
+        listRight: '',
+        supportsControls: false,
+        rows: [],
+        note: '前往「系统设置 → 隐私与安全性 → 健康 → Holo」开启读取权限后，回到对话重新核对即可。',
+        primaryBtn: '前往系统设置开启'
+      }
+    };
+
+    let currentKey = 'finance_many';
+    let filterMode = 'all';     // 'all' | 'refund'
+    let sortMode = 'date_desc'; // 'date_desc' | 'amount_desc' | 'amount_asc'
+
+    const SORT_LABELS = {
+      date_desc: '日期 ↓',
+      amount_desc: '金额 ↓',
+      amount_asc: '金额 ↑'
+    };
+
+    function renderListRows(s) {
+      let list = s.rows.slice();
+      if (s.supportsControls && filterMode === 'refund') {
+        list = list.filter(r => r.hasRefund);
+      }
+      if (s.supportsControls) {
+        if (sortMode === 'amount_desc') {
+          list.sort((a, b) => b.amountVal - a.amountVal);
+        } else if (sortMode === 'amount_asc') {
+          list.sort((a, b) => a.amountVal - b.amountVal);
+        } else {
+          list.sort((a, b) => b.dateOrder - a.dateOrder);
+        }
+      }
+      return list.map(r => `
+        <div class="record-row">
+          <div class="record-left">
+            <div class="record-title">${r.title}</div>
+            <div class="record-sub">${r.sub}</div>
+          </div>
+          <div class="record-right num">
+            <div class="record-amount">${r.amount}</div>
+            ${r.refund ? `<div class="record-refund">${r.refund}</div>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderScenario(key) {
+      currentKey = key;
+      const s = SCENARIOS[key];
+
+      document.getElementById('chatScroll').innerHTML = `
+        <div class="msg-user">${s.user}</div>
+        <div class="msg-ai">
+          <div class="ai-text">${s.aiHtml}</div>
+          <div class="evidence-trigger-row">
+            <button class="evidence-pill" onclick="openSheet()">
+              <span class="evidence-dot ${s.dotClass}"></span>
+              <span>${s.pillText}</span>
+            </button>
+            <button class="evidence-link" onclick="openSheet()">查看依据 ›</button>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('sheetTitle').textContent = s.sheetTitle;
+      const recheckBtn = document.getElementById('recheckBtn');
+      recheckBtn.textContent = s.recheckLabel;
+      recheckBtn.style.display = s.recheckLabel ? 'inline-block' : 'none';
+
+      const ledgerLinesHtml = s.ledgerLines.map(l => `
+        <div class="ledger-line ${l.cls}">
+          <span>${l.label}</span>
+          <span class="val num">${l.value}</span>
+        </div>
+      `).join('');
+
+      const refundCount = s.rows.filter(r => r.hasRefund).length;
+      const showControls = s.supportsControls && s.rows.length > 5;
+
+      let listHeaderHtml = '';
+      if (s.listTitle) {
+        if (showControls) {
+          listHeaderHtml = `
+            <div class="list-header">
+              <div class="filter-tabs">
+                <button class="filter-tab num ${filterMode === 'all' ? 'active' : ''}" onclick="setFilter('all')">全部 ${s.rows.length}</button>
+                ${refundCount > 0 ? `<button class="filter-tab num ${filterMode === 'refund' ? 'active' : ''}" onclick="setFilter('refund')">含退款 ${refundCount}</button>` : ''}
+              </div>
+              <button class="sort-btn num ${sortMode !== 'date_desc' ? 'is-sorted' : ''}" onclick="cycleSort()">${SORT_LABELS[sortMode]}</button>
+            </div>
+          `;
+        } else {
+          listHeaderHtml = `
+            <div class="list-header">
+              <span class="list-header-title">${s.listTitle}</span>
+              <span class="list-header-right num">${s.listRight}</span>
+            </div>
+          `;
+        }
+      }
+
+      document.getElementById('sheetBody').innerHTML = `
+        <div class="scope-kicker">
+          <span class="num">${s.scopeText}</span>
+          <span class="status-tag ${s.statusClass}">
+            <span class="evidence-dot ${s.dotClass}"></span>
+            ${s.statusText}
+          </span>
+        </div>
+
+        <div class="ledger-block">
+          ${ledgerLinesHtml}
+          <div class="ledger-divider"></div>
+          <div class="ledger-total">
+            <div>
+              <div class="ledger-total-label">${s.totalLabel}</div>
+              <div class="ledger-total-sub">${s.totalSub}</div>
+            </div>
+            <div class="ledger-total-val num ${s.totalBlocked ? 'blocked' : ''}">${s.totalValue}</div>
+          </div>
+        </div>
+
+        ${listHeaderHtml}
+        ${s.rows.length ? `<div id="rowsContainer">${renderListRows(s)}</div>` : ''}
+        ${s.note ? `<div class="editorial-note serif">${s.note}</div>` : ''}
+      `;
+
+      document.getElementById('sheetFooter').innerHTML = `
+        <button class="btn-primary" onclick="triggerAction('${s.primaryBtn}')">${s.primaryBtn}</button>
+      `;
+    }
+
+    function setFilter(mode) {
+      filterMode = mode;
+      renderScenario(currentKey);
+    }
+
+    function cycleSort() {
+      const order = ['date_desc', 'amount_desc', 'amount_asc'];
+      sortMode = order[(order.indexOf(sortMode) + 1) % order.length];
+      renderScenario(currentKey);
+    }
+
+    function openSheet() {
+      document.getElementById('scrim').classList.add('open');
+      document.getElementById('sheet').classList.add('open');
+    }
+
+    function closeSheet() {
+      document.getElementById('scrim').classList.remove('open');
+      document.getElementById('sheet').classList.remove('open');
+    }
+
+    function selectScenario(key, btn) {
+      filterMode = 'all';
+      sortMode = 'date_desc';
+      document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderScenario(key);
+      openSheet();
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const isDark = root.getAttribute('data-theme') === 'dark';
+      root.setAttribute('data-theme', isDark ? 'light' : 'dark');
+      document.getElementById('themeBtn').textContent = isDark ? '切换深色' : '切换浅色';
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+    }
+
+    function triggerRecheck() {
+      showToast('已绕过缓存重新核对最新本地数据');
+    }
+
+    function triggerAction(label) {
+      showToast(`已触发：${label}`);
+    }
+
+    renderScenario('finance_many');
+    setTimeout(openSheet, 220);
+  </script>
+</body>
+</html>

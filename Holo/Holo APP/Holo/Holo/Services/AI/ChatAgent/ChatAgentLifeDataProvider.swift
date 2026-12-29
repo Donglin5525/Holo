@@ -66,6 +66,14 @@ nonisolated struct ChatAgentHabitSnapshot: Sendable, Equatable {
     let completionRate7d: Double
     let completionRate30d: Double
     let recentRecords: [ChatAgentHabitCheckInSnapshot]
+    /// 2026-12-27 全局改造：程序确定的查询窗口聚合指标（避免模型用截断记录自己加总）
+    var isMeasureType: Bool = false
+    var windowTotalValue: Double? = nil
+    var windowDailyAverage: Double? = nil
+    var windowCompletedDays: Int = 0
+    var windowRecordedDays: Int = 0
+    var windowDaysCount: Int = 0
+    var totalRecordCountInWindow: Int = 0
 }
 
 nonisolated struct ChatAgentGoalSnapshot: Sendable, Equatable {
@@ -170,6 +178,9 @@ nonisolated struct ChatAgentBudgetSnapshot: Sendable, Equatable {
     let label: String
 }
 
+/// 对话财务查询的一次只读数据集。
+/// `transactions` 是供关键词筛选与购物小账分析用的快照；`financeFacts` 是金额的唯一事实来源
+/// （Decimal、退款按原单归集），所有总额/分类/占比/笔数只能从 financeFacts 派生。
 nonisolated struct ChatAgentFinanceDataset: Sendable, Equatable {
     let transactions: [ChatAgentTransactionSnapshot]
     let accounts: [ChatAgentAccountSnapshot]
@@ -179,7 +190,10 @@ nonisolated struct ChatAgentFinanceDataset: Sendable, Equatable {
     let categoryNamesByID: [UUID: String]
     let itemAliases: [String: String]
     let excludedReceiptCount: Int
+    let financeFacts: FinanceFactSnapshot
 
+    /// - financeFacts: 线上路径必须传入仓库一次性读取的事实快照；
+    ///   单测直接构造数据集时可不传，此时按快照里的 amount/refundedAmount 派生（仅供合成数据）
     init(
         transactions: [ChatAgentTransactionSnapshot],
         accounts: [ChatAgentAccountSnapshot],
@@ -188,7 +202,8 @@ nonisolated struct ChatAgentFinanceDataset: Sendable, Equatable {
         budgetSummary: ChatAgentBudgetSnapshot?,
         categoryNamesByID: [UUID: String] = [:],
         itemAliases: [String: String] = [:],
-        excludedReceiptCount: Int = 0
+        excludedReceiptCount: Int = 0,
+        financeFacts: FinanceFactSnapshot? = nil
     ) {
         self.transactions = transactions
         self.accounts = accounts
@@ -198,6 +213,29 @@ nonisolated struct ChatAgentFinanceDataset: Sendable, Equatable {
         self.categoryNamesByID = categoryNamesByID
         self.itemAliases = itemAliases
         self.excludedReceiptCount = excludedReceiptCount
+        self.financeFacts = financeFacts ?? Self.factsDerivedFromSnapshots(transactions)
+    }
+
+    /// 复用上一次读取的结果时，把「截至时刻」换成这一次的——两次之间没有新到期的流水，内容相同
+    func restampingAsOf(_ asOf: Date) -> ChatAgentFinanceDataset {
+        let facts = FinanceFactSnapshot(
+            expenses: financeFacts.expenses, incomes: financeFacts.incomes,
+            orphanRefunds: financeFacts.orphanRefunds, asOf: asOf, generatedAt: asOf
+        )
+        return ChatAgentFinanceDataset(
+            transactions: transactions, accounts: accounts, projects: projects, objectTagNames: objectTagNames,
+            budgetSummary: nil, categoryNamesByID: categoryNamesByID, itemAliases: itemAliases,
+            excludedReceiptCount: excludedReceiptCount, financeFacts: facts
+        )
+    }
+
+    /// 预算摘要随关键词与日期变化，不进缓存，每次查询单独算好后合入
+    func withBudgetSummary(_ summary: ChatAgentBudgetSnapshot?) -> ChatAgentFinanceDataset {
+        ChatAgentFinanceDataset(
+            transactions: transactions, accounts: accounts, projects: projects, objectTagNames: objectTagNames,
+            budgetSummary: summary, categoryNamesByID: categoryNamesByID, itemAliases: itemAliases,
+            excludedReceiptCount: excludedReceiptCount, financeFacts: financeFacts
+        )
     }
 }
 
@@ -285,6 +323,12 @@ nonisolated enum ChatAgentHealthAvailability: String, Sendable, Equatable {
     case waitingForUnlock = "waiting_for_unlock"
 }
 
+nonisolated struct ChatAgentWeightSampleSnapshot: Sendable, Equatable {
+    let dateText: String
+    let weightKg: Double
+    let source: String
+}
+
 nonisolated struct ChatAgentHealthSnapshot: Sendable, Equatable {
     let availability: ChatAgentHealthAvailability
     let message: String?
@@ -303,12 +347,20 @@ nonisolated struct ChatAgentHealthSnapshot: Sendable, Equatable {
     let workouts: [ChatAgentWorkoutSnapshot]
     let moodDistribution: [String: Int]
     let recentMoodRecords: [ChatAgentMoodRecordSnapshot]
+    /// 2026-12-27 全局改造：合并 HealthKit + 体重习惯的历史体重序列、变化量与窗口覆盖天数
+    var weightHistory: [ChatAgentWeightSampleSnapshot] = []
+    var weightChangeKg: Double? = nil
+    var sleepTotalCountInWindow: Int = 0
+    var workoutTotalCountInWindow: Int = 0
+    var windowDaysCount: Int = 0
+    var stepsRecordedDays: Int = 0
 
     var hasAnyData: Bool {
         totalSteps != nil
             || avgActiveMinutes != nil
             || avgStandHours != nil
             || latestWeightKg != nil
+            || !weightHistory.isEmpty
             || latestBodyFatPercent != nil
             || avgRestingHeartRate != nil
             || avgHrvMs != nil
@@ -347,6 +399,8 @@ protocol ChatAgentLifeDataProviding: Sendable {
         asOf: Date,
         budgetKeyword: String?
     ) async throws -> ChatAgentFinanceDataset
+    /// 指定单笔：只读这一笔（及其退款、小票明细），不扫描全账本
+    func fetchFinanceTransaction(id: UUID, asOf: Date) async throws -> ChatAgentFinanceDataset
     func fetchAIVisibleThoughts() async -> [ChatAgentThoughtSnapshot]
     func fetchAnniversaries(now: Date) async -> [ChatAgentAnniversarySnapshot]
     func fetchFocusSessions(startDate: Date?, endDate: Date) async -> [ChatAgentFocusSnapshot]
@@ -358,6 +412,11 @@ protocol ChatAgentLifeDataProviding: Sendable {
 }
 
 extension ChatAgentLifeDataProviding {
+    /// 没有定向读取能力的提供者（测试桩）：沿用「全历史读取后按 ID 过滤」的既有行为
+    func fetchFinanceTransaction(id: UUID, asOf: Date) async throws -> ChatAgentFinanceDataset {
+        try await fetchFinance(startDate: nil, endDate: asOf, asOf: asOf, budgetKeyword: nil)
+    }
+
     func fetchMatters() async -> [ChatAgentMatterSnapshot] { [] }
     /// 默认「日历未接入」：测试桩与无日历的环境拿不到任何事件
     func fetchCalendarEvents(windowStart: Date, windowEnd: Date) async -> ChatAgentCalendarFetchResult {
@@ -371,14 +430,18 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
     static let shared = LiveChatAgentLifeDataProvider()
 
     private let injectedFinanceContext: NSManagedObjectContext?
+    /// 注入的后台账本上下文（性能基准用）：与正式环境一样在后台队列上读流水，不占主线程
+    private let injectedBackgroundContext: NSManagedObjectContext?
     private let injectedPreferenceStore: ReceiptAIUserPreferenceStore?
     @MainActor private var injectedFinanceRepository: FinanceRepository?
 
     init(
         financeContext: NSManagedObjectContext? = nil,
+        backgroundFinanceContext: NSManagedObjectContext? = nil,
         preferenceStore: ReceiptAIUserPreferenceStore? = nil
     ) {
         self.injectedFinanceContext = financeContext
+        self.injectedBackgroundContext = backgroundFinanceContext
         self.injectedPreferenceStore = preferenceStore
     }
 
@@ -477,6 +540,7 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             }
 
             let rangeEnd = max(windowStart, windowEnd)
+            let cappedRangeEnd = min(rangeEnd, now)
             let rawRecords = repo.records(for: habit, from: windowStart, through: rangeEnd)
                 .sorted { $0.date > $1.date }
             let recentRecords: [ChatAgentHabitCheckInSnapshot] = rawRecords.prefix(12).map { rec in
@@ -486,6 +550,45 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                     value: rec.valueDouble,
                     note: rec.note
                 )
+            }
+
+            // 确定性窗口聚合（区分测量型取每日最新 vs 累计型累加；窗口天数截至 now）
+            let startDay = calendar.startOfDay(for: windowStart)
+            let endDay = calendar.startOfDay(for: max(windowStart, cappedRangeEnd))
+            let windowDaysCount = max(1, (calendar.dateComponents([.day], from: startDay, to: endDay).day ?? 0) + 1)
+            let dayEndMinutes = habit.dayEndMinutes
+            var completedDaySet = Set<Date>()
+            var recordedDaySet = Set<Date>()
+            var dailySumByDay: [Date: Double] = [:]
+            var latestMeasureByDay: [Date: (createdAt: Date, value: Double)] = [:]
+            for rec in rawRecords {
+                let day = rec.attributedDay(dayEndMinutes: dayEndMinutes, calendar: calendar)
+                recordedDaySet.insert(day)
+                if rec.isCompleted { completedDaySet.insert(day) }
+                if let val = rec.valueDouble {
+                    if habit.isMeasureType {
+                        if let existing = latestMeasureByDay[day], existing.createdAt >= rec.createdAt { continue }
+                        latestMeasureByDay[day] = (rec.createdAt, val)
+                    } else {
+                        dailySumByDay[day, default: 0] += val
+                    }
+                }
+            }
+            let windowTotalValue: Double?
+            let windowDailyAverage: Double?
+            if habit.habitType == .numeric {
+                if habit.isMeasureType {
+                    let vals = latestMeasureByDay.values.map(\.value)
+                    windowTotalValue = nil
+                    windowDailyAverage = vals.isEmpty ? nil : (vals.reduce(0, +) / Double(vals.count))
+                } else {
+                    let totalVal = dailySumByDay.values.reduce(0, +)
+                    windowTotalValue = totalVal
+                    windowDailyAverage = totalVal / Double(windowDaysCount)
+                }
+            } else {
+                windowTotalValue = nil
+                windowDailyAverage = nil
             }
 
             let freqLabel: String = {
@@ -520,7 +623,14 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                 streakDays: streak,
                 completionRate7d: rate7d,
                 completionRate30d: rate30d,
-                recentRecords: recentRecords
+                recentRecords: recentRecords,
+                isMeasureType: habit.isMeasureType,
+                windowTotalValue: windowTotalValue,
+                windowDailyAverage: windowDailyAverage,
+                windowCompletedDays: completedDaySet.count,
+                windowRecordedDays: recordedDaySet.count,
+                windowDaysCount: windowDaysCount,
+                totalRecordCountInWindow: rawRecords.count
             )
         }
     }
@@ -549,11 +659,22 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             } else {
                 let tasks = goal.sortedTasks
                 let habits = goal.sortedHabits
-                if !tasks.isEmpty || !habits.isEmpty {
+                if !tasks.isEmpty {
                     let completedTasks = tasks.filter(\.completed).count
-                    let taskRatio = tasks.isEmpty ? nil : Double(completedTasks) / Double(tasks.count)
-                    let ratio = taskRatio ?? 0.0
+                    let ratio = Double(completedTasks) / Double(tasks.count)
                     progressPercent = Int((min(1.0, max(0.0, ratio)) * 100).rounded())
+                } else if !habits.isEmpty {
+                    // 纯习惯关联目标：不再硬算 0%，改按关联习惯近 30 天平均完成率估算
+                    let habitRepo = HabitRepository.shared
+                    let todayStart = Calendar.current.startOfDay(for: Date())
+                    let start30 = Calendar.current.date(byAdding: .day, value: -29, to: todayStart) ?? todayStart
+                    let rates = habits.map { h -> Double in
+                        h.habitType == .numeric
+                            ? habitRepo.calculateNumericCompletionRate(for: h, in: start30...Date())
+                            : habitRepo.calculateCheckInCompletionRate(for: h, in: start30...Date())
+                    }
+                    let avgRate = rates.reduce(0, +) / Double(rates.count)
+                    progressPercent = Int(min(100, max(0, avgRate.rounded())))
                 } else {
                     progressPercent = nil
                 }
@@ -588,97 +709,93 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
     }
 
     @MainActor
-    func fetchFinance(
-        startDate: Date?,
-        endDate: Date,
-        asOf: Date,
-        budgetKeyword: String?
-    ) async throws -> ChatAgentFinanceDataset {
-        let isInjected = (injectedFinanceContext != nil)
-        let financeRepo: FinanceRepository
+    // MARK: 账本读取（2026-12-27 财务可信度专项：单次读取、按窗口取退款、后台读取、结果复用）
+
+    /// 最近一次窗口读取的结果：同一轮对话里多次查账、以及账本没变时的连续追问共用一份。
+    /// 账本一有变化（版本号 +1）或两次查询之间有新到期的流水，立即作废。
+    private struct FinanceDatasetCache {
+        let startDate: Date?
+        let endDate: Date
+        let asOf: Date
+        let excludedTransactionIDs: Set<UUID>
+        let itemAliases: [String: String]
+        let revision: UInt64
+        /// 不含预算摘要（预算随关键词与日期变化，每次单独算）
+        let dataset: ChatAgentFinanceDataset
+    }
+
+    /// 超过这个行数的窗口不缓存（「全部时间」的大账本），避免长期占着大块内存
+    private static let financeDatasetCacheRowLimit = 5_000
+
+    private var financeDatasetCache: FinanceDatasetCache?
+    /// 复用命中的次数（回归测试用：证明第二次查询确实没有重新读账）
+    private(set) var financeDatasetCacheHits = 0
+
+    /// 与查询窗口无关的参考数据：分类、账户（含余额）、项目、对象标签
+    private struct FinanceReferenceData {
+        let categoryNamesByID: [UUID: String]
+        let parentCategoryNames: [UUID: String]
+        let projectNameByID: [UUID: String]
+        let accounts: [Account]
+        let accountSnapshots: [ChatAgentAccountSnapshot]
+        let projectSnapshots: [ChatAgentFinanceProjectSnapshot]
+        let objectTagNames: Set<String>
+    }
+
+    private func resolveFinanceRepository() -> FinanceRepository {
         if let ctx = injectedFinanceContext {
             if let cached = injectedFinanceRepository {
-                financeRepo = cached
-            } else {
-                let created = FinanceRepository(context: ctx)
-                injectedFinanceRepository = created
-                financeRepo = created
+                return cached
             }
-        } else {
-            financeRepo = FinanceRepository.shared
-            financeRepo.setup()
+            let created = FinanceRepository(context: ctx)
+            injectedFinanceRepository = created
+            return created
         }
-        let targetContext = injectedFinanceContext ?? financeRepo.context
+        let financeRepo = FinanceRepository.shared
+        financeRepo.setup()
+        return financeRepo
+    }
 
-        // 严格遵守截至当前（asOf）历史事实边界，不纳入未来计划或未到期分期
-        let allTransactions = try await financeRepo.getAllTransactions(asOf: asOf, from: startDate)
-        let cappedEnd = min(endDate, asOf)
-        let eligibleTransactions = allTransactions
-            // 严格排除转账两条腿与对账调整（与全 App 收支统计口径一致，不虚增收支）
-            .filter { $0.date <= cappedEnd && !$0.isReconciliationAdjustment && !$0.isTransfer }
+    /// 参考数据缓存：账本版本号没变、两次之间没有新到期的流水 → 直接复用（账户余额、项目合计都不重算）
+    private var financeReferenceCache: (revision: UInt64, asOf: Date, data: FinanceReferenceData)?
 
-        // 批量读取购物小账明细、元数据、退款汇总与用户隐私排除/别名偏好（零逐条 N+1，重启后直读 CoreData）
-        let prefStore: ReceiptAIUserPreferenceStore? = injectedPreferenceStore ?? (isInjected ? nil : ReceiptAIUserPreferenceStore.shared)
-        let excludedTxIDs = prefStore?.excludedTransactionIDs() ?? []
-        let itemAliases = prefStore?.allAliases() ?? [:]
-
-        let refundedTotals = (try? await financeRepo.refundedTotalsByOriginal()) ?? [:]
-        let expenseTxIDs = eligibleTransactions
-            .filter { $0.transactionType == .expense && $0.refundOfTransactionId == nil && !excludedTxIDs.contains($0.id) }
-            .map(\.id)
-        let lineItemsByTx = TransactionLineItemRepository.fetchItemsByTransaction(for: expenseTxIDs, in: targetContext)
-        let receiptMetasByTx = TransactionLineItemRepository.fetchMetasByTransaction(for: expenseTxIDs, in: targetContext)
-
-        let liveCategories = financeRepo.getAllCategoriesSync()
-        var categoryNamesByID: [UUID: String] = [:]
-        for cat in liveCategories where cat.deletedAt == nil {
-            categoryNamesByID[cat.id] = cat.name
+    /// 与查询窗口无关的参考数据：分类、账户（含余额）、项目、对象标签。
+    /// 账户余额是全账本口径，放在账本上下文的队列上算（正式环境在后台，不占主线程）。
+    private func loadFinanceReferenceData(
+        isInjected: Bool, financeRepo: FinanceRepository, asOf: Date
+    ) async throws -> FinanceReferenceData {
+        if let cached = financeReferenceCache,
+           cached.revision == FinanceLedgerRevisionTracker.shared.current,
+           (try? financeRepo.hasTransactionsDated(after: cached.asOf, through: asOf)) == false {
+            return cached.data
         }
+
+        let maps = financeRepo.financeCategoryNameMaps()
 
         let rawProjects: [FinanceProject] = isInjected ? [] : FinanceProjectRepository.shared.allProjects()
-        let projectNameByID: [UUID: String] = Dictionary(rawProjects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-
-        var excludedReceiptCount = 0
-        let txSnapshots: [ChatAgentTransactionSnapshot] = eligibleTransactions.map { tx in
-            let catName = tx.category?.name ?? "其他"
-            let parentName = tx.category.flatMap { financeRepo.parentCategoryName(for: $0) }
-            let projectName = tx.financeProjectId.flatMap { projectNameByID[$0] }
-            let isRefund = tx.refundOfTransactionId != nil
-            let isExcludedFromAI = !isRefund && excludedTxIDs.contains(tx.id)
-            if isExcludedFromAI { excludedReceiptCount += 1 }
-            let refundedAmt = (tx.transactionType == .expense && !isRefund)
-                ? NSDecimalNumber(decimal: refundedTotals[tx.id] ?? 0).doubleValue
-                : 0
-            return ChatAgentTransactionSnapshot(
-                id: tx.id,
-                date: tx.date,
-                isExpense: tx.transactionType == .expense && !isRefund,
-                isIncome: tx.transactionType == .income && !isRefund,
-                isRefund: isRefund,
-                amount: tx.amount.doubleValue,
-                categoryName: catName,
-                parentCategoryName: parentName,
-                note: tx.note,
-                remark: tx.remark,
-                accountName: tx.account?.name,
-                projectName: projectName,
-                tags: tx.tags ?? [],
-                refundOfTransactionId: tx.refundOfTransactionId,
-                refundedAmount: refundedAmt,
-                receiptMeta: (isRefund || isExcludedFromAI) ? nil : receiptMetasByTx[tx.id],
-                lineItems: (isRefund || isExcludedFromAI) ? [] : (lineItemsByTx[tx.id] ?? []),
-                isReceiptExcludedFromAI: isExcludedFromAI
-            )
-        }
+        let projectNameByID = Dictionary(rawProjects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
 
         let accounts = financeRepo.getAccounts(includeArchived: false)
+        // 账户净流入：与账户余额同口径（已发生、未软删；退款笔按收入侧加回），一次读完按账户累加
+        let nets: [NSManagedObjectID: Decimal]
+        if let background = injectedBackgroundContext {
+            nets = try await background.perform(schedule: .immediate) {
+                try FinanceFactReader.netByAccount(context: background, asOf: asOf)
+            }
+        } else if let injected = injectedFinanceContext {
+            nets = try FinanceFactReader.netByAccount(context: injected, asOf: asOf)
+        } else {
+            nets = try await CoreDataStack.shared.performBackgroundTask { context in
+                try FinanceFactReader.netByAccount(context: context, asOf: asOf)
+            }
+        }
         let accountSnapshots: [ChatAgentAccountSnapshot] = accounts.map { acc in
-            let balance = NSDecimalNumber(decimal: financeRepo.getAccountBalance(acc)).doubleValue
+            let balance = acc.initialBalance.decimalValue + (nets[acc.objectID] ?? 0)
             return ChatAgentAccountSnapshot(
                 id: acc.id,
                 name: acc.name,
                 typeLabel: acc.accountType.displayName,
-                balance: balance,
+                balance: NSDecimalNumber(decimal: balance).doubleValue,
                 notes: acc.notes,
                 isDefault: acc.isDefault
             )
@@ -718,19 +835,148 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             )
         }
 
-        let budgetSummary: ChatAgentBudgetSnapshot? = isInjected
-            ? nil
-            : await Self.resolveBudgetSummary(accounts: accounts, keyword: budgetKeyword)
+        let data = FinanceReferenceData(
+            categoryNamesByID: maps.namesByID,
+            parentCategoryNames: maps.parentNamesByCategoryID,
+            projectNameByID: projectNameByID,
+            accounts: accounts,
+            accountSnapshots: accountSnapshots,
+            projectSnapshots: projectSnapshots,
+            objectTagNames: objectTagNames
+        )
+        financeReferenceCache = (FinanceLedgerRevisionTracker.shared.current, asOf, data)
+        return data
+    }
 
-        return ChatAgentFinanceDataset(
-            transactions: txSnapshots,
-            accounts: accountSnapshots,
-            projects: projectSnapshots,
-            objectTagNames: objectTagNames,
-            budgetSummary: budgetSummary,
-            categoryNamesByID: categoryNamesByID,
+    /// 上一次读到的结果能不能直接给这一次用：同一窗口、同一隐私偏好、账本版本没变，
+    /// 并且两次查询之间没有新到期的流水（含退款）——满足这四条，两次读到的账本内容完全相同。
+    private func reusableDataset(
+        from cache: FinanceDatasetCache,
+        startDate: Date?,
+        endDate: Date,
+        asOf: Date,
+        excludedTransactionIDs: Set<UUID>,
+        itemAliases: [String: String],
+        repo: FinanceRepository
+    ) -> ChatAgentFinanceDataset? {
+        guard cache.startDate == startDate,
+              cache.excludedTransactionIDs == excludedTransactionIDs,
+              cache.itemAliases == itemAliases,
+              cache.revision == FinanceLedgerRevisionTracker.shared.current else { return nil }
+        let coveredThen = min(cache.endDate, cache.asOf)
+        let coveredNow = min(endDate, asOf)
+        guard coveredNow >= coveredThen else { return nil }
+        let hasNewRows = (try? repo.hasTransactionsDated(after: coveredThen, through: coveredNow)) ?? true
+        guard !hasNewRows else { return nil }
+        return cache.dataset.restampingAsOf(asOf)
+    }
+
+    /// 流水读取：正式环境在账本的后台上下文上做（不占主线程）；
+    /// 注入了后台上下文时同样走后台（性能基准用），否则在注入的测试上下文上同步读
+    private func readFinanceRows(
+        _ read: @escaping (NSManagedObjectContext) throws -> ChatAgentFinanceRows
+    ) async throws -> ChatAgentFinanceRows {
+        if let background = injectedBackgroundContext {
+            return try await background.perform(schedule: .immediate) { try read(background) }
+        }
+        if let injected = injectedFinanceContext {
+            return try read(injected)
+        }
+        return try await CoreDataStack.shared.performBackgroundTask { context in
+            try read(context)
+        }
+    }
+
+    func fetchFinance(
+        startDate: Date?,
+        endDate: Date,
+        asOf: Date,
+        budgetKeyword: String?
+    ) async throws -> ChatAgentFinanceDataset {
+        let isInjected = (injectedFinanceContext != nil)
+        let financeRepo = resolveFinanceRepository()
+        let prefStore: ReceiptAIUserPreferenceStore? = injectedPreferenceStore ?? (isInjected ? nil : ReceiptAIUserPreferenceStore.shared)
+        let excludedTransactionIDs = Set(prefStore?.excludedTransactionIDs() ?? [])
+        let itemAliases = prefStore?.allAliases() ?? [:]
+
+        // ① 同一窗口、账本没变：直接复用上一次读到的结果（同一轮里多次查账、连续追问都走这里）
+        if let cached = financeDatasetCache,
+           let reused = reusableDataset(
+            from: cached, startDate: startDate, endDate: endDate, asOf: asOf,
+            excludedTransactionIDs: excludedTransactionIDs, itemAliases: itemAliases, repo: financeRepo
+           ) {
+            financeDatasetCacheHits += 1
+            let accounts = financeRepo.getAccounts(includeArchived: false)
+            let budget = isInjected ? nil : await Self.resolveBudgetSummary(accounts: accounts, keyword: budgetKeyword)
+            return reused.withBudgetSummary(budget)
+        }
+
+        // ② 参考数据：与窗口无关的轻量读取
+        let reference = try await loadFinanceReferenceData(isInjected: isInjected, financeRepo: financeRepo, asOf: asOf)
+
+        // ③ 流水读取：明细快照与金额核算的事实快照出自同一次读取；退款按窗口内的原单走索引，不扫描全账本
+        let projectNames = reference.projectNameByID
+        let parentNames = reference.parentCategoryNames
+        let rows = try await readFinanceRows { context in
+            try ChatAgentFinanceRowReader.readWindow(
+                context: context, startDate: startDate, endDate: endDate, asOf: asOf,
+                excludedTransactionIDs: excludedTransactionIDs, projectNameByID: projectNames, parentCategoryNames: parentNames
+            )
+        }
+
+        var dataset = ChatAgentFinanceDataset(
+            transactions: rows.transactions,
+            accounts: reference.accountSnapshots,
+            projects: reference.projectSnapshots,
+            objectTagNames: reference.objectTagNames,
+            budgetSummary: nil,
+            categoryNamesByID: reference.categoryNamesByID,
             itemAliases: itemAliases,
-            excludedReceiptCount: excludedReceiptCount
+            excludedReceiptCount: rows.excludedReceiptCount,
+            financeFacts: rows.financeFacts
+        )
+        if rows.transactions.count <= Self.financeDatasetCacheRowLimit {
+            financeDatasetCache = FinanceDatasetCache(
+                startDate: startDate, endDate: endDate, asOf: asOf,
+                excludedTransactionIDs: excludedTransactionIDs, itemAliases: itemAliases,
+                revision: FinanceLedgerRevisionTracker.shared.current, dataset: dataset
+            )
+        } else {
+            financeDatasetCache = nil
+        }
+
+        let budget = isInjected ? nil : await Self.resolveBudgetSummary(accounts: reference.accounts, keyword: budgetKeyword)
+        dataset = dataset.withBudgetSummary(budget)
+        return dataset
+    }
+
+    /// 指定单笔：只读这一笔（及其退款、小票明细），不扫描全账本
+    func fetchFinanceTransaction(id: UUID, asOf: Date) async throws -> ChatAgentFinanceDataset {
+        let isInjected = (injectedFinanceContext != nil)
+        let financeRepo = resolveFinanceRepository()
+        let prefStore: ReceiptAIUserPreferenceStore? = injectedPreferenceStore ?? (isInjected ? nil : ReceiptAIUserPreferenceStore.shared)
+        let excludedTransactionIDs = Set(prefStore?.excludedTransactionIDs() ?? [])
+        let itemAliases = prefStore?.allAliases() ?? [:]
+        let reference = try await loadFinanceReferenceData(isInjected: isInjected, financeRepo: financeRepo, asOf: asOf)
+
+        let projectNames = reference.projectNameByID
+        let parentNames = reference.parentCategoryNames
+        let rows = try await readFinanceRows { context in
+            try ChatAgentFinanceRowReader.readTransaction(
+                context: context, id: id, asOf: asOf,
+                excludedTransactionIDs: excludedTransactionIDs, projectNameByID: projectNames, parentCategoryNames: parentNames
+            )
+        }
+        return ChatAgentFinanceDataset(
+            transactions: rows.transactions,
+            accounts: reference.accountSnapshots,
+            projects: reference.projectSnapshots,
+            objectTagNames: reference.objectTagNames,
+            budgetSummary: nil,
+            categoryNamesByID: reference.categoryNamesByID,
+            itemAliases: itemAliases,
+            excludedReceiptCount: rows.excludedReceiptCount,
+            financeFacts: rows.financeFacts
         )
     }
 
@@ -912,16 +1158,24 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             )
         }
 
-        // macOS 或不支持 HealthKit 的设备优雅降级，仍返回本地情绪记录
+        // 本地体重习惯历史（写读同源：对话中「记录体重 83kg」写入体重习惯，iOS/macOS 均能读到）
+        let manualWeightSamples = Self.fetchLocalWeightHabitSamples(from: queryStart, to: cappedEnd, calendar: calendar)
+        let manualLatestWeight = manualWeightSamples.last?.weightKg
+        let manualWeightChange: Double? = manualWeightSamples.count >= 2
+            ? round((manualWeightSamples.last!.weightKg - manualWeightSamples.first!.weightKg) * 10) / 10
+            : nil
+        let windowDays = max(1, (calendar.dateComponents([.day], from: calendar.startOfDay(for: queryStart), to: calendar.startOfDay(for: cappedEnd)).day ?? 0) + 1)
+
+        // macOS 或不支持 HealthKit 的设备优雅降级，仍返回本地情绪与体重习惯记录
         #if os(macOS)
         return ChatAgentHealthSnapshot(
             availability: .unavailableOnPlatform,
-            message: "当前设备为 macOS，不支持读取 Apple 健康数据；已为你附带本地记录的情绪数据。",
+            message: "当前设备为 macOS，不支持读取 Apple 健康数据；已为你附带本地记录的体重与情绪数据。",
             totalSteps: nil,
             avgDailySteps: nil,
             avgActiveMinutes: nil,
             avgStandHours: nil,
-            latestWeightKg: nil,
+            latestWeightKg: manualLatestWeight,
             latestBodyFatPercent: nil,
             avgRestingHeartRate: nil,
             avgHrvMs: nil,
@@ -931,18 +1185,21 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             sleepNights: [],
             workouts: [],
             moodDistribution: moodDist,
-            recentMoodRecords: recentMoods
+            recentMoodRecords: recentMoods,
+            weightHistory: manualWeightSamples,
+            weightChangeKg: manualWeightChange,
+            windowDaysCount: windowDays
         )
         #else
         guard HKHealthStore.isHealthDataAvailable() else {
             return ChatAgentHealthSnapshot(
                 availability: .unavailableOnPlatform,
-                message: "当前设备不支持 Apple 健康数据。",
+                message: "当前设备不支持 Apple 健康数据；已为你附带本地记录的体重与情绪数据。",
                 totalSteps: nil,
                 avgDailySteps: nil,
                 avgActiveMinutes: nil,
                 avgStandHours: nil,
-                latestWeightKg: nil,
+                latestWeightKg: manualLatestWeight,
                 latestBodyFatPercent: nil,
                 avgRestingHeartRate: nil,
                 avgHrvMs: nil,
@@ -952,23 +1209,30 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                 sleepNights: [],
                 workouts: [],
                 moodDistribution: moodDist,
-                recentMoodRecords: recentMoods
+                recentMoodRecords: recentMoods,
+                weightHistory: manualWeightSamples,
+                weightChangeKg: manualWeightChange,
+                windowDaysCount: windowDays
             )
         }
 
         let healthRepo = HealthRepository.shared
         // 先做一次只读授权状态同步（不弹系统权限窗），避免冷启动直接进对话页时误判未授权
         await healthRepo.checkAuthorizationStatus()
-        // 零新增权限：仅读取现有已授权的健康数据，不主动弹权限申请
-        if !healthRepo.isAuthorized && !healthRepo.hasRequestedPermission {
+        // 零新增权限：只要当前未获 Apple 健康读取授权（含首次未开启或事后在系统设置撤回），
+        // 必须明确返回 .unauthorized，绝不伪装成 status="ok", has_data=false！
+        if !healthRepo.isAuthorized {
+            let authMsg = healthRepo.hasRequestedPermission
+                ? "Apple 健康读取权限当前未开启（可能已在系统设置中关闭），暂无法读取步数、睡眠、运动与心率数据；请在「设置 → 健康」中重新开启授权。"
+                : "尚未开启 Apple 健康读取授权，暂无法查看步数、睡眠、运动与心率数据；可在健康页开启授权。"
             return ChatAgentHealthSnapshot(
                 availability: .unauthorized,
-                message: "尚未开启 Apple 健康读取授权，暂无法查看步数、睡眠、运动与心率数据；可在健康页开启授权。",
+                message: authMsg,
                 totalSteps: nil,
                 avgDailySteps: nil,
                 avgActiveMinutes: nil,
                 avgStandHours: nil,
-                latestWeightKg: nil,
+                latestWeightKg: manualLatestWeight,
                 latestBodyFatPercent: nil,
                 avgRestingHeartRate: nil,
                 avgHrvMs: nil,
@@ -978,7 +1242,10 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
                 sleepNights: [],
                 workouts: [],
                 moodDistribution: moodDist,
-                recentMoodRecords: recentMoods
+                recentMoodRecords: recentMoods,
+                weightHistory: manualWeightSamples,
+                weightChangeKg: manualWeightChange,
+                windowDaysCount: windowDays
             )
         }
 
@@ -1014,7 +1281,26 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
         let avgActive: Int? = DailyHealthData.averageValue(in: activeMins).map { Int($0.rounded()) }
         let avgStand: Double? = DailyHealthData.averageValue(in: standHours).map { round($0 * 10) / 10 }
 
-        let latestWeight = bodyVitals.reversed().compactMap(\.weightKg).first.map { round($0 * 10) / 10 }
+        let isoDayFmt = DateFormatter()
+        isoDayFmt.locale = Locale(identifier: "en_US_POSIX")
+        isoDayFmt.dateFormat = "yyyy-MM-dd"
+        let hkWeightSamples: [ChatAgentWeightSampleSnapshot] = bodyVitals.compactMap { v in
+            guard let kg = v.weightKg else { return nil }
+            return ChatAgentWeightSampleSnapshot(
+                dateText: isoDayFmt.string(from: v.date),
+                weightKg: round(kg * 10) / 10,
+                source: "Apple 健康"
+            )
+        }
+        // 合并 Apple 健康与本地体重习惯（同日优先保留最新手动/设备值）
+        var weightByDay: [String: ChatAgentWeightSampleSnapshot] = [:]
+        for sample in hkWeightSamples { weightByDay[sample.dateText] = sample }
+        for sample in manualWeightSamples { weightByDay[sample.dateText] = sample }
+        let mergedWeights = weightByDay.values.sorted { $0.dateText < $1.dateText }
+        let latestWeight = mergedWeights.last?.weightKg
+        let weightChange: Double? = mergedWeights.count >= 2
+            ? round((mergedWeights.last!.weightKg - mergedWeights.first!.weightKg) * 10) / 10
+            : nil
         let latestBodyFat = bodyVitals.reversed().compactMap(\.bodyFatPercent).first.map { round($0 * 10) / 10 }
         let rhrValues = bodyVitals.compactMap(\.restingHeartRate)
         let avgRhr = rhrValues.isEmpty ? nil : round((rhrValues.reduce(0, +) / Double(rhrValues.count)) * 10) / 10
@@ -1088,9 +1374,61 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
             sleepNights: sleepNights,
             workouts: workoutSnapshots,
             moodDistribution: moodDist,
-            recentMoodRecords: recentMoods
+            recentMoodRecords: recentMoods,
+            weightHistory: Array(mergedWeights.suffix(14)),
+            weightChangeKg: weightChange,
+            sleepTotalCountInWindow: sleepRecords.compactMap(\.mainSession).count,
+            workoutTotalCountInWindow: workouts.count,
+            windowDaysCount: windowDays,
+            stepsRecordedDays: steps.count
         )
         #endif
+    }
+
+    /// 读取本地体重习惯的历史记录（换算为 kg），实现「对话记体重 → 查健康」写读同源
+    @MainActor
+    private static func fetchLocalWeightHabitSamples(
+        from startDate: Date,
+        to endDate: Date,
+        calendar: Calendar
+    ) -> [ChatAgentWeightSampleSnapshot] {
+        let repo = HabitRepository.shared
+        repo.setup()
+        repo.loadActiveHabits()
+        let weightKeywords = ["体重", "體重", "称重", "秤重", "weight"]
+        let weightHabits = (repo.activeHabits + repo.pausedHabits).filter { habit in
+            guard habit.isNumericType, !habit.isArchived else { return false }
+            let lower = habit.name.lowercased()
+            return weightKeywords.contains { lower.contains($0) }
+        }
+        guard !weightHabits.isEmpty else { return [] }
+        let isoDayFmt = DateFormatter()
+        isoDayFmt.locale = Locale(identifier: "en_US_POSIX")
+        isoDayFmt.dateFormat = "yyyy-MM-dd"
+
+        var byDay: [String: (createdAt: Date, kg: Double)] = [:]
+        for habit in weightHabits {
+            let unitLower = (habit.unit ?? "kg").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let records = repo.records(for: habit, from: startDate, through: endDate)
+            for rec in records {
+                guard let rawVal = rec.valueDouble, rawVal > 0 else { continue }
+                let kg: Double
+                if unitLower == "斤" {
+                    kg = rawVal / 2.0
+                } else if unitLower == "lb" || unitLower == "lbs" || unitLower == "磅" {
+                    kg = rawVal * 0.45359237
+                } else {
+                    kg = rawVal
+                }
+                let dayKey = isoDayFmt.string(from: rec.attributedDay(dayEndMinutes: habit.dayEndMinutes, calendar: calendar))
+                if let existing = byDay[dayKey], existing.createdAt >= rec.createdAt { continue }
+                byDay[dayKey] = (rec.createdAt, round(kg * 10) / 10)
+            }
+        }
+        return byDay.keys.sorted().compactMap { key in
+            guard let item = byDay[key] else { return nil }
+            return ChatAgentWeightSampleSnapshot(dateText: key, weightKg: item.kg, source: "体重记录")
+        }
     }
 
     // MARK: - Helpers
@@ -1198,3 +1536,68 @@ final class LiveChatAgentLifeDataProvider: ChatAgentLifeDataProviding, @unchecke
         return "\(numText) \(normalizedUnit)"
     }
 }
+
+// MARK: - 合成数据的事实派生（仅供单测）
+
+extension ChatAgentFinanceDataset {
+    /// 单测/合成数据专用：由快照行的 amount、refundedAmount 与带 refundOfTransactionId 的退款行反推事实行。
+    /// 线上路径不走这里——真实账本的金额只能来自 FinanceRepository 的事实读取。
+    static func factsDerivedFromSnapshots(_ transactions: [ChatAgentTransactionSnapshot]) -> FinanceFactSnapshot {
+        let epoch = Date(timeIntervalSince1970: 0)
+        let expensesByID = Dictionary(
+            transactions.filter(\.isExpense).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var linkedRefunds: [UUID: [FinanceFactRefund]] = [:]
+        for tx in transactions where tx.isRefund {
+            guard let originalID = tx.refundOfTransactionId, expensesByID[originalID] != nil else { continue }
+            let amount = Decimal(string: String(format: "%.2f", tx.amount)) ?? 0
+            // 退款 ID 由原单 ID 确定性派生，保证同一份数据集相等性稳定
+            let index = linkedRefunds[originalID]?.count ?? 0
+            let suffix = String(format: "%012d", index + 1)
+            let syntheticID = UUID(uuidString: String(originalID.uuidString.prefix(19)) + "0000-" + suffix) ?? originalID
+            linkedRefunds[originalID, default: []].append(FinanceFactRefund(id: syntheticID, originalID: originalID, amount: amount, date: tx.date))
+        }
+        var expenses: [FinanceFactExpense] = []
+        var incomes: [FinanceFactIncome] = []
+        // 快照没有分类 ID，按分类名派生一个确定性 UUID，保证「同分类候选」等按分类的判断能工作
+        func syntheticCategoryID(_ name: String) -> UUID {
+            var bytes = [UInt8](repeating: 0, count: 16)
+            for (index, byte) in Array(name.utf8).enumerated() {
+                bytes[index % 16] ^= byte &+ UInt8(index % 251)
+            }
+            let hex = bytes.map { String(format: "%02x", $0) }.joined()
+            let a = hex.prefix(8), b = hex.dropFirst(8).prefix(4), c = hex.dropFirst(12).prefix(4), d = hex.dropFirst(16).prefix(4), e = hex.dropFirst(20)
+            return UUID(uuidString: "\(a)-\(b)-\(c)-\(d)-\(e)") ?? UUID()
+        }
+        for tx in transactions {
+            let amount = Decimal(string: String(format: "%.2f", tx.amount)) ?? 0
+            if tx.isExpense {
+                var refunds = linkedRefunds[tx.id] ?? []
+                if refunds.isEmpty, tx.refundedAmount > 0 {
+                    let refunded = Decimal(string: String(format: "%.2f", tx.refundedAmount)) ?? 0
+                    let syntheticID = UUID(uuidString: String(tx.id.uuidString.prefix(19)) + "0000-000000000001") ?? tx.id
+                    refunds = [FinanceFactRefund(id: syntheticID, originalID: tx.id, amount: refunded, date: tx.date)]
+                }
+                expenses.append(FinanceFactExpense(
+                    id: tx.id,
+                    date: tx.date,
+                    amount: amount,
+                    categoryID: syntheticCategoryID(tx.categoryName),
+                    categoryName: tx.categoryName,
+                    parentCategoryName: tx.parentCategoryName,
+                    note: tx.note,
+                    remark: tx.remark,
+                    accountName: tx.accountName,
+                    projectName: tx.projectName,
+                    tags: tx.tags,
+                    refunds: refunds
+                ))
+            } else if tx.isIncome {
+                incomes.append(FinanceFactIncome(id: tx.id, date: tx.date, amount: amount, categoryID: syntheticCategoryID(tx.categoryName), categoryName: tx.categoryName, note: tx.note, remark: tx.remark, accountName: tx.accountName))
+            }
+        }
+        return FinanceFactSnapshot(expenses: expenses, incomes: incomes, asOf: epoch, generatedAt: epoch)
+    }
+}
+

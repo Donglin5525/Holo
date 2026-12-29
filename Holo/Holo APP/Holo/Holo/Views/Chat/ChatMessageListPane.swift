@@ -57,6 +57,8 @@ struct ChatMessageListPane: View {
         let onPeriodReplayTap: (ChatMessageViewData) -> Void
         let onOpenTransaction: (UUID) -> Void
         let onOpenFlexibleQuery: (FlexibleQueryChatCardData) -> Void
+        /// 财务查询卡「查看全部 N 笔」：按程序持有的明细 ID 全集打开真实账单列表
+        let onOpenFinanceDetail: ([UUID], String) -> Void
         let onShowMembership: () -> Void
         let onPendingCardDelete: (PendingCardDelete) -> Void
         let onCategoryEditPrefill: (ChatMessageViewData, String, PendingTransactionPrefill) -> Void
@@ -238,6 +240,16 @@ struct ChatMessageListPane: View {
             },
             onFlexibleQueryViewAllTap: { queryData in
                 actions.onOpenFlexibleQuery(queryData)
+            },
+            onOpenTransaction: { transactionId in
+                actions.onOpenTransaction(transactionId)
+            },
+            onViewAllFinanceDetail: { ids, scopeText in
+                actions.onOpenFinanceDetail(ids, scopeText)
+            },
+            onEvidenceRecheck: {
+                viewModel.inputText = String(localized: "请重新核对一下上面的数据")
+                Task { await viewModel.sendMessage() }
             },
             onViewLog: internalLogAction,
             onCompactAnalysisTap: {

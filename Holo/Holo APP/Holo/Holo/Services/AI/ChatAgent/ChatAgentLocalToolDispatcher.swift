@@ -39,6 +39,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     private let enforceReplenishmentConfirmationGate: Bool
     private var receiptContextState: ChatAgentReceiptContextState
     private var consumedProposalIds: Set<UUID>
+    /// 上一轮已确认的财务查询范围（追问只继承条件，不继承数字）；本轮查过账后更新为最新范围
+    private var financeScopeState: ChatAgentFinanceQueryScope?
     /// 上一轮助手刚问过「要给这个习惯打卡吗」：本轮用户明确答复时才用，用完即弃
     private var carriedHabitConfirmation: PendingHabitCheckIn?
 
@@ -53,7 +55,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         initialReceiptContext: ChatAgentReceiptContextState? = nil,
         initialPendingReplenishmentProposal: PendingReplenishmentProposal? = nil,
         initialConsumedProposalIds: Set<UUID> = [],
-        enforceReplenishmentConfirmationGate: Bool = true
+        enforceReplenishmentConfirmationGate: Bool = true,
+        initialFinanceScope: ChatAgentFinanceQueryScope? = nil
     ) {
         self.writeHandler = writeHandler
         self.dataProvider = dataProvider
@@ -76,6 +79,246 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         ctx.consumedProposalIds = mergedConsumed.map(\.uuidString).sorted().compactMap(UUID.init(uuidString:))
         self.receiptContextState = ctx
         self.consumedProposalIds = mergedConsumed
+        self.financeScopeState = initialFinanceScope
+    }
+
+    // MARK: - 财务补查与追问条件继承（2026-12-27 财务可信度专项）
+
+    /// 模型跳过查账却要报账本数字时的本地补查：先沿用上一轮已确认的条件；没有可继承的条件时，
+    /// 从原话确定时间范围，关键词只认账本里真实存在的对象标签或分类名；确定不了就返回 nil，由上层如实澄清。
+    func fallbackFinanceQuery(userInput: String, previousScope: ChatAgentFinanceQueryScope?) async -> ChatAgentToolExecutionOutput? {
+        let now = nowProvider()
+        let calendar = Calendar.current
+        let wantsList = ChatAgentFinanceScopeContinuity.requestsList(userInput)
+        if let previous = previousScope {
+            return await queryFinance(
+                timeScope: previous.timeScope,
+                queryMode: wantsList ? "list" : previous.queryMode,
+                keyword: previous.keyword,
+                excludeKeyword: previous.excludeKeyword,
+                itemKeyword: previous.itemKeyword,
+                merchant: previous.merchant,
+                account: previous.account,
+                category: previous.category,
+                compareScope: previous.compareScope,
+                receiptScope: nil
+            )
+        }
+        guard ChatAgentFinanceAnswerGuard.userInputTouchesFinance(userInput) else { return nil }
+        let timeScope = ChatAgentFinanceScopeContinuity.timeScope(from: userInput, now: now, calendar: calendar)
+        let keyword = await Self.financeFallbackKeyword(
+            userInput,
+            dataProvider: dataProvider,
+            now: now
+        )
+        return await queryFinance(
+            timeScope: timeScope,
+            queryMode: wantsList ? "list" : "summary",
+            keyword: keyword,
+            receiptScope: nil
+        )
+    }
+
+    /// 追问预取：上一轮查过账、这一句是没带入新条件的短追问（「上个月呢」「把明细全部列出来」「那实际是多少钱」），
+    /// 直接沿用上一轮条件（用户点了新的期就用新的期）把账先查好放进对话，
+    /// 模型不必再来一轮「先调工具再回答」——每轮对话省一次模型往返（约一半输入 Token、约一秒等待）。
+    /// 只在原话去掉时间词、明细词、口头填充词和上一轮的对象名后不再剩下别的内容时才预取：
+    /// 剩下任何内容（「从现金」「餐饮」「大额」）都说明带了新的账户 / 对象 / 排除条件，交给模型正常调工具。
+    func prefetchFollowUpFinanceQuery(userInput: String, previousScope: ChatAgentFinanceQueryScope) async -> ChatAgentToolExecutionOutput? {
+        let now = nowProvider()
+        let namedScope = ChatAgentFinanceScopeContinuity.explicitTimeScope(in: userInput, now: now, calendar: .current)
+        let asksAboutLedger = ChatAgentFinanceScopeContinuity.requestsList(userInput) || namedScope != nil
+            || ChatAgentFinanceAnswerGuard.userInputTouchesFinance(userInput)
+            || Self.followUpFinanceCues.contains { userInput.contains($0) }
+        let previousSubjects = [previousScope.keyword, previousScope.category].compactMap { $0 }
+        guard ChatAgentFinanceScopeContinuity.isShortFollowUp(userInput),
+              !Self.negationWords.contains(where: { userInput.contains($0) }),
+              asksAboutLedger,
+              Self.isDimensionFreeFollowUp(userInput, previousSubjects: previousSubjects) else { return nil }
+        let wantsList = ChatAgentFinanceScopeContinuity.requestsList(userInput)
+        return await queryFinance(
+            timeScope: namedScope ?? previousScope.timeScope,
+            queryMode: wantsList ? "list" : previousScope.queryMode,
+            keyword: previousScope.keyword,
+            excludeKeyword: previousScope.excludeKeyword,
+            itemKeyword: previousScope.itemKeyword,
+            merchant: previousScope.merchant,
+            account: previousScope.account,
+            category: previousScope.category,
+            compareScope: namedScope == nil ? previousScope.compareScope : nil,
+            receiptScope: nil,
+            comparisonSubjects: previousScope.comparisonSubjects
+        )
+    }
+
+    /// 「那实际是多少钱」「多花了多少」这类追问不一定带「花了」，用这些词认出它仍在问账
+    private static let followUpFinanceCues = ["多少", "金额", "实际", "花", "消费", "支出", "合计", "总共", "总"]
+
+    private static let followUpTimeWords = [
+        "去年同期", "上个月", "上月", "这个月", "本月", "当月", "这月", "这个季度", "本季度", "上个季度", "上季度",
+        "去年", "今年", "昨天", "今天", "今日", "前天", "这周", "本周", "上周", "近7天", "近七天", "最近一周",
+        "最近一个月", "最近30天", "最近", "上半年", "下半年", "年以来", "月底", "月初",
+    ]
+    private static let followUpListWords = [
+        "列出", "列表", "明细", "逐笔", "一笔一笔", "都有哪些", "具体是哪", "哪几笔", "给我看", "原始记录", "记录",
+        "排一下", "排序", "从高到低", "从低到高", "按日期", "按时间", "全部", "所有", "来", "出",
+    ]
+    private static let followUpFillers = [
+        "那", "呢", "吧", "吗", "啊", "呀", "哦", "嗯", "的", "了", "着", "是", "在", "把", "将", "给", "我", "你", "您",
+        "可以", "能不能", "能否", "能", "帮", "麻烦", "请", "看", "看看", "查", "查查", "一下", "还", "也", "再", "又", "就",
+        "到底", "实际上", "实际", "其实", "究竟", "具体", "多少", "多", "少", "钱", "花", "花费", "消费", "支出",
+        "情况", "怎么样", "如何", "总", "总共", "共", "都",
+    ]
+
+    /// 短追问去掉时间词、明细词、口头填充词与上一轮的对象名后是否不再剩下内容。
+    /// 真模型评测第六轮实锤：「这个月从现金花了多少？」被当成同一对象的追问预取，答的不是现金——所以剩下任何内容都不预取。
+    static func isDimensionFreeFollowUp(_ input: String, previousSubjects: [String]) -> Bool {
+        var rest = input
+        let strips = followUpTimeWords + followUpListWords + followUpFillers + previousSubjects
+        var changed = true
+        while changed {
+            changed = false
+            for word in strips where !word.isEmpty {
+                if let range = rest.range(of: word) {
+                    rest.removeSubrange(range)
+                    changed = true
+                }
+            }
+        }
+        let punctuation: Set<Character> = ["\u{FF0C}", "\u{3002}", "\u{FF01}", "\u{FF1F}", "\u{FF1B}", "\u{FF1A}", "\u{3001}", "\u{002C}", "\u{002E}", "\u{0021}", "\u{003F}", "\u{003B}", "\u{003A}", "\u{2026}", "\u{201C}", "\u{201D}", "\"", "\u{0027}", "\u{FF08}", "\u{FF09}", "\u{0028}", "\u{0029}", "\u{300A}", "\u{300B}", "\u{003C}", "\u{003E}"]
+        return rest.allSatisfy { $0.isWhitespace || punctuation.contains($0) }
+    }
+
+    /// 用户原话里点名做比较的两个对象 / 分类（恰好两个才返回；只认账本里真实存在的名字）
+    static func namedComparisonSubjects(_ input: String?, dataset: ChatAgentFinanceDataset) -> [String]? {
+        guard let input, !input.isEmpty else { return nil }
+        var names = dataset.categoryNamesByID.isEmpty
+            ? Set(dataset.transactions.map(\.categoryName))
+            : Set(dataset.categoryNamesByID.values)
+        names.formUnion(dataset.transactions.compactMap(\.parentCategoryName))
+        names.formUnion(dataset.objectTagNames)
+        let mentioned = names.filter { name in
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.count >= 2 && input.contains(trimmed)
+        }
+        let maximal = mentioned.filter { name in !mentioned.contains { $0 != name && $0.count > name.count && $0.contains(name) } }
+        let ordered = maximal.sorted { a, b in
+            (input.range(of: a)?.lowerBound ?? input.startIndex) < (input.range(of: b)?.lowerBound ?? input.startIndex)
+        }
+        return ordered.count == 2 ? ordered : nil
+    }
+
+    /// 用户问的是另一个期（如「那上个月呢」），模型却没查：沿用上一轮条件、按用户点到的期补查
+    func supplementaryFinanceQuery(timeScope: String, previousScope: ChatAgentFinanceQueryScope?) async -> ChatAgentToolExecutionOutput? {
+        await queryFinance(
+            timeScope: timeScope,
+            queryMode: "summary",
+            keyword: previousScope?.keyword,
+            excludeKeyword: previousScope?.excludeKeyword,
+            itemKeyword: previousScope?.itemKeyword,
+            merchant: previousScope?.merchant,
+            account: previousScope?.account,
+            category: previousScope?.category,
+            compareScope: nil,
+            receiptScope: nil
+        )
+    }
+
+    private static let negationWords = ["除了", "去掉", "除去", "不算", "不包括", "剔除", "排除", "撇开"]
+
+    /// 用户原话里「恰好只点到账本里一个对象 / 分类名」时返回它；点到多个或一个都没有返回 nil。
+    /// 只认账本里真实存在的名字（对象标签、分类、父分类），不从常识猜。
+    static func userNamedLedgerSubject(
+        _ input: String?,
+        dataProvider: any ChatAgentLifeDataProviding,
+        now: Date
+    ) async -> String? {
+        guard let input, !input.isEmpty else { return nil }
+        guard !negationWords.contains(where: { input.contains($0) }) else { return nil }
+        guard let dataset = try? await dataProvider.fetchFinance(
+            startDate: calendarQuarterAgo(now), endDate: now, asOf: now, budgetKeyword: nil
+        ) else { return nil }
+        let names = dataset.objectTagNames
+            .union(dataset.transactions.map(\.categoryName))
+            .union(dataset.transactions.compactMap(\.parentCategoryName))
+        let mentioned = names.filter { name in
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.count >= 2 && input.contains(trimmed)
+        }
+        // 「宠物医疗」与「宠物」同时被点到时只算点到「宠物」一个
+        let maximal = mentioned.filter { name in !mentioned.contains { $0 != name && $0.count > name.count && $0.contains(name) } }
+        return maximal.count == 1 ? maximal.first : nil
+    }
+
+    /// 原话里点到的名字，只有恰好是账本里的对象标签或分类名时才拿来当筛选词
+    private static func financeFallbackKeyword(
+        _ userInput: String,
+        dataProvider: any ChatAgentLifeDataProviding,
+        now: Date
+    ) async -> String? {
+        guard let dataset = try? await dataProvider.fetchFinance(
+            startDate: calendarQuarterAgo(now),
+            endDate: now,
+            asOf: now,
+            budgetKeyword: nil
+        ) else { return nil }
+        let names = dataset.objectTagNames
+            .union(dataset.transactions.map(\.categoryName))
+            .union(dataset.transactions.compactMap(\.parentCategoryName))
+        return names
+            .filter { name in
+                let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.count >= 2 && userInput.contains(trimmed)
+            }
+            .max { $0.count < $1.count }
+    }
+
+    private static func calendarQuarterAgo(_ now: Date) -> Date {
+        Calendar.current.date(byAdding: .month, value: -3, to: now) ?? now
+    }
+
+    /// 追问继承条件：模型本轮没有传任何范围维度、且用户这句是短追问时，沿用上一轮的维度与时间范围。
+    /// 传了的维度以本轮为准（「那上个月呢」由模型自己传新的 time_scope）。
+    private func resolveFinanceScope(
+        timeScope: String,
+        timeScopeWasExplicit: Bool,
+        queryMode: String,
+        keyword: String?,
+        excludeKeyword: String?,
+        itemKeyword: String?,
+        merchant: String?,
+        account: String?,
+        category: String?,
+        compareScope: String?
+    ) -> ChatAgentFinanceQueryScope {
+        guard let previous = financeScopeState,
+              let input = currentUserInput,
+              ChatAgentFinanceScopeContinuity.isShortFollowUp(input) else {
+            return ChatAgentFinanceQueryScope(
+                timeScope: timeScope, queryMode: queryMode, keyword: keyword, excludeKeyword: excludeKeyword,
+                itemKeyword: itemKeyword, merchant: merchant, account: account, category: category,
+                compareScope: compareScope, analysisFocus: nil, asOf: nowProvider()
+            )
+        }
+        // 用户这句没点新的时间（「全部列出来」「还有吗」）→ 沿用上一轮的时间范围，哪怕模型自己换了一个
+        let userNamedPeriod = ChatAgentFinanceScopeContinuity.explicitTimeScope(in: input, now: nowProvider(), calendar: .current) != nil
+        let merged = ChatAgentFinanceScopeContinuity.merge(
+            previous: previous,
+            timeScope: timeScope,
+            timeScopeWasExplicit: timeScopeWasExplicit && userNamedPeriod,
+            keyword: keyword,
+            excludeKeyword: excludeKeyword,
+            itemKeyword: itemKeyword,
+            merchant: merchant,
+            account: account,
+            category: category,
+            compareScope: compareScope
+        )
+        return ChatAgentFinanceQueryScope(
+            timeScope: merged.timeScope, queryMode: queryMode, keyword: merged.keyword, excludeKeyword: merged.excludeKeyword,
+            itemKeyword: merged.itemKeyword, merchant: merged.merchant, account: merged.account, category: merged.category,
+            compareScope: merged.compareScope, analysisFocus: nil, asOf: nowProvider()
+        )
     }
 
     func statusHint(for toolCall: ChatAgentToolCall) -> String {
@@ -217,7 +460,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             recalledMemories: output.recalledMemories,
             inference: output.inference,
             isError: output.isError,
-            didApplyWrite: output.didApplyWrite
+            didApplyWrite: output.didApplyWrite,
+            financeFacts: output.financeFacts
         )
     }
 
@@ -521,8 +765,17 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         case "anniversaries":
             return await queryAnniversaries(timeScope: timeScope, keyword: keyword)
         case "finance":
-            return await queryFinance(
+            // 用户原话点名了账本里唯一的某个对象 / 分类（「给小石头花了多少」「宠物和餐饮哪个多」不算），模型却没传任何筛选：
+            // 以用户的话为准，补上这个筛选词。带「除了 / 去掉 / 不算」这类否定词时不补。
+            var keyword = keyword
+            if keyword == nil, category == nil, itemKeyword == nil, merchant == nil, account == nil,
+               transactionId == nil, analysisFocus == nil,
+               let named = await Self.userNamedLedgerSubject(currentUserInput, dataProvider: dataProvider, now: nowProvider()) {
+                keyword = named
+            }
+            let continuity = resolveFinanceScope(
                 timeScope: timeScope,
+                timeScopeWasExplicit: args["time_scope"] != nil,
                 queryMode: queryMode,
                 keyword: keyword,
                 excludeKeyword: excludeKeyword,
@@ -530,8 +783,19 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 merchant: merchant,
                 account: account,
                 category: category,
+                compareScope: compareScope
+            )
+            return await queryFinance(
+                timeScope: continuity.timeScope,
+                queryMode: queryMode,
+                keyword: continuity.keyword ?? keyword,
+                excludeKeyword: continuity.excludeKeyword,
+                itemKeyword: continuity.itemKeyword,
+                merchant: continuity.merchant,
+                account: continuity.account,
+                category: continuity.category,
                 analysisFocus: analysisFocus,
-                compareScope: compareScope,
+                compareScope: continuity.compareScope,
                 topN: topN,
                 transactionId: transactionId,
                 invalidTransactionId: rawTxId != nil && transactionId == nil,
@@ -645,6 +909,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "keyword": keyword ?? "",
             "card_rendered": finalCard != nil,
             "total_count": sortedTasks.count,
+            "returned_count": taskItemsJSON.count,
+            "tasks_truncated": sortedTasks.count > taskItemsJSON.count,
             "pending_count": pendingTasks.count,
             "completed_count": completedTasks.count,
             "overdue_count": overdueCount,
@@ -653,7 +919,21 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         if expandedToAllTime {
             result["expanded_to_all_time"] = true
         }
-        return ChatAgentToolExecutionOutput(modelResultJSON: Self.encodeJSON(result), paperCard: finalCard)
+        let scopeText = expandedToAllTime ? "全部时间" : window.label
+        let taskFacts = ChatAgentDomainFactRecord(
+            domain: "tasks",
+            scopeLabel: scopeText,
+            programCaption: "\(scopeText)共 \(sortedTasks.count) 项任务（待办 \(pendingTasks.count) 项，已完成 \(completedTasks.count) 项，逾期 \(overdueCount) 项）。",
+            allowedMetrics: [Double(sortedTasks.count), Double(pendingTasks.count), Double(completedTasks.count), Double(overdueCount)],
+            totalCount: sortedTasks.count,
+            returnedCount: finalCard != nil ? min(sortedTasks.count, 12) : taskItemsJSON.count,
+            isTruncated: sortedTasks.count > (finalCard != nil ? 12 : taskItemsJSON.count)
+        )
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: Self.encodeJSON(result),
+            paperCard: finalCard,
+            domainFacts: taskFacts
+        )
     }
 
     // MARK: - 1.2 习惯（含备注/完成率/历史打卡与打卡备注）
@@ -664,8 +944,10 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         keyword: String?
     ) async -> ChatAgentToolExecutionOutput {
         let now = nowProvider()
-        let calendar = Calendar.current
-        let effectiveScope = (timeScope == "today" && queryMode != "list") ? "recent_30d" : timeScope
+        // 统一遵循习惯统计页的周起始日设置（周一 vs 周日），消除「本周/上周」跨页 1 天偏差
+        let calendar = await MainActor.run { HabitStatsDisplaySettings.shared.weekCalendar }
+        // 不再静默把 today 篡改为 recent_30d 导致 time_scope 与 scope_label 打架
+        let effectiveScope = timeScope
         let window = Self.resolveDateWindow(timeScope: effectiveScope, now: now, calendar: calendar)
         let allHabits = await dataProvider.fetchHabits(windowStart: window.start ?? calendar.startOfDay(for: now), windowEnd: window.end, now: now)
 
@@ -726,15 +1008,58 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let summaryJSON = Self.encodeJSON([
             "status": "ok",
             "domain": "habits",
-            "time_scope": timeScope,
+            "time_scope": effectiveScope,
             "scope_label": window.label,
             "keyword": keyword ?? "",
             "card_rendered": paperCard != nil,
             "total_count": filtered.count,
+            "returned_count": habitsJSON.count,
+            "habits_truncated": filtered.count > habitsJSON.count,
             "completed_today_count": completedTodayCount,
             "habits": habitsJSON,
         ])
-        return ChatAgentToolExecutionOutput(modelResultJSON: summaryJSON, paperCard: paperCard)
+
+        var habitBindings: [ChatAgentDomainFactRecord.DayMetricBinding] = []
+        var habitAllowedMetrics: [Double] = [Double(filtered.count), Double(completedTodayCount)]
+        for habit in filtered {
+            habitAllowedMetrics.append(contentsOf: [
+                Double(habit.streakDays),
+                habit.completionRate7d,
+                habit.completionRate30d,
+                Double(habit.windowCompletedDays),
+                Double(habit.windowRecordedDays),
+                Double(habit.windowDaysCount),
+                Double(habit.totalRecordCountInWindow),
+            ])
+            if let totalVal = habit.windowTotalValue { habitAllowedMetrics.append(totalVal) }
+            if let avgVal = habit.windowDailyAverage { habitAllowedMetrics.append(avgVal) }
+            for rec in habit.recentRecords {
+                if let val = rec.value {
+                    habitAllowedMetrics.append(val)
+                    if habit.isNumeric && !habit.isMeasureType {
+                        let comps = calendar.dateComponents([.month, .day], from: rec.date)
+                        if let m = comps.month, let d = comps.day {
+                            habitBindings.append(.init(month: m, day: d, kind: .habitValue, value: val))
+                        }
+                    }
+                }
+            }
+        }
+        let habitFacts = ChatAgentDomainFactRecord(
+            domain: "habits",
+            scopeLabel: window.label,
+            programCaption: "\(window.label)共 \(filtered.count) 个习惯，今日已完成 \(completedTodayCount) 个。",
+            allowedMetrics: habitAllowedMetrics,
+            dayBindings: habitBindings,
+            totalCount: filtered.count,
+            returnedCount: habitsJSON.count,
+            isTruncated: filtered.count > habitsJSON.count
+        )
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: summaryJSON,
+            paperCard: paperCard,
+            domainFacts: habitFacts
+        )
     }
 
     // MARK: - 1.3 纪念日（含备注/原始年份/周年数）
@@ -839,7 +1164,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         topN: Int = 10,
         transactionId: UUID? = nil,
         invalidTransactionId: Bool = false,
-        receiptScope: String? = nil
+        receiptScope: String? = nil,
+        comparisonSubjects: [String]? = nil
     ) async -> ChatAgentToolExecutionOutput {
         if invalidTransactionId {
             return ChatAgentToolExecutionOutput(
@@ -881,12 +1207,17 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
 
         let dataset: ChatAgentFinanceDataset
         do {
-            dataset = try await dataProvider.fetchFinance(
-                startDate: fetchStart,
-                endDate: fetchEnd,
-                asOf: now,
-                budgetKeyword: keyword ?? merchant ?? category
-            )
+            if let transactionId {
+                // 指定单笔：只读这一笔（及其退款、小票明细），不把整本账读进内存
+                dataset = try await dataProvider.fetchFinanceTransaction(id: transactionId, asOf: now)
+            } else {
+                dataset = try await dataProvider.fetchFinance(
+                    startDate: fetchStart,
+                    endDate: fetchEnd,
+                    asOf: now,
+                    budgetKeyword: keyword ?? merchant ?? category
+                )
+            }
         } catch {
             return ChatAgentToolExecutionOutput(
                 modelResultJSON: Self.encodeJSON([
@@ -924,6 +1255,16 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             )
         }
 
+        // 模型把「网购」这类说法放进分类参数、账本里没有同名分类（含父级 / 商品分类）时，
+        // 这个词按关键词（备注 / 标签 / 项目）匹配，而不是查空
+        var keyword = keyword
+        var category = category
+        if let categoryTerm = category, !categoryTerm.isEmpty, keyword == nil, transactionId == nil, itemKeyword == nil,
+           !currentWindowTransactions.contains(where: { Self.matchesCategoryTerm($0, lowerTerm: categoryTerm.lowercased(), categoryNamesByID: dataset.categoryNamesByID) }) {
+            keyword = categoryTerm
+            category = nil
+        }
+
         let lowerKw = keyword?.lowercased()
         let lowerAccountRaw = account?.lowercased()
         let lowerCategory = category?.lowercased()
@@ -941,7 +1282,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let lowerAccount = shouldFallbackAccountToMerchant ? nil : lowerAccountRaw
 
         var excludedTransactions: [ChatAgentTransactionSnapshot] = []
-        let filteredTransactions = currentWindowTransactions.filter { tx in
+        // 筛选条件抽成局部函数：主窗口与对比期复用同一套条件（继承的是条件，不是上一轮的数字）
+        func applyFilters(_ tx: ChatAgentTransactionSnapshot, excluded: inout [ChatAgentTransactionSnapshot]) -> Bool {
             if let transactionId {
                 return tx.id == transactionId
             }
@@ -958,13 +1300,9 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 let hay = [tx.accountName, tx.projectName].compactMap { $0?.lowercased() }
                 if !hay.contains(where: { $0.contains(lowerAccount) }) { return false }
             }
-            if let lowerCategory, !lowerCategory.isEmpty {
-                let txCats = [tx.categoryName, tx.parentCategoryName].compactMap { $0?.lowercased() }
-                let itemCats = tx.lineItems.compactMap { item -> String? in
-                    let name = item.categoryId.flatMap { dataset.categoryNamesByID[$0] } ?? item.categoryCandidate
-                    return name?.lowercased()
-                }
-                if !(txCats + itemCats).contains(where: { $0.contains(lowerCategory) }) { return false }
+            if let lowerCategory, !lowerCategory.isEmpty,
+               !Self.matchesCategoryTerm(tx, lowerTerm: lowerCategory, categoryNamesByID: dataset.categoryNamesByID) {
+                return false
             }
             if let itemKeyword, !itemKeyword.isEmpty {
                 let matchesItem: Bool
@@ -990,12 +1328,33 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             }
             if !excludeTerms.isEmpty,
                excludeTerms.contains(where: { Self.transactionMatches(tx, lowerKeyword: $0) }) {
-                excludedTransactions.append(tx)
+                excluded.append(tx)
                 return false
             }
             return true
         }
-        .sorted { $0.date > $1.date }
+        var filteredTransactions = currentWindowTransactions
+            .filter { applyFilters($0, excluded: &excludedTransactions) }
+            .sorted { $0.date > $1.date }
+
+        // ===== 对象归属证据分级（2026-12-27 财务可信度专项）=====
+        // 关键词是「对象标签」时，只有明确绑定该标签的消费才计入对象合计；
+        // 备注里提到名字的、只是同分类未标注的，单独列出，不混进对象小计。
+        var objectAttribution: FinanceFactCalculator.ObjectAttribution?
+        var objectConfirmedIDs: Set<UUID>?
+        if let keyword, !keyword.isEmpty, dataset.objectTagNames.contains(keyword), transactionId == nil {
+            let windowFactByID = Dictionary(dataset.financeFacts.expenses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let windowFactRows = currentWindowTransactions.filter(\.isExpense).compactMap { windowFactByID[$0.id] }
+            let attribution = FinanceFactCalculator.attribute(
+                expenses: windowFactRows,
+                objectName: keyword,
+                objectTagNames: dataset.objectTagNames
+            )
+            let confirmedIDs = Set(attribution.confirmed.map(\.id))
+            filteredTransactions = filteredTransactions.filter { !$0.isExpense || confirmedIDs.contains($0.id) }
+            objectAttribution = attribution
+            objectConfirmedIDs = confirmedIDs
+        }
 
         let matchedAccounts = dataset.accounts.filter { acc in
             guard let lowerKw, !lowerKw.isEmpty else { return true }
@@ -1083,33 +1442,40 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         } else {
             resolvedReceiptScope = "multi_receipt"
         }
-        let grossExpense = expenseItems.reduce(0.0) { $0 + $1.amount }
-        // 跨月退款统一归属原消费所在月份：关联到当前窗口原支出的退款按原支出 refundedAmount 计入，
-        // 属于上月/窗口外原支出的关联退款绝不扣减本月支出；仅未关联原单的窗口内独立退款才按退款日计入。
-        let expenseIDSet = Set(expenseItems.map(\.id))
-        let linkedRefundSum = expenseItems.reduce(0.0) { $0 + max(0.0, $1.refundedAmount) }
-        let unlinkedInWindowRefundSum = refundItems
-            .filter { $0.refundOfTransactionId == nil }
-            .reduce(0.0) { $0 + $1.amount }
-        let crossMonthRefunds = refundItems.filter { tx in
-            guard let origId = tx.refundOfTransactionId else { return false }
-            return !expenseIDSet.contains(origId)
+        // ===== 财务事实：全部金额走统一真源（Decimal · 退款按原单归集 · 同一快照派生全部指标）=====
+        // 2026-12-27 财务可信度专项。此前总额扣退款、分类与占比却按原价算、笔数含全退、卡片行显示原价。
+        let factByID = Dictionary(dataset.financeFacts.expenses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let incomeFactByID = Dictionary(dataset.financeFacts.incomes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let factRows: [FinanceFactExpense] = expenseItems.compactMap { factByID[$0.id] }
+        let incomeRows: [FinanceFactIncome] = incomeItems.compactMap { incomeFactByID[$0.id] }
+        // 账单行与事实行必须一一对应；对不上说明快照不一致，阻断全部金额结论而不是猜
+        guard factRows.count == expenseItems.count, incomeRows.count == incomeItems.count else {
+            return Self.financeIntegrityFailureOutput
         }
-        let totalRefund = linkedRefundSum + unlinkedInWindowRefundSum
-        // 净支出口径：退款冲减支出，与全 App 财务统计一致（主账单管总额，明细严禁双计）
-        let totalExpense = max(0.0, grossExpense - totalRefund)
-        let totalIncome = incomeItems.reduce(0.0) { $0 + $1.amount }
-        let avgExpense = expenseItems.isEmpty ? 0.0 : totalExpense / Double(expenseItems.count)
+        let metrics = FinanceFactCalculator.metrics(expenses: factRows, incomes: incomeRows)
+        guard FinanceFactCalculator.verify(expenses: factRows, metrics: metrics).isEmpty else {
+            return Self.financeIntegrityFailureOutput
+        }
+        let grossExpense = metrics.grossExpense
+        let totalRefund = metrics.refundedTotal
+        let totalExpense = metrics.netExpense
+        let totalIncome = metrics.incomeTotal
+        let expenseCount = metrics.consumptionCount
 
+        // 落在本窗口、原单在窗口外（如上月）的退款：归回原消费期，不扣本期支出——单独说明给模型
+        let expenseIDSet = Set(expenseItems.map(\.id))
+        let crossPeriodRefunds = refundItems.filter { tx in
+            guard let originalID = tx.refundOfTransactionId else { return false }
+            return !expenseIDSet.contains(originalID)
+        }
+        let crossPeriodRefundTotal = crossPeriodRefunds.reduce(Decimal(0)) { $0 + Decimal(string: String(format: "%.2f", $1.amount))! }
+
+        // 被排除词剔除的部分同样按净额统计
         let excludedExpenseItems = excludedTransactions.filter(\.isExpense)
-        let excludedExpenseIDSet = Set(excludedExpenseItems.map(\.id))
-        let excludedLinkedRefund = excludedExpenseItems.reduce(0.0) { $0 + max(0.0, $1.refundedAmount) }
-        let excludedUnlinkedRefund = excludedTransactions
-            .filter { $0.isRefund && ($0.refundOfTransactionId == nil || excludedExpenseIDSet.contains($0.refundOfTransactionId!)) }
-            .filter { $0.refundOfTransactionId == nil }
-            .reduce(0.0) { $0 + $1.amount }
-        let excludedRefundTotal = excludedLinkedRefund + excludedUnlinkedRefund
-        let excludedExpenseTotal = max(0.0, excludedExpenseItems.reduce(0.0) { $0 + $1.amount } - excludedRefundTotal)
+        let excludedMetrics = FinanceFactCalculator.metrics(
+            expenses: excludedExpenseItems.compactMap { factByID[$0.id] }
+        )
+        let excludedExpenseTotal = excludedMetrics.netExpense
 
         // 确定性日均支出：基于时间窗真实天数（如 10 月 = 31 天；当月截至今）
         let windowDays: Int = {
@@ -1119,49 +1485,74 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             let diff = calendar.dateComponents([.day], from: startDay, to: endDay).day ?? 0
             return max(1, diff + 1)
         }()
-        let dailyAvgExpense = windowDays > 0 ? totalExpense / Double(windowDays) : 0.0
+        let dailyAvgExpense = FinanceFactCalculator.average(of: totalExpense, count: windowDays) ?? 0
 
-        // 确定性全量分类汇总（覆盖全部过滤后支出，不依赖前 20 笔明细截断）
-        var categoryTotals: [String: (amount: Double, count: Int)] = [:]
-        for tx in expenseItems {
-            let name = tx.categoryName.isEmpty ? "未分类" : tx.categoryName
-            let existing = categoryTotals[name] ?? (0.0, 0)
-            categoryTotals[name] = (existing.amount + tx.amount, existing.count + 1)
+        // 分类汇总：按实付（净额）与有效消费笔数；占比分母 = 本范围净支出，分母为 0 不报比例
+        let categoryBreakdownJSON: [[String: Any]] = metrics.categories.map { slice in
+            [
+                "category": slice.name,
+                "amount": Self.jsonNumber(slice.netAmount),
+                "count": slice.consumptionCount,
+                "ratio_percent": slice.ratioPercent.map(Self.jsonNumber) ?? NSNull(),
+            ] as [String: Any]
         }
-        let categoryBreakdownJSON: [[String: Any]] = categoryTotals
-            .sorted { lhs, rhs in
-                if lhs.value.amount != rhs.value.amount { return lhs.value.amount > rhs.value.amount }
-                return lhs.key < rhs.key
+
+        // 同期对比（compare_scope）：两边同一套筛选条件、同一份快照，方向与幅度由程序判定
+        var baselineMetrics: FinanceFactCalculator.Metrics?
+        var baselineExpenseRows: [FinanceFactExpense] = []
+        var periodComparison: FinanceFactCalculator.Comparison?
+        var baselineScopeText = ""
+        if let compareWindow, let compareStart = compareWindow.start, resolvedTxId == nil {
+            let compareEnd = min(compareWindow.end, now)
+            var baselineExcluded: [ChatAgentTransactionSnapshot] = []
+            baselineExpenseRows = dataset.transactions
+                .filter { $0.date >= compareStart && $0.date <= compareEnd }
+                .filter { applyFilters($0, excluded: &baselineExcluded) }
+                .filter(\.isExpense)
+                .compactMap { factByID[$0.id] }
+            if let objectConfirmedIDs {
+                baselineExpenseRows = baselineExpenseRows.filter { objectConfirmedIDs.contains($0.id) }
             }
-            .map { name, stats in
-                let ratio = grossExpense > 0 ? (stats.amount / grossExpense) * 100.0 : 0.0
-                return [
-                    "category": name,
-                    "amount": Self.round2(stats.amount),
-                    "count": stats.count,
-                    "ratio_percent": Self.round2(ratio),
-                ]
-            }
+            baselineMetrics = FinanceFactCalculator.metrics(expenses: baselineExpenseRows)
+            periodComparison = FinanceFactCalculator.compare(current: totalExpense, baseline: baselineMetrics!.netExpense)
+            baselineScopeText = ChatAgentFinanceCaption.scopeText(
+                label: compareWindow.label, start: compareStart, end: compareEnd, asOf: now, calendar: calendar
+            )
+        }
 
         let dateFmt = Self.shortDateFormatter
-        let isIncomeFocus = expenseItems.isEmpty && !incomeItems.isEmpty
+        let isIncomeFocus = factRows.isEmpty && !incomeRows.isEmpty
         let displayTransactions = isIncomeFocus ? incomeItems : expenseItems
+        let cardLimit = 12
         let cardItems: [TaskQueryCardItem] = displayTransactions
-            .prefix(12)
+            .prefix(cardLimit)
             .map { tx in
                 let fallbackTitle = isIncomeFocus ? "收入" : "支出"
                 let title = Self.clip(tx.note, max: 32) ?? tx.categoryName
-                var subParts: [String] = [dateFmt.string(from: tx.date), tx.categoryName]
+                var subParts: [String] = [dateFmt.string(from: tx.date)]
+                if let fact = factByID[tx.id], fact.refundedAmount > 0 {
+                    subParts.append("已退 ¥\(FinanceFactMoney.fixed2(fact.refundedAmount))")
+                }
+                subParts.append(tx.categoryName)
                 if let account = tx.accountName, !account.isEmpty { subParts.append(account) }
                 if let project = tx.projectName, !project.isEmpty { subParts.append("项目:\(project)") }
                 if tx.lineItems.count >= 2 { subParts.append("含 \(tx.lineItems.count) 件商品") }
                 if !tx.tags.isEmpty { subParts.append(tx.tags.prefix(2).joined(separator: "/")) }
+                // 卡片行金额 = 实付（已扣除累计退款），不再是原价
+                let amountText: String
+                if let fact = factByID[tx.id] {
+                    amountText = "¥\(FinanceFactMoney.fixed2(fact.netAmount))"
+                } else if let income = incomeFactByID[tx.id] {
+                    amountText = "¥\(FinanceFactMoney.fixed2(income.amount))"
+                } else {
+                    amountText = "¥\(String(format: "%.2f", tx.amount))"
+                }
                 return TaskQueryCardItem(
                     id: tx.id.uuidString,
                     entityID: tx.id.uuidString,
                     kind: .transaction,
                     title: title.isEmpty ? fallbackTitle : title,
-                    timeText: "¥\(String(format: "%.2f", tx.amount))",
+                    timeText: amountText,
                     isImportant: false,
                     reminderText: nil,
                     isCompleted: false,
@@ -1174,18 +1565,61 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let excludeSuffix = (excludeKeyword != nil && !excludedExpenseItems.isEmpty)
             ? "（已剔除「\(excludeKeyword!)」\(excludedExpenseItems.count) 笔）"
             : ""
-        let heroAmount = isIncomeFocus ? totalIncome : totalExpense
-        // 保留到分（修复 282.60 被取整为 283 的问题），整数保持干净显示
-        let heroFormatted = Self.formatCurrencyCompact(heroAmount)
+        let heroAmountText = FinanceFactMoney.compact2(isIncomeFocus ? totalIncome : totalExpense)
+        let heroUnitCount = isIncomeFocus ? incomeRows.count : expenseCount
         let kindLabel = isIncomeFocus ? "收入" : "支出"
+
+        // ===== 程序陈述：范围、笔数、原价、退款、实付，全部由事实包生成 =====
+        let scopeText = ChatAgentFinanceCaption.scopeText(
+            label: window.label, start: window.start, end: cappedEnd, asOf: now, calendar: calendar
+        )
+        // 查询主体：分类 / 对象 / 商品 / 关键词。范围级数字（总额、退款、笔数…）都属于它，
+        // 正文把这些数字安到别的主体头上会被出口核验拦下
+        let captionFilter = keyword ?? category ?? itemKeyword
+        var programCaption: String
+        if isIncomeFocus {
+            let incomeTotal = incomeRows.reduce(Decimal(0)) { $0 + $1.amount }
+            programCaption = "\(scopeText)\(captionFilter.map { "「\($0)」" } ?? "")收入共 \(incomeRows.count) 笔，合计 ¥\(FinanceFactMoney.grouped(incomeTotal))。"
+        } else {
+            programCaption = ChatAgentFinanceCaption.summary(
+                scopeText: scopeText, filterText: captionFilter, metrics: metrics,
+                dailyAverage: FinanceFactCalculator.average(of: totalExpense, count: windowDays)
+            )
+        }
+        if let periodComparison, baselineMetrics != nil {
+            programCaption += " " + ChatAgentFinanceCaption.comparison(periodComparison, baselineText: baselineScopeText)
+        }
+        if let objectAttribution, let keyword {
+            programCaption += " " + ChatAgentFinanceCaption.objectAttribution(objectName: keyword, attribution: objectAttribution)
+        }
+        var caveats: [String] = []
+        let orphanRefundsInWindow = dataset.financeFacts.orphanRefunds
+            .filter { refund in
+                guard let start = window.start else { return true }
+                return refund.date >= start && refund.date <= cappedEnd
+            }
+        if !orphanRefundsInWindow.isEmpty {
+            let orphanTotal = orphanRefundsInWindow.reduce(Decimal(0)) { $0 + $1.amount }
+            let text = "有 \(orphanRefundsInWindow.count) 笔退款（¥\(FinanceFactMoney.grouped(orphanTotal))）的原消费已不在账本里，未计入本期支出。"
+            caveats.append(text)
+            programCaption += text
+        }
+        if !excludedExpenseItems.isEmpty {
+            programCaption += "已剔除「\(excludeKeyword ?? "")」\(excludedExpenseItems.count) 笔 ¥\(FinanceFactMoney.grouped(excludedExpenseTotal))。"
+        }
+        // 用户原话在要明细时，无论模型把 query_mode 传成什么，都按明细模式处理（正文只留无数字叙述）
+        let isListMode = queryMode == "list" || ChatAgentFinanceScopeContinuity.requestsList(currentUserInput ?? "")
+        if isListMode, !displayTransactions.isEmpty {
+            programCaption += " 明细按时间从新到旧列在下方，已扣除退款。"
+        }
 
         // 仅在查到真实账单明细时展示默认纸面卡，查无数据时不贴空卡
         let paperCard: TaskQueryCardPayload? = cardItems.isEmpty ? nil : TaskQueryCardPayload(
             kicker: dataset.budgetSummary != nil ? "财务与预算 · 截至今天" : "财务轻查询 · 截至今天",
             title: "\(titlePrefix)\(kindLabel)\(excludeKeyword != nil ? "（已剔除\(excludeKeyword!)）" : "")",
-            heroValue: "¥\(heroFormatted)",
-            heroUnit: "\(displayTransactions.count) 笔",
-            heroAccent: heroAmount > 0,
+            heroValue: "¥\(heroAmountText)",
+            heroUnit: "\(heroUnitCount) 笔",
+            heroAccent: (isIncomeFocus ? totalIncome : totalExpense) > 0,
             progressRatio: dataset.budgetSummary?.progressRatio,
             sections: [
                 TaskQueryCardSection(
@@ -1200,16 +1634,61 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             emptyKicker: nil,
             emptyTitle: nil,
             emptySubtitle: nil,
-            leadCaption: "\(titlePrefix)共 \(displayTransactions.count) 笔\(kindLabel)，合计 ¥\(String(format: "%.2f", heroAmount))\(excludeSuffix)",
-            groupVoiceLabel: "\(titlePrefix)账单"
+            leadCaption: programCaption,
+            groupVoiceLabel: "\(titlePrefix)账单",
+            financeDetail: ChatAgentFinanceCardDetail(
+                orderedTransactionIDs: displayTransactions.prefix(ChatAgentFinanceCardDetail.maxOrderedTransactionIDs).map { $0.id.uuidString },
+                totalCount: displayTransactions.count,
+                scopeText: scopeText,
+                asOfDayText: ChatAgentFinanceCaption.asOfDayText(now, calendar: calendar),
+                isListMode: isListMode
+            )
         )
 
-        let transactionsJSON: [[String: Any]] = filteredTransactions.prefix(20).map { tx in
-            Self.serializeTransaction(
-                tx,
-                objectTagNames: dataset.objectTagNames,
-                categoryNamesByID: dataset.categoryNamesByID
-            )
+        // 模型拿到的逐行数据按用途收紧：
+        // - 单票回查 / 购物小账分析 / 关键词检索：保留完整行（含备注、项目、对象、商品明细），
+        //   这些数字全部登记为已核验事实，正文复述必须精确一致；
+        // - 明细请求（list）：不给任何行——明细由客户端按事实包原样渲染，模型无从复述更无从编造；
+        // - 其余汇总类：只给实付最高的 5 行（无 transaction_id），供模型做定性解释。
+        let needsFullRows = resolvedTxId != nil || analysisFocus != nil || queryMode == "search"
+        let transactionsJSON: [[String: Any]]
+        if needsFullRows {
+            transactionsJSON = filteredTransactions.prefix(20).map { tx in
+                Self.serializeTransaction(
+                    tx,
+                    objectTagNames: dataset.objectTagNames,
+                    categoryNamesByID: dataset.categoryNamesByID
+                )
+            }
+        } else if queryMode == "list" || ChatAgentFinanceScopeContinuity.requestsList(currentUserInput ?? "") {
+            transactionsJSON = []
+        } else if isIncomeFocus {
+            transactionsJSON = incomeRows.sorted { $0.amount > $1.amount }.prefix(5).map { income in
+                var dict: [String: Any] = [
+                    "date": Self.fullDateFormatter.string(from: income.date),
+                    "type": "收入",
+                    "category": income.categoryName,
+                    "amount": Self.jsonNumber(income.amount),
+                ]
+                if let note = Self.clip(ReceiptPrivacySanitizer.sanitizeText(income.note), max: 40) { dict["note"] = note }
+                return dict
+            }
+        } else {
+            let topRows = FinanceFactCalculator.page(factRows, sort: .largestNetFirst, offset: 0, limit: 5).rows
+            transactionsJSON = topRows.map { fact in
+                var dict: [String: Any] = [
+                    "date": Self.fullDateFormatter.string(from: fact.date),
+                    "type": "支出",
+                    "category": fact.displayCategory,
+                    "net_amount": Self.jsonNumber(fact.netAmount),
+                ]
+                if let note = Self.clip(ReceiptPrivacySanitizer.sanitizeText(fact.note), max: 40) { dict["note"] = note }
+                if fact.refundedAmount > 0 {
+                    dict["gross_amount"] = Self.jsonNumber(fact.amount)
+                    dict["refunded_amount"] = Self.jsonNumber(fact.refundedAmount)
+                }
+                return dict
+            }
         }
         let accountsJSON: [[String: Any]] = matchedAccounts.prefix(10).map { acc in
             var dict: [String: Any] = [
@@ -1235,11 +1714,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             return dict
         }
 
-        // 购物小账统一确定性分析（与深度分析共用 ReceiptLineItemAnalyticsEngine）
-        let currentLedgerTxs = Self.buildReceiptLedgerTransactions(
-            from: (resolvedTxId != nil) ? expenseItems : currentWindowTransactions,
-            categoryNamesByID: dataset.categoryNamesByID
-        )
+        // 购物小账统一确定性分析（与深度分析共用 ReceiptLineItemAnalyticsEngine）。
+        // 这部分是纯计算，且随窗口行数线性增长（几万行时要几百毫秒）——放到后台线程算，不占主线程
+        let receiptSource = (resolvedTxId != nil) ? expenseItems : currentWindowTransactions
+        let receiptCategoryNames = dataset.categoryNamesByID
+        let receiptAliases = dataset.itemAliases
         let receiptFilter = ReceiptQueryFilter(
             startDate: resolvedTxId != nil ? nil : window.start,
             endDate: resolvedTxId != nil ? nil : cappedEnd,
@@ -1251,11 +1730,14 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             generalKeyword: resolvedTxId != nil ? nil : keyword,
             excludeKeywords: resolvedTxId != nil ? [] : excludeTerms
         )
-        let receiptQueryResult = ReceiptLineItemAnalyticsEngine.queryReceipts(
-            transactions: currentLedgerTxs,
-            filter: receiptFilter,
-            aliases: dataset.itemAliases
-        )
+        let (currentLedgerTxs, receiptQueryResult) = await Task.detached(priority: .userInitiated) {
+            () -> ([ReceiptLedgerTransaction], ReceiptQueryResult) in
+            let ledger = Self.buildReceiptLedgerTransactions(from: receiptSource, categoryNamesByID: receiptCategoryNames)
+            let result = ReceiptLineItemAnalyticsEngine.queryReceipts(
+                transactions: ledger, filter: receiptFilter, aliases: receiptAliases
+            )
+            return (ledger, result)
+        }.value
         let hasAnyReceiptData = receiptQueryResult.coverage.transactionsWithLineItems > 0
         var receiptAnalyticsJSON: [String: Any]? = nil
         var receiptAutoSummaryJSON: [String: Any]? = nil
@@ -1408,13 +1890,12 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                     categoryKeyword: category,
                     excludeKeywords: excludeTerms
                 )
-                let freq = ReceiptLineItemAnalyticsEngine.analyzeFrequency(
-                    transactions: currentLedgerTxs,
-                    filter: freqFilter,
-                    itemKeyword: kw,
-                    aliases: dataset.itemAliases,
-                    calendar: calendar
-                )
+                let freqAliases = dataset.itemAliases
+                let freq = await Task.detached(priority: .userInitiated) {
+                    ReceiptLineItemAnalyticsEngine.analyzeFrequency(
+                        transactions: currentLedgerTxs, filter: freqFilter, itemKeyword: kw, aliases: freqAliases, calendar: calendar
+                    )
+                }.value
                 if freq.purchaseCount > 0 {
                     autoSummary["matched_item_frequency"] = [
                         "keyword": freq.keyword,
@@ -1435,13 +1916,12 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 categoryKeyword: resolvedTxId != nil ? nil : category,
                 excludeKeywords: resolvedTxId != nil ? [] : excludeTerms
             )
-            let autoStruct = ReceiptLineItemAnalyticsEngine.analyzeStructure(
-                currentTransactions: currentLedgerTxs,
-                filter: structFilter,
-                aliases: dataset.itemAliases,
-                topN: 5,
-                calendar: calendar
-            )
+            let structAliases = dataset.itemAliases
+            let autoStruct = await Task.detached(priority: .userInitiated) {
+                ReceiptLineItemAnalyticsEngine.analyzeStructure(
+                    currentTransactions: currentLedgerTxs, filter: structFilter, aliases: structAliases, topN: 5, calendar: calendar
+                )
+            }.value
             if !autoStruct.topItems.isEmpty {
                 autoSummary["top_items"] = autoStruct.topItems.map { entry -> [String: Any] in
                     [
@@ -1536,21 +2016,32 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "keyword": keyword ?? "",
             "exclude_keyword": excludeKeyword ?? "",
             "excluded_count": excludedExpenseItems.count,
-            "excluded_expense_total": Self.round2(excludedExpenseTotal),
+            "excluded_expense_total": Self.jsonNumber(excludedExpenseTotal),
             "card_rendered": paperCard != nil,
-            "expense_total": Self.round2(totalExpense),
-            "expense_count": expenseItems.count,
-            "expense_avg": Self.round2(avgExpense),
-            "daily_avg_expense": Self.round2(dailyAvgExpense),
+            "expense_basis": "net_of_refunds",
+            "expense_total": Self.jsonNumber(totalExpense),
+            "gross_expense_total": Self.jsonNumber(grossExpense),
+            "refund_total": Self.jsonNumber(totalRefund),
+            "expense_count": expenseCount,
+            "expense_record_count": metrics.recordCount,
+            "fully_refunded_count": metrics.fullyRefundedCount,
+            "refund_count": metrics.refundCount,
+            "expense_avg": Self.jsonNumber(metrics.averageExpense ?? 0),
+            "daily_avg_expense": Self.jsonNumber(dailyAvgExpense),
             "window_days": windowDays,
-            "refund_total": Self.round2(totalRefund),
-            "income_total": Self.round2(totalIncome),
-            "income_count": incomeItems.count,
+            "income_total": Self.jsonNumber(totalIncome),
+            "income_count": incomeRows.count,
             "category_breakdown": categoryBreakdownJSON,
-            "transactions_total_count": filteredTransactions.count,
-            "transactions_truncated": filteredTransactions.count > 20,
+            "category_basis": "net_of_refunds",
+            "transactions_total_count": isIncomeFocus ? incomeRows.count : factRows.count,
+            "transactions_truncated": needsFullRows ? filteredTransactions.count > 20 : false,
+            "detail_rendered_by_client": paperCard != nil,
             "is_empty": isTrulyEmpty,
             "transactions": transactionsJSON,
+            "as_of": ChatAgentFinanceCaption.asOfDayText(now, calendar: calendar),
+            "scope_text": scopeText,
+            "program_statement": programCaption,
+            "data_caveats": caveats,
             "has_receipt_line_items": hasAnyReceiptData,
             "receipt_coverage": Self.serializeCoverage(receiptQueryResult.coverage),
             "receipt_scope_resolved": resolvedReceiptScope,
@@ -1561,12 +2052,61 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         if dataset.excludedReceiptCount > 0 {
             summaryDict["excluded_receipt_count"] = dataset.excludedReceiptCount
         }
-        if !crossMonthRefunds.isEmpty {
+        if !crossPeriodRefunds.isEmpty {
             summaryDict["cross_month_refunds_attributed_to_original_month"] = [
-                "count": crossMonthRefunds.count,
-                "amount": Self.round2(crossMonthRefunds.reduce(0.0) { $0 + $1.amount }),
+                "count": crossPeriodRefunds.count,
+                "amount": Self.jsonNumber(crossPeriodRefundTotal),
                 "note": "以上退款对应窗口外（如上月）的原消费，已按规则归回原消费月份，未重复扣减本期支出。",
             ]
+        }
+        if let periodComparison, let baselineMetrics {
+            var comparisonJSON: [String: Any] = [
+                "baseline_scope": compareScope ?? "",
+                "baseline_net": Self.jsonNumber(baselineMetrics.netExpense),
+                "baseline_count": baselineMetrics.consumptionCount,
+                "delta": Self.jsonNumber(periodComparison.delta),
+                "direction": periodComparison.direction.label,
+            ]
+            if let growth = periodComparison.growthPercent {
+                comparisonJSON["growth_percent"] = Self.jsonNumber(growth)
+            } else {
+                comparisonJSON["growth_percent"] = NSNull()
+                comparisonJSON["growth_note"] = "基期没有支出，只能说「新增」，不能说增长率。"
+            }
+            summaryDict["period_comparison"] = comparisonJSON
+            // 分类级净额变化：方向由程序判定，模型只做定性解释
+            let baselineByCategory = Dictionary(
+                baselineMetrics.categories.compactMap { slice in slice.id.map { ($0, slice) } },
+                uniquingKeysWith: { first, _ in first }
+            )
+            summaryDict["category_deltas"] = metrics.categories.map { slice -> [String: Any] in
+                let baselineNet = slice.id.flatMap { baselineByCategory[$0]?.netAmount } ?? 0
+                let delta = FinanceFactMoney.rounded(slice.netAmount - baselineNet)
+                return [
+                    "category": slice.name,
+                    "current_net": Self.jsonNumber(slice.netAmount),
+                    "baseline_net": Self.jsonNumber(baselineNet),
+                    "delta": Self.jsonNumber(delta),
+                    "direction": delta > 0 ? "up" : (delta < 0 ? "down" : "flat"),
+                ]
+            }
+        }
+        if let objectAttribution, let keyword {
+            let sharedRows = objectAttribution.confirmed.filter { $0.evidence == .confirmedSharedTag }
+            let shared = sharedRows.reduce(Decimal(0)) { $0 + $1.expense.netAmount }
+            let mentionedTotal = objectAttribution.noteMentioned.reduce(Decimal(0)) { $0 + $1.expense.netAmount }
+            let candidateTotal = objectAttribution.candidates.reduce(Decimal(0)) { $0 + $1.expense.netAmount }
+            summaryDict["object_attribution"] = [
+                "object": keyword,
+                "confirmed_count": objectAttribution.confirmed.count,
+                "confirmed_net_total": Self.jsonNumber(objectAttribution.confirmedNetTotal + shared),
+                "shared_count": sharedRows.count,
+                "note_mentioned_count": objectAttribution.noteMentioned.count,
+                "note_mentioned_net_total": Self.jsonNumber(mentionedTotal),
+                "candidate_count": objectAttribution.candidates.count,
+                "candidate_net_total": Self.jsonNumber(candidateTotal),
+                "note": "confirmed = 明确绑定对象标签的消费，是唯一计入对象合计的部分；note_mentioned = 备注明确提到名字但未加标签，单独列出；candidate = 仅同分类未标注，不是该对象的消费，不得计入或说成该对象的花销。",
+            ] as [String: Any]
         }
         if let receiptAnalyticsJSON {
             summaryDict["receipt_analytics"] = receiptAnalyticsJSON
@@ -1601,11 +2141,229 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             summaryDict["budget_configured"] = false
         }
 
+        // ===== 已核验事实包：本轮程序算出的全部数字均带业务角色登记在册，正文只允许引用对应角色的数字 =====
+        var factAccumulator = ChatAgentFinanceFactAccumulator()
+        factAccumulator.add(.amount, metrics.grossExpense, subject: captionFilter, role: .gross)
+        factAccumulator.add(.amount, metrics.refundedTotal, subject: captionFilter, role: .refund)
+        factAccumulator.add(.amount, metrics.netExpense, subject: captionFilter, role: .net)
+        factAccumulator.add(.amount, metrics.incomeTotal, subject: captionFilter, role: .income)
+        factAccumulator.add(.amount, metrics.netBalance, subject: captionFilter, role: .balance)
+        factAccumulator.add(.amount, -metrics.netBalance, subject: captionFilter, role: .balance)
+        if let average = metrics.averageExpense { factAccumulator.add(.amount, average, subject: captionFilter, role: .dailyAverage) }
+        if windowDays > 0, let daily = FinanceFactCalculator.average(of: totalExpense, count: windowDays) {
+            factAccumulator.add(.amount, daily, subject: captionFilter, role: .dailyAverage)
+        }
+        factAccumulator.add(.count, Decimal(metrics.recordCount), subject: captionFilter)
+        factAccumulator.add(.count, Decimal(metrics.consumptionCount), subject: captionFilter)
+        factAccumulator.add(.count, Decimal(metrics.fullyRefundedCount), subject: captionFilter)
+        factAccumulator.add(.count, Decimal(metrics.refundCount), subject: captionFilter)
+        factAccumulator.add(.count, Decimal(incomeRows.count), subject: captionFilter)
+        for slice in metrics.categories {
+            factAccumulator.add(.amount, slice.netAmount, subject: slice.name, role: .net)
+            factAccumulator.add(.amount, slice.grossAmount, subject: slice.name, role: .gross)
+            factAccumulator.add(.count, Decimal(slice.consumptionCount), subject: slice.name)
+            if let ratio = slice.ratioPercent { factAccumulator.add(.percent, ratio, subject: slice.name) }
+        }
+        // 父分类合计：「宠物」= 宠物医疗 + 宠物用品（叶子分类名里的「父/子」取父级）
+        var parentTotals: [String: Decimal] = [:]
+        var parentGrossTotals: [String: Decimal] = [:]
+        for slice in metrics.categories {
+            let parent = slice.name.components(separatedBy: "/").first ?? slice.name
+            parentTotals[parent, default: 0] += slice.netAmount
+            parentGrossTotals[parent, default: 0] += slice.grossAmount
+        }
+        for (parent, total) in parentTotals {
+            factAccumulator.add(.amount, total, subject: parent, role: .net)
+        }
+        for (parent, gross) in parentGrossTotals {
+            factAccumulator.add(.amount, gross, subject: parent, role: .gross)
+        }
+        // 「宠物和餐饮哪个多 / 多多少」：顶层分类两两之差（最多前 8 个分类，28 对）
+        let rankedParents = parentTotals.filter { $0.value > 0 }.sorted { $0.value > $1.value }.prefix(8)
+        for (i, a) in rankedParents.enumerated() {
+            for b in rankedParents.dropFirst(i + 1) {
+                factAccumulator.add(.amount, a.value - b.value, scope: .neutral, role: .delta)
+            }
+        }
+        // 用户点名的两个对象 / 分类：程序直接算好实付与差额给模型引用（模型自己相减容易算错或说成约数）
+        // 追问「多多少」沿用上一轮点名的两个；本轮原话点到恰好两个时以本轮为准
+        let comparisonPair = comparisonSubjects ?? Self.namedComparisonSubjects(currentUserInput, dataset: dataset)
+        var comparisonSubjectsForScope: [String] = []
+        if let pair = comparisonPair, pair.count == 2 {
+            func netOf(_ name: String) -> (found: Bool, net: Decimal) {
+                var total: Decimal = 0
+                var found = false
+                for slice in metrics.categories where slice.name == name || slice.name.hasPrefix(name + "/") {
+                    total += slice.netAmount
+                    found = true
+                }
+                return (found, total)
+            }
+            let first = netOf(pair[0])
+            let second = netOf(pair[1])
+            // 两个都在本次结果里有账单才给差额（只查了其中一个分类时，另一个的 0 不是真实数字）
+            if first.found, second.found {
+                let difference = first.net - second.net
+                summaryDict["category_comparison"] = [
+                    "subjects": [pair[0], pair[1]],
+                    "net": [Self.jsonNumber(first.net), Self.jsonNumber(second.net)],
+                    "difference": Self.jsonNumber(FinanceFactMoney.rounded(difference.magnitude)),
+                    "higher": difference > 0 ? pair[0] : (difference < 0 ? pair[1] : "持平"),
+                    "note": "两个分类的实付与差额由程序按账本算好，直接引用，不要自己相减、不要说约数。",
+                ] as [String: Any]
+                factAccumulator.add(.amount, first.net, subject: pair[0], role: .net)
+                factAccumulator.add(.amount, second.net, subject: pair[1], role: .net)
+                factAccumulator.add(.amount, FinanceFactMoney.rounded(difference.magnitude), scope: .neutral, subject: "\(pair[0])/\(pair[1])", role: .delta)
+                comparisonSubjectsForScope = [pair[0], pair[1]]
+            }
+        }
+        // 被排除词剔除的合计也要能被正文引用
+        factAccumulator.add(.amount, excludedExpenseTotal, subject: captionFilter, role: .net)
+        factAccumulator.add(.amount, excludedMetrics.grossExpense, subject: captionFilter, role: .gross)
+        factAccumulator.add(.count, Decimal(excludedMetrics.recordCount), subject: captionFilter)
+        // 行级事实只登记前 maxOrderedTransactionIDs 行：模型最多只拿到前 20 行，明细模式下更是零行；
+        // 几千行的明细不必逐行登记（登记不到的行若被正文点名，按「无来源」拦下，方向是安全的）
+        for fact in factRows.prefix(ChatAgentFinanceCardDetail.maxOrderedTransactionIDs) {
+            factAccumulator.addRow(
+                id: fact.id, date: fact.date, title: fact.displayTitle, category: fact.displayCategory,
+                net: fact.netAmount, gross: fact.amount, refunded: fact.refundedAmount,
+                scope: .current, calendar: calendar, tags: fact.tags
+            )
+        }
+        for income in incomeRows {
+            factAccumulator.add(.amount, income.amount, subject: income.displayTitle, rowID: income.id, role: .income)
+        }
+        if let baselineMetrics {
+            factAccumulator.add(.amount, baselineMetrics.netExpense, scope: .baseline, subject: captionFilter, role: .net)
+            factAccumulator.add(.amount, baselineMetrics.grossExpense, scope: .baseline, subject: captionFilter, role: .gross)
+            factAccumulator.add(.amount, baselineMetrics.refundedTotal, scope: .baseline, subject: captionFilter, role: .refund)
+            factAccumulator.add(.count, Decimal(baselineMetrics.consumptionCount), scope: .baseline, subject: captionFilter)
+            for slice in baselineMetrics.categories {
+                factAccumulator.add(.amount, slice.netAmount, scope: .baseline, subject: slice.name, role: .net)
+                factAccumulator.add(.amount, slice.grossAmount, scope: .baseline, subject: slice.name, role: .gross)
+            }
+            for fact in baselineExpenseRows {
+                factAccumulator.addRow(
+                    id: fact.id, date: fact.date, title: fact.displayTitle, category: fact.displayCategory,
+                    net: fact.netAmount, gross: fact.amount, refunded: fact.refundedAmount,
+                    scope: .baseline, calendar: calendar, tags: fact.tags
+                )
+            }
+        }
+        if let periodComparison {
+            factAccumulator.add(.amount, abs(periodComparison.delta), scope: .neutral)
+            if let growth = periodComparison.growthPercent { factAccumulator.add(.percent, abs(growth), scope: .neutral) }
+        }
+        if let objectAttribution, let keyword {
+            let shared = objectAttribution.confirmed.filter { $0.evidence == .confirmedSharedTag }
+                .reduce(Decimal(0)) { $0 + $1.expense.netAmount }
+            factAccumulator.add(.amount, objectAttribution.confirmedNetTotal + shared, subject: keyword)
+            factAccumulator.add(.count, Decimal(objectAttribution.confirmed.count), subject: keyword)
+            // 备注提及 / 同分类候选的合计也会出现在程序陈述里，一并登记
+            let mentionedTotal = objectAttribution.noteMentioned.reduce(Decimal(0)) { $0 + $1.expense.netAmount }
+            let candidateTotal = objectAttribution.candidates.reduce(Decimal(0)) { $0 + $1.expense.netAmount }
+            factAccumulator.add(.amount, mentionedTotal, subject: keyword)
+            factAccumulator.add(.amount, candidateTotal, subject: keyword)
+            factAccumulator.add(.count, Decimal(objectAttribution.noteMentioned.count), subject: keyword)
+            factAccumulator.add(.count, Decimal(objectAttribution.candidates.count), subject: keyword)
+        }
+        for refund in orphanRefundsInWindow { factAccumulator.add(.amount, refund.amount, subject: captionFilter) }
+        factAccumulator.add(.count, Decimal(orphanRefundsInWindow.count), subject: captionFilter)
+        if !crossPeriodRefunds.isEmpty {
+            factAccumulator.add(.amount, crossPeriodRefundTotal, subject: captionFilter)
+            for refund in crossPeriodRefunds {
+                factAccumulator.add(.amount, Decimal(string: String(format: "%.2f", refund.amount))!, subject: captionFilter)
+            }
+        }
+        for account in matchedAccounts.prefix(10) { factAccumulator.add(.amount, Decimal(account.balance), subject: account.name) }
+        for project in matchedProjects.prefix(8) {
+            factAccumulator.add(.amount, Decimal(project.totalExpense), subject: project.name)
+            factAccumulator.add(.amount, Decimal(project.totalIncome), subject: project.name)
+        }
+        if let budget = dataset.budgetSummary {
+            factAccumulator.add(.amount, Decimal(budget.limit))
+            factAccumulator.add(.amount, Decimal(budget.remaining))
+            factAccumulator.add(.amount, -Decimal(budget.remaining))
+        }
+        if let receiptAnalyticsJSON { factAccumulator.registerProgramJSON(receiptAnalyticsJSON, scope: .current) }
+        if let receiptAutoSummaryJSON { factAccumulator.registerProgramJSON(receiptAutoSummaryJSON, scope: .current) }
+        if needsFullRows { factAccumulator.registerProgramJSON(transactionsJSON, scope: .current) }
+        if let fulfillmentList = summaryDict["fulfilled_replenishment_reminders"] {
+            factAccumulator.registerProgramJSON(fulfillmentList, scope: .neutral)
+        }
+
+        var periods: [ChatAgentFinanceFactRecord.Period] = []
+        if let windowStart = window.start {
+            periods.append(ChatAgentFinanceFactRecord.Period(scope: .current, label: window.label, start: windowStart, end: cappedEnd))
+        } else {
+            // 「全部时间」：从最早到截至时刻都算查过的范围
+            periods.append(ChatAgentFinanceFactRecord.Period(scope: .current, label: window.label, start: Date.distantPast, end: cappedEnd))
+        }
+        if let compareWindow, let compareStart = compareWindow.start {
+            periods.append(ChatAgentFinanceFactRecord.Period(scope: .baseline, label: compareWindow.label, start: compareStart, end: min(compareWindow.end, now)))
+        }
+        let financeFactRecord = ChatAgentFinanceFactRecord(
+            queryID: UUID().uuidString,
+            isListMode: isListMode,
+            tokens: factAccumulator.tokens,
+            rows: factAccumulator.rowBindings,
+            periods: periods,
+            orderedTransactionIDs: displayTransactions.prefix(ChatAgentFinanceCardDetail.maxOrderedTransactionIDs).map { $0.id.uuidString },
+            programCaption: programCaption,
+            caveats: caveats,
+            scope: ChatAgentFinanceQueryScope(
+                timeScope: timeScope,
+                queryMode: queryMode,
+                keyword: keyword,
+                excludeKeyword: excludeKeyword,
+                itemKeyword: itemKeyword,
+                merchant: effectiveMerchant,
+                account: account,
+                category: category,
+                compareScope: compareScope,
+                analysisFocus: analysisFocus,
+                asOf: now,
+                comparisonSubjects: comparisonSubjectsForScope.isEmpty ? nil : comparisonSubjectsForScope
+            ),
+            generatedAt: now,
+            vocabulary: Self.financeVocabulary(dataset),
+            recordCount: metrics.recordCount
+        )
+
+        financeScopeState = financeFactRecord.scope
         return ChatAgentToolExecutionOutput(
             modelResultJSON: Self.encodeJSON(summaryDict),
             paperCard: paperCard,
-            receiptContextUpdate: receiptContextState
+            receiptContextUpdate: receiptContextState,
+            financeFacts: financeFactRecord
         )
+    }
+
+    /// 账单与退款数据对不上时，不给任何金额结论（宁可不答，不报一个可能错的数）
+    static let financeIntegrityFailureOutput = ChatAgentToolExecutionOutput(
+        modelResultJSON: ChatAgentLocalToolDispatcher.encodeJSON([
+            "status": "error",
+            "domain": "finance",
+            "message": "账单与退款数据暂时对不上，这次没有给出任何金额结论。请告诉用户稍后再试，不要凭记忆或常识补任何数字。",
+        ]),
+        isError: true
+    )
+
+    /// 账本词表：分类名、对象标签、流水备注标题。正文点了词表里的名字却没有对应金额 = 主体错绑
+    private static func financeVocabulary(_ dataset: ChatAgentFinanceDataset) -> [String] {
+        var names = Set(dataset.categoryNamesByID.values)
+        names.formUnion(dataset.objectTagNames)
+        names.formUnion(dataset.financeFacts.expenses.map(\.displayTitle))
+        names.formUnion(dataset.financeFacts.incomes.map(\.displayTitle))
+        return names
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .sorted()
+    }
+
+    /// Decimal → 给模型阅读的 JSON 数字（展示不走这里，展示由程序按 Decimal 原样渲染）
+    static func jsonNumber(_ value: Decimal) -> Double {
+        // 直接 doubleValue 会带出 528.5699999999999 这类尾巴，模型读数容易被带偏；经十进制字符串走一遍
+        (FinanceFactMoney.plain(value) as NSString).doubleValue
     }
 
     // MARK: - 1.5 目标（含描述/备注/进度/截止时间/关联任务与习惯）
@@ -1728,12 +2486,22 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "card_rendered": false,
             "privacy_filtered": true,
             "count": sorted.count,
+            "returned_count": itemsJSON.count,
+            "thoughts_truncated": sorted.count > itemsJSON.count,
             "thoughts": itemsJSON,
         ]
         if expandedToAllTime {
             result["expanded_to_all_time"] = true
         }
-        return ChatAgentToolExecutionOutput(modelResultJSON: Self.encodeJSON(result))
+        let thoughtFacts = ChatAgentDomainFactRecord(
+            domain: "thoughts",
+            scopeLabel: expandedToAllTime ? "全部时间" : window.label,
+            programCaption: "\(expandedToAllTime ? "全部时间" : window.label)共找到 \(sorted.count) 条可见想法。",
+            totalCount: sorted.count,
+            returnedCount: itemsJSON.count,
+            isTruncated: sorted.count > itemsJSON.count
+        )
+        return ChatAgentToolExecutionOutput(modelResultJSON: Self.encodeJSON(result), domainFacts: thoughtFacts)
     }
 
     // MARK: - 1.7 健康（睡眠/运动/身体负荷/心率/HRV/体重/情绪，零新增权限 + macOS 降级）
@@ -1763,9 +2531,24 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         if let msg = health.message { dict["message"] = msg }
         if let totalSteps = health.totalSteps { dict["total_steps"] = totalSteps }
         if let avgSteps = health.avgDailySteps { dict["avg_daily_steps"] = avgSteps }
+        if health.windowDaysCount > 0 { dict["window_days"] = health.windowDaysCount }
+        if health.stepsRecordedDays > 0 {
+            dict["steps_recorded_days"] = health.stepsRecordedDays
+            dict["steps_missing_days"] = max(0, health.windowDaysCount - health.stepsRecordedDays)
+        }
         if let avgActive = health.avgActiveMinutes { dict["avg_active_minutes"] = avgActive }
         if let avgStand = health.avgStandHours { dict["avg_stand_hours"] = avgStand }
         if let weight = health.latestWeightKg { dict["latest_weight_kg"] = weight }
+        if let weightChange = health.weightChangeKg { dict["weight_change_kg"] = weightChange }
+        if !health.weightHistory.isEmpty {
+            dict["weight_history"] = health.weightHistory.map { w in
+                [
+                    "date": w.dateText,
+                    "weight_kg": w.weightKg,
+                    "source": w.source,
+                ] as [String: Any]
+            }
+        }
         if let bodyFat = health.latestBodyFatPercent { dict["latest_body_fat_percent"] = bodyFat }
         if let rhr = health.avgRestingHeartRate { dict["avg_resting_heart_rate_bpm"] = rhr }
         if let hrv = health.avgHrvMs { dict["avg_hrv_ms"] = hrv }
@@ -1774,6 +2557,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         if let calibration = health.bodyLoadCalibration { dict["body_load_calibration"] = calibration }
 
         if !health.sleepNights.isEmpty {
+            dict["sleep_total_count"] = max(health.sleepTotalCountInWindow, health.sleepNights.count)
+            dict["sleep_nights_truncated"] = health.sleepTotalCountInWindow > health.sleepNights.count
             dict["sleep_nights"] = health.sleepNights.map { night in
                 var s: [String: Any] = [
                     "date": night.dateText,
@@ -1789,6 +2574,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         }
 
         if !health.workouts.isEmpty {
+            dict["workout_total_count"] = max(health.workoutTotalCountInWindow, health.workouts.count)
+            dict["workouts_truncated"] = health.workoutTotalCountInWindow > health.workouts.count
             dict["workouts"] = health.workouts.map { w in
                 var item: [String: Any] = [
                     "date": w.dateText,
@@ -1814,7 +2601,110 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             }
         }
 
-        return ChatAgentToolExecutionOutput(modelResultJSON: Self.encodeJSON(dict), paperCard: nil)
+        // 构造健康领域事实包：携带权限边界、允许数值白名单与逐日睡眠/体重绑定，供出口守门防止「撤权伪装」「凭空数字」与「日期错绑」
+        var healthBindings: [ChatAgentDomainFactRecord.DayMetricBinding] = []
+        var healthAllowedMetrics: [Double] = [Double(health.windowDaysCount), Double(health.stepsRecordedDays)]
+        if let v = health.totalSteps { healthAllowedMetrics.append(Double(v)) }
+        if let v = health.avgDailySteps { healthAllowedMetrics.append(Double(v)) }
+        if let v = health.avgActiveMinutes { healthAllowedMetrics.append(Double(v)) }
+        if let v = health.avgStandHours { healthAllowedMetrics.append(v) }
+        if let v = health.latestWeightKg { healthAllowedMetrics.append(v) }
+        if let v = health.weightChangeKg { healthAllowedMetrics.append(abs(v)); healthAllowedMetrics.append(v) }
+        if let v = health.latestBodyFatPercent { healthAllowedMetrics.append(v) }
+        if let v = health.avgRestingHeartRate { healthAllowedMetrics.append(v) }
+        if let v = health.avgHrvMs { healthAllowedMetrics.append(v) }
+        for night in health.sleepNights {
+            healthAllowedMetrics.append(night.asleepHours)
+            if let d = night.deepHours { healthAllowedMetrics.append(d) }
+            if let r = night.remHours { healthAllowedMetrics.append(r) }
+            let parts = night.dateText.split(separator: "/").compactMap { Int($0) }
+            if parts.count == 2 {
+                healthBindings.append(.init(month: parts[0], day: parts[1], kind: .sleepHours, value: night.asleepHours))
+            }
+        }
+        if !health.sleepNights.isEmpty {
+            let sleepPoints = health.sleepNights.enumerated().map { idx, night in
+                HarnessMetricComputeEngine.DataPoint(
+                    id: "sleep_\(idx)_\(night.dateText)",
+                    domain: "health",
+                    timestamp: now,
+                    category: "sleep",
+                    value: night.asleepHours > 0 ? night.asleepHours : nil,
+                    unit: "小时"
+                )
+            }
+            let sleepAgg = HarnessMetricComputeEngine.aggregate(sleepPoints, unit: "小时")
+            if let avgSleep = sleepAgg.average {
+                let roundedAvg = (avgSleep * 100).rounded() / 100
+                dict["avg_sleep_hours"] = roundedAvg
+                dict["sleep_valid_nights"] = sleepAgg.validCount
+                healthAllowedMetrics.append(avgSleep)
+                healthAllowedMetrics.append(roundedAvg)
+            }
+            if let minSleep = sleepAgg.min {
+                dict["min_sleep_hours"] = minSleep
+                healthAllowedMetrics.append(minSleep)
+            }
+            if let maxSleep = sleepAgg.max {
+                dict["max_sleep_hours"] = maxSleep
+                healthAllowedMetrics.append(maxSleep)
+            }
+            let trend = HarnessMetricComputeEngine.computeTrend(
+                dailyValues: health.sleepNights.map { ($0.dateText, $0.asleepHours) },
+                totalWindowDays: max(health.windowDaysCount, health.sleepNights.count)
+            )
+            dict["sleep_trend_direction"] = trend.direction.rawValue
+            dict["sleep_trend_weak"] = trend.isWeakTrend
+            if let delta = trend.delta {
+                dict["sleep_trend_delta_hours"] = delta
+                healthAllowedMetrics.append(abs(delta))
+            }
+        }
+        for w in health.weightHistory {
+            healthAllowedMetrics.append(w.weightKg)
+            let parts = w.dateText.split(separator: "-").compactMap { Int($0) }
+            if parts.count == 3 {
+                healthBindings.append(.init(month: parts[1], day: parts[2], kind: .weightKg, value: w.weightKg))
+            }
+        }
+        for wo in health.workouts {
+            healthAllowedMetrics.append(Double(wo.durationMinutes))
+        }
+        let guardAvailability: ChatAgentDomainFactRecord.AvailabilityStatus = {
+            switch health.availability {
+            case .available: return .available
+            case .unauthorized: return .unauthorized
+            case .waitingForUnlock: return .waitingForUnlock
+            case .unavailableOnPlatform: return .unavailableOnPlatform
+            }
+        }()
+        let healthCaption: String = {
+            if let msg = health.message, guardAvailability != .available { return msg }
+            if !health.hasAnyData { return "\(window.label)暂无健康数据记录。" }
+            var parts: [String] = []
+            if let w = health.latestWeightKg { parts.append("最近体重 \(w) kg") }
+            if !health.sleepNights.isEmpty { parts.append("查到 \(health.sleepNights.count) 晚睡眠记录") }
+            if let avg = health.avgDailySteps { parts.append("日均步数 \(avg) 步") }
+            return parts.isEmpty ? "\(window.label)健康数据已读取。" : "\(window.label)：" + parts.joined(separator: "，") + "。"
+        }()
+        let healthFacts = ChatAgentDomainFactRecord(
+            domain: "health",
+            scopeLabel: window.label,
+            availability: guardAvailability,
+            availabilityMessage: health.message,
+            programCaption: healthCaption,
+            allowedMetrics: healthAllowedMetrics,
+            dayBindings: healthBindings,
+            totalCount: health.sleepTotalCountInWindow > 0 ? health.sleepTotalCountInWindow : nil,
+            returnedCount: health.sleepNights.isEmpty ? nil : health.sleepNights.count,
+            isTruncated: health.sleepTotalCountInWindow > health.sleepNights.count
+        )
+
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: Self.encodeJSON(dict),
+            paperCard: nil,
+            domainFacts: healthFacts
+        )
     }
 
     // MARK: - 1.8 专注记录
@@ -2010,11 +2900,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             }
         }
 
-        let todayExpense = (financeDataset?.transactions ?? []).filter(\.isExpense).reduce(0.0) { $0 + $1.amount }
-        let todayExpenseCount = (financeDataset?.transactions ?? []).filter(\.isExpense).count
+        // 今日财务简况：按实付（已扣退款）与有效消费笔数，来自同一事实快照；读不到就不报数（不默认零）
+        let financeMetrics = financeDataset.map { FinanceFactCalculator.metrics(expenses: $0.financeFacts.expenses) }
         let focusMinutes = focusSessions.reduce(0) { $0 + $1.spentMinutes }
 
-        let summaryJSON = Self.encodeJSON([
+        var summaryDict: [String: Any] = [
             "status": "ok",
             "domain": "overview",
             "time_scope": timeScope,
@@ -2028,12 +2918,46 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "habits_total": habits.count,
             "habits": habits.prefix(8).map { Self.serializeHabit($0, maxRecords: 2) },
             "upcoming_anniversaries": anniversaries.filter { $0.daysFromToday >= 0 && $0.daysFromToday <= 14 }.prefix(5).map { Self.serializeAnniversary($0) },
-            "finance_expense_total": Self.round2(todayExpense),
-            "finance_expense_count": todayExpenseCount,
             "focus_minutes": focusMinutes,
             "focus_sessions_count": focusSessions.count,
-        ])
-        return ChatAgentToolExecutionOutput(modelResultJSON: summaryJSON, paperCard: finalCard)
+        ]
+        var overviewFinanceRecord: ChatAgentFinanceFactRecord?
+        if let financeMetrics {
+            summaryDict["finance_expense_total"] = Self.jsonNumber(financeMetrics.netExpense)
+            summaryDict["finance_expense_count"] = financeMetrics.consumptionCount
+            summaryDict["finance_expense_basis"] = "net_of_refunds"
+            // 概览里的财务数字同样登记为已核验事实：正文复述必须与它精确一致
+            var accumulator = ChatAgentFinanceFactAccumulator()
+            accumulator.add(.amount, financeMetrics.netExpense)
+            accumulator.add(.amount, financeMetrics.refundedTotal)
+            accumulator.add(.amount, financeMetrics.grossExpense)
+            accumulator.add(.count, Decimal(financeMetrics.consumptionCount))
+            let scopeText = ChatAgentFinanceCaption.scopeText(label: window.label, start: window.start, end: cappedEnd, asOf: now, calendar: calendar)
+            overviewFinanceRecord = ChatAgentFinanceFactRecord(
+                queryID: UUID().uuidString,
+                isListMode: false,
+                tokens: accumulator.tokens,
+                rows: [],
+                periods: [ChatAgentFinanceFactRecord.Period(scope: .current, label: window.label, start: start, end: cappedEnd)],
+                orderedTransactionIDs: [],
+                programCaption: "\(scopeText)支出共 \(financeMetrics.consumptionCount) 笔，实付 ¥\(FinanceFactMoney.grouped(financeMetrics.netExpense))。",
+                caveats: [],
+                scope: ChatAgentFinanceQueryScope(
+                    timeScope: timeScope, queryMode: queryMode, keyword: keyword, excludeKeyword: nil,
+                    itemKeyword: nil, merchant: nil, account: nil, category: nil, compareScope: nil,
+                    analysisFocus: nil, asOf: now
+                ),
+                generatedAt: now,
+                recordCount: financeMetrics.recordCount
+            )
+        } else {
+            summaryDict["finance_unavailable"] = true
+        }
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: Self.encodeJSON(summaryDict),
+            paperCard: finalCard,
+            financeFacts: overviewFinanceRecord
+        )
     }
 
     // MARK: - 1.10 跨模块全域检索（domain = "all"）
@@ -2045,7 +2969,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let now = nowProvider()
         let calendar = Calendar.current
         let lowerKw = keyword.lowercased()
-        let useTimeWindow = (timeScope != "all" && timeScope != "today")
+        let useTimeWindow = (timeScope != "all")
         let window = Self.resolveDateWindow(timeScope: useTimeWindow ? timeScope : "all", now: now, calendar: calendar)
         let habitWindowStart = calendar.date(byAdding: .day, value: -89, to: calendar.startOfDay(for: now)) ?? now
 
@@ -2179,14 +3103,21 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             ))
         }
 
+        // 跨模块检索里的财务数字同样走事实快照（实付、有效笔数），并登记为已核验事实
+        var allDomainsFinanceRecord: ChatAgentFinanceFactRecord?
         if !matchedTransactions.isEmpty || !matchedProjects.isEmpty || !matchedAccounts.isEmpty {
             matchedDomains.append("finance")
-            let expSum = matchedTransactions.filter(\.isExpense).reduce(0.0) { $0 + $1.amount }
-            let incSum = matchedTransactions.filter(\.isIncome).reduce(0.0) { $0 + $1.amount }
+            let allFactByID = Dictionary((financeDataset?.financeFacts.expenses ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let allIncomeFactByID = Dictionary((financeDataset?.financeFacts.incomes ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let matchedFactRows: [FinanceFactExpense] = matchedTransactions.filter(\.isExpense).compactMap { allFactByID[$0.id] }
+            let matchedIncomeRows: [FinanceFactIncome] = matchedTransactions.filter(\.isIncome).compactMap { allIncomeFactByID[$0.id] }
+            let allDomainsMetrics = FinanceFactCalculator.metrics(expenses: matchedFactRows, incomes: matchedIncomeRows)
             var finBucket: [String: Any] = [
-                "transaction_count": matchedTransactions.count,
-                "expense_total": Self.round2(expSum),
-                "income_total": Self.round2(incSum),
+                "transaction_count": matchedFactRows.count + matchedIncomeRows.count,
+                "expense_basis": "net_of_refunds",
+                "expense_total": Self.jsonNumber(allDomainsMetrics.netExpense),
+                "expense_count": allDomainsMetrics.consumptionCount,
+                "income_total": Self.jsonNumber(allDomainsMetrics.incomeTotal),
                 "transactions": matchedTransactions.prefix(5).map {
                     Self.serializeTransaction(
                         $0,
@@ -2207,18 +3138,53 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             }
             domainsDict["finance"] = finBucket
 
+            // 登记本桶全部程序数字（含序列化行），正文复述必须与之一致
+            var allDomainsAccumulator = ChatAgentFinanceFactAccumulator()
+            allDomainsAccumulator.add(.amount, allDomainsMetrics.netExpense)
+            allDomainsAccumulator.add(.amount, allDomainsMetrics.incomeTotal)
+            allDomainsAccumulator.add(.count, Decimal(allDomainsMetrics.consumptionCount))
+            allDomainsAccumulator.add(.count, Decimal(matchedFactRows.count + matchedIncomeRows.count))
+            allDomainsAccumulator.add(.amount, allDomainsMetrics.grossExpense)
+            allDomainsAccumulator.add(.amount, allDomainsMetrics.refundedTotal)
+            allDomainsAccumulator.registerProgramJSON(finBucket["transactions"] ?? [], scope: .current)
+            for fact in matchedFactRows {
+                allDomainsAccumulator.addRow(
+                    id: fact.id, date: fact.date, title: fact.displayTitle, category: fact.displayCategory,
+                    net: fact.netAmount, gross: fact.amount, refunded: fact.refundedAmount,
+                    scope: .current, calendar: Calendar.current, tags: fact.tags
+                )
+            }
+            allDomainsFinanceRecord = ChatAgentFinanceFactRecord(
+                queryID: UUID().uuidString,
+                isListMode: false,
+                tokens: allDomainsAccumulator.tokens,
+                rows: allDomainsAccumulator.rowBindings,
+                periods: [ChatAgentFinanceFactRecord.Period(scope: .current, label: "全部时间", start: Date.distantPast, end: now)],
+                orderedTransactionIDs: matchedTransactions.prefix(ChatAgentFinanceCardDetail.maxOrderedTransactionIDs).map { $0.id.uuidString },
+                programCaption: "「\(keyword)」相关账单共 \(matchedFactRows.count) 笔，实付 ¥\(FinanceFactMoney.grouped(allDomainsMetrics.netExpense))。",
+                caveats: [],
+                scope: ChatAgentFinanceQueryScope(
+                    timeScope: "all", queryMode: "search", keyword: keyword, excludeKeyword: nil,
+                    itemKeyword: nil, merchant: nil, account: nil, category: nil, compareScope: nil,
+                    analysisFocus: nil, asOf: now
+                ),
+                generatedAt: now,
+                vocabulary: financeDataset.map { Self.financeVocabulary($0) } ?? []
+            )
+
             if !matchedTransactions.isEmpty {
                 cardSections.append(TaskQueryCardSection(
                     id: "all-finance",
                     title: "账单明细",
                     countText: "\(matchedTransactions.count) 笔",
                     items: matchedTransactions.prefix(4).map { tx in
-                        TaskQueryCardItem(
+                        let rowAmount = allFactByID[tx.id]?.netAmount ?? allIncomeFactByID[tx.id]?.amount
+                        return TaskQueryCardItem(
                             id: tx.id.uuidString,
                             entityID: tx.id.uuidString,
                             kind: .transaction,
                             title: Self.clip(tx.note, max: 28) ?? tx.categoryName,
-                            timeText: "¥\(String(format: "%.2f", tx.amount))",
+                            timeText: rowAmount.map { "¥\(FinanceFactMoney.fixed2($0))" } ?? "¥\(String(format: "%.2f", tx.amount))",
                             isImportant: false,
                             reminderText: nil,
                             isCompleted: false,
@@ -2365,7 +3331,11 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "matched_domains": matchedDomains,
             "results": domainsDict,
         ])
-        return ChatAgentToolExecutionOutput(modelResultJSON: summaryJSON, paperCard: paperCard)
+        return ChatAgentToolExecutionOutput(
+            modelResultJSON: summaryJSON,
+            paperCard: paperCard,
+            financeFacts: allDomainsFinanceRecord
+        )
     }
 
     // MARK: - 1.11 系统日历（domain = "calendar"，只读；镜像事件标注可改，写走 manage_tasks）
@@ -2549,7 +3519,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
 
     private static func shouldIncludeCompletedTasks(timeScope: String, queryMode: String, keyword: String?) -> Bool {
         if queryMode == "search" || queryMode == "summary" || queryMode == "trend" { return true }
-        let historicalScopes: Set<String> = ["yesterday", "last_week", "last_month", "recent_7d", "recent_30d", "this_year", "all"]
+        // 包含 today：避免问「今天完成了哪些事」在 list 模式下漏掉今日已完成任务
+        let historicalScopes: Set<String> = ["today", "yesterday", "last_week", "last_month", "recent_7d", "recent_30d", "this_year", "all"]
         if historicalScopes.contains(timeScope) { return true }
         if let kw = keyword, kw.contains("已完成") || kw.contains("做完") || kw.contains("历史") { return true }
         return false
@@ -2573,6 +3544,10 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             }
             guard let start = window.start else { return true }
             if let due = task.dueDate, due >= start && due <= window.end {
+                return true
+            }
+            // 纳入计划时间段：避免「今天计划做、明天截止」的任务被漏掉
+            if let plannedStart = task.plannedStart, plannedStart >= start && plannedStart <= window.end {
                 return true
             }
             if task.completed, let doneAt = task.completedAt, doneAt >= start && doneAt <= window.end {
@@ -2646,6 +3621,16 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             leadCaption: "共找到 \(tasks.count) 项任务。",
             groupVoiceLabel: title
         )
+    }
+
+    /// 交易的分类（含父级、商品级分类）是否包含某个词
+    private static func matchesCategoryTerm(_ tx: ChatAgentTransactionSnapshot, lowerTerm: String, categoryNamesByID: [UUID: String]) -> Bool {
+        let txCats = [tx.categoryName, tx.parentCategoryName].compactMap { $0?.lowercased() }
+        let itemCats = tx.lineItems.compactMap { item -> String? in
+            let name = item.categoryId.flatMap { categoryNamesByID[$0] } ?? item.categoryCandidate
+            return name?.lowercased()
+        }
+        return (txCats + itemCats).contains { $0.contains(lowerTerm) }
     }
 
     private static func transactionMatches(_ tx: ChatAgentTransactionSnapshot, lowerKeyword: String) -> Bool {
@@ -2725,7 +3710,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     private static func serializeHabit(_ habit: ChatAgentHabitSnapshot, maxRecords: Int = 7) -> [String: Any] {
         var dict: [String: Any] = [
             "name": habit.name,
-            "type": habit.isNumeric ? "数值" : "打卡",
+            "type": habit.isNumeric ? (habit.isMeasureType ? "测量" : "数值") : "打卡",
             "frequency": habit.frequencyLabel,
             "completed_today": habit.isCompletedToday,
             "streak_days": habit.streakDays,
@@ -2733,10 +3718,25 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             "completion_rate_30d": Int(habit.completionRate30d.rounded()),
             "paused": habit.isPaused,
         ]
+        if let unit = habit.unit, !unit.isEmpty { dict["unit"] = unit }
         if let desc = Self.clip(habit.descriptionText, max: 120) { dict["description"] = desc }
         if let target = habit.targetSummary { dict["target"] = target }
+        if habit.windowDaysCount > 0 {
+            dict["window_days"] = habit.windowDaysCount
+            dict["window_completed_days"] = habit.windowCompletedDays
+            dict["window_recorded_days"] = habit.windowRecordedDays
+            dict["total_records_in_window"] = habit.totalRecordCountInWindow
+        }
+        if let totalVal = habit.windowTotalValue {
+            dict["window_total_value"] = Self.round2(totalVal)
+        }
+        if let avgVal = habit.windowDailyAverage {
+            dict["window_daily_avg"] = Self.round2(avgVal)
+        }
         if !habit.recentRecords.isEmpty {
-            dict["recent_records"] = habit.recentRecords.prefix(maxRecords).map { rec in
+            let sliced = Array(habit.recentRecords.prefix(maxRecords))
+            dict["records_truncated"] = max(habit.totalRecordCountInWindow, habit.recentRecords.count) > sliced.count
+            dict["recent_records"] = sliced.map { rec in
                 var r: [String: Any] = [
                     "date": Self.fullDateFormatter.string(from: rec.date),
                     "completed": rec.isCompleted,
@@ -2877,7 +3877,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         return nil
     }
 
-    private static func buildReceiptLedgerTransactions(
+    nonisolated private static func buildReceiptLedgerTransactions(
         from snapshots: [ChatAgentTransactionSnapshot],
         categoryNamesByID: [UUID: String]
     ) -> [ReceiptLedgerTransaction] {
@@ -3176,9 +4176,13 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     }
 
     private static func serializeThought(_ thought: ChatAgentThoughtSnapshot, maxContentLength: Int) -> [String: Any] {
+        let clipped = Self.clip(thought.content, max: maxContentLength) ?? ""
         var dict: [String: Any] = [
+            "thought_id": thought.id.uuidString,
             "date": Self.dateTimeFormatter.string(from: thought.createdAt),
-            "content": Self.clip(thought.content, max: maxContentLength) ?? "",
+            "content": clipped,
+            "content_truncated": thought.content.count > maxContentLength,
+            "original_length": thought.content.count,
         ]
         if let mood = thought.mood, !mood.isEmpty { dict["mood"] = mood }
         if !thought.tags.isEmpty { dict["tags"] = Array(thought.tags.prefix(6)) }
@@ -3377,7 +4381,7 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
                 "domain": "memory",
                 "count": refs.count,
                 "memories": items,
-                "instruction": "若在最终回答中实际使用了上述记忆，请在回答末尾追加 [[HOLO_MEMORY_IDS:id1,id2]]。",
+                "instruction": "若在最终回答中实际使用了上述记忆，请在回答末尾追加 [[HOLO_MEMORY_IDS:id1,id2]]。严禁编造上述结果中未出现的具体记录日期或原始对话原话；用户追问出处时可引导在「记忆中心」查看详情。",
             ]),
             stepDetail: "命中 \(refs.count) 条",
             dataSource: nil,
@@ -3471,7 +4475,8 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
             recalledMemories: output.recalledMemories,
             inference: output.inference,
             isError: failed,
-            didApplyWrite: output.didApplyWrite || (isWriteTool && status == "applied")
+            didApplyWrite: output.didApplyWrite || (isWriteTool && status == "applied"),
+            financeFacts: output.financeFacts
         )
     }
 

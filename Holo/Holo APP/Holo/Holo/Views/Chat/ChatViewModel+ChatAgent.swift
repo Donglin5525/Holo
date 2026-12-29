@@ -26,6 +26,14 @@ private final class ChatAgentTurnUIState {
     var hadAppliedWrite = false
     var writeOutcomes: [ChatAgentReceiptComposer.WriteOutcome] = []
     var intercepts: [ChatAgentIntercept] = []
+    /// 本轮最近一次财务查询的已核验事实包（程序陈述 + 可重跑的查询范围）
+    var latestFinanceFacts: ChatAgentFinanceFactRecord?
+    /// 本轮最近一次非财务查询的已核验事实包（健康/习惯/任务等证据抽屉真源）
+    var latestDomainFacts: ChatAgentDomainFactRecord?
+    /// Harness 2.0：本轮更新后的通用多轮查询状态（仅条件不含数字）
+    var latestTurnState: HarnessTurnState?
+    /// Harness 2.0：本轮关键数值快照（供下轮用户质疑时独立复查比对）
+    var latestAuditSnapshot: HarnessIndependentAudit.SnapshotPoint?
     /// 本轮是否有工具更新过跨轮回执上下文（决定上一轮带来的待确认习惯是否继续保留）
     var receivedReceiptContextUpdate = false
 
@@ -44,6 +52,10 @@ nonisolated struct ChatAgentHistoryEntry: Sendable {
     let hasAppliedWriteFlag: Bool
     let receiptRefs: [ChatAgentReceiptRef]
     let receiptContext: ChatAgentReceiptContextState?
+    /// 这条助手消息对应的、已确认的财务查询范围（随消息持久化，供追问继承条件）
+    let financeScope: ChatAgentFinanceQueryScope?
+    /// Harness 2.0：通用多轮查询状态（随消息持久化，防跨领域/跨账户串台）
+    let turnState: HarnessTurnState?
 
     init(
         role: String,
@@ -53,7 +65,9 @@ nonisolated struct ChatAgentHistoryEntry: Sendable {
         hasExecutedBatch: Bool,
         hasAppliedWriteFlag: Bool,
         receiptRefs: [ChatAgentReceiptRef] = [],
-        receiptContext: ChatAgentReceiptContextState? = nil
+        receiptContext: ChatAgentReceiptContextState? = nil,
+        financeScope: ChatAgentFinanceQueryScope? = nil,
+        turnState: HarnessTurnState? = nil
     ) {
         self.role = role
         self.content = content
@@ -63,6 +77,24 @@ nonisolated struct ChatAgentHistoryEntry: Sendable {
         self.hasAppliedWriteFlag = hasAppliedWriteFlag
         self.receiptRefs = receiptRefs
         self.receiptContext = receiptContext
+        self.financeScope = financeScope
+        self.turnState = turnState
+    }
+}
+
+/// 财务查询范围与事实包在消息元数据里的键（随 ChatMessage.extractedDataJSON 持久化）
+nonisolated enum ChatAgentFinanceMessageKeys {
+    static let scope = "chatAgentFinanceScope"
+    static let programStatement = "chatAgentFinanceProgramStatement"
+
+    static func decodeScope(from raw: String?) -> ChatAgentFinanceQueryScope? {
+        guard let raw, let data = raw.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(ChatAgentFinanceQueryScope.self, from: data)
+    }
+
+    static func encodeScope(_ scope: ChatAgentFinanceQueryScope) -> String? {
+        guard let data = try? JSONEncoder().encode(scope) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }
 
@@ -86,6 +118,9 @@ extension ChatViewModel {
         if let catalogMsg = buildActiveEntityCatalogMessage() {
             history.insert(catalogMsg, at: 0)
         }
+        let restoredFinanceScope = latestFinanceScopeFromHistory(excluding: [userMessageId, aiMessageId])
+        let restoredAuditSnapshot = latestAuditSnapshotFromHistory(excluding: [userMessageId, aiMessageId])
+        let restoredTurnState = latestTurnStateFromHistory(excluding: [userMessageId, aiMessageId])
         let dispatcher = ChatAgentLocalToolDispatcher(
             writeHandler: { toolName, args, toolCall in
                 await ChatAgentLocalWriteAdapter.handle(
@@ -96,7 +131,8 @@ extension ChatViewModel {
                 )
             },
             currentUserInput: text,
-            initialReceiptContext: restoredReceiptContext
+            initialReceiptContext: restoredReceiptContext,
+            initialFinanceScope: restoredFinanceScope
         )
         let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher)
         let usageActionId = UUID().uuidString
@@ -125,6 +161,9 @@ extension ChatViewModel {
             usageActionId: usageActionId,
             memoryEnvelope: memoryContext.envelopeText.isEmpty ? nil : memoryContext.envelopeText,
             userWriteIntentConfirmed: userWriteIntentConfirmed,
+            previousFinanceScope: restoredFinanceScope,
+            previousAuditSnapshot: restoredAuditSnapshot,
+            previousTurnState: restoredTurnState,
             onEvent: { [weak self] event in
                 await MainActor.run {
                     guard let self else { return }
@@ -157,7 +196,24 @@ extension ChatViewModel {
 
                     case .paperCard(let card):
                         if !card.isEmpty {
-                            turnState.latestPaperCard = card
+                            // 用户在要明细时，保留「最完整」的那张明细卡：带「查看全部」入口的不被其他卡片顶掉，
+                            // 两张都带入口时留下笔数多的（模型一轮里并行查了多个分类的情况）
+                            var keepsCurrent = false
+                            if let current = turnState.latestPaperCard, let currentDetail = current.financeDetail {
+                                if let incoming = card.financeDetail {
+                                    keepsCurrent = incoming.totalCount <= currentDetail.totalCount
+                                } else {
+                                    keepsCurrent = ChatAgentFinanceScopeContinuity.requestsList(text)
+                                }
+                            }
+                            if !keepsCurrent {
+                                turnState.latestPaperCard = card
+                                // 财务卡片由程序按账本事实渲染，查账一完成就先上屏（金额与明细已核验）；
+                                // 模型写的正文仍要等出口核验通过后才显示
+                                if card.financeDetail != nil {
+                                    self.revealVerifiedFinanceCardEarly(card, chatRepo: chatRepo, aiMessageId: aiMessageId, turnState: turnState)
+                                }
+                            }
                         }
 
                     case .writtenAction(let written):
@@ -181,8 +237,24 @@ extension ChatViewModel {
                         turnState.latestReceiptContext = ctx
                         turnState.receivedReceiptContextUpdate = true
 
+                    case .financeFacts(let record):
+                        turnState.latestFinanceFacts = record
+
+                    case .domainFacts(let record):
+                        turnState.latestDomainFacts = record
+
+                    case .financeAnswerDropped:
+                        // 仅内存诊断（评测用），不落消息、不上报
+                        break
+
                     case .intercepted(let kind):
                         turnState.intercepts.append(kind)
+
+                    case .turnStateUpdated(let state):
+                        turnState.latestTurnState = state
+
+                    case .auditSnapshot(let snapshot):
+                        turnState.latestAuditSnapshot = snapshot
 
                     case .writeToolResolved(let outcome):
                         turnState.hadWriteToolAttempt = true
@@ -262,6 +334,9 @@ extension ChatViewModel {
         let resolvedContent: String
         if !trimmedClean.isEmpty {
             resolvedContent = receiptReply
+        } else if let statement = turnState.latestFinanceFacts?.programCaption, !statement.isEmpty {
+            // 查过账但正文没留下来：用程序陈述，不用「没组织好回复」这种空话
+            resolvedContent = statement
         } else if let caption = turnState.latestPaperCard?.leadCaption, !caption.isEmpty {
             resolvedContent = caption
         } else {
@@ -330,6 +405,41 @@ extension ChatViewModel {
         if turnState.hadAppliedWrite || !turnState.writtenActions.isEmpty || !turnState.actionReceipts.isEmpty {
             baseExtracted["chatAgentWriteApplied"] = "true"
         }
+        // 财务查询范围随消息持久化：追问继承的是条件，不是这一轮的数字
+        if let financeFacts = turnState.latestFinanceFacts {
+            if let scopeJSON = ChatAgentFinanceMessageKeys.encodeScope(financeFacts.scope) {
+                baseExtracted[ChatAgentFinanceMessageKeys.scope] = scopeJSON
+            }
+            if !financeFacts.programCaption.isEmpty {
+                baseExtracted[ChatAgentFinanceMessageKeys.programStatement] = financeFacts.programCaption
+            }
+        }
+        // Harness 2.0：持久化通用多轮查询状态（仅条件）与关键数值快照（供下轮质疑复查）
+        if let state = turnState.latestTurnState, let stateJSON = state.toJSONString() {
+            baseExtracted[HarnessTurnState.extractedDataKey] = stateJSON
+        }
+        if let snapshot = turnState.latestAuditSnapshot,
+           let snapshotJSON = HarnessIndependentAudit.encodeSnapshot(snapshot) {
+            baseExtracted[HarnessIndependentAudit.extractedDataKey] = snapshotJSON
+        }
+        // Harness 2.0（P2）：确定性构造按需证据抽屉数据包（财务优先，其次非财务域）
+        let isAuditTurn = turnState.intercepts.contains(.independentAuditTriggered)
+        let evidencePayload: HarnessEvidencePayload? = {
+            if let financeFacts = turnState.latestFinanceFacts {
+                return HarnessEvidencePayload.fromFinance(
+                    record: financeFacts,
+                    paperCard: turnState.latestPaperCard,
+                    isAuditRecheck: isAuditTurn
+                )
+            }
+            if let domainFacts = turnState.latestDomainFacts {
+                return HarnessEvidencePayload.fromDomain(record: domainFacts)
+            }
+            return nil
+        }()
+        if let evidencePayload, let evidenceJSON = evidencePayload.toJSONString() {
+            baseExtracted[HarnessEvidencePayload.extractedDataKey] = evidenceJSON
+        }
         // 脱敏观测：本轮运行时在哪一层拦过什么（只记类别，随消息本地留存，便于拿日志证据定位）
         if !turnState.intercepts.isEmpty {
             baseExtracted["chatAgentIntercepts"] = turnState.intercepts.map(\.rawValue).joined(separator: ",")
@@ -361,6 +471,27 @@ extension ChatViewModel {
         concludeStreamingSession(aiMessageId: aiMessageId)
     }
 
+    /// 已核验的财务卡片与程序陈述先上屏：卡片挂到流式消息上，正文位置先放程序陈述。
+    /// 模型正文到达后由 .completed 覆盖；模型没留下正文时，收口仍用同一句程序陈述，前后一致。
+    private func revealVerifiedFinanceCardEarly(
+        _ card: TaskQueryCardPayload,
+        chatRepo: ChatMessageRepository,
+        aiMessageId: UUID,
+        turnState: ChatAgentTurnUIState
+    ) {
+        if let cardJSON = card.toJSONString() {
+            chatRepo.attachStreamingCard(aiMessageId, key: "taskQueryPayload", json: cardJSON)
+        }
+        guard streamingText.isEmpty else { return }
+        let statement = card.leadCaption
+        guard !statement.isEmpty else { return }
+        streamingText = statement
+        if turnState.trace.status == .running {
+            turnState.trace.markStreamingTextArrived()
+            activeThinkingTrace = turnState.trace.shouldDisplayWhenFinished ? turnState.trace : nil
+        }
+    }
+
     /// 构建自由对话历史上下文（彻底根治 Few-Shot 模仿中毒，同时 100% 保留多轮指代）：
     /// - 历史上通过工具落库的写操作不再以「无 tool_calls 的 assistant 回执」形式留在对话流里
     ///   （20 轮真实对抗 QA 实锤：qwen3.7-flash 会直接模仿历史 assistant 文本、0 工具调用假装落库），
@@ -371,6 +502,36 @@ extension ChatViewModel {
             if let raw = msg.extractedDataDictionary?[ChatAgentReceiptContextState.extractedDataKey],
                let decoded = ChatAgentReceiptContextState.decode(from: raw) {
                 return decoded
+            }
+        }
+        return nil
+    }
+
+    /// 最近一条带财务查询范围的历史消息（跳过流式占位与本轮两条）
+    private func latestFinanceScopeFromHistory(excluding excludedIDs: Set<UUID>) -> ChatAgentFinanceQueryScope? {
+        for msg in messages.reversed() where !excludedIDs.contains(msg.id) && !msg.isStreaming {
+            if let scope = ChatAgentFinanceMessageKeys.decodeScope(from: msg.extractedDataDictionary?[ChatAgentFinanceMessageKeys.scope]) {
+                return scope
+            }
+        }
+        return nil
+    }
+
+    /// Harness 2.0：最近一条带关键数值快照的历史消息（供质疑时独立复查比对）
+    private func latestAuditSnapshotFromHistory(excluding excludedIDs: Set<UUID>) -> HarnessIndependentAudit.SnapshotPoint? {
+        for msg in messages.reversed() where !excludedIDs.contains(msg.id) && !msg.isStreaming {
+            if let snapshot = HarnessIndependentAudit.decodeSnapshot(from: msg.extractedDataDictionary?[HarnessIndependentAudit.extractedDataKey]) {
+                return snapshot
+            }
+        }
+        return nil
+    }
+
+    /// Harness 2.0：最近一条带通用多轮查询状态的历史消息
+    private func latestTurnStateFromHistory(excluding excludedIDs: Set<UUID>) -> HarnessTurnState? {
+        for msg in messages.reversed() where !excludedIDs.contains(msg.id) && !msg.isStreaming {
+            if let state = HarnessTurnState.decode(from: msg.extractedDataDictionary?[HarnessTurnState.extractedDataKey]) {
+                return state
             }
         }
         return nil
@@ -426,11 +587,16 @@ extension ChatViewModel {
                     hasAppliedWriteFlag: extracted?["chatAgentWriteApplied"] == "true"
                         || extracted?[ChatAgentInteractiveCardKeys.actionReceipts] != nil,
                     receiptRefs: refs,
-                    receiptContext: decodedCtx
+                    receiptContext: decodedCtx,
+                    financeScope: ChatAgentFinanceMessageKeys.decodeScope(from: extracted?[ChatAgentFinanceMessageKeys.scope]),
+                    turnState: HarnessTurnState.decode(from: extracted?[HarnessTurnState.extractedDataKey])
                 )
             }
         return Self.buildChatAgentHistoryMessages(from: entries)
     }
+
+    /// 旧财务回答在历史里的替身：保留「这里回答过」的对话位置，不保留任何数字
+    nonisolated static let financeHistoryPlaceholder = "（这里是对你账本的一次查询回答，金额与明细已由系统按真实账单核对展示；后续追问请以重新查账的结果为准。）"
 
     nonisolated static func buildChatAgentHistoryMessages(from entries: [ChatAgentHistoryEntry]) -> [ChatAgentMessageDTO] {
         let writeIntents: Set<String> = [
@@ -457,10 +623,18 @@ extension ChatViewModel {
         var mergedReceiptRefs: [ChatAgentReceiptRef] = []
         var seenTxIDs = Set<String>()
         var latestContext: ChatAgentReceiptContextState? = nil
+        var latestFinanceScope: ChatAgentFinanceQueryScope? = nil
+        var latestTurnState: HarnessTurnState? = nil
 
         for entry in entries {
             if let ctx = entry.receiptContext {
                 latestContext = ctx
+            }
+            if let scope = entry.financeScope, entry.role == "assistant" {
+                latestFinanceScope = scope
+            }
+            if let state = entry.turnState, entry.role == "assistant" {
+                latestTurnState = state
             }
             for ref in entry.receiptRefs {
                 if seenTxIDs.insert(ref.transactionId).inserted {
@@ -507,6 +681,17 @@ extension ChatViewModel {
                     continue
                 }
 
+                // 历史个人数据回答不是事实来源（2026-12-27 全局个人数据可信度统一改造）：
+                // 无论是财务账本回答还是非财务（睡眠/习惯/任务/目标/健康等）含数字断言的旧回答，
+                // 一律不回灌给下一轮模型，防止模型跳过查库直接复读上一轮错话或编造新数字圆谎（实测 RM-04）。
+                if entry.financeScope != nil
+                    || ChatAgentFinanceAnswerGuard.looksLikePersonalFinanceClaim(trimmed)
+                    || ChatAgentDomainFactGuard.looksLikePersonalDataClaim(trimmed) {
+                    if conversationMsgs.last?.role == "user" {
+                        conversationMsgs.removeLast()
+                    }
+                    continue
+                }
                 conversationMsgs.append(.assistant(trimmed))
             }
         }
@@ -555,6 +740,23 @@ extension ChatViewModel {
         }
         if !receiptMemoLines.isEmpty {
             memoSections.append("【购物小账多轮上下文（供重启与追问精确锁定单票与商品）】\n\(receiptMemoLines.joined(separator: "\n"))")
+        }
+        if let latestFinanceScope {
+            // 只继承查询条件；范围由程序持久化，金额每轮重新查账
+            let modeLine = latestFinanceScope.queryMode == "list"
+                ? "上一轮用户要的是明细（query_mode=list）。追问「全部列出来 / 具体哪几笔」沿用 list；明细由客户端按账本原样渲染，你不要逐行复述，更不要自行编写任何一笔。"
+                : "追问沿用以下条件并重新调用 query_life_data(domain=\"finance\")，本轮数字一律以工具返回为准。"
+            memoSections.append("""
+            【上一轮财务查询范围（继承条件，不继承数字）】
+            \(latestFinanceScope.memoLines.joined(separator: "，"))
+            \(modeLine)不要引用上一轮回答里的任何金额、笔数或明细。
+            """)
+        }
+        if let latestTurnState, latestTurnState.activeDomain != "finance" {
+            memoSections.append("""
+            【上一轮查询上下文（仅条件，不含数字；若本轮切换领域或筛选条件则自动清除旧条件）】
+            \(latestTurnState.memoLines.joined(separator: "，"))
+            """)
         }
 
         if memoSections.isEmpty {

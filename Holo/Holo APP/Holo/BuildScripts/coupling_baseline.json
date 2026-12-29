@@ -4,7 +4,7 @@
     "Components→Views/AddTransaction": 5,
     "Components→Views/Chat": 9,
     "Components→Views/DailyKanban": 2,
-    "Components→Views/Finance": 2,
+    "Components→Views/Finance": 1,
     "Components→Views/Matter": 2,
     "Components→Views/MemoryGallery": 7,
     "Components→Views/Settings": 5,
@@ -15,7 +15,7 @@
     "Data→Views/Habits": 1,
     "Data→Views/Settings": 1,
     "Data→Views/Thoughts": 3,
-    "Models→Views/Chat": 18,
+    "Models→Views/Chat": 19,
     "Models→Views/DailyKanban": 1,
     "Models→Views/Goals": 2,
     "Models→Views/Habits": 16,
@@ -24,8 +24,8 @@
     "Models→Views/MemoryGallery": 1,
     "Models→Views/Settings": 13,
     "Models→Views/Subscription": 1,
-    "Models→Views/Tasks": 2,
-    "Models→Views/Thoughts": 36,
+    "Models→Views/Tasks": 3,
+    "Models→Views/Thoughts": 37,
     "Modifiers→Views/AddTransaction": 2,
     "Modifiers→Views/Chat": 2,
     "Modifiers→Views/MemoryGallery": 2,
@@ -48,26 +48,25 @@
     "Views/Components→Views/Thoughts": 2
   },
   "B": {
-    "Data→Services": 45,
-    "Models→Services": 202
+    "Data→Services": 38,
+    "Models→Services": 208
   },
   "C": {
     "Views/AddTransaction": 12,
     "Views/Chat": 61,
     "Views/DailyKanban": 31,
-    "Views/Finance": 12,
+    "Views/Finance": 11,
     "Views/Goals": 25,
     "Views/Habits": 14,
-    "Views/Health": 4,
     "Views/Matter": 6,
     "Views/MemoryCenter": 5,
     "Views/MemoryGallery": 24,
-    "Views/Personal": 14,
+    "Views/Personal": 11,
     "Views/Schedule": 1,
-    "Views/Settings": 30,
+    "Views/Settings": 29,
     "Views/Subscription": 1,
     "Views/Tasks": 30,
-    "Views/Thoughts": 44
+    "Views/Thoughts": 41
   },
   "D": {
     "Views/Anniversary/AnniversaryListView.swift": 1,

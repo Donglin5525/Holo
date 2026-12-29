@@ -28,6 +28,11 @@ struct MessageBubbleView: View {
     var onCardTap: ((ChatMessageViewData, ChatCardData) -> Void)? = nil
     var onFlexibleQueryTransactionTap: ((UUID) -> Void)? = nil
     var onFlexibleQueryViewAllTap: ((FlexibleQueryChatCardData) -> Void)? = nil
+    /// 财务查询卡：点击某笔打开原账单；「查看全部」按程序持有的明细 ID 全集打开
+    var onOpenTransaction: ((UUID) -> Void)? = nil
+    var onViewAllFinanceDetail: (([UUID], String) -> Void)? = nil
+    /// Harness 2.0（P2）：按需证据抽屉右上角「重新核对」触发独立复查
+    var onEvidenceRecheck: (() -> Void)? = nil
     var onViewLog: ((ChatMessageViewData) -> Void)? = nil
     var onCompactAnalysisTap: (() -> Void)? = nil
     var onAgentDeepAnalysisTap: (() -> Void)? = nil
@@ -216,6 +221,22 @@ struct MessageBubbleView: View {
                         planningBadge
                     }
                     messageContent
+                    if !message.isStreaming,
+                       let evidence = HarnessEvidencePayload.decode(
+                        from: message.extractedDataDictionary?[HarnessEvidencePayload.extractedDataKey]
+                       ) {
+                        HarnessEvidenceTriggerRow(
+                            payload: evidence,
+                            onViewAllFinance: { idStrings, scopeText in
+                                let uuids = idStrings.compactMap(UUID.init(uuidString:))
+                                if !uuids.isEmpty {
+                                    onViewAllFinanceDetail?(uuids, scopeText)
+                                }
+                            },
+                            onOpenTransaction: onOpenTransaction,
+                            onRecheck: onEvidenceRecheck
+                        )
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -996,6 +1017,12 @@ struct MessageBubbleView: View {
                 },
                 onOpenTasksTab: {
                     onOpenTasksTab?()
+                },
+                onOpenTransaction: { transactionID in
+                    onOpenTransaction?(transactionID)
+                },
+                onViewAllTransactions: { ids, scopeText in
+                    onViewAllFinanceDetail?(ids, scopeText)
                 }
             )
         }

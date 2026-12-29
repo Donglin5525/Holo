@@ -209,6 +209,18 @@ nonisolated enum ChatAgentToolCatalog {
         launchDeepAnalysisTool,
     ]
 
+    /// Harness 2.0（P1·D5 工具清单瘦身）：纯只读/分析工具子集，剔除占 ~82% 体积的 4 个写工具 Schema
+    static let readOnlyTools: [ChatAgentToolDefinition] = [
+        queryLifeDataTool,
+        launchDeepAnalysisTool,
+    ]
+
+    /// 估算一组工具定义序列化后的字符长度（用于 P1 A/B 瘦身实验与脱敏遥测）
+    static func serializedCharacterCount(of tools: [ChatAgentToolDefinition]) -> Int {
+        guard !tools.isEmpty, let data = try? JSONEncoder().encode(tools) else { return 0 }
+        return data.count
+    }
+
     private static let queryLifeDataTool = ChatAgentToolDefinition(
         name: ChatAgentToolName.queryLifeData.rawValue,
         description: "查询用户本地全模块生活数据与长期记忆：任务日程（含备注/子步骤/清单/已完成历史）、账单与预算（含明细/备注/账户余额/项目/标签与对象）、习惯打卡（含备注/完成率/历史记录）、目标进度（含描述/关联项）、想法心情（含标签与主题）、纪念日（含备注/周年数）、专注记录、健康睡眠运动身体负荷、长期记忆与过往偏好（domain=\"memory\"）、长期事情与待解事项（domain=\"matters\"）、系统日历事件（domain=\"calendar\"，只读；其中由 Holo 任务同步到「Holo」日历的镜像事件可以调整）、今日重点安排，以及跨全模块关键词检索（domain=\"all\"）。仅在用户需要了解自己的真实数据、查看或调整日历日程、或回溯过往记忆时调用；纯闲聊、情绪倾诉或通用知识问答不要调用。",
