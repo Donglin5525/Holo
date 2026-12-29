@@ -106,25 +106,21 @@ struct CrossModuleCorrelator {
         guard foodAmount > 0, finance.totalExpense > 0 else { return nil }
 
         guard let currentRate = habits.averageCompletionRate else { return nil }
-        let previousRate: Double = habits.activeHabitCount > 0
-            ? Double(habits.previousPeriodCompletedRecordCount) / Double(habits.activeHabitCount) * 100
-            : 0
+        let previousRate = normalizedPreviousHabitRate(habits: habits, currentRate: currentRate)
         let rateDrop = previousRate - currentRate
 
         let currentFoodRatio = (foodAmount / finance.totalExpense as NSDecimalNumber).doubleValue * 100
-        let previousFoodRatio: Double = finance.previousPeriodExpense > 0
-            ? (foodAmount / finance.previousPeriodExpense as NSDecimalNumber).doubleValue * 100
-            : 0
-        let foodRatioRise = previousFoodRatio > 0 ? currentFoodRatio - previousFoodRatio : 0
+        // 若缺乏上期餐饮细分金额，不拿本期餐饮除以总支出冒充上期餐饮占比，避免跨期分子分母错配
+        let foodRatioRise: Double = 0
 
-        guard rateDrop > 10 || foodRatioRise > 5 else { return nil }
+        guard rateDrop > 10 else { return nil }
 
-        let signalStrength = min(1.0, max(rateDrop, foodRatioRise) / 20.0)
+        let signalStrength = min(1.0, rateDrop / 20.0)
         return CrossModuleCorrelation(
             modulePair: [.habit, .finance],
-            observation: "本周习惯完成率下降，同时餐饮占比上升",
+            observation: "本期习惯完成率较上期有所下降，同时餐饮支出占比较高",
             signalStrength: signalStrength,
-            summary: "习惯完成率降 \(Int(rateDrop))%，餐饮占比升 \(Int(foodRatioRise))pp",
+            summary: "习惯完成率降 \(Int(rateDrop.rounded()))%，餐饮占比 \(Int(currentFoodRatio.rounded()))%",
             patternType: "habitBreak_foodSpike",
             evidenceDates: []
         )
@@ -178,9 +174,7 @@ struct CrossModuleCorrelator {
         guard negativeRatio > 40 else { return nil }
 
         guard let currentRate = habits.averageCompletionRate else { return nil }
-        let previousRate: Double = habits.activeHabitCount > 0
-            ? Double(habits.previousPeriodCompletedRecordCount) / Double(habits.activeHabitCount) * 100
-            : 0
+        let previousRate = normalizedPreviousHabitRate(habits: habits, currentRate: currentRate)
         let rateDrop = previousRate - currentRate
         guard rateDrop > 10 else { return nil }
 
@@ -189,10 +183,28 @@ struct CrossModuleCorrelator {
             modulePair: [.thought, .habit],
             observation: "负面心情占比较高，同时习惯完成率下降",
             signalStrength: signalStrength,
-            summary: "负面心情 \(Int(negativeRatio))%，习惯完成率降 \(Int(rateDrop))%",
+            summary: "负面心情 \(Int(negativeRatio.rounded()))%，习惯完成率降 \(Int(rateDrop.rounded()))%",
             patternType: "negativeMood_habitDrop",
             evidenceDates: []
         )
+    }
+
+    /// 归一化计算上期习惯完成率（0~100%）：
+    /// 按本期完成次数与本期完成率反推周期总槽位数，避免用上期总打卡次数直接除以习惯个数算出 700% 的荒唐完成率。
+    static func normalizedPreviousHabitRate(
+        habits: MemoryInsightHabitContext,
+        currentRate: Double
+    ) -> Double {
+        guard habits.previousPeriodCompletedRecordCount > 0 else { return 0 }
+        let clampedCurrent = min(100.0, max(0.0, currentRate))
+        if habits.completedRecordCount > 0 && clampedCurrent > 0 {
+            let inferredSlots = Double(habits.completedRecordCount) / (clampedCurrent / 100.0)
+            guard inferredSlots > 0 else { return 0 }
+            return min(100.0, max(0.0, Double(habits.previousPeriodCompletedRecordCount) / inferredSlots * 100.0))
+        }
+        // 本期完成 0 次时保守按 7 天槽位估算并封顶 100%
+        let fallbackSlots = Double(max(1, habits.activeHabitCount)) * 7.0
+        return min(100.0, max(0.0, Double(habits.previousPeriodCompletedRecordCount) / fallbackSlots * 100.0))
     }
 
     // MARK: - 任务 ↔ 习惯
@@ -301,9 +313,7 @@ struct CrossModuleCorrelator {
         guard !tasks.importantCompletedTasks.isEmpty else { return nil }
         // 习惯完成率在回升（本期 > 上期）
         guard let currentRate = habits.averageCompletionRate, currentRate > 50 else { return nil }
-        let previousRate: Double = habits.activeHabitCount > 0
-            ? Double(habits.previousPeriodCompletedRecordCount) / Double(habits.activeHabitCount) * 100
-            : 0
+        let previousRate = normalizedPreviousHabitRate(habits: habits, currentRate: currentRate)
         guard currentRate > previousRate else { return nil }
 
         let rateRise = currentRate - previousRate
@@ -326,9 +336,7 @@ struct CrossModuleCorrelator {
     ) -> CrossModuleCorrelation? {
         // 条件1：习惯从低完成率回升
         guard let currentRate = habits.averageCompletionRate else { return nil }
-        let previousRate: Double = habits.activeHabitCount > 0
-            ? Double(habits.previousPeriodCompletedRecordCount) / Double(habits.activeHabitCount) * 100
-            : 0
+        let previousRate = normalizedPreviousHabitRate(habits: habits, currentRate: currentRate)
 
         let habitRecovering = previousRate < 60 && currentRate > previousRate + 10
         // 条件2：逾期任务在被清理
