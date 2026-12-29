@@ -293,11 +293,15 @@ class HealthRepository: ObservableObject {
     }
 
     private func applyAuthorizationResolution(_ resolved: AuthorizationResolution) {
+        let becameAuthorized = !isAuthorized && resolved.isAuthorized
         if hasRequestedPermission != resolved.hasRequestedPermission {
             hasRequestedPermission = resolved.hasRequestedPermission
         }
         isAuthorized = resolved.isAuthorized
         dataSourceState = resolved.dataSourceState
+        if becameAuthorized && !resolved.shouldFetch {
+            NotificationCenter.default.post(name: .healthDataDidChange, object: nil)
+        }
     }
 
     private func performHealthAuthorizationRequest() async -> AuthorizationResolution {
@@ -435,6 +439,7 @@ class HealthRepository: ObservableObject {
                 todaySleep = todayTotal
                 sleepAvailability = .available
             }
+            NotificationCenter.default.post(name: .healthDataDidChange, object: nil)
             return
         }
 
@@ -458,6 +463,7 @@ class HealthRepository: ObservableObject {
                 self.todayWorkoutMinutes = WorkoutSessionData.fold(sessions, on: Date()).totalMinutes
             }
             self.updateAvailabilityAfterFetch()
+            NotificationCenter.default.post(name: .healthDataDidChange, object: nil)
         }
     }
 
@@ -2729,6 +2735,12 @@ class HealthRepository: ObservableObject {
         }
     }
 
+}
+
+// MARK: - Notification
+
+extension Notification.Name {
+    static let healthDataDidChange = Notification.Name("healthDataDidChange")
 }
 
 // MARK: - HealthError

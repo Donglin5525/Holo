@@ -523,6 +523,11 @@ struct HoloApp: App {
                 if HoloAIFeatureFlags.agentRuntimeEnabled {
                     HoloBackgroundContinuationManager.shared.protectedDataDidBecomeAvailable()
                 }
+                if HealthRepository.shared.isAuthorized || HealthRepository.shared.hasRequestedPermission {
+                    Task { @MainActor in
+                        await HoloWidgetSnapshotService.shared.refreshHealthSnapshot(forceFetch: true)
+                    }
+                }
             }
             .onChange(of: scenePhase) { _, phase in
                 handleScenePhaseChange(phase)
@@ -649,6 +654,8 @@ struct HoloApp: App {
                     // 健康洞察：回前台按需后台生成（单飞行 + 新鲜度节流；仅近 7 天访问过健康页
                     // 且已授权 AI 数据处理的用户），进健康页时洞察能已是最新
                     HealthInsightScheduler.shared.refreshIfNeeded(trigger: .appBecameActive)
+                    // 回前台同步健康与睡眠小组件快照（覆盖跨天驻留后台、手表刚同步完睡眠等场景）
+                    await HoloWidgetSnapshotService.shared.refreshHealthSnapshot(forceFetch: true)
                     await HoloReplayDigestService.shared.backfillIfNeeded(
                         historyRepo: MemoryInsightRepository()
                     )

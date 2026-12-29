@@ -456,42 +456,167 @@ struct HoloWidgetPrecisionRuler: View {
     }
 }
 
-/// 睡眠分期微色带（按真实时长比例切分深睡/核心/REM/清醒）
-struct HoloWidgetSleepStageRibbon: View {
-    let segments: [HoloWidgetSleepStageSegment]
+/// 方向 A：三段式汇总比例条（深睡 / 核心 / REM，最多 3 块平滑胶囊，零碎切）
+struct HoloWidgetSleepStageSummaryBar: View {
+    let deepPercent: Int
+    let corePercent: Int
+    let remPercent: Int
     let colorScheme: ColorScheme
-    var height: CGFloat = 13
+    var height: CGFloat = 8
     var lockScreenStyle: Bool = false
 
+    private var entries: [(stage: String, weight: Double)] {
+        [
+            ("deep", Double(max(0, deepPercent))),
+            ("core", Double(max(0, corePercent))),
+            ("rem", Double(max(0, remPercent)))
+        ].filter { $0.weight > 0 }
+    }
+
     var body: some View {
-        let total = max(0.001, segments.reduce(0.0) { $0 + max(0.01, $1.fraction) })
+        let items = entries
+        let total = max(1.0, items.reduce(0.0) { $0 + $1.weight })
         GeometryReader { geo in
-            let spacing: CGFloat = 1.5
-            let usableWidth = max(1, geo.size.width - CGFloat(max(0, segments.count - 1)) * spacing - 3)
-            HStack(spacing: spacing) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
-                    RoundedRectangle(cornerRadius: lockScreenStyle ? 2 : 2.5, style: .continuous)
-                        .fill(stageColor(seg.stage))
-                        .frame(width: max(2.5, usableWidth * CGFloat(max(0.01, seg.fraction) / total)), height: max(2, height - 3))
+            let spacing: CGFloat = 2
+            let usableWidth = max(1, geo.size.width - CGFloat(max(0, items.count - 1)) * spacing)
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(lockScreenStyle ? Color.white.opacity(0.20) : HoloWidgetBrand.progressTrack(for: colorScheme))
+                HStack(spacing: spacing) {
+                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                        Rectangle()
+                            .fill(stageColor(item.stage))
+                            .frame(width: max(4, usableWidth * CGFloat(item.weight / total)), height: height)
+                    }
                 }
+                .clipShape(Capsule())
             }
-            .padding(1.5)
-            .frame(width: geo.size.width, height: height, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: lockScreenStyle ? 3 : 3.5, style: .continuous)
-                    .fill(lockScreenStyle ? Color.white.opacity(0.16) : HoloWidgetBrand.progressTrack(for: colorScheme))
-            )
         }
         .frame(height: height)
     }
 
     private func stageColor(_ stage: String) -> Color {
-        let scheme: ColorScheme = lockScreenStyle ? .dark : colorScheme
+        if lockScreenStyle {
+            switch stage {
+            case "deep": return Color.white
+            case "rem": return Color.white.opacity(0.36)
+            default: return Color.white.opacity(0.64)
+            }
+        }
         switch stage {
-        case "deep": return HoloWidgetBrand.sleepDeep(for: scheme)
-        case "rem": return HoloWidgetBrand.sleepREM(for: scheme)
-        case "awake": return HoloWidgetBrand.sleepAwake(for: scheme)
-        default: return HoloWidgetBrand.sleepCore(for: scheme)
+        case "deep": return HoloWidgetBrand.sleepDeep(for: colorScheme)
+        case "rem": return HoloWidgetBrand.sleepREM(for: colorScheme)
+        default: return HoloWidgetBrand.sleepCore(for: colorScheme)
+        }
+    }
+}
+
+/// 方向 B：三阶柔和睡眠阶梯（上 REM / 中核心 / 下深睡，滤除短毛刺，纵向透气）
+struct HoloWidgetSleepHypnogramView: View {
+    let segments: [HoloWidgetSleepStageSegment]
+    let colorScheme: ColorScheme
+    var height: CGFloat = 28
+
+    private struct Block: Identifiable {
+        let id: Int
+        let lane: Int // 0 = REM, 1 = Core, 2 = Deep
+        let start: Double
+        let width: Double
+    }
+
+    private var blocks: [Block] {
+        let total = segments.reduce(0.0) { $0 + max(0, $1.fraction) }
+        guard total > 0 else { return [] }
+
+        // 1. 映射到 3 条轨道（忽略短暂清醒，避免视觉杂乱）
+        var raw: [(lane: Int, start: Double, end: Double)] = []
+        var cursor = 0.0
+        for seg in segments {
+            let w = max(0, seg.fraction) / total
+            let next = min(1.0, cursor + w)
+            if let lane = laneIndex(for: seg.stage), next > cursor {
+                raw.append((lane: lane, start: cursor, end: next))
+            }
+            cursor = next
+        }
+
+        // 2. 合并同轨且间隔极短（< 3.5%）的相邻段
+        var merged: [(lane: Int, start: Double, end: Double)] = []
+        for item in raw {
+            if let last = merged.last, last.lane == item.lane, item.start - last.end <= 0.035 {
+                merged[merged.count - 1] = (lane: last.lane, start: last.start, end: item.end)
+            } else {
+                merged.append(item)
+            }
+        }
+
+        // 3. 滤除极短毛刺（< 4% 宽度），但保证每个出现过的轨道至少保留最长 1 块
+        var filtered = merged.filter { ($0.end - $0.start) >= 0.04 }
+        for lane in 0...2 {
+            if !filtered.contains(where: { $0.lane == lane }),
+               let longest = merged.filter({ $0.lane == lane }).max(by: { ($0.end - $0.start) < ($1.end - $1.start) }) {
+                filtered.append(longest)
+            }
+        }
+
+        // 4. 克制上限 9 块，保留最显著波段
+        if filtered.count > 9 {
+            filtered = Array(
+                filtered
+                    .sorted { ($0.end - $0.start) > ($1.end - $1.start) }
+                    .prefix(9)
+            )
+        }
+        filtered.sort { $0.start < $1.start }
+
+        return filtered.enumerated().map { idx, item in
+            Block(id: idx, lane: item.lane, start: item.start, width: max(0.06, item.end - item.start))
+        }
+    }
+
+    var body: some View {
+        let items = blocks
+        let barHeight: CGFloat = 5
+        let laneColors: [Color] = [
+            HoloWidgetBrand.sleepREM(for: colorScheme),
+            HoloWidgetBrand.sleepCore(for: colorScheme),
+            HoloWidgetBrand.sleepDeep(for: colorScheme)
+        ]
+
+        GeometryReader { geo in
+            let w = geo.size.width
+            VStack(spacing: 0) {
+                ForEach(0..<3, id: \.self) { lane in
+                    ZStack(alignment: .leading) {
+                        Rectangle()
+                            .fill(HoloWidgetBrand.hairline(for: colorScheme).opacity(0.55))
+                            .frame(height: 0.5)
+                        ForEach(items.filter { $0.lane == lane }) { block in
+                            let x = w * CGFloat(block.start)
+                            let segW = min(w - x, max(8, w * CGFloat(block.width)))
+                            Capsule()
+                                .fill(laneColors[lane])
+                                .frame(width: segW, height: barHeight)
+                                .offset(x: x)
+                        }
+                    }
+                    .frame(height: barHeight)
+                    if lane < 2 {
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .frame(height: height)
+    }
+
+    private func laneIndex(for stage: String) -> Int? {
+        switch stage {
+        case "rem": return 0
+        case "core": return 1
+        case "deep": return 2
+        default: return nil
         }
     }
 }

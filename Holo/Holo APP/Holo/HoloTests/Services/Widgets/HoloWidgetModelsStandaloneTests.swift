@@ -412,5 +412,129 @@ final class HoloWidgetSnapshotServiceTests: XCTestCase {
         HoloWidgetSnapshotService.shared.refreshInsightSnapshot()
         await HoloWidgetSnapshotService.shared.refreshAllSnapshots()
     }
+
+    func testSleepSnapshotPreservedWhenTemporarilyUnavailableSameDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 8, minute: 30))!
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12, minute: 0))!
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 8, minute: 0))!
+
+        let existing = HoloWidgetSleepSnapshot.sample(date: morning)
+        XCTAssertTrue(
+            HoloWidgetSnapshotService.shouldPreserveExistingSleepSnapshot(
+                existing: existing,
+                isTemporarilyUnavailable: true,
+                date: noon,
+                calendar: calendar
+            ),
+            "同一天锁屏/临时不可用时，不应把已同步好的昨晚睡眠覆盖成待同步"
+        )
+        XCTAssertFalse(
+            HoloWidgetSnapshotService.shouldPreserveExistingSleepSnapshot(
+                existing: existing,
+                isTemporarilyUnavailable: false,
+                date: noon,
+                calendar: calendar
+            ),
+            "非临时不可用（正常查询返回）时，应允许更新快照"
+        )
+        XCTAssertFalse(
+            HoloWidgetSnapshotService.shouldPreserveExistingSleepSnapshot(
+                existing: existing,
+                isTemporarilyUnavailable: true,
+                date: nextDay,
+                calendar: calendar
+            ),
+            "跨天后不应继续沿用前一天快照"
+        )
+        XCTAssertFalse(
+            HoloWidgetSnapshotService.shouldPreserveExistingSleepSnapshot(
+                existing: .empty(isAuthorized: true, date: morning),
+                isTemporarilyUnavailable: true,
+                date: noon,
+                calendar: calendar
+            ),
+            "现有快照本来就无昨晚记录时无需保留"
+        )
+    }
+
+    func testHealthSnapshotPreservedWhenIncomingEmptySameDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 8, minute: 30))!
+        let noon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12, minute: 0))!
+        let nextDay = calendar.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 8, minute: 0))!
+
+        let existing = HoloWidgetHealthSnapshot(
+            steps: 3200,
+            stepsGoal: 8000,
+            sleepHours: 7.4,
+            sleepGoalHours: 8.0,
+            activeMinutes: 25,
+            vitalityScore: 76,
+            statusLabel: "平稳",
+            insightSummary: nil,
+            isAuthorized: true,
+            updatedAt: morning
+        )
+        XCTAssertTrue(
+            HoloWidgetSnapshotService.shouldPreserveExistingHealthSnapshot(
+                existing: existing,
+                steps: 0,
+                sleepHours: 0,
+                activeMinutes: 0,
+                date: noon,
+                calendar: calendar
+            ),
+            "同一天锁屏导致读数全零时，不应覆盖已同步好的健康快照"
+        )
+        XCTAssertFalse(
+            HoloWidgetSnapshotService.shouldPreserveExistingHealthSnapshot(
+                existing: existing,
+                steps: 4500,
+                sleepHours: 7.4,
+                activeMinutes: 30,
+                date: noon,
+                calendar: calendar
+            ),
+            "新读数有效时应正常覆盖更新"
+        )
+        XCTAssertFalse(
+            HoloWidgetSnapshotService.shouldPreserveExistingHealthSnapshot(
+                existing: existing,
+                steps: 0,
+                sleepHours: 0,
+                activeMinutes: 0,
+                date: nextDay,
+                calendar: calendar
+            ),
+            "跨天后允许刷新"
+        )
+    }
+
+    func testRefreshHealthSnapshotWritesValidSleepSnapshot() async {
+        await HoloWidgetSnapshotService.shared.refreshHealthSnapshot(forceFetch: true)
+        let sleep = HoloWidgetSnapshotStore().readSleep()
+        XCTAssertNotNil(sleep, "刷新健康快照后应写入睡眠快照文件")
+        XCTAssertEqual(sleep?.isAuthorized, true, "已授权状态下睡眠快照应标记为已授权")
+        XCTAssertEqual(sleep?.hasLastNight, true, "存在昨晚睡眠数据时，睡眠小组件不应停留在待同步")
+        XCTAssertGreaterThan(sleep?.sleepHours ?? 0, 0, "睡眠小组件应写入大于 0 的睡眠时长")
+    }
+
+    func testCompactSleepStageSegmentsPreservesFullNightAndLimitsDensity() {
+        let stages = ["core", "deep", "core", "awake", "rem", "core"]
+        let raw = (0..<30).map { idx in
+            HoloWidgetSleepStageSegment(
+                stage: stages[idx % stages.count],
+                fraction: idx == 29 ? 0.12 : 0.88 / 29.0
+            )
+        }
+        let compacted = HoloWidgetSnapshotService.compactSleepStageSegments(raw, maxSegments: 12)
+        let total = compacted.reduce(0.0) { $0 + $1.fraction }
+        XCTAssertLessThanOrEqual(compacted.count, 12, "合并后段数不应超过上限")
+        XCTAssertEqual(total, 1.0, accuracy: 0.0001, "合并碎片时总时长占比必须保持 100%，不得截断后半夜")
+        XCTAssertEqual(compacted.last?.stage, "core", "后半夜主段应被保留而非截断")
+    }
 }
 #endif

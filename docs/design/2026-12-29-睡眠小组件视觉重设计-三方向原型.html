@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Holo 睡眠小组件 · 三方向视觉重设计原型</title>
+<style>
+  :root {
+    --page-bg: #F4F1EA;
+    --page-card: #FFFFFF;
+    --page-border: #E5DEC9;
+    --page-ink: #24211D;
+    --page-sub: #6B655D;
+    --page-muted: #9A9389;
+    --accent: #D94E1F;
+
+    /* 纸匣仪轨 · 浅色 */
+    --w-bg: #FDFCF8;
+    --w-inset: #F3EDE4;
+    --w-hairline: #E7E0D4;
+    --w-track: #EAE3D8;
+    --w-text-1: #24211D;
+    --w-text-2: #6B655D;
+    --w-text-3: #9A9389;
+    --w-success: #356B49;
+    --w-success-bg: rgba(53, 107, 73, 0.10);
+    --w-deep: #294A8A;
+    --w-core: #5B88C9;
+    --w-rem: #99BCE0;
+    --w-awake: #D9785B;
+    --w-bar: #3A64AB;
+    --w-bar-today: #224482;
+    --w-shadow: 0 12px 32px rgba(36, 33, 29, 0.08), 0 1px 3px rgba(36, 33, 29, 0.05);
+  }
+
+  body.dark-widgets {
+    --w-bg: #151517;
+    --w-inset: #1E1F23;
+    --w-hairline: rgba(255, 255, 255, 0.09);
+    --w-track: #26282E;
+    --w-text-1: #F4F1EC;
+    --w-text-2: #9E9990;
+    --w-text-3: #68645E;
+    --w-success: #6BC18D;
+    --w-success-bg: rgba(107, 193, 141, 0.14);
+    --w-deep: #4C75C4;
+    --w-core: #7DA6E8;
+    --w-rem: #B5D3F0;
+    --w-awake: #E38A6E;
+    --w-bar: #537CC7;
+    --w-bar-today: #8DB6F0;
+    --w-shadow: 0 16px 38px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.4);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+    background: var(--page-bg);
+    color: var(--page-ink);
+    line-height: 1.5;
+    padding: 36px 28px 80px;
+  }
+
+  .serif {
+    font-family: "Songti SC", "Noto Serif SC", "New York", Georgia, serif;
+    letter-spacing: -0.02em;
+  }
+
+  .mono {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .container {
+    max-width: 1220px;
+    margin: 0 auto;
+  }
+
+  /* 顶部栏 */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 20px;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--page-border);
+    margin-bottom: 32px;
+  }
+
+  .topbar h1 {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--page-ink);
+    margin-bottom: 6px;
+  }
+
+  .topbar p {
+    font-size: 14px;
+    color: var(--page-sub);
+    max-width: 680px;
+  }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .seg-group {
+    display: inline-flex;
+    background: #EAE4D7;
+    padding: 3px;
+    border-radius: 10px;
+  }
+
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--page-sub);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+  }
+
+  .seg-btn.active {
+    background: #FFFFFF;
+    color: var(--page-ink);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  /* 现状痛点条 */
+  .problem-box {
+    background: #FBF6F1;
+    border: 1px solid #EAD7C8;
+    border-radius: 16px;
+    padding: 18px 22px;
+    margin-bottom: 34px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+
+  .problem-text h2 {
+    font-size: 14px;
+    font-weight: 700;
+    color: #9E3F1E;
+    margin-bottom: 4px;
+  }
+
+  .problem-text p {
+    font-size: 13px;
+    color: #6B574B;
+    max-width: 640px;
+  }
+
+  .before-demo {
+    background: var(--w-bg);
+    border: 1px solid var(--w-hairline);
+    border-radius: 14px;
+    padding: 10px 14px;
+    width: 240px;
+  }
+
+  .before-demo-label {
+    font-size: 10px;
+    color: var(--w-text-3);
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .barcode-ribbon {
+    display: flex;
+    gap: 1.5px;
+    padding: 2px;
+    height: 14px;
+    background: var(--w-track);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .barcode-ribbon span {
+    border-radius: 2px;
+    height: 100%;
+    display: block;
+  }
+
+  /* 方向区块 */
+  .direction-section {
+    background: var(--page-card);
+    border: 1px solid var(--page-border);
+    border-radius: 22px;
+    padding: 26px 28px 30px;
+    margin-bottom: 28px;
+  }
+
+  .dir-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 14px;
+    margin-bottom: 22px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #EFEAE0;
+  }
+
+  .dir-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: #F3EDE4;
+    color: #5E564D;
+    margin-bottom: 8px;
+  }
+
+  .dir-badge.rec {
+    background: rgba(217, 78, 31, 0.12);
+    color: #C24115;
+  }
+
+  .dir-header h3 {
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .dir-header p {
+    font-size: 13.5px;
+    color: var(--page-sub);
+    max-width: 720px;
+  }
+
+  .dir-pros {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .pro-chip {
+    font-size: 11.5px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: #F7F4EE;
+    color: #57514A;
+    border: 1px solid #EAE4D8;
+  }
+
+  /* 小组件网格 */
+  .widgets-stage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: flex-start;
+    padding: 22px;
+    border-radius: 18px;
+    background: #EBE6DC;
+    transition: background 0.2s ease;
+  }
+
+  body.dark-widgets .widgets-stage {
+    background: #0B0B0D;
+  }
+
+  .widget-col {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .size-caption {
+    font-size: 11px;
+    font-weight: 600;
+    color: #7A7369;
+    margin-bottom: 6px;
+    letter-spacing: 0.02em;
+  }
+
+  body.dark-widgets .size-caption {
+    color: #7D7A74;
+  }
+
+  /* 通用小组件壳子（1:1 iOS 尺寸比例） */
+  .widget {
+    background: var(--w-bg);
+    color: var(--w-text-1);
+    border-radius: 24px;
+    box-shadow: var(--w-shadow);
+    border: 0.5px solid var(--w-hairline);
+    overflow: hidden;
+    position: relative;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+
+  .w-small {
+    width: 158px;
+    height: 158px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .w-medium {
+    width: 338px;
+    height: 158px;
+    padding: 14px 16px;
+    display: flex;
+    gap: 14px;
+  }
+
+  .w-large {
+    width: 338px;
+    height: 338px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .w-lock-rect {
+    width: 170px;
+    height: 62px;
+    border-radius: 14px;
+    background: rgba(30, 32, 38, 0.72);
+    backdrop-filter: blur(10px);
+    color: #FFFFFF;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 0.5px solid rgba(255,255,255,0.16);
+  }
+
+  /* 公共元素 */
+  .w-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+  }
+
+  .w-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .sig-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--w-bar);
+    flex-shrink: 0;
+  }
+
+  .w-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--w-text-2);
+  }
+
+  .w-meta {
+    font-size: 9.5px;
+    font-weight: 500;
+    color: var(--w-text-3);
+  }
+
+  .hero-num {
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--w-text-1);
+  }
+
+  .hero-num-md {
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--w-text-1);
+  }
+
+  .hero-num-lg {
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.02;
+    color: var(--w-text-1);
+  }
+
+  .w-foot {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--w-success);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .w-foot.muted {
+    color: var(--w-text-2);
+    font-weight: 500;
+  }
+
+  .v-hairline {
+    width: 0.5px;
+    background: var(--w-hairline);
+    align-self: stretch;
+  }
+
+  .h-hairline {
+    height: 0.5px;
+    background: var(--w-hairline);
+    width: 100%;
+  }
+
+  .pill-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--w-success);
+    background: var(--w-success-bg);
+    padding: 3.5px 8px;
+    border-radius: 6px;
+  }
+
+  /* 方向 A：三段式平滑比例条 */
+  .tri-bar {
+    display: flex;
+    gap: 2px;
+    height: 8px;
+    width: 100%;
+    border-radius: 99px;
+    overflow: hidden;
+    background: var(--w-track);
+  }
+
+  .tri-bar.lg {
+    height: 10px;
+  }
+
+  .tri-bar span {
+    height: 100%;
+    border-radius: 2px;
+  }
+
+  .tri-bar span:first-child { border-top-left-radius: 99px; border-bottom-left-radius: 99px; }
+  .tri-bar span:last-child { border-top-right-radius: 99px; border-bottom-right-radius: 99px; }
+
+  .legend-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 6px;
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 9px;
+    font-weight: 500;
+    color: var(--w-text-2);
+  }
+
+  .legend-dot {
+    width: 5.5px;
+    height: 5.5px;
+    border-radius: 1.5px;
+  }
+
+  /* 方向 B：四阶极简平滑波段（无碎切毛刺） */
+  .hypno-mini {
+    position: relative;
+    height: 28px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 2px 0;
+  }
+
+  .hypno-mini.lg {
+    height: 44px;
+    padding: 4px 0;
+  }
+
+  .hypno-lane {
+    position: relative;
+    height: 5px;
+    width: 100%;
+  }
+
+  .hypno-mini.lg .hypno-lane {
+    height: 7px;
+  }
+
+  .hypno-lane::before {
+    content: "";
+    position: absolute;
+    left: 0; right: 0; top: 50%;
+    height: 0.5px;
+    background: var(--w-hairline);
+    opacity: 0.55;
+  }
+
+  .hypno-seg {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    border-radius: 99px;
+  }
+
+  /* 方向 C：精密单色目标刻度尺（纸匣仪轨风） */
+  .ruler-wrap {
+    width: 100%;
+  }
+
+  .ruler-track {
+    position: relative;
+    height: 5px;
+    background: var(--w-track);
+    border-radius: 99px;
+    width: 100%;
+  }
+
+  .ruler-fill {
+    height: 100%;
+    border-radius: 99px;
+    background: var(--w-bar-today);
+  }
+
+  .ruler-tick {
+    position: absolute;
+    top: -3px;
+    width: 1.5px;
+    height: 11px;
+    background: var(--w-text-2);
+    border-radius: 1px;
+    opacity: 0.65;
+  }
+
+  .ruler-sub {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9px;
+    color: var(--w-text-3);
+    margin-top: 5px;
+  }
+
+  /* 7夜节律浮动条（M 4x2 右侧） */
+  .m-left {
+    width: 148px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .m-right {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .seven-chart {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    position: relative;
+    padding-right: 28px;
+  }
+
+  .target-line {
+    position: absolute;
+    left: 0;
+    right: 28px;
+    top: 20%;
+    border-top: 1px dashed var(--w-core);
+    opacity: 0.7;
+  }
+
+  .target-label {
+    position: absolute;
+    right: 0;
+    top: calc(20% - 6px);
+    font-size: 8px;
+    color: var(--w-bar);
+    font-weight: 500;
+  }
+
+  .seven-cols {
+    flex: 1;
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  .day-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .day-track {
+    flex: 1;
+    width: 8px;
+    background: var(--w-track);
+    border-radius: 99px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .day-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-radius: 99px;
+    background: var(--w-bar);
+  }
+
+  .day-bar.today {
+    background: var(--w-bar-today);
+  }
+
+  .day-lbl {
+    font-size: 9px;
+    color: var(--w-text-3);
+  }
+
+  .day-lbl.today {
+    color: var(--w-text-1);
+    font-weight: 700;
+  }
+
+  /* L 4x4 三体征 + 身体负荷 */
+  .vitals-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+  }
+
+  .vital-col {
+    flex: 1;
+  }
+
+  .vital-k { font-size: 9.5px; color: var(--w-text-2); }
+  .vital-v { font-size: 13.5px; font-weight: 700; color: var(--w-text-1); margin: 1px 0; }
+  .vital-v.pos { color: var(--w-success); }
+  .vital-n { font-size: 9px; color: var(--w-text-3); }
+
+  .load-box {
+    margin-top: 6px;
+    height: 68px;
+    background: var(--w-inset);
+    border: 0.5px solid var(--w-hairline);
+    border-radius: 10px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .sleep-band {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 16px;
+    width: 30%;
+    background: rgba(91, 136, 201, 0.16);
+    border-right: 1px dashed rgba(91, 136, 201, 0.65);
+  }
+
+  .needles {
+    position: absolute;
+    left: 33%;
+    right: 10px;
+    bottom: 17px;
+    height: 40px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+
+  .needle {
+    width: 2.5px;
+    border-radius: 2px;
+  }
+
+  .load-ticks {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 2px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 8px;
+    color: var(--w-text-3);
+  }
+
+  /* 仅手机态切换 */
+  body.phone-only .watch-only { display: none !important; }
+  body:not(.phone-only) .phone-only-el { display: none !important; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div>
+      <h1 class="serif">Holo 睡眠小组件 · 视觉重设计三方向</h1>
+      <p>解决「18 段碎片化横条密密麻麻、引发视觉焦虑」的问题。严格沿用 Holo 纸匣仪轨色板与双轨排印，以下三套方案均覆盖 S / M / L / 锁屏矩形，拍板后 1:1 落盘。</p>
+    </div>
+    <div class="controls">
+      <div class="seg-group" id="themeToggle">
+        <button class="seg-btn active" data-theme="light">浅色纸匣</button>
+        <button class="seg-btn" data-theme="dark">深色暗曜</button>
+      </div>
+      <div class="seg-group" id="modeToggle">
+        <button class="seg-btn active" data-mode="watch">戴表完整态</button>
+        <button class="seg-btn" data-mode="phone">仅手机稀疏态</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 现状诊断 -->
+  <div class="problem-box">
+    <div class="problem-text">
+      <h2>现状问题诊断：为什么看着“密密麻麻很恐怖”？</h2>
+      <p>当前小组件把 Apple Watch 一整晚的原始分期切片（最多 18 段）直接硬塞进一条 12pt 高、130pt 宽的细长胶囊里，每段还带间隙，视觉上像<strong>条形码 / 密集竖纹</strong>。在桌面小组件这样的小尺幅里，用户扫一眼只需要「时长 + 结构或节奏 + 恢复结论」，不需要看 18 段原始脑电波毛刺。</p>
+    </div>
+    <div class="before-demo">
+      <div class="before-demo-label"><span>现状（18 段硬切）</span><span class="mono">7h24m</span></div>
+      <div class="barcode-ribbon">
+        <span style="width:7%;background:var(--w-core)"></span>
+        <span style="width:5%;background:var(--w-deep)"></span>
+        <span style="width:4%;background:var(--w-core)"></span>
+        <span style="width:3%;background:var(--w-awake)"></span>
+        <span style="width:6%;background:var(--w-core)"></span>
+        <span style="width:8%;background:var(--w-deep)"></span>
+        <span style="width:4%;background:var(--w-rem)"></span>
+        <span style="width:3%;background:var(--w-awake)"></span>
+        <span style="width:7%;background:var(--w-core)"></span>
+        <span style="width:6%;background:var(--w-deep)"></span>
+        <span style="width:5%;background:var(--w-rem)"></span>
+        <span style="width:3%;background:var(--w-core)"></span>
+        <span style="width:4%;background:var(--w-awake)"></span>
+        <span style="width:7%;background:var(--w-core)"></span>
+        <span style="width:6%;background:var(--w-rem)"></span>
+        <span style="width:5%;background:var(--w-core)"></span>
+        <span style="width:4%;background:var(--w-rem)"></span>
+        <span style="width:13%;background:var(--w-core)"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 方向 A ================= -->
+  <section class="direction-section">
+    <div class="dir-header">
+      <div>
+        <span class="dir-badge rec">方向 A · 推荐</span>
+        <h3 class="serif">三段式汇总比例条（零碎切 · 一秒读懂结构）</h3>
+        <p>把 18 段零碎时间轴替换为<strong>深睡 / 核心 / REM 三段平滑汇总比例条</strong>（极细 8pt 高度、最多 3 块色段），彻底消灭条形码感；扫一眼就知道昨晚睡得深不深，信息效率最高，与 Holo 纸匣仪轨气质最贴合。</p>
+      </div>
+      <div class="dir-pros">
+        <span class="pro-chip">最多 3 段，彻底清爽</span>
+        <span class="pro-chip">保留深/核/REM 结构感知</span>
+        <span class="pro-chip">锁屏极简干净</span>
+      </div>
+    </div>
+
+    <div class="widgets-stage">
+      <!-- S 2x2 + 锁屏 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">小号 S · 2×2</div>
+          <div class="widget w-small">
+            <div class="w-top">
+              <div class="w-title-wrap"><span class="sig-dot"></span><span class="w-title">昨晚睡眠</span></div>
+              <span class="w-meta mono">23:18</span>
+            </div>
+            <div>
+              <div class="hero-num serif mono">7h24m</div>
+              <div class="watch-only" style="margin-top:10px">
+                <div class="tri-bar">
+                  <span style="width:22%;background:var(--w-deep)"></span>
+                  <span style="width:56%;background:var(--w-core)"></span>
+                  <span style="width:22%;background:var(--w-rem)"></span>
+                </div>
+              </div>
+              <div class="phone-only-el w-meta mono" style="margin-top:6px">23:18 – 06:42</div>
+            </div>
+            <div class="w-foot watch-only mono">恢复充沛 · 深睡 22%</div>
+            <div class="w-foot muted phone-only-el mono">达 8h 目标 92%</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="size-caption">锁屏矩形</div>
+          <div class="w-lock-rect">
+            <div style="display:flex;justify-content:space-between;align-items:baseline">
+              <span style="font-size:11.5px;font-weight:700" class="mono">昨晚 7h24m</span>
+              <span style="font-size:9px;opacity:.8">深睡 22%</span>
+            </div>
+            <div class="tri-bar" style="height:5px;background:rgba(255,255,255,0.2)">
+              <span style="width:22%;background:#FFFFFF"></span>
+              <span style="width:56%;background:rgba(255,255,255,0.62)"></span>
+              <span style="width:22%;background:rgba(255,255,255,0.35)"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- M 4x2 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">中号 M · 4×2（左摘要 + 右 7 夜节律）</div>
+          <div class="widget w-medium">
+            <div class="m-left">
+              <div class="w-top">
+                <div class="w-title-wrap"><span class="sig-dot"></span><span class="w-title">昨晚睡眠</span></div>
+                <span class="w-meta mono">23:18</span>
+              </div>
+              <div>
+                <div class="hero-num-md serif mono">7h24m</div>
+                <div class="watch-only" style="margin-top:9px">
+                  <div class="tri-bar">
+                    <span style="width:22%;background:var(--w-deep)"></span>
+                    <span style="width:56%;background:var(--w-core)"></span>
+                    <span style="width:22%;background:var(--w-rem)"></span>
+                  </div>
+                  <div class="legend-row mono">
+                    <span class="legend-item"><i class="legend-dot" style="background:var(--w-deep)"></i>深22%</span>
+                    <span class="legend-item"><i class="legend-dot" style="background:var(--w-core)"></i>核56%</span>
+                    <span class="legend-item"><i class="legend-dot" style="background:var(--w-rem)"></i>REM22%</span>
+                  </div>
+                </div>
+                <div class="phone-only-el w-meta mono" style="margin-top:6px">23:18 – 06:42</div>
+              </div>
+              <div class="w-foot watch-only mono">恢复充沛 · HRV 62 ms</div>
+              <div class="w-foot muted phone-only-el">未戴表 · 仅统计时长</div>
+            </div>
+
+            <div class="v-hairline"></div>
+
+            <div class="m-right">
+              <div class="w-top">
+                <span class="w-title">近 7 夜节律</span>
+                <span class="w-meta mono">均 6h54m</span>
+              </div>
+              <div class="seven-chart">
+                <div class="target-line"></div>
+                <span class="target-label mono">23:30</span>
+                <div class="seven-cols">
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:24%;height:54%"></div></div><span class="day-lbl">一</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:31%;height:50%"></div></div><span class="day-lbl">二</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:20%;height:56%"></div></div><span class="day-lbl">三</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:28%;height:52%"></div></div><span class="day-lbl">四</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:38%;height:48%"></div></div><span class="day-lbl">五</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:33%;height:56%"></div></div><span class="day-lbl">六</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar today" style="top:21%;height:55%"></div></div><span class="day-lbl today">今</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- L 4x4 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">大号 L · 4×4（昨晚睡眠 × 24h 身体负荷）</div>
+          <div class="widget w-large">
+            <div class="w-top" style="padding-bottom:9px">
+              <div class="w-title-wrap"><span class="sig-dot"></span><span class="serif" style="font-size:15px;font-weight:700">昨晚睡眠 × 今日身体负荷</span></div>
+              <span class="w-meta mono">23:18–06:42</span>
+            </div>
+            <div class="h-hairline"></div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:10px 0 8px">
+              <div>
+                <div class="w-meta" style="margin-bottom:2px">主睡眠时长</div>
+                <div class="hero-num-lg serif mono">7h24m</div>
+              </div>
+              <span class="pill-tag">恢复充沛</span>
+            </div>
+            <div class="watch-only">
+              <div class="tri-bar lg">
+                <span style="width:22%;background:var(--w-deep)"></span>
+                <span style="width:56%;background:var(--w-core)"></span>
+                <span style="width:22%;background:var(--w-rem)"></span>
+              </div>
+              <div class="legend-row mono" style="justify-content:space-between;margin-top:5px">
+                <div style="display:flex;gap:10px">
+                  <span class="legend-item"><i class="legend-dot" style="background:var(--w-deep)"></i>深睡 1h38m (22%)</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:var(--w-core)"></i>核心 4h09m</span>
+                  <span class="legend-item"><i class="legend-dot" style="background:var(--w-rem)"></i>REM 1h37m</span>
+                </div>
+              </div>
+            </div>
+            <div class="vitals-row">
+              <div class="vital-col"><div class="vital-k">夜间心率</div><div class="vital-v mono">54 bpm</div><div class="vital-n">睡眠中位</div></div>
+              <div class="v-hairline" style="height:34px"></div>
+              <div class="vital-col"><div class="vital-k">呼吸频率</div><div class="vital-v mono">13.8/分</div><div class="vital-n">睡眠中位</div></div>
+              <div class="v-hairline" style="height:34px"></div>
+              <div class="vital-col"><div class="vital-k">睡眠 HRV</div><div class="vital-v pos mono">62 ms</div><div class="vital-n">睡眠中位</div></div>
+            </div>
+            <div class="h-hairline"></div>
+            <div style="padding-top:10px;flex:1;display:flex;flex-direction:column;justify-content:space-between">
+              <div class="w-top">
+                <span class="w-title">24 小时身体负荷刻度尺</span>
+                <span style="font-size:10px;font-weight:600;color:var(--w-success)">当前 · 平稳</span>
+              </div>
+              <div class="load-box">
+                <div class="sleep-band"></div>
+                <div class="needles">
+                  <span class="needle" style="height:24%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:32%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:44%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:56%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:68%;background:#B37014"></span>
+                  <span class="needle" style="height:48%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:82%;background:#B23E33"></span>
+                  <span class="needle" style="height:52%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:34%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:26%;background:var(--w-success)"></span>
+                </div>
+                <div class="load-ticks mono"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+              </div>
+              <div class="w-meta" style="margin-top:4px">昨晚恢复良好，今日午后有一段短时负荷升高。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 方向 B ================= -->
+  <section class="direction-section">
+    <div class="dir-header">
+      <div>
+        <span class="dir-badge">方向 B</span>
+        <h3 class="serif">三阶柔和睡眠阶梯（保留夜间节奏 · 合并全部毛刺）</h3>
+        <p>把原本挤在一根细条里的分期<strong>纵向展开为 3 层呼吸轨道</strong>（上 REM · 中核心 · 下深睡），自动滤除 15 分钟以下的短碎毛刺，只保留 6–7 块圆润主波段。既有夜间深浅起伏的画面感，又完全舒展透气、绝不密集。</p>
+      </div>
+      <div class="dir-pros">
+        <span class="pro-chip">一眼看出前半夜深睡集中</span>
+        <span class="pro-chip">纵向透气，告别挤压感</span>
+        <span class="pro-chip">接近 Apple 健康但更克制</span>
+      </div>
+    </div>
+
+    <div class="widgets-stage">
+      <!-- S 2x2 + 锁屏 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">小号 S · 2×2</div>
+          <div class="widget w-small">
+            <div class="w-top">
+              <div class="w-title-wrap"><span class="sig-dot"></span><span class="w-title">昨晚睡眠</span></div>
+              <span class="w-meta mono">23:18</span>
+            </div>
+            <div>
+              <div class="hero-num serif mono">7h24m</div>
+              <div class="watch-only" style="margin-top:8px">
+                <div class="hypno-mini">
+                  <!-- REM -->
+                  <div class="hypno-lane">
+                    <span class="hypno-seg" style="left:52%;width:16%;background:var(--w-rem)"></span>
+                    <span class="hypno-seg" style="left:78%;width:16%;background:var(--w-rem)"></span>
+                  </div>
+                  <!-- Core -->
+                  <div class="hypno-lane">
+                    <span class="hypno-seg" style="left:0%;width:16%;background:var(--w-core)"></span>
+                    <span class="hypno-seg" style="left:36%;width:18%;background:var(--w-core)"></span>
+                    <span class="hypno-seg" style="left:66%;width:14%;background:var(--w-core)"></span>
+                    <span class="hypno-seg" style="left:92%;width:8%;background:var(--w-core)"></span>
+                  </div>
+                  <!-- Deep -->
+                  <div class="hypno-lane">
+                    <span class="hypno-seg" style="left:14%;width:24%;background:var(--w-deep)"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="phone-only-el w-meta mono" style="margin-top:6px">23:18 – 06:42</div>
+            </div>
+            <div class="w-foot watch-only mono">恢复充沛 · 深睡 22%</div>
+            <div class="w-foot muted phone-only-el mono">达 8h 目标 92%</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="size-caption">锁屏矩形</div>
+          <div class="w-lock-rect">
+            <div style="display:flex;justify-content:space-between;align-items:baseline">
+              <span style="font-size:11.5px;font-weight:700" class="mono">昨晚 7h24m</span>
+              <span style="font-size:9px;opacity:.8">恢复充沛</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:3px">
+              <div style="position:relative;height:3px"><span class="hypno-seg" style="left:52%;width:18%;background:rgba(255,255,255,0.65)"></span><span class="hypno-seg" style="left:78%;width:18%;background:rgba(255,255,255,0.65)"></span></div>
+              <div style="position:relative;height:3px"><span class="hypno-seg" style="left:0%;width:18%;background:rgba(255,255,255,0.85)"></span><span class="hypno-seg" style="left:36%;width:18%;background:rgba(255,255,255,0.85)"></span><span class="hypno-seg" style="left:68%;width:12%;background:rgba(255,255,255,0.85)"></span></div>
+              <div style="position:relative;height:3px"><span class="hypno-seg" style="left:15%;width:24%;background:#FFFFFF"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- M 4x2 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">中号 M · 4×2（左阶梯 + 右 7 夜节律）</div>
+          <div class="widget w-medium">
+            <div class="m-left">
+              <div class="w-top">
+                <div class="w-title-wrap"><span class="sig-dot"></span><span class="w-title">昨晚睡眠</span></div>
+                <span class="w-meta mono">23:18</span>
+              </div>
+              <div>
+                <div class="hero-num-md serif mono">7h24m</div>
+                <div class="watch-only" style="margin-top:7px">
+                  <div class="hypno-mini">
+                    <div class="hypno-lane">
+                      <span class="hypno-seg" style="left:52%;width:16%;background:var(--w-rem)"></span>
+                      <span class="hypno-seg" style="left:78%;width:16%;background:var(--w-rem)"></span>
+                    </div>
+                    <div class="hypno-lane">
+                      <span class="hypno-seg" style="left:0%;width:16%;background:var(--w-core)"></span>
+                      <span class="hypno-seg" style="left:36%;width:18%;background:var(--w-core)"></span>
+                      <span class="hypno-seg" style="left:66%;width:14%;background:var(--w-core)"></span>
+                    </div>
+                    <div class="hypno-lane">
+                      <span class="hypno-seg" style="left:14%;width:24%;background:var(--w-deep)"></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="phone-only-el w-meta mono" style="margin-top:6px">23:18 – 06:42</div>
+              </div>
+              <div class="w-foot watch-only mono">恢复充沛 · 深睡 22%</div>
+              <div class="w-foot muted phone-only-el">未戴表 · 仅统计时长</div>
+            </div>
+
+            <div class="v-hairline"></div>
+
+            <div class="m-right">
+              <div class="w-top">
+                <span class="w-title">近 7 夜节律</span>
+                <span class="w-meta mono">均 6h54m</span>
+              </div>
+              <div class="seven-chart">
+                <div class="target-line"></div>
+                <span class="target-label mono">23:30</span>
+                <div class="seven-cols">
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:24%;height:54%"></div></div><span class="day-lbl">一</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:31%;height:50%"></div></div><span class="day-lbl">二</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:20%;height:56%"></div></div><span class="day-lbl">三</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:28%;height:52%"></div></div><span class="day-lbl">四</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:38%;height:48%"></div></div><span class="day-lbl">五</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:33%;height:56%"></div></div><span class="day-lbl">六</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar today" style="top:21%;height:55%"></div></div><span class="day-lbl today">今</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- L 4x4 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">大号 L · 4×4（展开三阶波段）</div>
+          <div class="widget w-large">
+            <div class="w-top" style="padding-bottom:9px">
+              <div class="w-title-wrap"><span class="sig-dot"></span><span class="serif" style="font-size:15px;font-weight:700">昨晚睡眠 × 今日身体负荷</span></div>
+              <span class="w-meta mono">23:18–06:42</span>
+            </div>
+            <div class="h-hairline"></div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:9px 0 6px">
+              <div>
+                <div class="w-meta" style="margin-bottom:2px">主睡眠时长</div>
+                <div class="hero-num-lg serif mono">7h24m</div>
+              </div>
+              <span class="pill-tag">恢复充沛</span>
+            </div>
+            <div class="watch-only">
+              <div class="hypno-mini lg">
+                <div class="hypno-lane">
+                  <span class="hypno-seg" style="left:52%;width:16%;background:var(--w-rem)"></span>
+                  <span class="hypno-seg" style="left:78%;width:16%;background:var(--w-rem)"></span>
+                </div>
+                <div class="hypno-lane">
+                  <span class="hypno-seg" style="left:0%;width:16%;background:var(--w-core)"></span>
+                  <span class="hypno-seg" style="left:36%;width:18%;background:var(--w-core)"></span>
+                  <span class="hypno-seg" style="left:66%;width:14%;background:var(--w-core)"></span>
+                  <span class="hypno-seg" style="left:92%;width:8%;background:var(--w-core)"></span>
+                </div>
+                <div class="hypno-lane">
+                  <span class="hypno-seg" style="left:14%;width:24%;background:var(--w-deep)"></span>
+                </div>
+              </div>
+            </div>
+            <div class="vitals-row">
+              <div class="vital-col"><div class="vital-k">夜间心率</div><div class="vital-v mono">54 bpm</div><div class="vital-n">睡眠中位</div></div>
+              <div class="v-hairline" style="height:34px"></div>
+              <div class="vital-col"><div class="vital-k">呼吸频率</div><div class="vital-v mono">13.8/分</div><div class="vital-n">睡眠中位</div></div>
+              <div class="v-hairline" style="height:34px"></div>
+              <div class="vital-col"><div class="vital-k">睡眠 HRV</div><div class="vital-v pos mono">62 ms</div><div class="vital-n">睡眠中位</div></div>
+            </div>
+            <div class="h-hairline"></div>
+            <div style="padding-top:9px;flex:1;display:flex;flex-direction:column;justify-content:space-between">
+              <div class="w-top">
+                <span class="w-title">24 小时身体负荷刻度尺</span>
+                <span style="font-size:10px;font-weight:600;color:var(--w-success)">当前 · 平稳</span>
+              </div>
+              <div class="load-box">
+                <div class="sleep-band"></div>
+                <div class="needles">
+                  <span class="needle" style="height:24%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:32%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:44%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:56%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:68%;background:#B37014"></span>
+                  <span class="needle" style="height:48%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:82%;background:#B23E33"></span>
+                  <span class="needle" style="height:52%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:34%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:26%;background:var(--w-success)"></span>
+                </div>
+                <div class="load-ticks mono"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+              </div>
+              <div class="w-meta" style="margin-top:4px">昨晚恢复良好，今日午后有一段短时负荷升高。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 方向 C ================= -->
+  <section class="direction-section">
+    <div class="dir-header">
+      <div>
+        <span class="dir-badge">方向 C</span>
+        <h3 class="serif">纸匣精密目标尺（极简去色块 · 刊物级宁静感）</h3>
+        <p>在小号与中号小组件里<strong>彻底不做彩色分期条</strong>，改用 Holo 纸匣仪轨最标志性的「单色精密直线目标标尺 + 衬线大字 + 入睡醒来时段」，与财务/习惯小组件高度统一；仅在空间宽裕的大号 L 中保留干净的三段比例条。</p>
+      </div>
+      <div class="dir-pros">
+        <span class="pro-chip">桌面最宁静、零杂色</span>
+        <span class="pro-chip">全套小组件视觉最统一</span>
+        <span class="pro-chip">戴表/不戴表气质一致</span>
+      </div>
+    </div>
+
+    <div class="widgets-stage">
+      <!-- S 2x2 + 锁屏 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">小号 S · 2×2</div>
+          <div class="widget w-small">
+            <div class="w-top">
+              <div class="w-title-wrap"><span class="sig-dot"></span><span class="w-title">昨晚睡眠</span></div>
+              <span class="w-meta mono">92%</span>
+            </div>
+            <div>
+              <div class="hero-num serif mono">7h24m</div>
+              <div class="w-meta mono" style="margin-top:4px">23:18 – 06:42</div>
+              <div class="ruler-wrap" style="margin-top:10px">
+                <div class="ruler-track">
+                  <div class="ruler-fill" style="width:86%"></div>
+                  <div class="ruler-tick" style="left:80%"></div>
+                </div>
+              </div>
+            </div>
+            <div class="w-foot watch-only mono">恢复充沛 · 深睡 22%</div>
+            <div class="w-foot muted phone-only-el mono">目标 8h · 已达 92%</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="size-caption">锁屏矩形</div>
+          <div class="w-lock-rect">
+            <div style="display:flex;justify-content:space-between;align-items:baseline">
+              <span style="font-size:11.5px;font-weight:700" class="mono">昨晚 7h24m</span>
+              <span style="font-size:9px;opacity:.8">恢复充沛</span>
+            </div>
+            <div class="ruler-track" style="height:4.5px;background:rgba(255,255,255,0.22)">
+              <div class="ruler-fill" style="width:92%;background:#FFFFFF"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- M 4x2 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">中号 M · 4×2（单色标尺 + 7 夜节律）</div>
+          <div class="widget w-medium">
+            <div class="m-left">
+              <div class="w-top">
+                <div class="w-title-wrap"><span class="sig-dot"></span><span class="w-title">昨晚睡眠</span></div>
+                <span class="w-meta mono">23:18–06:42</span>
+              </div>
+              <div>
+                <div class="hero-num-md serif mono">7h24m</div>
+                <div class="ruler-wrap" style="margin-top:10px">
+                  <div class="ruler-track">
+                    <div class="ruler-fill" style="width:86%"></div>
+                    <div class="ruler-tick" style="left:80%"></div>
+                  </div>
+                  <div class="ruler-sub mono">
+                    <span class="watch-only">深睡 22% · REM 22%</span>
+                    <span class="phone-only-el">目标 8h</span>
+                    <span>92%</span>
+                  </div>
+                </div>
+              </div>
+              <div class="w-foot watch-only mono">恢复充沛 · HRV 62 ms</div>
+              <div class="w-foot muted phone-only-el">未戴表 · 仅统计时长</div>
+            </div>
+
+            <div class="v-hairline"></div>
+
+            <div class="m-right">
+              <div class="w-top">
+                <span class="w-title">近 7 夜节律</span>
+                <span class="w-meta mono">均 6h54m</span>
+              </div>
+              <div class="seven-chart">
+                <div class="target-line"></div>
+                <span class="target-label mono">23:30</span>
+                <div class="seven-cols">
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:24%;height:54%"></div></div><span class="day-lbl">一</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:31%;height:50%"></div></div><span class="day-lbl">二</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:20%;height:56%"></div></div><span class="day-lbl">三</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:28%;height:52%"></div></div><span class="day-lbl">四</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:38%;height:48%"></div></div><span class="day-lbl">五</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar" style="top:33%;height:56%"></div></div><span class="day-lbl">六</span></div>
+                  <div class="day-col"><div class="day-track"><div class="day-bar today" style="top:21%;height:55%"></div></div><span class="day-lbl today">今</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- L 4x4 -->
+      <div class="widget-col">
+        <div>
+          <div class="size-caption">大号 L · 4×4（大尺幅仅用柔和三段比例条）</div>
+          <div class="widget w-large">
+            <div class="w-top" style="padding-bottom:9px">
+              <div class="w-title-wrap"><span class="sig-dot"></span><span class="serif" style="font-size:15px;font-weight:700">昨晚睡眠 × 今日身体负荷</span></div>
+              <span class="w-meta mono">23:18–06:42</span>
+            </div>
+            <div class="h-hairline"></div>
+            <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:10px 0 8px">
+              <div>
+                <div class="w-meta" style="margin-bottom:2px">主睡眠时长</div>
+                <div class="hero-num-lg serif mono">7h24m</div>
+              </div>
+              <span class="pill-tag">恢复充沛</span>
+            </div>
+            <div class="ruler-wrap" style="margin-bottom:4px">
+              <div class="tri-bar lg watch-only">
+                <span style="width:22%;background:var(--w-deep)"></span>
+                <span style="width:56%;background:var(--w-core)"></span>
+                <span style="width:22%;background:var(--w-rem)"></span>
+              </div>
+              <div class="ruler-track phone-only-el">
+                <div class="ruler-fill" style="width:86%"></div>
+              </div>
+              <div class="ruler-sub mono">
+                <span class="watch-only">深睡 22% · 核心 56% · REM 22%</span>
+                <span class="phone-only-el">手机估算时长 · 达 8h 目标 92%</span>
+                <span>目标 8h</span>
+              </div>
+            </div>
+            <div class="vitals-row">
+              <div class="vital-col"><div class="vital-k">夜间心率</div><div class="vital-v mono">54 bpm</div><div class="vital-n">睡眠中位</div></div>
+              <div class="v-hairline" style="height:34px"></div>
+              <div class="vital-col"><div class="vital-k">呼吸频率</div><div class="vital-v mono">13.8/分</div><div class="vital-n">睡眠中位</div></div>
+              <div class="v-hairline" style="height:34px"></div>
+              <div class="vital-col"><div class="vital-k">睡眠 HRV</div><div class="vital-v pos mono">62 ms</div><div class="vital-n">睡眠中位</div></div>
+            </div>
+            <div class="h-hairline"></div>
+            <div style="padding-top:10px;flex:1;display:flex;flex-direction:column;justify-content:space-between">
+              <div class="w-top">
+                <span class="w-title">24 小时身体负荷刻度尺</span>
+                <span style="font-size:10px;font-weight:600;color:var(--w-success)">当前 · 平稳</span>
+              </div>
+              <div class="load-box">
+                <div class="sleep-band"></div>
+                <div class="needles">
+                  <span class="needle" style="height:24%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:32%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:44%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:56%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:68%;background:#B37014"></span>
+                  <span class="needle" style="height:48%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:82%;background:#B23E33"></span>
+                  <span class="needle" style="height:52%;background:var(--w-core)"></span>
+                  <span class="needle" style="height:34%;background:var(--w-success)"></span>
+                  <span class="needle" style="height:26%;background:var(--w-success)"></span>
+                </div>
+                <div class="load-ticks mono"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+              </div>
+              <div class="w-meta" style="margin-top:4px">昨晚恢复良好，今日午后有一段短时负荷升高。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  document.querySelectorAll('#themeToggle .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#themeToggle .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.body.classList.toggle('dark-widgets', btn.dataset.theme === 'dark');
+    });
+  });
+
+  document.querySelectorAll('#modeToggle .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#modeToggle .seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.body.classList.toggle('phone-only', btn.dataset.mode === 'phone');
+    });
+  });
+</script>
+</body>
+</html>

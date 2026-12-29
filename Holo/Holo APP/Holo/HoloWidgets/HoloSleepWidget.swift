@@ -130,8 +130,8 @@ private struct HoloSleepWidgetView: View {
                     .foregroundStyle(textPrimary)
                     .minimumScaleFactor(0.75)
                 if snap.hasStageData && !snap.segments.isEmpty {
-                    HoloWidgetSleepStageRibbon(segments: snap.segments, colorScheme: colorScheme, height: 13)
-                        .padding(.top, 10)
+                    HoloWidgetSleepHypnogramView(segments: snap.segments, colorScheme: colorScheme, height: 28)
+                        .padding(.top, 8)
                 } else {
                     Text("\(snap.bedtimeText) – \(snap.wakeTimeText)")
                         .font(.system(size: 10, weight: .medium))
@@ -208,15 +208,21 @@ private struct HoloSleepWidgetView: View {
                         .foregroundStyle(textPrimary)
                         .minimumScaleFactor(0.75)
 
-                    if snap.hasStageData && !snap.segments.isEmpty {
-                        HoloWidgetSleepStageRibbon(segments: snap.segments, colorScheme: colorScheme, height: 12)
-                            .padding(.top, 8)
+                    if snap.hasStageData && (snap.deepPercent + snap.corePercent + snap.remPercent) > 0 {
+                        HoloWidgetSleepStageSummaryBar(
+                            deepPercent: snap.deepPercent,
+                            corePercent: snap.corePercent,
+                            remPercent: snap.remPercent,
+                            colorScheme: colorScheme,
+                            height: 8
+                        )
+                        .padding(.top, 9)
                         HStack(spacing: 7) {
                             stageDotLabel(HoloWidgetBrand.sleepDeep(for: colorScheme), "深\(snap.deepPercent)%")
                             stageDotLabel(HoloWidgetBrand.sleepCore(for: colorScheme), "核\(snap.corePercent)%")
                             stageDotLabel(HoloWidgetBrand.sleepREM(for: colorScheme), "REM\(snap.remPercent)%")
                         }
-                        .padding(.top, 5)
+                        .padding(.top, 6)
                     } else {
                         Text("\(snap.bedtimeText) – \(snap.wakeTimeText)")
                             .font(.system(size: 10, weight: .medium))
@@ -390,8 +396,32 @@ private struct HoloSleepWidgetView: View {
             }
             .padding(.vertical, 10)
 
-            if snap.hasStageData && !snap.segments.isEmpty {
-                HoloWidgetSleepStageRibbon(segments: snap.segments, colorScheme: colorScheme, height: 13)
+            if snap.hasStageData && (snap.deepPercent + snap.corePercent + snap.remPercent) > 0 {
+                VStack(alignment: .leading, spacing: 5) {
+                    HoloWidgetSleepStageSummaryBar(
+                        deepPercent: snap.deepPercent,
+                        corePercent: snap.corePercent,
+                        remPercent: snap.remPercent,
+                        colorScheme: colorScheme,
+                        height: 10
+                    )
+                    HStack(spacing: 10) {
+                        stageDotLabel(
+                            HoloWidgetBrand.sleepDeep(for: colorScheme),
+                            "深睡 \(stageDurationText(percent: snap.deepPercent)) (\(snap.deepPercent)%)"
+                        )
+                        stageDotLabel(
+                            HoloWidgetBrand.sleepCore(for: colorScheme),
+                            "核心 \(stageDurationText(percent: snap.corePercent))"
+                        )
+                        stageDotLabel(
+                            HoloWidgetBrand.sleepREM(for: colorScheme),
+                            "REM \(stageDurationText(percent: snap.remPercent))"
+                        )
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                }
             } else {
                 HoloWidgetPrecisionRuler(
                     progress: snap.goalProgress,
@@ -510,6 +540,14 @@ private struct HoloSleepWidgetView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func stageDurationText(percent: Int) -> String {
+        let minutes = max(0, Int((snap.sleepHours * Double(percent) / 100.0 * 60.0).rounded()))
+        let h = minutes / 60
+        let m = minutes % 60
+        if h == 0 { return "\(m)m" }
+        return m == 0 ? "\(h)h" : "\(h)h\(String(format: "%02d", m))m"
+    }
+
     private func stageDotLabel(_ color: Color, _ text: String) -> some View {
         HStack(spacing: 3) {
             RoundedRectangle(cornerRadius: 1.5).fill(color).frame(width: 6, height: 6)
@@ -557,8 +595,15 @@ private struct HoloSleepWidgetView: View {
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.white.opacity(0.8))
             }
-            if snap.hasStageData && !snap.segments.isEmpty {
-                HoloWidgetSleepStageRibbon(segments: snap.segments, colorScheme: .dark, height: 6, lockScreenStyle: true)
+            if snap.hasStageData && (snap.deepPercent + snap.corePercent + snap.remPercent) > 0 {
+                HoloWidgetSleepStageSummaryBar(
+                    deepPercent: snap.deepPercent,
+                    corePercent: snap.corePercent,
+                    remPercent: snap.remPercent,
+                    colorScheme: .dark,
+                    height: 5,
+                    lockScreenStyle: true
+                )
             } else {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {

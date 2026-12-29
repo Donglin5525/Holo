@@ -121,6 +121,19 @@ final class HoloWidgetSnapshotService {
             }
         )
 
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: .healthDataDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                let owner = self
+                Task { @MainActor in
+                    owner?.scheduleRefresh(.health)
+                }
+            }
+        )
+
         // App 退后台前立即落盘待刷新的小组件快照，避免避让动画窗口期间切回桌面看到旧状态
         #if canImport(UIKit)
         let willResignActive = UIApplication.willResignActiveNotification
@@ -149,7 +162,7 @@ final class HoloWidgetSnapshotService {
     // refreshAllSnapshots（启动/手动全量刷新）不走合并，保持即时。
 
     private enum RefreshKind {
-        case finance, thought, habit, todo, goal, anniversary, focus
+        case finance, thought, habit, todo, goal, anniversary, focus, health
     }
 
     private var pendingKinds: Set<RefreshKind> = []
@@ -157,6 +170,8 @@ final class HoloWidgetSnapshotService {
     private var memoryRefreshTask: Task<Void, Never>?
     /// 财务刷新代数：异步轮次结束时若已有更新的请求，过期轮次不得覆盖新结果
     private var financeGeneration = 0
+    /// 健康/睡眠刷新代数：异步轮次结束时若已有更新的请求，过期轮次不得覆盖新结果
+    private var healthGeneration = 0
     /// 记忆长廊热力图增量刷新节流（避免高频记账/打卡反复全扫 80 天表）
     private var lastMemoryRefreshAt: Date?
     private static let memoryThrottleInterval: TimeInterval = 10
@@ -217,6 +232,10 @@ final class HoloWidgetSnapshotService {
             await Task.yield()
             refreshMemorySnapshot()
         }
+        if kinds.contains(.health) {
+            await HoloInteractionGate.shared.waitUntilIdle()
+            await refreshHealthSnapshot(fetchTodayIfNeeded: false)
+        }
     }
 
     private func flushPendingRefreshes() {
@@ -241,6 +260,11 @@ final class HoloWidgetSnapshotService {
             Task { @MainActor in
                 await self.refreshFinanceSnapshot()
                 self.refreshMemorySnapshot()
+            }
+        }
+        if kinds.contains(.health) {
+            Task { @MainActor in
+                await self.refreshHealthSnapshot(fetchTodayIfNeeded: false)
             }
         }
     }
@@ -577,8 +601,21 @@ final class HoloWidgetSnapshotService {
 
     // MARK: - 今日健康快照
 
-    func refreshHealthSnapshot(date: Date = Date()) async {
+    func refreshHealthSnapshot(
+        date: Date = Date(),
+        forceFetch: Bool = false,
+        fetchTodayIfNeeded: Bool = true
+    ) async {
+        healthGeneration += 1
+        let generation = healthGeneration
+
         let repo = HealthRepository.shared
+        // 冷启动时 HealthRepository 的异步授权检查可能尚未结束，先等一次确认，避免抢跑误判为未授权
+        if !repo.isAuthorized {
+            await repo.checkAuthorizationStatus()
+        }
+        guard generation == healthGeneration else { return }
+
         guard repo.isAuthorized else {
             try? store.writeHealth(.unauthorized(date: date))
             try? store.writeSleep(.empty(isAuthorized: false, date: date))
@@ -588,9 +625,14 @@ final class HoloWidgetSnapshotService {
             return
         }
 
-        if repo.todaySteps == 0 && repo.todaySleep == 0 && repo.lastNightSleep == nil {
+        let calendar = Calendar.current
+        let hasTodaySleep = repo.lastNightSleep.map { calendar.isDate($0.endDate, inSameDayAs: date) } ?? false
+        if fetchTodayIfNeeded && (forceFetch || !hasTodaySleep || (repo.todaySteps == 0 && repo.todaySleep == 0)) {
             await repo.fetchTodayData()
+            // 主动拉取本身会广播 .healthDataDidChange，清掉本次刚排入的重复项，避免紧接着再跑一轮
+            pendingKinds.remove(.health)
         }
+        guard generation == healthGeneration else { return }
 
         let steps = Int(repo.todaySteps.rounded())
         let stepsGoal = 8_000
@@ -615,34 +657,152 @@ final class HoloWidgetSnapshotService {
         let insightSummary = cachedInsight?.coreInsight?.summary.truncatedForWidget(maxLength: 52)
             ?? cachedInsight?.coreInsight?.title.truncatedForWidget(maxLength: 40)
 
-        let snapshot = HoloWidgetHealthSnapshot(
+        let existingHealth = store.readHealth()
+        if !Self.shouldPreserveExistingHealthSnapshot(
+            existing: existingHealth,
             steps: steps,
-            stepsGoal: stepsGoal,
             sleepHours: sleepHours,
-            sleepGoalHours: sleepGoalHours,
             activeMinutes: activeMinutes,
-            vitalityScore: max(0, min(100, vitality)),
-            statusLabel: statusLabel,
-            insightSummary: insightSummary,
-            isAuthorized: true,
-            updatedAt: date
-        )
-        try? store.writeHealth(snapshot)
-        let sleepSnapshot = await buildSleepSnapshot(repo: repo, date: date)
-        try? store.writeSleep(sleepSnapshot)
+            date: date,
+            calendar: calendar
+        ) {
+            let snapshot = HoloWidgetHealthSnapshot(
+                steps: steps,
+                stepsGoal: stepsGoal,
+                sleepHours: sleepHours,
+                sleepGoalHours: sleepGoalHours,
+                activeMinutes: activeMinutes,
+                vitalityScore: max(0, min(100, vitality)),
+                statusLabel: statusLabel,
+                insightSummary: insightSummary,
+                isAuthorized: true,
+                updatedAt: date
+            )
+            try? store.writeHealth(snapshot)
+        }
+
+        let existingSleep = store.readSleep()
+        if let sleepSnapshot = await buildSleepSnapshot(repo: repo, date: date, existing: existingSleep) {
+            guard generation == healthGeneration else { return }
+            try? store.writeSleep(sleepSnapshot)
+        }
+        guard generation == healthGeneration else { return }
+
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.health.rawValue)
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.sleep.rawValue)
         WidgetCenter.shared.reloadTimelines(ofKind: HoloWidgetKind.dailyKanban.rawValue)
     }
 
+    /// 锁屏或临时读取失败导致当日健康指标全零时，不覆盖同一天已同步好的有效健康快照。
+    nonisolated static func shouldPreserveExistingHealthSnapshot(
+        existing: HoloWidgetHealthSnapshot?,
+        steps: Int,
+        sleepHours: Double,
+        activeMinutes: Int,
+        date: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard let existing,
+              existing.isAuthorized,
+              calendar.isDate(existing.updatedAt, inSameDayAs: date) else {
+            return false
+        }
+        let incomingEmpty = steps == 0 && sleepHours <= 0 && activeMinutes == 0
+        let existingHasData = existing.steps > 0 || existing.sleepHours > 0 || existing.activeMinutes > 0
+        return incomingEmpty && existingHasData
+    }
+
+    /// 锁屏或 HealthKit 临时不可用时，不把同一天已同步好的昨晚睡眠快照降级覆盖为「待同步」。
+    nonisolated static func shouldPreserveExistingSleepSnapshot(
+        existing: HoloWidgetSleepSnapshot?,
+        isTemporarilyUnavailable: Bool,
+        date: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        guard isTemporarilyUnavailable,
+              let existing,
+              existing.isAuthorized,
+              existing.hasLastNight,
+              calendar.isDate(existing.updatedAt, inSameDayAs: date) else {
+            return false
+        }
+        return true
+    }
+
+    /// 合并相邻与极短毛刺的睡眠分期段，完整覆盖 0→100% 整夜时间轴，不截断后半夜。
+    nonisolated static func compactSleepStageSegments(
+        _ raw: [HoloWidgetSleepStageSegment],
+        maxSegments: Int = 12
+    ) -> [HoloWidgetSleepStageSegment] {
+        func mergeAdjacent(_ list: [HoloWidgetSleepStageSegment]) -> [HoloWidgetSleepStageSegment] {
+            var out: [HoloWidgetSleepStageSegment] = []
+            for seg in list where seg.fraction > 0 {
+                if let last = out.last, last.stage == seg.stage {
+                    out[out.count - 1] = HoloWidgetSleepStageSegment(
+                        stage: last.stage,
+                        fraction: last.fraction + seg.fraction
+                    )
+                } else {
+                    out.append(seg)
+                }
+            }
+            return out
+        }
+
+        var items = mergeAdjacent(raw)
+        let cap = max(3, maxSegments)
+        while items.count > cap {
+            // 找到最短的碎片并入较长邻段，保持总时长恒定且不截断后半夜
+            guard let minIndex = items.indices.min(by: { items[$0].fraction < items[$1].fraction }) else { break }
+            let removed = items.remove(at: minIndex)
+            if minIndex == 0 {
+                items[0] = HoloWidgetSleepStageSegment(stage: items[0].stage, fraction: items[0].fraction + removed.fraction)
+            } else if minIndex >= items.count {
+                let lastIdx = items.count - 1
+                items[lastIdx] = HoloWidgetSleepStageSegment(stage: items[lastIdx].stage, fraction: items[lastIdx].fraction + removed.fraction)
+            } else {
+                let leftIdx = minIndex - 1
+                let rightIdx = minIndex
+                let targetIdx = items[leftIdx].fraction >= items[rightIdx].fraction ? leftIdx : rightIdx
+                items[targetIdx] = HoloWidgetSleepStageSegment(
+                    stage: items[targetIdx].stage,
+                    fraction: items[targetIdx].fraction + removed.fraction
+                )
+            }
+            items = mergeAdjacent(items)
+        }
+        return items
+    }
+
     // MARK: - 昨晚睡眠与身体负荷快照（纸匣仪轨 · 严格跟随浅/深色）
 
-    private func buildSleepSnapshot(repo: HealthRepository, date: Date) async -> HoloWidgetSleepSnapshot {
+    private func buildSleepSnapshot(
+        repo: HealthRepository,
+        date: Date,
+        existing: HoloWidgetSleepSnapshot?
+    ) async -> HoloWidgetSleepSnapshot? {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: date)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: todayStart) ?? todayStart
 
         let rangeOutcome = await repo.fetchNightSleepRangeStrict(from: weekStart, to: todayStart)
+        let isTemporarilyUnavailable: Bool = {
+            switch rangeOutcome {
+            case .waitingForUnlock, .unavailable:
+                return true
+            case .value, .noData:
+                return false
+            }
+        }()
+        if Self.shouldPreserveExistingSleepSnapshot(
+            existing: existing,
+            isTemporarilyUnavailable: isTemporarilyUnavailable,
+            date: date,
+            calendar: calendar
+        ) {
+            return nil
+        }
+
         let weekRecords: [HealthNightSleepRecord] = {
             if case .value(let items) = rangeOutcome { return items }
             return []
@@ -730,9 +890,9 @@ final class HoloWidgetSnapshotService {
             return min(25, max(0, Int(((awakeSeconds / max(1, main.asleepSeconds + awakeSeconds)) * 100).rounded())))
         }()
 
-        // 精简时间轴段（最多合并到 18 段，保持桌面小组件渲染轻量）
+        // 平滑合并整夜时间轴段（完整保留入睡到醒来全夜节奏，滤除过密毛刺）
         let timelineTotal = max(1.0, main.timeline.reduce(0.0) { $0 + $1.duration })
-        var stageSegments: [HoloWidgetSleepStageSegment] = main.timeline.compactMap { seg in
+        let rawSegments: [HoloWidgetSleepStageSegment] = main.timeline.compactMap { seg in
             let code: String?
             switch seg.stage {
             case .asleepDeep: code = "deep"
@@ -744,17 +904,7 @@ final class HoloWidgetSnapshotService {
             guard let code else { return nil }
             return HoloWidgetSleepStageSegment(stage: code, fraction: seg.duration / timelineTotal)
         }
-        if stageSegments.count > 18 {
-            var merged: [HoloWidgetSleepStageSegment] = []
-            for seg in stageSegments {
-                if let last = merged.last, last.stage == seg.stage {
-                    merged[merged.count - 1] = HoloWidgetSleepStageSegment(stage: last.stage, fraction: last.fraction + seg.fraction)
-                } else {
-                    merged.append(seg)
-                }
-            }
-            stageSegments = merged.count > 18 ? Array(merged.prefix(18)) : merged
-        }
+        let stageSegments = Self.compactSleepStageSegments(rawSegments, maxSegments: 12)
 
         // 夜间体征 + 24h 身体负荷刻度针（绝不让采样针落入睡眠恢复带）
         let wakeComps = calendar.dateComponents([.hour, .minute], from: main.asleepEnd)
