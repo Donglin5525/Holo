@@ -82,6 +82,8 @@ struct HoloVisionAutomationPolicy: Decodable {
 struct HoloVisionUnderstanding: Decodable {
     /// var：客户端护栏（转给自己名下的卡）可把整单改判为 B 类，见 removeOwnAccountTransfers
     var imageType: String
+    /// 无关图细分类受控枚举（2026-12-28）：仅 imageType == "unrelated" 时后端下发（system_screen/chat/product_or_cart/summary_chart/content_feed/photo/other），其余图型与老后端缺键为 nil
+    var unrelatedCategory: String? = nil
     let confidence: Double
     // ---- v2 契约字段（2026-09-14 完整方案 §26.2）：全部可选，旧服务端缺字段 → 自动写资格由门禁判定 ----
     let schemaVersion: Int?

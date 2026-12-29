@@ -104976,7 +104976,18 @@
         }
       }
     },
+    "这张图里没有可记账的付款凭证。请截取付款成功页、已付款订单、账单明细或小票；如误触触发，可在快捷指令里调整触发方式。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No billable payment found in this image. Capture a payment confirmation, paid order, billing statement, or receipt. If triggered by mistake, adjust the trigger in Shortcuts."
+          }
+        }
+      }
+    },
     "这张图里没有能记账的内容。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

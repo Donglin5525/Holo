@@ -15,6 +15,9 @@
 > 1.2.5（2026-12-21 ~ 2026-12-26）已发布变更已归档至根目录 [`CHANGELOG.md`](../CHANGELOG.md)。
 
 ### Features
+- **iOS / iPadOS / macOS + 后端 · 截图识图拒识类型脱敏观测与被拒引导文案升级（2026-12-28；后端已部署上线至 `a7b5109e665d`，零 CoreData Schema 改动）**：
+  - **后端无关图细分类可观测（全版本老客户端即生效）**：识图提示词 `vision_extraction`（线上 v12）与契约层新增受控英文枚举 `unrelatedCategory`（区分系统锁屏/桌面 `system_screen`、普通聊天 `chat`、商品页/购物车 `product_or_cart`、账单图表 `summary_chart`、内容信息流 `content_feed`、照片 `photo`、其他 `other`），非法或自由文本一律钳回 `other`；数据库迁移 #46 在 `ai_call_logs` 新增 `vision_image_type` 与 `vision_unrelated_category` 两列独立元数据，在关闭正文采集的生产环境下持久可查且不含任何图片内容。
+  - **iOS 拒识引导文案与跨端契约同步**：`ReceiptBookingModels.swift` 将无关图被拒提示升级为覆盖全量支持范围的引导文案（「请截取付款成功页、已付款订单、账单明细或小票；如误触触发，可在快捷指令里调整触发方式」），中英文词条同步补齐；`HoloVisionUnderstanding` 与 `VisionExtractionContractTests` 同步对齐后端字段并跑绿（15/15），`HoloMac` 独立构建真绿。
 - **iOS / iPadOS / macOS · HoloAI Harness 2.0（P0–P2）可信个人智能助手架构升级：确定性计算引擎、多轮防串台与写操作幂等锁、按需证据抽屉（V3）与脱敏可观测底座（2026-12-28；纯客户端，零 CoreData Schema 与后端改动）**：
   - **P0 补齐（无数字越界断言拦截）**：`ChatAgentDomainFactGuard` 新增前置红线拦截，杜绝无数字场景下的强因果断言（如「直接导致 / 必然导致」）与医疗诊断越界表述（如「确诊为 / 患有抑郁症」）。
   - **P1 运行时核心引擎全接入**：① 新增 `HarnessMetricComputeEngine` 10 类受控确定性计算原语（缺失值不补零、零分母保护、跨天时区连续天数、覆盖率门控趋势、跨域对齐硬禁因果），并接入健康查询的睡眠均值与趋势计算；② 新增 `HarnessIndependentAudit` 并接入 `ChatAgentRuntime` 与 `ChatViewModel+ChatAgent`，用户质疑数据时自动绕缓存重新核对最新快照——原答案无误则举证坚持、绝不盲从改口，真有变动则明确指出差额与原因；③ 新增 `HarnessTurnState` 持久化跨轮查询条件（不含数字），跨领域或切换账户时自动清空旧筛选条件防串台；④ 新增 `HarnessWriteIdempotencyGuard` 接入写工具派发循环，按规范化参数键防同一轮弱网重试或重复下发导致的重复落库；⑤ 新增 `HarnessToolSlimmingPolicy` 与 `ChatAgentToolCatalog.readOnlyTools`（D5 工具清单瘦身实验底座，默认关闭，只读查询轮可减少 65%+ 工具定义体积）。

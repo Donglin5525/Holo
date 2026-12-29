@@ -86,7 +86,21 @@ final class VisionExtractionContractTests: XCTestCase {
         XCTAssertEqual(r.understanding.imageType, "receipt")
         let tx = try XCTUnwrap(r.understanding.transactions.first)
         XCTAssertNil(tx.transfer, "非转账交易的 transfer 必须是 null")
+        XCTAssertNil(r.understanding.unrelatedCategory, "非 unrelated 图型 unrelatedCategory 必须是 nil")
         XCTAssertEqual(tx.categoryCandidate, "瑞幸咖啡")
+    }
+
+    func testUnrelatedResponseDecodesUnrelatedCategoryVerbatimFromBackend() throws {
+        // 无关图细分类枚举（2026-12-28，真源：understandingContract.js normalizeUnderstanding）：
+        // 仅 imageType == "unrelated" 时填充受控枚举，不含任何图片内容
+        let payload = """
+        {"ok":true,"understanding":{"schemaVersion":4,"imageType":"unrelated","unrelatedCategory":"system_screen","confidence":0.95,"paymentStatus":"unknown","paymentStatusOriginalText":null,"summary":"手机锁屏界面","merchant":null,"paidAt":null,"paymentChannel":null,"currency":"CNY","amountOriginalText":null,"items":[],"transactions":[],"hasLineItems":false,"rejectReason":"这张图里没有可记账的内容"},"guards":[],"automationPolicy":{"autoCommitAllowed":false,"policyVersion":"v1"}}
+        """
+        let r = try decode(payload)
+        XCTAssertFalse(r.understanding.isBillable)
+        XCTAssertEqual(r.understanding.imageType, "unrelated")
+        XCTAssertEqual(r.understanding.unrelatedCategory, "system_screen")
+        XCTAssertTrue(r.understanding.transactions.isEmpty)
     }
 
     func testMixedPaymentStatementDecodesIncomeTransferAndExpense() throws {

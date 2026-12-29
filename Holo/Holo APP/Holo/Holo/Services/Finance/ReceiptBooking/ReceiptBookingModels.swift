@@ -127,7 +127,7 @@ enum ReceiptBookingReason: String, Sendable, Equatable, CaseIterable {
         case .rejectForeignCurrency:
             return String(localized: "这是外币消费，目前只支持人民币记账。")
         case .rejectUnrelated:
-            return String(localized: "这张图里没有能记账的内容。")
+            return String(localized: "这张图里没有可记账的付款凭证。请截取付款成功页、已付款订单、账单明细或小票；如误触触发，可在快捷指令里调整触发方式。")
         case .rejectImageUnreadable:
             return String(localized: "没有收到有效图片，未入账。请检查快捷指令是否已添加并连接「截屏」。")
         case .rejectInvalidImage:
