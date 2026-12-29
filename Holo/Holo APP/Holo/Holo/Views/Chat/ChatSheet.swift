@@ -116,6 +116,12 @@ nonisolated struct FlexibleQueryFinanceSearchRoute: Identifiable {
         keyword = cardData.searchKeyword
         transactionIDs = cardData.resultTransactionIDs
     }
+
+    /// 财务查询卡「查看全部 N 笔」：明细 ID 全集由程序持有，按快照顺序原样打开
+    init(keyword: String?, transactionIDs: [UUID]) {
+        self.keyword = keyword
+        self.transactionIDs = transactionIDs
+    }
 }
 
 /// 待删除卡片的信息（用于确认弹窗）

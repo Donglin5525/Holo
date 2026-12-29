@@ -43,7 +43,8 @@ enum MemorySignalDataAdapter {
     static func buildRecordedExpenseInputs(window: DateInterval) async throws -> [FinanceMemoryTransactionInput] {
         let repository = FinanceRepository.shared
         let transactions = try await repository.getStatisticsTransactions(from: window.start, to: window.end)
-        let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
+        // 退款读失败向上抛：不能把「读不到退款」当成「没有退款」继续算实际支出
+        let refundedTotals = try await repository.refundedTotalsByOriginal()
         return transactions.compactMap { transaction in
             guard transaction.transactionType == .expense, !transaction.isRefund,
                   let category = transaction.category, category.deletedAt == nil else { return nil }
@@ -70,9 +71,17 @@ enum MemorySignalDataAdapter {
         // 统计口径：排除对账调整流水，避免「余额调整」混进消费信号。
         // 只取窗口起点（近 180 天）之后的流水：快照只用得到这些，不必全表取出再在内存里按时间筛
         // （2026-11-24 性能剖析：原先全表一万多笔逐笔映射，是启动后主线程卡顿的来源之一）。
-        let transactions = (try? await FinanceRepository.shared.getAllTransactions(from: previousStart))?
-            .filter { !$0.isReconciliationAdjustment } ?? []
-        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+        // 退款读不到就不带财务行：全额退掉的支出会被当成消费信号，宁可这一轮没有财务输入
+        let transactions: [Transaction]
+        let refundedTotals: [UUID: Decimal]
+        if let rows = try? await FinanceRepository.shared.getAllTransactions(from: previousStart),
+           let totals = try? await FinanceRepository.shared.refundedTotalsByOriginal() {
+            transactions = rows.filter { !$0.isReconciliationAdjustment }
+            refundedTotals = totals
+        } else {
+            transactions = []
+            refundedTotals = [:]
+        }
         let mapped = transactions.compactMap { transaction -> FinanceMemoryTransactionInput? in
             // 消费信号只看真实消费行为：退款笔（冲减流水）不参与记忆信号
             guard !transaction.isRefund else { return nil }

@@ -123,12 +123,14 @@ enum HoloReportTrendDataResolver {
                 start as NSDate,
                 endExclusive as NSDate
             )
-            guard let transactions = try? context.fetch(request) else { return [:] }
-            // 退款净额口径：退款折回原支出当天（花 1000 退 300 → 当天 700），全额退掉的当天不计
+            // 退款净额口径：退款折回原支出当天（花 1000 退 300 → 当天 700），全额退掉的当天不计。
+            // 退款读不到就不出趋势点：按原价画会把已退的钱算回当天
             let refundRequest = Transaction.fetchRequest()
             refundRequest.predicate = NSPredicate(format: "refundOfTransactionId != nil AND deletedAt == nil")
+            guard let transactions = try? context.fetch(request),
+                  let refunds = try? context.fetch(refundRequest) else { return [:] }
             var refundedTotals: [UUID: Decimal] = [:]
-            for refund in (try? context.fetch(refundRequest)) ?? [] {
+            for refund in refunds {
                 if let originalId = refund.refundOfTransactionId {
                     refundedTotals[originalId, default: 0] += refund.amountAsDecimal
                 }

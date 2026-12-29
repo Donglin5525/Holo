@@ -345,9 +345,17 @@ nonisolated enum HoloFinancePatternMiningRuntime {
     @MainActor
     private static func allExpenseTransactions(now: Date) async -> [FinanceMemoryTransactionInput] {
         let windowStart = now.addingTimeInterval(-TimeInterval(HoloFinancePatternMiner.lookbackDays) * 86_400)
-        let raw = (try? await FinanceRepository.shared.getAllTransactions())?
-            .filter { !$0.isReconciliationAdjustment } ?? []
-        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+        // 退款读不到就不挖模式：全额退掉的支出会被当成消费行为，宁可这一轮没有候选
+        let raw: [Transaction]
+        let refundedTotals: [UUID: Decimal]
+        if let rows = try? await FinanceRepository.shared.getAllTransactions(),
+           let totals = try? await FinanceRepository.shared.refundedTotalsByOriginal() {
+            raw = rows.filter { !$0.isReconciliationAdjustment }
+            refundedTotals = totals
+        } else {
+            raw = []
+            refundedTotals = [:]
+        }
         return raw.compactMap { transaction -> FinanceMemoryTransactionInput? in
             guard !transaction.isRefund else { return nil }
             guard transaction.transactionType == .expense else { return nil }

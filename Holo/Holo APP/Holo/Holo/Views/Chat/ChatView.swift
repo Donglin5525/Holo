@@ -531,6 +531,9 @@ struct ChatView: View {
             onPeriodReplayTap: { message in coverRoute = .replayReader(message) },
             onOpenTransaction: { transactionId in openTransactionDetail(transactionId) },
             onOpenFlexibleQuery: { queryData in openFlexibleQueryResults(queryData) },
+            onOpenFinanceDetail: { ids, _ in
+                coverRoute = .financeSearch(FlexibleQueryFinanceSearchRoute(keyword: nil, transactionIDs: ids))
+            },
             onShowMembership: { activeSheet = .membershipCenter },
             onPendingCardDelete: { pendingDelete in
                 self.pendingDelete = pendingDelete

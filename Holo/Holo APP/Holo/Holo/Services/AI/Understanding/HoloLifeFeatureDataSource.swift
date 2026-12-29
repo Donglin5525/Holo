@@ -146,7 +146,9 @@ enum HoloLifeFeatureDataSource {
         ) else { return ([], FinanceMacroInput()) }
 
         let repository = FinanceRepository.shared
-        guard let transactions = try? await repository.getStatisticsTransactions(from: windowStart, to: now) else {
+        // 退款读不到就不给财务特征输入：全额退掉的支出会被当成消费行为，宁可这一轮没有财务特征
+        guard let transactions = try? await repository.getStatisticsTransactions(from: windowStart, to: now),
+              let refundedTotals = try? await repository.refundedTotalsByOriginal() else {
             return ([], FinanceMacroInput())
         }
 
@@ -159,7 +161,6 @@ enum HoloLifeFeatureDataSource {
             }
         }
 
-        let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
         let items: [FinanceFeatureInput] = transactions.compactMap { tx in
             if tx.transactionType == .income {
                 return FinanceFeatureInput(

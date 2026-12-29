@@ -19,6 +19,9 @@ struct TaskQueryChatCard: View {
     var onVoiceEditTask: (UUID) -> Void
     var onVoiceEditGroup: ([UUID], String) -> Void
     var onOpenTasksTab: () -> Void
+    /// 财务查询卡：点击某笔账单打开原单；「查看全部 N 笔」打开完整明细（明细 ID 由程序持有）
+    var onOpenTransaction: ((UUID) -> Void)? = nil
+    var onViewAllTransactions: (([UUID], String) -> Void)? = nil
 
     @ObservedObject private var todoRepository = TodoRepository.shared
     @State private var expandedRowID: String? = nil
@@ -182,6 +185,26 @@ struct TaskQueryChatCard: View {
                 }
             }
         }
+
+        // 财务查询卡：卡片只放前 12 笔，完整明细走「查看全部」按账本原样打开（2026-12-27 财务可信度专项）
+        if let detail = payload.financeDetail, detail.totalCount > 0, let onViewAllTransactions {
+            let shown = payload.sections.first?.items.count ?? 0
+            let caption = Self.viewAllCaption(detail: detail, shown: shown)
+            Button {
+                HapticManager.selection()
+                onViewAllTransactions(detail.transactionIDs, detail.scopeText)
+            } label: {
+                Text(caption)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(Color.holoToolTextSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .top) {
+                HoloHairlineDivider(leadingInset: 18, trailingInset: 18)
+            }
+        }
     }
 
     /// 仅当卡片包含任务条目时展示「在任务页查看 / 语音调整」底栏；目标/习惯/纪念日卡片不误挂任务页入口
@@ -340,6 +363,14 @@ struct TaskQueryChatCard: View {
             .padding(.vertical, 12)
             .contentShape(Rectangle())
             .onTapGesture {
+                // 财务行：直接打开原账单（明细必须能回到账本原单）
+                if item.kind == .transaction,
+                   let transactionID = item.entityID.flatMap(UUID.init(uuidString:)),
+                   let onOpenTransaction {
+                    HapticManager.selection()
+                    onOpenTransaction(transactionID)
+                    return
+                }
                 guard taskUUID != nil else { return }
                 HapticManager.selection()
                 withAnimation(reduceMotion ? nil : HoloAnimation.quick) {
@@ -569,5 +600,18 @@ struct TaskQueryChatCard: View {
             return item.isCompleted
         }
         return live.completed
+    }
+}
+
+private extension TaskQueryChatCard {
+    /// 「查看全部」按钮文案：账单太多时只带最新的一批（上限见 ChatAgentFinanceCardDetail），如实说明
+    static func viewAllCaption(detail: ChatAgentFinanceCardDetail, shown: Int) -> String {
+        if detail.totalCount > detail.orderedTransactionIDs.count {
+            return String(localized: "查看最近 \(detail.orderedTransactionIDs.count) 笔（共 \(detail.totalCount) 笔）")
+        }
+        if detail.totalCount > shown {
+            return String(localized: "已展示 \(shown) 笔 · 查看全部 \(detail.totalCount) 笔")
+        }
+        return String(localized: "查看全部 \(detail.totalCount) 笔")
     }
 }

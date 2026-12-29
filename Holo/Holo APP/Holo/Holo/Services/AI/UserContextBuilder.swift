@@ -147,16 +147,24 @@ final class UserContextBuilder {
 
             var todayExpense: Decimal = 0
             var todayIncome: Decimal = 0
-            var recentList: [String] = []
-
             for t in todayTransactions {
                 if t.statisticsType == .expense {
                     todayExpense += t.statisticsAmount
                 } else {
                     todayIncome += t.statisticsAmount
                 }
-                if !t.isRefund {
-                    recentList.append("\(t.note ?? t.category?.name ?? "未分类") ¥\(t.amount)")
+            }
+
+            // 近期交易：按实付（已扣退款）只列今日仍有效的消费，与财务事实快照同源；
+            // 退款读不到就不列任何金额（此前直接给原价，退款读失败会被当成没退过）
+            var recentList: [String] = []
+            if let snapshot = try? repo.loadFinanceFactSnapshotSync(from: today, to: tomorrow, asOf: Date()) {
+                for row in snapshot.expensesNewestFirst() where row.isConsumption {
+                    var line = "\(row.displayTitle) ¥\(FinanceFactMoney.plain(row.netAmount))"
+                    if row.refundedAmount > 0 {
+                        line += "（原价 ¥\(FinanceFactMoney.plain(row.amount))，已退 ¥\(FinanceFactMoney.plain(row.refundedAmount))）"
+                    }
+                    recentList.append(line)
                 }
             }
 

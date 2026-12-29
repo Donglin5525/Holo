@@ -376,6 +376,8 @@ final class ChatAgentContractTests: XCTestCase {
         XCTAssertNil(emptyOut.paperCard)
 
         // 退款冲减净支出校验（1680 支出 - 200 退款 = 1480 净支出，且不计入收入）
+        // 2026-12-27 财务可信度专项：退款笔必须挂在原单上（refundOfTransactionId），退款按原单归集
+        let kyotoOriginal = try XCTUnwrap(provider.finance.transactions.first { $0.projectName == "京都旅行" && $0.isExpense })
         var refundProvider = provider
         refundProvider.finance = ChatAgentFinanceDataset(
             transactions: provider.finance.transactions + [
@@ -392,7 +394,8 @@ final class ChatAgentContractTests: XCTestCase {
                     remark: nil,
                     accountName: "招商银行",
                     projectName: "京都旅行",
-                    tags: ["妈妈"]
+                    tags: ["妈妈"],
+                    refundOfTransactionId: kyotoOriginal.id
                 ),
             ],
             accounts: provider.finance.accounts,
@@ -1452,15 +1455,52 @@ final class ChatAgentContractTests: XCTestCase {
         ])
         let dispatcher = StubChatAgentDispatcher()
         let runtime = ChatAgentRuntime(transport: transport, dispatcher: dispatcher, maxToolRounds: 3)
+        let events = LockedBox<[ChatAgentTurnEvent]>([])
         let reply = try await runtime.runTurn(
             historyMessages: [],
             userInput: "今天记了几笔账？",
             usageActionId: "query-safe-1",
-            onEvent: { _ in }
+            onEvent: { events.append($0) }
         )
-        XCTAssertEqual(reply, "你今天已记录 3 笔消费，共 ¥120。")
         let rounds = await transport.recordedUsageActionIds
         XCTAssertEqual(rounds.count, 2, "正常查询回答不应触发纠偏重试")
+        XCTAssertFalse(events.snapshot().contains { if case .intercepted(.writeClaimCorrection) = $0 { return true }; return false },
+                       "「已记录」三字不能被误判成假装写库")
+        // 2026-12-27 财务可信度专项：桩分发器没有产出任何已核验事实包，
+        // 正文里的个人账本数字一律不放行（线上真实分发器会本地补查并换成程序陈述）
+        XCTAssertEqual(reply, ChatAgentFinanceAnswerGuard.clarificationText)
+
+        // 同一句话，工具带回已核验事实（3 笔、¥120 都登记在册）→ 原样通过
+        let verifiedTransport = StubChatAgentTransport(rounds: [
+            ChatAgentRoundOutcome(
+                textContent: "",
+                toolCalls: [
+                    ChatAgentToolCall(id: "q1", name: "query_life_data", arguments: #"{"domain":"finance","time_scope":"today","query_mode":"summary"}"#),
+                ],
+                finishReason: "tool_calls"
+            ),
+            ChatAgentRoundOutcome(textContent: "你今天已记录 3 笔消费，共 ¥120。", toolCalls: [], finishReason: "stop"),
+        ])
+        var accumulator = ChatAgentFinanceFactAccumulator()
+        accumulator.add(.amount, 120)
+        accumulator.add(.count, 3)
+        let verifiedDispatcher = FinanceFactStubDispatcher(financeFacts: ChatAgentFinanceFactRecord(
+            queryID: "q",
+            isListMode: false,
+            tokens: accumulator.tokens,
+            rows: [],
+            periods: [ChatAgentFinanceFactRecord.Period(scope: .current, label: "今天", start: Date(), end: Date())],
+            orderedTransactionIDs: [],
+            programCaption: "今天支出共 3 笔，合计 ¥120。",
+            caveats: [],
+            scope: ChatAgentFinanceQueryScope(timeScope: "today", queryMode: "summary", keyword: nil, excludeKeyword: nil, itemKeyword: nil, merchant: nil, account: nil, category: nil, compareScope: nil, analysisFocus: nil, asOf: Date()),
+            generatedAt: Date()
+        ))
+        let verifiedReply = try await ChatAgentRuntime(transport: verifiedTransport, dispatcher: verifiedDispatcher, maxToolRounds: 3)
+            .runTurn(historyMessages: [], userInput: "今天记了几笔账？", usageActionId: "query-safe-2", onEvent: { _ in })
+        // 数字与事实包一致 → 原句保留；桩分发器没有产出卡片，所以程序陈述会附在后面（线上真实分发器带卡片时不重复）
+        XCTAssertTrue(verifiedReply.hasPrefix("你今天已记录 3 笔消费，共 ¥120。"), verifiedReply)
+        XCTAssertNotEqual(verifiedReply, ChatAgentFinanceAnswerGuard.clarificationText)
 
         // 极端场景 2：纯情绪陪伴与否定提示不误伤；口语假装落库（「记下了」「排好了」）精准命中
         XCTAssertFalse(ChatAgentRuntime.looksLikeHallucinatedWriteClaim("辛苦了，工作搞定了就早点休息吧"))
@@ -2210,6 +2250,23 @@ actor StubChatAgentDispatcher: ChatAgentToolDispatcher {
     func execute(toolCall: ChatAgentToolCall) async -> ChatAgentToolExecutionOutput {
         executedCallIds.append(toolCall.id)
         return ChatAgentToolExecutionOutput(modelResultJSON: #"{"status":"ok"}"#)
+    }
+}
+
+/// 带已核验财务事实包的桩：正文里的数字只有与事实包精确一致才放行
+actor FinanceFactStubDispatcher: ChatAgentToolDispatcher {
+    private let financeFacts: ChatAgentFinanceFactRecord
+
+    init(financeFacts: ChatAgentFinanceFactRecord) {
+        self.financeFacts = financeFacts
+    }
+
+    nonisolated func statusHint(for toolCall: ChatAgentToolCall) -> String {
+        "正在执行 \(toolCall.function.name)…"
+    }
+
+    func execute(toolCall: ChatAgentToolCall) async -> ChatAgentToolExecutionOutput {
+        ChatAgentToolExecutionOutput(modelResultJSON: #"{"status":"ok"}"#, financeFacts: financeFacts)
     }
 }
 

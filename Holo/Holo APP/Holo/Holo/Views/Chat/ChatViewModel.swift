@@ -1977,12 +1977,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             // 节流：合并到 ~30fps，避免每个 token 都触发整列表重绘
                             let now = ContinuousClock.now
                             if now - lastFlush > .milliseconds(33) {
-                                self.streamingText = HoloMemoryUsageMarker.visibleTextWhileStreaming(fullText)
+                                self.streamingText = Self.legacyVisibleStreamingText(fullText, userInput: text)
                                 lastFlush = now
                             }
                         }
                         // 流式结束前补齐最终累积文本，保证 consume 前的可见内容完整
-                        self.streamingText = HoloMemoryUsageMarker.visibleTextWhileStreaming(fullText)
+                        self.streamingText = Self.legacyVisibleStreamingText(fullText, userInput: text)
 
                         let analysisMemoryFinal = ChatMemoryRecallCoordinator.finalizeAndRecordUsage(
                             rawResponseText: fullText,
@@ -1992,14 +1992,27 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                         if !analysisMemoryFinal.usedMemoryIDs.isEmpty {
                             self.memoryNotice = String(localized: "Holo 参考了 \(analysisMemoryFinal.usedMemoryIDs.count) 条已记住的信息")
                         }
-                        self.streamingText = analysisMemoryFinal.cleanText
+                        // 财务出口核验（2026-12-27）：分析上下文里的数字是程序算的，正文复述必须与之一致
+                        let analysisVerdict = ChatAgentFinanceAnswerGuard.resolve(
+                            modelText: analysisMemoryFinal.cleanText,
+                            facts: Self.legacyFinanceFacts(analysisContextJSON: contextJSON)
+                        )
+                        let analysisFinalText = Self.resolvedLegacyFinanceText(
+                            original: analysisMemoryFinal.cleanText, verdict: analysisVerdict
+                        )
+                        var analysisBaseExtracted = processResult.firstExtractedData ?? [:]
+                        if analysisFinalText != analysisMemoryFinal.cleanText {
+                            // 脱敏观测：只记「发生过」，随消息本地留存，不记任何内容
+                            analysisBaseExtracted["legacyFinanceSanitized"] = "true"
+                        }
+                        self.streamingText = analysisFinalText
                         analysisTrace.markCompleted(memoryReferences: analysisMemoryFinal.usedReferences)
                         self.chatRepo?.finalizeMessage(
                             aiMessageId,
-                            finalContent: analysisMemoryFinal.cleanText,
+                            finalContent: analysisFinalText,
                             intent: processResult.firstIntent?.rawValue,
                             extractedDataJSON: ChatThinkingTrace.encodeMergedExtractedData(
-                                base: processResult.firstExtractedData,
+                                base: analysisBaseExtracted,
                                 trace: analysisTrace,
                                 usedMemoryIDs: analysisMemoryFinal.usedMemoryIDs
                             ),
@@ -2046,12 +2059,12 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             // 节流：合并到 ~30fps，避免每个 token 都触发整列表重绘
                             let now = ContinuousClock.now
                             if now - lastFlush > .milliseconds(33) {
-                                self.streamingText = HoloMemoryUsageMarker.visibleTextWhileStreaming(fullText)
+                                self.streamingText = Self.legacyVisibleStreamingText(fullText, userInput: text)
                                 lastFlush = now
                             }
                         }
                         // 流式结束前补齐最终累积文本，保证 consume 前的可见内容完整
-                        self.streamingText = HoloMemoryUsageMarker.visibleTextWhileStreaming(fullText)
+                        self.streamingText = Self.legacyVisibleStreamingText(fullText, userInput: text)
 
                         let memoryFinal = ChatMemoryRecallCoordinator.finalizeAndRecordUsage(
                             rawResponseText: fullText,
@@ -2061,12 +2074,27 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                         if !memoryFinal.usedMemoryIDs.isEmpty {
                             self.memoryNotice = String(localized: "Holo 参考了 \(memoryFinal.usedMemoryIDs.count) 条已记住的信息")
                         }
-                        self.streamingText = memoryFinal.cleanText
+                        // 财务出口核验（2026-12-27）：上下文里的近期交易是程序给的实付金额，
+                        // 正文复述今天任何一笔都必须与今日账本事实包精确一致
+                        let legacyVerdict = ChatAgentFinanceAnswerGuard.resolve(
+                            modelText: memoryFinal.cleanText,
+                            facts: Self.legacyFinanceFacts(analysisContextJSON: nil)
+                        )
+                        var legacyFinalText = Self.resolvedLegacyFinanceText(
+                            original: memoryFinal.cleanText, verdict: legacyVerdict
+                        )
+                        var legacyBaseExtracted = processResult.firstExtractedData ?? [:]
+                        if legacyFinalText != memoryFinal.cleanText {
+                            // 脱敏观测：只记「发生过」，随消息本地留存，不记任何内容
+                            legacyBaseExtracted["legacyFinanceSanitized"] = "true"
+                        }
                         // 空流兜底：后端正常关流但零内容（上游偶发空回复）时落兜底文案，
                         // 不把空白存成消息（历史缺陷：空白正文+意图标签悬空，用户以为坏机）
-                        let finalContent = memoryFinal.cleanText.isEmpty
+                        let finalContent = legacyFinalText.isEmpty
                             ? String(localized: "抱歉，这次没拿到回复，请再试一次")
-                            : memoryFinal.cleanText
+                            : legacyFinalText
+                        legacyFinalText = finalContent
+                        self.streamingText = finalContent
 
                         legacyTrace.markCompleted(memoryReferences: memoryFinal.usedReferences)
                         // 原子化写入：结束流式 + 元数据，单次 save + 单次 snapshot
@@ -2075,7 +2103,7 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                             finalContent: finalContent,
                             intent: processResult.firstIntent?.rawValue,
                             extractedDataJSON: ChatThinkingTrace.encodeMergedExtractedData(
-                                base: processResult.firstExtractedData,
+                                base: legacyBaseExtracted,
                                 trace: legacyTrace,
                                 usedMemoryIDs: memoryFinal.usedMemoryIDs
                             ),
@@ -2169,6 +2197,38 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                     keepsAgentActive: keepsAgentMessageActive
                 )
             }
+        }
+    }
+
+    // MARK: - 老对话通道的财务出口保护（2026-12-27 财务可信度专项）
+
+    /// 流式阶段：财务话题只放行「已写完且不含个人账本声称」的句子，未核验金额不提前闪现
+    nonisolated static func legacyVisibleStreamingText(_ fullText: String, userInput: String) -> String {
+        HoloMemoryUsageMarker.visibleTextWhileStreaming(
+            ChatAgentLegacyStreamingPolicy.visibleText(fullText: fullText, userInput: userInput)
+        )
+    }
+
+    /// 老对话通道可用的已核验事实：今日账本事实包（与上下文里的近期交易同源）+ 轻分析上下文里的程序数字
+    @MainActor
+    static func legacyFinanceFacts(analysisContextJSON: String?) -> [ChatAgentFinanceFactRecord] {
+        var records: [ChatAgentFinanceFactRecord] = []
+        if let analysis = ChatAgentFinanceFactRecord.analysisContextRecord(json: analysisContextJSON, asOf: Date()) {
+            records.append(analysis)
+        }
+        if let today = ChatAgentFinanceFactRecord.todayFinanceFacts() {
+            records.append(today)
+        }
+        return records
+    }
+
+    /// 核验后的正文：没有可核验事实且正文与账本无关时原样通过；否则只保留核验通过的部分
+    nonisolated static func resolvedLegacyFinanceText(original: String, verdict: ChatAgentFinanceAnswerGuard.Verdict) -> String {
+        switch verdict.action {
+        case .notFinance:
+            return original
+        case .verified, .replacedByProgram, .needsClarification:
+            return verdict.visibleText
         }
     }
 

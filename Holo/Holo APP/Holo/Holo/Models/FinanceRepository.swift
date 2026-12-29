@@ -1119,19 +1119,13 @@ class FinanceRepository {
         return refunds.reduce(Decimal(0)) { $0 + $1.amountAsDecimal }
     }
 
-    /// 全部原交易的累计已退金额（一次查询聚合）：候选列表批量算可退余额用，避免逐笔查库
-    func refundedTotalsByOriginal() async throws -> [UUID: Decimal] {
-        let request = Transaction.fetchRequest()
-        request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            NSPredicate(format: "refundOfTransactionId != nil"),
-            NSPredicate(format: "deletedAt == nil")
-        ])
-        var totals: [UUID: Decimal] = [:]
-        for refund in DuplicateRowFilter.deduplicatingCopies(try context.fetch(request)) {
-            guard let originalId = refund.refundOfTransactionId else { continue }
-            totals[originalId, default: 0] += refund.amountAsDecimal
+    /// 全部原交易的累计已退金额（一次查询聚合）：候选列表批量算可退余额用，避免逐笔查库。
+    /// 退款与原单一样遵守 asOf 历史事实边界：截至查询时刻尚未发生的退款不提前扣
+    /// （2026-12-27 财务可信度专项：此前无截断，未来日期的退款也会被扣）。
+    func refundedTotalsByOriginal(asOf snapshotDate: Date = Date()) async throws -> [UUID: Decimal] {
+        try refundsByOriginal(asOf: snapshotDate).mapValues { refunds in
+            refunds.reduce(Decimal(0)) { $0 + $1.amountAsDecimal }
         }
-        return totals
     }
 
     /// AI 退款识别的候选原交易匹配：近 90 天支出（非分期、有余量）按

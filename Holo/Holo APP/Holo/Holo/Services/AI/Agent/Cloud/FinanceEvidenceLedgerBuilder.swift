@@ -58,8 +58,10 @@ enum FinanceEvidenceLedgerBuilder {
         let currentEnd = window.currentEnd
         let baselineStart = window.baselineStart
 
+        // 退款与两窗流水同段读取：读不到退款就不建台账，不按原价算实际支出
         guard let current = try? await FinanceRepository.shared.getStatisticsTransactions(from: currentStart, to: currentEnd),
-              let baseline = try? await FinanceRepository.shared.getStatisticsTransactions(from: baselineStart, to: currentStart) else {
+              let baseline = try? await FinanceRepository.shared.getStatisticsTransactions(from: baselineStart, to: currentStart),
+              let refundedTotals = try? await FinanceRepository.shared.refundedTotalsByOriginal() else {
             return nil
         }
         // 台账只服务财务判断；两窗合计为空说明没有可用财务记录
@@ -70,7 +72,6 @@ enum FinanceEvidenceLedgerBuilder {
 
         // —— 总览（方向箭头式行文：方向由程序写死，模型不判方向）——
         // 退款净额口径：退款折回原支出（实际支出=原额−已退），退款笔不单独计，不进收入侧；全额退掉的不计消费笔数
-        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
         func stats(_ rows: [Transaction]) -> (expense: Double, income: Double, count: Int) {
             var e = 0.0, i = 0.0, c = 0
             for r in rows where !r.isRefund {

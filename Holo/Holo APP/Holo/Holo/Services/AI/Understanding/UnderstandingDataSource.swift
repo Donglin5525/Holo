@@ -28,8 +28,9 @@ nonisolated enum UnderstandingDataSource {
         // 90 天窗口下推 SQLite（getStatisticsTransactions 半开区间谓词，含
         // 排对账调整/软删/未入账——重度库 1.2 万笔不再全量 fetch 后内存滤，
         // 性能挂账由此消除）。支出类型与退款笔仍在内存滤（统计口径返回收支两类）。
-        guard let transactions = try? await repository.getStatisticsTransactions(from: windowStart, to: now) else { return [] }
-        let refundedTotals = (try? await repository.refundedTotalsByOriginal()) ?? [:]
+        // 退款读不到就不给财务观察输入：全额退掉的支出会被当成消费行为，宁可这一轮没有财务信号
+        guard let transactions = try? await repository.getStatisticsTransactions(from: windowStart, to: now),
+              let refundedTotals = try? await repository.refundedTotalsByOriginal() else { return [] }
         return transactions.compactMap { transaction in
             guard transaction.transactionType == .expense,
                   !transaction.isRefund,

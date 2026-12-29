@@ -532,6 +532,27 @@ final class ChatMessageRepository: ObservableObject {
         return message.id
     }
 
+    /// 流式进行中先把已核验的查询卡片挂到这条消息上：查账一完成就能看到金额与明细，
+    /// 不必等整段回答写完。卡片随消息落库（每轮至多几次小写入，不是逐字写），
+    /// 这样即使用户中途停止或 App 被结束，已经看过的卡片重开后仍在；正文仍由 finalizeMessage 收口。
+    func attachStreamingCard(_ messageId: UUID, key: String, json: String) {
+        guard let message = messageForUpdate(messageId), message.isStreaming,
+              let current = messages.first(where: { $0.id == messageId }) else { return }
+        var extracted: [String: String] = [:]
+        if let existing = current.extractedDataJSON, let data = existing.data(using: .utf8),
+           let dictionary = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
+            extracted = dictionary
+        }
+        extracted[key] = json
+        guard let merged = try? JSONSerialization.data(withJSONObject: extracted),
+              let mergedText = String(data: merged, encoding: .utf8) else { return }
+        message.extractedDataJSON = mergedText
+        save()
+        updateSnapshot(messageId) { snapshot in
+            snapshot.extractedDataJSON = mergedText
+        }
+    }
+
     /// 添加流式占位消息
     @discardableResult
     func addStreamingMessage(

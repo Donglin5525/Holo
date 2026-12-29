@@ -30,6 +30,16 @@ nonisolated enum ReceiptPrivacySanitizer {
         #"(?<!\d)\d{12,}(?!\d)"#
     ]
 
+    /// 预编译的脱敏正则。此前每脱敏一段文本都重新编译这 5 条正则，聊天查账逐行脱敏时
+    /// 成了本地处理的主要耗时（一万笔要跑好几秒）。NSRegularExpression 自身线程安全，用不可变容器承载。
+    private static let secretRegexes = SecretRegexes()
+
+    private final class SecretRegexes: @unchecked Sendable {
+        let items: [NSRegularExpression] = labeledSecretPatterns.compactMap {
+            try? NSRegularExpression(pattern: $0, options: [.caseInsensitive])
+        }
+    }
+
     static func sanitizeText(_ raw: String?) -> String? {
         guard let raw else { return nil }
         var text = raw
@@ -37,11 +47,9 @@ nonisolated enum ReceiptPrivacySanitizer {
             .replacingOccurrences(of: "\n", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
-        for pattern in labeledSecretPatterns {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
-                let range = NSRange(text.startIndex..<text.endIndex, in: text)
-                text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "[已脱敏]")
-            }
+        for regex in secretRegexes.items {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "[已脱敏]")
         }
         text = text.replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : text

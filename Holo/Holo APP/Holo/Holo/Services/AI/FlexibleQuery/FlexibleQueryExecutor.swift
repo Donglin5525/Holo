@@ -116,8 +116,9 @@ final class FlexibleQueryExecutor {
         request.relationshipKeyPathsForPrefetching = ["category", "account"]
         let transactions = DuplicateRowFilter.deduplicatingCopies(try context.fetch(request))
 
-        // 退款净额映射：与 FinanceRepository / HoloFinanceDataSource 同一口径
-        let refundedTotals = buildRefundedTotalsCache(context: context)
+        // 退款净额映射：与 FinanceRepository / HoloFinanceDataSource 同一口径。
+        // 读不到退款就整次查询失败（向上抛），不按原价算实际支出
+        let refundedTotals = try buildRefundedTotalsCache(context: context)
 
         // 批量加载分类名和父分类名缓存
         let categoryCache = buildCategoryCache(context: context)
@@ -192,14 +193,14 @@ final class FlexibleQueryExecutor {
     }
 
     /// 退款累计映射（后台 context 直接查，与 FinanceRepository.refundedTotalsByOriginal 同口径）
-    private static func buildRefundedTotalsCache(context: NSManagedObjectContext) -> [UUID: Decimal] {
+    private static func buildRefundedTotalsCache(context: NSManagedObjectContext) throws -> [UUID: Decimal] {
         let request: NSFetchRequest<Transaction> = Transaction.fetchRequest()
         request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate(format: "refundOfTransactionId != nil"),
             NSPredicate(format: "deletedAt == nil"),
             FinanceTransactionOccurrencePolicy.occurredPredicate()
         ])
-        guard let refunds = try? context.fetch(request) else { return [:] }
+        let refunds = try context.fetch(request)
         var totals: [UUID: Decimal] = [:]
         for refund in DuplicateRowFilter.deduplicatingCopies(refunds) {
             guard let originalId = refund.refundOfTransactionId else { continue }

@@ -199,6 +199,9 @@ struct RefundOriginalPickerSheet: View {
     @State private var searchResults: [RefundCandidate] = []
     /// 各原交易的累计已退金额（推荐/搜索共用，避免两次聚合查询）
     @State private var refundedTotals: [UUID: Decimal] = [:]
+    /// 累计退款读不到时为 true：可退余额无法核对，候选一律不可选，
+    /// 宁可让用户走「普通收入」出口，也不让已经退过的钱被再退一次（2026-12-27 财务可信度专项）
+    @State private var refundTotalsUnavailable = false
     @State private var hasLoaded = false
 
     var body: some View {
@@ -268,8 +271,25 @@ struct RefundOriginalPickerSheet: View {
         searchText.trimmingCharacters(in: .whitespaces).isEmpty ? recommended : searchResults
     }
 
+    /// 读一次累计退款；读失败不再默认「没退过」，而是标记不可核对
+    private func loadRefundTotalsIfNeeded() async {
+        guard refundedTotals.isEmpty, !refundTotalsUnavailable else { return }
+        if let totals = try? await FinanceRepository.shared.refundedTotalsByOriginal() {
+            refundedTotals = totals
+        } else {
+            refundTotalsUnavailable = true
+        }
+    }
+
+    private func makeCandidate(_ transaction: Transaction) -> RefundCandidate {
+        RefundCandidate(
+            transaction: transaction,
+            refunded: refundedTotals[transaction.id] ?? (refundTotalsUnavailable ? transaction.amountAsDecimal : 0)
+        )
+    }
+
     private func loadRecommended() async {
-        refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+        await loadRefundTotalsIfNeeded()
         let keyword = RefundSemantics.strippingKeywords(from: nameHint)
         let found = (try? await FinanceRepository.shared.findRefundCandidates(
             amount: amount,
@@ -277,7 +297,7 @@ struct RefundOriginalPickerSheet: View {
             limit: 12
         )) ?? []
         recommended = found
-            .map { RefundCandidate(transaction: $0, refunded: refundedTotals[$0.id] ?? 0) }
+            .map(makeCandidate)
             .filter { $0.link.refundable >= max(amount, 1) }
         hasLoaded = true
     }
@@ -291,12 +311,10 @@ struct RefundOriginalPickerSheet: View {
         // 输入防抖：停顿后再查，逐字不清库
         try? await Task.sleep(for: .milliseconds(250))
         guard !Task.isCancelled else { return }
-        if refundedTotals.isEmpty {
-            refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
-        }
+        await loadRefundTotalsIfNeeded()
         let found = (try? await FinanceRepository.shared.searchRefundableExpenses(keyword: keyword)) ?? []
         searchResults = found
-            .map { RefundCandidate(transaction: $0, refunded: refundedTotals[$0.id] ?? 0) }
+            .map(makeCandidate)
             // 可选的在前，已退完/余额不足的沉底；同档保持仓库层的时间倒序
             .sorted { $0.isSelectable(for: amount) && !$1.isSelectable(for: amount) }
     }
@@ -420,11 +438,18 @@ struct RefundOriginalPickerSheet: View {
     }
 
     private var emptyHint: some View {
-        Text(searchText.trimmingCharacters(in: .whitespaces).isEmpty
-             ? String(localized: "近 90 天没有可关联的支出")
-             : String(localized: "没有找到相关支出"))
+        Text(emptyHintText)
             .font(.holoCaption)
             .foregroundColor(.holoToolTextSecondary)
+    }
+
+    private var emptyHintText: String {
+        if refundTotalsUnavailable {
+            return String(localized: "暂时无法核对这些消费已经退过多少，为避免重复退款，先不提供关联；可以按普通收入记录。")
+        }
+        return searchText.trimmingCharacters(in: .whitespaces).isEmpty
+            ? String(localized: "近 90 天没有可关联的支出")
+            : String(localized: "没有找到相关支出")
     }
 
     /// 降级出口：一键按普通收入记录（= 现状行为），任何找不到的场景都一步走完

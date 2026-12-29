@@ -57,6 +57,9 @@ nonisolated struct TaskQueryCardPayload: Codable, Equatable, Sendable {
     let leadCaption: String
     /// 卡片底栏「语音调整」的锁定范围名称
     let groupVoiceLabel: String
+    /// 财务查询卡专用（2026-12-27 财务可信度专项）：完整有序的真实明细 ID 与范围说明，
+    /// 供「查看全部 N 笔」按账本原样打开。旧消息没有这个字段，解码为 nil。
+    var financeDetail: ChatAgentFinanceCardDetail? = nil
 
     /// 序列化为 JSON 字符串，写入 extractedData["taskQueryPayload"]
     func toJSONString() -> String? {
@@ -69,6 +72,22 @@ nonisolated struct TaskQueryCardPayload: Codable, Equatable, Sendable {
         guard let json, let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(TaskQueryCardPayload.self, from: data)
     }
+}
+
+/// 财务查询卡的明细入口数据：明细 ID 全集由程序持有，模型不参与。
+nonisolated struct ChatAgentFinanceCardDetail: Codable, Equatable, Sendable {
+    /// 「查看全部」最多携带的明细 ID 数：再多的账单对逐条查看已无意义，
+    /// 而几万个 ID 会让一条聊天消息膨胀到上兆字节（随消息落库并同步）。超出时带最新的这些笔。
+    static let maxOrderedTransactionIDs = 500
+
+    /// 有序明细（发生时间倒序、ID 稳定排序）；总数以 totalCount 为准
+    let orderedTransactionIDs: [String]
+    let totalCount: Int
+    let scopeText: String
+    let asOfDayText: String
+    let isListMode: Bool
+
+    var transactionIDs: [UUID] { orderedTransactionIDs.compactMap(UUID.init(uuidString:)) }
 }
 
 // MARK: - 引擎输入快照（解耦 CoreData，便于纯函数单测）

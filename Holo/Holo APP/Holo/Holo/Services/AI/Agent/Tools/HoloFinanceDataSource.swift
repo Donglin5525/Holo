@@ -49,10 +49,11 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
         // 该行源同时供云端快照 finance.transactions、本地财务工具与发现工具做
         // 消费统计对比——调整不是行为变化，混入会把修正余额当消费突变。
         // 对账调整的合法去处是余额视图（balanceDiagnosis 走 getAllTransactions）与明细列表。
-        guard let transactions = try? await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end) else { return [] }
         // 退款净额口径：退款折回原支出（amount=实际支出），退款笔不单独上云，全额退掉的支出不上云。
         // 这样老版本后端直接求和也不会把「花 1000 退 300」算成支出 1000 + 收入 300。
-        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+        // 退款读不到就不上云任何财务行：按原价上云会把已退的钱算成支出。
+        guard let transactions = try? await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end),
+              let refundedTotals = try? await FinanceRepository.shared.refundedTotalsByOriginal() else { return [] }
         // viewContext 托管对象属性统一在 MainActor 内投影成 Sendable 值类型，避免跨线程读 NSManagedObject
         return await MainActor.run {
             let projectNames = FinanceProjectRepository.shared.allProjects().reduce(into: [UUID: String]()) { map, project in
@@ -116,8 +117,8 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
         let effectiveRange = resolved.effectiveRange
         let end = effectiveRange?.end ?? (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date())) ?? Date())
         let start = effectiveRange?.start ?? (calendar.date(byAdding: .day, value: -30, to: end) ?? end)
-        guard let transactions = try? await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end) else { return [] }
-        let refundedTotals = (try? await FinanceRepository.shared.refundedTotalsByOriginal()) ?? [:]
+        guard let transactions = try? await FinanceRepository.shared.getStatisticsTransactions(from: start, to: end),
+              let refundedTotals = try? await FinanceRepository.shared.refundedTotalsByOriginal() else { return [] }
 
         return await MainActor.run {
             let repo = FinanceRepository.shared
@@ -234,10 +235,13 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
             ?? (calendar.date(byAdding: .day, value: -14, to: baselineEnd) ?? baselineEnd)
         let currentTransactions: [Transaction]
         let baselineTransactions: [Transaction]
+        let refundedTotals: [UUID: Decimal]
         do {
             // 统计口径：排除对账调整流水，避免虚增收支/分类占比（余额与净资产走 getTotalNetWorth 不受影响）
             currentTransactions = try await repo.getStatisticsTransactions(from: currentStart, to: currentEnd)
             baselineTransactions = try await repo.getStatisticsTransactions(from: baselineStart, to: baselineEnd)
+            // 退款与流水同段读取：读不到退款就不出这份记录，不按原价算实际支出
+            refundedTotals = try await repo.refundedTotalsByOriginal()
         } catch {
             return nil
         }
@@ -305,7 +309,6 @@ struct HoloDefaultFinanceDataSource: HoloFinanceDataSource {
                 )
             )
         }
-        let refundedTotals = (try? await repo.refundedTotalsByOriginal()) ?? [:]
         let keyword = Self.keyword(from: parameters)
         return await MainActor.run {
             let currentKeyword = Self.keywordSummary(currentTransactions, keyword: keyword, refundedTotals: refundedTotals)

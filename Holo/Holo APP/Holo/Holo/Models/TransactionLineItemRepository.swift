@@ -48,24 +48,12 @@ final class TransactionLineItemRepository {
         return rows.map(TransactionLineItemSnapshot.init(managedObject:))
     }
 
+    /// 按 ID 分块查询：一次 IN 上万个 ID 会超过 SQLite 参数上限，之前会被 try? 吞成「没有小票明细」
     static func fetchItemsByTransaction(
         for transactionIds: [UUID],
         in context: NSManagedObjectContext
     ) -> [UUID: [TransactionLineItemSnapshot]] {
-        guard !transactionIds.isEmpty else { return [:] }
-        let req = TransactionLineItem.fetchRequest()
-        req.predicate = NSPredicate(format: "transactionId IN %@", transactionIds)
-        req.sortDescriptors = [
-            NSSortDescriptor(key: "transactionId", ascending: true),
-            NSSortDescriptor(key: "sortOrder", ascending: true)
-        ]
-        let rows = (try? context.fetch(req)) ?? []
-        var map: [UUID: [TransactionLineItemSnapshot]] = [:]
-        for row in rows {
-            let snap = TransactionLineItemSnapshot(managedObject: row)
-            map[snap.transactionId, default: []].append(snap)
-        }
-        return map
+        (try? FinanceFactReader.lineItemsByTransaction(context: context, ids: transactionIds)) ?? [:]
     }
 
     func fetchItemsByTransaction(for transactionIds: [UUID]) -> [UUID: [TransactionLineItemSnapshot]] {
@@ -76,18 +64,7 @@ final class TransactionLineItemRepository {
         for transactionIds: [UUID],
         in context: NSManagedObjectContext
     ) -> [UUID: TransactionReceiptMetaSnapshot] {
-        guard !transactionIds.isEmpty else { return [:] }
-        let req = TransactionReceiptMeta.fetchRequest()
-        req.predicate = NSPredicate(format: "transactionId IN %@", transactionIds)
-        req.sortDescriptors = [NSSortDescriptor(key: "updatedAt", ascending: false)]
-        let rows = (try? context.fetch(req)) ?? []
-        var map: [UUID: TransactionReceiptMetaSnapshot] = [:]
-        for row in rows {
-            if map[row.transactionId] == nil {
-                map[row.transactionId] = TransactionReceiptMetaSnapshot(managedObject: row)
-            }
-        }
-        return map
+        (try? FinanceFactReader.receiptMetasByTransaction(context: context, ids: transactionIds)) ?? [:]
     }
 
     func fetchMetasByTransaction(for transactionIds: [UUID]) -> [UUID: TransactionReceiptMetaSnapshot] {

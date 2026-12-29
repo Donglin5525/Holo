@@ -384,7 +384,8 @@ extension FinanceRepository {
         }
         let expenseTxs = transactions.filter { $0.transactionType == .expense && !$0.isRefund }
         guard !expenseTxs.isEmpty else { return [] }
-        let refundedMap = (try? await refundedTotalsByOriginal()) ?? [:]
+        // 退款映射读不到就不拆：按原价拆到单品会把已退的钱算进商品，宁可不给贡献条目
+        guard let refundedMap = try? await refundedTotalsByOriginal() else { return [] }
         let txIds = expenseTxs.map(\.id)
         let lineItemsMap = TransactionLineItemRepository.shared.fetchItemsByTransaction(for: txIds)
         guard !lineItemsMap.isEmpty else { return [] }
@@ -472,13 +473,15 @@ extension FinanceRepository {
             ? [:]
             : TransactionLineItemRepository.shared.fetchItemsByTransaction(for: expenseTxs.map(\.id))
 
-        if type == .expense && useLineItems && !lineItemsMap.isEmpty {
+        // 退款映射读不到就不走单品拆类，落到下方整单聚合（statisticsAmount 口径本身正确），
+        // 避免按原价把已退的钱摊进商品
+        if type == .expense && useLineItems && !lineItemsMap.isEmpty,
+           let refundedMap = try? await refundedTotalsByOriginal() {
             let allLiveCats = (try? await getCategories(by: .expense)) ?? []
             var allCatById: [UUID: Category] = [:]
             for cat in allLiveCats { allCatById[cat.id] = cat }
             let validCatIDs = Set(allCatById.keys)
 
-            let refundedMap = (try? await refundedTotalsByOriginal()) ?? [:]
             let slices = expenseTxs.map { tx in
                 FinanceLineItemLedgerAllocator.TransactionSlice(
                     transactionId: tx.id,
@@ -589,13 +592,14 @@ extension FinanceRepository {
             ? [:]
             : TransactionLineItemRepository.shared.fetchItemsByTransaction(for: expenseTxs.map(\.id))
 
-        if useLineItems && !lineItemsMap.isEmpty {
+        // 同上：退款映射读不到就不走单品拆类，落到整单聚合
+        if useLineItems && !lineItemsMap.isEmpty,
+           let refundedMap = try? await refundedTotalsByOriginal() {
             let allLiveCats = (try? await getCategories(by: .expense)) ?? []
             var allCatById: [UUID: Category] = [:]
             for cat in allLiveCats { allCatById[cat.id] = cat }
             let validCatIDs = Set(allCatById.keys)
 
-            let refundedMap = (try? await refundedTotalsByOriginal()) ?? [:]
             let slices = expenseTxs.map { tx in
                 FinanceLineItemLedgerAllocator.TransactionSlice(
                     transactionId: tx.id,
