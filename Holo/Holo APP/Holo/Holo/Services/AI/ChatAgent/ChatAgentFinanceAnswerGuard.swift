@@ -602,12 +602,16 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
         return kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// 剥离列表上方残留的悬空冒号引导句（「...净额。这个月有两笔：」→「...净额。」；整行都是「按类别拆开：」→""）
+    /// 剥离列表上方残留的「含具体笔数的悬空冒号短句」（如「...净额。这个月有两笔：」→「...净额。」）；
+    /// 保留「好的，明细如下：」「总结一下：」等通用引导语（下方会承接程序陈述或明细卡片）。
     private static func stripTrailingListIntro(_ line: String) -> String {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasSuffix("：") || trimmed.hasSuffix(":") else { return line }
         let parts = splitSentences(trimmed)
-        guard parts.count >= 1 else { return line }
+        guard let lastPart = parts.last,
+              lastPart.range(of: #"有\s*(?:[一二两三四五六七八九十百]+|\d+)\s*(?:笔|条|项)[：:]$"#, options: .regularExpression) != nil else {
+            return line
+        }
         let keptParts = parts.dropLast()
         return keptParts.joined().trimmingCharacters(in: .whitespaces)
     }
