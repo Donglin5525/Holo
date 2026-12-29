@@ -109,15 +109,12 @@ struct FinanceTagPickerSheet: View {
                         createAndSelect(name: trimmedQuery, groupId: FinanceTagGroup.generalGroupId)
                     }
                 }
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.6))
-                }
-                .buttonStyle(.plain)
+            HoloFieldClearButton(
+                isVisible: !searchText.isEmpty,
+                iconSize: 14,
+                color: .holoToolTextSecondary.opacity(0.6)
+            ) {
+                searchText = ""
             }
         }
         .padding(.bottom, 8)

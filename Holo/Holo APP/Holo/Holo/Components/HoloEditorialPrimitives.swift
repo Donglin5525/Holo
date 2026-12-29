@@ -300,3 +300,32 @@ struct HoloAIBadge: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - 7. 输入法安全常驻占位清空按钮
+
+/// 输入框常驻占位清空按钮：
+/// 禁止在 TextField 同级容器内用 `if !text.isEmpty { Button ... }` 条件增删清空按钮——
+/// 在 iOS / macOS 中文拼音输入法下，敲下首字第一个拼音字母时 `text` 从空变非空会立刻插入按钮、
+/// 挤压 TextField 宽度并触发结构重排，导致系统强行中断组字（首字母被落定为英文）。
+/// 本组件保持布局占位恒定，仅通过 opacity / hitTesting / disabled / accessibilityHidden 切换可见与交互态。
+struct HoloFieldClearButton: View {
+    let isVisible: Bool
+    var iconSize: CGFloat = 14
+    var color: Color = .holoToolTextSecondary
+    var accessibilityLabelText: String = String(localized: "清除")
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: iconSize))
+                .foregroundStyle(color)
+        }
+        .buttonStyle(.plain)
+        .opacity(isVisible ? 1 : 0)
+        .allowsHitTesting(isVisible)
+        .disabled(!isVisible)
+        .accessibilityHidden(!isVisible)
+        .accessibilityLabel(accessibilityLabelText)
+    }
+}

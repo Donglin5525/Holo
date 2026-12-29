@@ -153,15 +153,12 @@ struct SpendingProjectAppearancePicker: View {
                 TextField("搜索品牌，如 Netflix / 爱奇艺 / Claude", text: $brandSearchQuery)
                     .font(.holoCaption)
                     .foregroundStyle(Color.holoToolText)
-                if !brandSearchQuery.isEmpty {
-                    Button {
-                        brandSearchQuery = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .holoIconSize(.sm)
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                    }
-                    .buttonStyle(.plain)
+                HoloFieldClearButton(
+                    isVisible: !brandSearchQuery.isEmpty,
+                    iconSize: HoloIconSize.sm.rawValue,
+                    color: .holoToolTextSecondary
+                ) {
+                    brandSearchQuery = ""
                 }
             }
             .padding(.horizontal, 12)

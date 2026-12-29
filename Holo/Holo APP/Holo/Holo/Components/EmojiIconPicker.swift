@@ -77,15 +77,12 @@ struct EmojiCatalogGrid: View {
                 .textInputAutocapitalization(.never)
                 #endif
 
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundColor(.holoTextSecondary.opacity(0.6))
-                }
-                .buttonStyle(.plain)
+            HoloFieldClearButton(
+                isVisible: !searchText.isEmpty,
+                iconSize: 16,
+                color: .holoTextSecondary.opacity(0.6)
+            ) {
+                searchText = ""
             }
         }
         .padding(.horizontal, HoloSpacing.md)

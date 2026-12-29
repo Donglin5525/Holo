@@ -835,15 +835,12 @@ struct AddTransactionSheet: View {
                     #endif
                 }
 
-            if !note.isEmpty {
-                Button {
-                    note = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-                }
-                .buttonStyle(.plain)
+            HoloFieldClearButton(
+                isVisible: !note.isEmpty,
+                iconSize: 15,
+                color: .holoToolTextSecondary.opacity(0.5)
+            ) {
+                note = ""
             }
         }
         .padding(.vertical, 8)

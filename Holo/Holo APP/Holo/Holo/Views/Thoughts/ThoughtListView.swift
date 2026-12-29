@@ -1288,14 +1288,12 @@ struct ThoughtListView: View {
                 .font(ThoughtLayout.secondary)
                 .foregroundColor(.holoToolText)
 
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(.holoToolTextSecondary)
-                }
+            HoloFieldClearButton(
+                isVisible: !searchText.isEmpty,
+                iconSize: 14,
+                color: .holoToolTextSecondary
+            ) {
+                searchText = ""
             }
 
             // 侧栏形态：筛选面板入口收进搜索行（旧形态的入口在筛选 chips 行尾，不重复放）

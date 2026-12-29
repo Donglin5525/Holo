@@ -149,15 +149,13 @@ struct FinanceSearchView: View {
                     .focused($isSearchFocused)
                     .disabled(isExactResultMode)
 
-                if !searchText.isEmpty && !isExactResultMode {
-                    Button {
-                        searchText = ""
-                        searchResults = []
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundColor(.holoTextSecondary)
-                    }
+                HoloFieldClearButton(
+                    isVisible: !searchText.isEmpty && !isExactResultMode,
+                    iconSize: 16,
+                    color: .holoTextSecondary
+                ) {
+                    searchText = ""
+                    searchResults = []
                 }
             }
             .padding(.horizontal, 12)

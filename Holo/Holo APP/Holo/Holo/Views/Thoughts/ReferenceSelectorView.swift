@@ -100,14 +100,12 @@ struct ReferenceSelectorView: View {
                 .font(ThoughtLayout.secondary)
                 .foregroundColor(.holoTextPrimary)
 
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(.holoTextSecondary)
-                }
+            HoloFieldClearButton(
+                isVisible: !searchText.isEmpty,
+                iconSize: 14,
+                color: .holoTextSecondary
+            ) {
+                searchText = ""
             }
         }
         .padding(.horizontal, 12)

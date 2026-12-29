@@ -418,20 +418,22 @@ struct CategoryLearnedMappingView: View {
             .textInputAutocapitalization(.never)
             #endif
 
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Text(String(localized: "清除"))
-                        .font(.system(size: 12))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .padding(.horizontal, 2)
-                        .frame(minHeight: 32)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "清除搜索"))
+            Button {
+                searchText = ""
+            } label: {
+                Text(String(localized: "清除"))
+                    .font(.system(size: 12))
+                    .foregroundColor(.holoToolTextSecondary)
+                    .padding(.horizontal, 2)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .opacity(searchText.isEmpty ? 0 : 1)
+            .allowsHitTesting(!searchText.isEmpty)
+            .disabled(searchText.isEmpty)
+            .accessibilityHidden(searchText.isEmpty)
+            .accessibilityLabel(String(localized: "清除搜索"))
         }
         .padding(.horizontal, 11)
         .frame(height: 36)

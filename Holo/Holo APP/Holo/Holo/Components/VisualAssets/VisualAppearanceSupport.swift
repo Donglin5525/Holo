@@ -513,15 +513,12 @@ struct VisualAssetFilterBar: View {
                     .foregroundColor(.holoToolText)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundColor(.holoToolTextSecondary)
-                    }
-                    .buttonStyle(.plain)
+                HoloFieldClearButton(
+                    isVisible: !searchText.isEmpty,
+                    iconSize: 14,
+                    color: .holoToolTextSecondary
+                ) {
+                    searchText = ""
                 }
             }
             .padding(.horizontal, 12)

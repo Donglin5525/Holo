@@ -108,15 +108,13 @@ struct TaskSearchView: View {
                     .foregroundColor(.holoTextPrimary)
                     .focused($isSearchFocused)
 
-                if !searchText.isEmpty {
-                    Button {
-                        searchText = ""
-                        searchResults = []
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 16))
-                            .foregroundColor(.holoTextSecondary)
-                    }
+                HoloFieldClearButton(
+                    isVisible: !searchText.isEmpty,
+                    iconSize: 16,
+                    color: .holoTextSecondary
+                ) {
+                    searchText = ""
+                    searchResults = []
                 }
             }
             .padding(.horizontal, 12)

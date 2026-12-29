@@ -821,16 +821,13 @@ struct TaskExperienceSearchView: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5))
                 .foregroundColor(.holoToolText)
-            if !keyword.isEmpty {
-                Button {
-                    keyword = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundColor(.holoToolTextSecondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "清除搜索"))
+            HoloFieldClearButton(
+                isVisible: !keyword.isEmpty,
+                iconSize: 11,
+                color: .holoToolTextSecondary,
+                accessibilityLabelText: String(localized: "清除搜索")
+            ) {
+                keyword = ""
             }
         }
         .padding(.horizontal, 8)

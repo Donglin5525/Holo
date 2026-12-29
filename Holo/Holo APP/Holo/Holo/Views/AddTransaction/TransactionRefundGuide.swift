@@ -334,15 +334,12 @@ struct RefundOriginalPickerSheet: View {
                 .submitLabel(.search)
                 .accessibilityIdentifier("refundPicker.searchField")
 
-            if !searchText.isEmpty {
-                Button {
-                    searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(.holoToolTextSecondary.opacity(0.5))
-                }
-                .buttonStyle(.plain)
+            HoloFieldClearButton(
+                isVisible: !searchText.isEmpty,
+                iconSize: 14,
+                color: .holoToolTextSecondary.opacity(0.5)
+            ) {
+                searchText = ""
             }
         }
         .padding(.horizontal, 12)

@@ -28,6 +28,7 @@ GUARD_SCRIPTS = [
     "aesthetic_guard.py",
     "swipe_back_guard.py",
     "mac_privacy_keys_guard.py",
+    "ime_textfield_guard.py",
 ]
 
 

@@ -313,16 +313,13 @@ struct MacThoughtListColumnView: View {
                 }
                 .accessibilityIdentifier("mac.thought.searchField")
 
-            if !model.searchText.isEmpty {
-                Button {
-                    model.searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundColor(.holoTextPlaceholder)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "清空搜索"))
+            HoloFieldClearButton(
+                isVisible: !model.searchText.isEmpty,
+                iconSize: 11,
+                color: .holoTextPlaceholder,
+                accessibilityLabelText: String(localized: "清空搜索")
+            ) {
+                model.searchText = ""
             }
         }
         .padding(.horizontal, 8)

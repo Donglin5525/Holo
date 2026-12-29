@@ -104,16 +104,13 @@ struct ChatReportTabView: View {
                 .autocorrectionDisabled()
                 .accessibilityLabel(String(localized: "搜索报告"))
 
-            if !viewModel.searchText.isEmpty {
-                Button {
-                    viewModel.searchText = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(.holoTextSecondary.opacity(0.7))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(String(localized: "清空搜索"))
+            HoloFieldClearButton(
+                isVisible: !viewModel.searchText.isEmpty,
+                iconSize: 14,
+                color: .holoTextSecondary.opacity(0.7),
+                accessibilityLabelText: String(localized: "清空搜索")
+            ) {
+                viewModel.searchText = ""
             }
         }
         .padding(.horizontal, 12)

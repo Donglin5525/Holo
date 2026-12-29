@@ -140,13 +140,12 @@ struct GoalLinkManagerSheet: View {
                     TextField(String(localized: "搜索"), text: $query)
                         .goalJourneyText(.supporting)
                         .foregroundStyle(Color.holoToolText)
-                    if !query.isEmpty {
-                        Button { query = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
-                                .foregroundStyle(Color.holoToolTextSecondary)
-                        }
-                        .buttonStyle(.plain)
+                    HoloFieldClearButton(
+                        isVisible: !query.isEmpty,
+                        iconSize: 14,
+                        color: .holoToolTextSecondary
+                    ) {
+                        query = ""
                     }
                 }
                 .padding(.horizontal, HoloSpacing.md)
