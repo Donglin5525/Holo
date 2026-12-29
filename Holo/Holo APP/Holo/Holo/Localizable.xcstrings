@@ -20754,6 +20754,12 @@
             "state" : "translated",
             "value" : "Optimization Suggestions"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "优化建议"
+          }
         }
       }
     },
@@ -34665,6 +34671,12 @@
             "state" : "translated",
             "value" : "Cancel"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
         }
       }
     },
@@ -41235,6 +41247,12 @@
             "state" : "translated",
             "value" : "Done"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
         }
       }
     },
@@ -45395,6 +45413,12 @@
             "state" : "translated",
             "value" : "Saved to report"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已存入报告"
+          }
         }
       }
     },
@@ -46222,6 +46246,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Checked in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已打卡"
           }
         }
       }
@@ -50791,6 +50821,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get Started"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始使用"
           }
         }
       }
@@ -72961,6 +72997,12 @@
             "state" : "translated",
             "value" : "View Full Analysis"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看完整分析"
+          }
         }
       }
     },
@@ -89514,6 +89556,12 @@
             "state" : "translated",
             "value" : "Continue"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续"
+          }
         }
       }
     },
@@ -97401,6 +97449,12 @@
             "state" : "translated",
             "value" : "Adjust"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "调整"
+          }
         }
       }
     },
@@ -99184,6 +99238,12 @@
             "state" : "translated",
             "value" : "Run 5 km"
           }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跑步 5 公里"
+          }
         }
       }
     },
@@ -99583,6 +99643,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skip"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳过"
           }
         }
       }
@@ -101460,6 +101526,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Last 30 Days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近 30 天"
           }
         }
       }
@@ -112793,6 +112865,720 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Import bill files in bulk with auto-matched categories, and unlock category budgets and custom billing cycles"
+          }
+        }
+      }
+    },
+    "再看一次使用示例" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replay Usage Examples"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再看一次使用示例"
+          }
+        }
+      }
+    },
+    "第 %lld 步" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Step %1$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %lld 步"
+          }
+        }
+      }
+    },
+    "01 / 03 · 截图记账" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "01 / 03 · Receipt Capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "01 / 03 · 截图记账"
+          }
+        }
+      }
+    },
+    "02 / 03 · 随口记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "02 / 03 · Quick Capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "02 / 03 · 随口记录"
+          }
+        }
+      }
+    },
+    "03 / 03 · 深度分析" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "03 / 03 · Deep Analysis"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "03 / 03 · 深度分析"
+          }
+        }
+      }
+    },
+    "付款截图发过来，\n直接自动记账" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drop a payment screenshot,\nlogged automatically"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "付款截图发过来，\n直接自动记账"
+          }
+        }
+      }
+    },
+    "一段日常碎碎念，\n自动拆进 4 个模块" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One casual update,\nsorted into 4 modules"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一段日常碎碎念，\n自动拆进 4 个模块"
+          }
+        }
+      }
+    },
+    "平时随手记，\n越用越懂你的生活规律" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log as you go,\nuncover your life patterns"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平时随手记，\n越用越懂你的生活规律"
+          }
+        }
+      }
+    },
+    "微信、支付宝付款或外卖订单截张图发给 Holo，自动识别金额、商家与分类，点一下就能入账。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send a payment or order screenshot to Holo. Amount, merchant, and category are recognized automatically—just tap to save."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "微信、支付宝付款或外卖订单截张图发给 Holo，自动识别金额、商家与分类，点一下就能入账。"
+          }
+        }
+      }
+    },
+    "消费、运动打卡、待办提醒、突发灵感混在一起说，不用切页面，Holo 一次帮你各归各位。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mix expenses, workouts, reminders, and ideas in one sentence. No tab switching—Holo files each one where it belongs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消费、运动打卡、待办提醒、突发灵感混在一起说，不用切页面，Holo 一次帮你各归各位。"
+          }
+        }
+      }
+    },
+    "记录积累几天后，Holo 会跨财务、作息与任务做深度分析，给出有数据依据的结论与行动建议。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After a few days of logs, Holo analyzes across finance, sleep, and tasks to surface grounded insights and next steps."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记录积累几天后，Holo 会跨财务、作息与任务做深度分析，给出有数据依据的结论与行动建议。"
+          }
+        }
+      }
+    },
+    "去发一张付款截图 →" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send a payment screenshot →"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去发一张付款截图 →"
+          }
+        }
+      }
+    },
+    "带进输入框试试 →" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try this in the input box →"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "带进输入框试试 →"
+          }
+        }
+      }
+    },
+    "从头再看一遍" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start from Step 1"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从头再看一遍"
+          }
+        }
+      }
+    },
+    "刚跑完 5 公里很痛快，顺路买了杯美式 28；明早 9 点提醒我准备评审，对了，突然想到新手引导可以做成三步示范。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just finished a great 5km run and grabbed an Americano for ¥28; remind me at 9 AM tomorrow to prep the review, and note an idea: turn onboarding into a 3-step guide."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刚跑完 5 公里很痛快，顺路买了杯美式 28；明早 9 点提醒我准备评审，对了，突然想到新手引导可以做成三步示范。"
+          }
+        }
+      }
+    },
+    "自动识别并生成记账卡片" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recognized and turned into an expense card"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动识别并生成记账卡片"
+          }
+        }
+      }
+    },
+    "支付成功" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payment Successful"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支付成功"
+          }
+        }
+      }
+    },
+    "瑞幸咖啡" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luckin Coffee"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瑞幸咖啡"
+          }
+        }
+      }
+    },
+    "收款方" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merchant"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收款方"
+          }
+        }
+      }
+    },
+    "瑞幸咖啡门店" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Luckin Coffee Store"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "瑞幸咖啡门店"
+          }
+        }
+      }
+    },
+    "支付方式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paid With"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支付方式"
+          }
+        }
+      }
+    },
+    "微信零钱" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WeChat Balance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "微信零钱"
+          }
+        }
+      }
+    },
+    "待确认支出" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expense to Confirm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待确认支出"
+          }
+        }
+      }
+    },
+    "今天 14:22" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today 14:22"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天 14:22"
+          }
+        }
+      }
+    },
+    "餐饮 / 咖啡饮品 · 微信零钱" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food / Coffee · WeChat Balance"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "餐饮 / 咖啡饮品 · 微信零钱"
+          }
+        }
+      }
+    },
+    "确认入账 ›" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm ›"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认入账 ›"
+          }
+        }
+      }
+    },
+    "一次拆解为 4 条跨模块记录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Split into 4 structured entries at once"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次拆解为 4 条跨模块记录"
+          }
+        }
+      }
+    },
+    "美式咖啡" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Americano"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "美式咖啡"
+          }
+        }
+      }
+    },
+    "餐饮饮品 · 今天 · 已入账" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coffee · Today · Logged"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "餐饮饮品 · 今天 · 已入账"
+          }
+        }
+      }
+    },
+    "运动习惯 · 心情痛快" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fitness Habit · Great Mood"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运动习惯 · 心情痛快"
+          }
+        }
+      }
+    },
+    "准备产品评审" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prep Product Review"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "准备产品评审"
+          }
+        }
+      }
+    },
+    "待办 · 明天 09:00 提醒" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task · Tomorrow 09:00"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待办 · 明天 09:00 提醒"
+          }
+        }
+      }
+    },
+    "已创建" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已创建"
+          }
+        }
+      }
+    },
+    "新手引导可以做成三步示范" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn onboarding into a 3-step guide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新手引导可以做成三步示范"
+          }
+        }
+      }
+    },
+    "想法库 · 产品灵感" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thoughts · Product Idea"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "想法库 · 产品灵感"
+          }
+        }
+      }
+    },
+    "已收录" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已收录"
+          }
+        }
+      }
+    },
+    "最近怎么总觉得累，花销也变大了？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Why have I been feeling tired and spending more lately?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近怎么总觉得累，花销也变大了？"
+          }
+        }
+      }
+    },
+    "熬夜正在悄悄推高你的餐饮支出" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Late nights are quietly raising your food spend"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "熬夜正在悄悄推高你的餐饮支出"
+          }
+        }
+      }
+    },
+    "近 30 天晚于 23:30 入睡的 9 天里，次日咖啡与外卖支出平均高出 42%。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the 9 nights you slept past 23:30 in the last 30 days, next-day coffee and takeout spending rose by 42%."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近 30 天晚于 23:30 入睡的 9 天里，次日咖啡与外卖支出平均高出 42%。"
+          }
+        }
+      }
+    },
+    "本次读取：个人档案 · 财务账单 · 健康作息 · 日程任务" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sources: Profile · Finance · Health · Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次读取：个人档案 · 财务账单 · 健康作息 · 日程任务"
+          }
+        }
+      }
+    },
+    "周二/周四高压日提前设 23:00 收尾提醒，切断夜间补偿消费" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a 23:00 wind-down reminder on busy Tue/Thu to curb late-night spending"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "周二/周四高压日提前设 23:00 收尾提醒，切断夜间补偿消费"
+          }
+        }
+      }
+    },
+    "把「咖啡饮品」设每周 ¥120 轻量预算，超额前温和提示" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a light ¥120/week coffee budget with a gentle heads-up before going over"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把「咖啡饮品」设每周 ¥120 轻量预算，超额前温和提示"
           }
         }
       }

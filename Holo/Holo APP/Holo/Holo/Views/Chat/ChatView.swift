@@ -73,6 +73,9 @@ struct ChatView: View {
     /// 报告 pane 首次切换才构建（聊天页性能保护），之后常驻不销毁
     @State private var hasVisitedReportTab = false
     @StateObject private var reportViewModel = ChatReportTabViewModel()
+    /// 首次进入 HoloAI 三步最佳实践蒙版
+    @State private var showsBestPracticeGuide = false
+    @State private var bestPracticeImagePickerTrigger = 0
 
     // MARK: 依据侧栏（2026-09-16 可用性改造方案 2B）
     // 宽屏（内容宽 ≥860）：报告详情 / 回放阅读按需在右侧栏打开，聊天消息与
@@ -172,6 +175,20 @@ struct ChatView: View {
                 chatColumn
             }
         }
+        .chatBestPracticeGuideOverlay(
+            isPresented: $showsBestPracticeGuide,
+            isConsentGranted: consent.isGranted,
+            isTrulyEmptyConversation: viewModel.isTrulyEmptyConversation,
+            onTryScreenshot: {
+                selectedPageTab = .chat
+                bestPracticeImagePickerTrigger &+= 1
+            },
+            onTryComplexInput: { sampleText in
+                selectedPageTab = .chat
+                viewModel.inputText = sampleText
+                viewModel.composerStore.inputFocusRequestNonce &+= 1
+            }
+        )
         // 关闭系统自动键盘避让（祖先链在 ZStack 常驻模式下已忽略键盘安全区，
         // 系统避让本就到不了这里；统一由上面的 keyboardOverlap padding 手动控制，
         // 避免 sheet/NavigationStack 场景下系统避让与手动 padding 叠加）
@@ -460,8 +477,10 @@ struct ChatView: View {
                 historyLoadGate: $historyLoadGate,
                 pendingScrollTargetMessageID: $pendingScrollTargetMessageID,
                 inputFocusTrigger: inputFocusTrigger,
+                imagePickerTrigger: $bestPracticeImagePickerTrigger,
                 internalLogAction: internalLogAction,
                 onVoiceInputTap: { activeSheet = .voiceInput },
+                onReplayBestPracticeGuide: { withAnimation(HoloAnimation.standard) { showsBestPracticeGuide = true } },
                 actions: makeListActions()
             )
             .opacity(selectedPageTab == .chat ? 1 : 0)
@@ -1192,8 +1211,10 @@ private struct ChatContentColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let inputFocusTrigger: Binding<Int>
+    let imagePickerTrigger: Binding<Int>
     let internalLogAction: ((ChatMessageViewData) -> Void)?
     let onVoiceInputTap: () -> Void
+    let onReplayBestPracticeGuide: () -> Void
     let actions: ChatMessageListPane.Actions
 
     var body: some View {
@@ -1208,8 +1229,11 @@ private struct ChatContentColumn: View {
             // 避免进入时「先显示空状态再突然消失」的闪烁。
             Group {
                 if viewModel.isTrulyEmptyConversation {
-                    ChatEmptyStateView(viewModel: viewModel)
-                        .transition(.opacity)
+                    ChatEmptyStateView(
+                        viewModel: viewModel,
+                        onReplayBestPracticeGuide: onReplayBestPracticeGuide
+                    )
+                    .transition(.opacity)
                 } else {
                     ChatMessageListPane(
                         viewModel: viewModel,
@@ -1298,7 +1322,8 @@ private struct ChatContentColumn: View {
                 onImagePickFailed: { message in
                     viewModel.errorMessage = message
                 },
-                inputFocusTrigger: inputFocusTrigger
+                inputFocusTrigger: inputFocusTrigger,
+                imagePickerTrigger: imagePickerTrigger
             )
         }
         .animation(HoloAnimation.standard, value: viewModel.isTrulyEmptyConversation)
@@ -1724,58 +1749,6 @@ private struct ChatPageTabBar: View {
     }
 }
 
-/// 记忆收件箱/使用回执提示条：占位于 Tab 栏与内容区之间，随内容排版不遮挡消息。
-/// 收件箱下线后只在首次形成有效记忆时出现一次（首启说明），点击直达长廊；
-/// 回滚口径（开关关闭）恢复「有待确认先弹确认队列」的旧动线——口径与动作在 ChatView。
-private struct ChatMemoryNoticeBar: View {
-    let snapshot: HoloMemoryInboxSnapshot?
-    let memoryNotice: String?
-    let onTapPrimary: () -> Void
-    let onTapDismiss: () -> Void
-
-    var body: some View {
-        if let snapshot {
-            HStack(spacing: HoloSpacing.xs) {
-                Button(action: onTapPrimary) {
-                    Label(snapshot.presentationText, systemImage: "brain.head.profile.fill")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.holoToolText)
-                }
-                .buttonStyle(.plain)
-
-                Button(action: onTapDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundColor(.holoToolTextSecondary)
-                        .padding(5)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, 6)
-            .padding(.vertical, 7)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(Color.holoPrimary.opacity(0.2)))
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, HoloSpacing.lg)
-            .padding(.bottom, 6)
-            .transition(.move(edge: .top).combined(with: .opacity))
-        } else if let notice = memoryNotice {
-            Label(notice, systemImage: "brain.head.profile.fill")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.holoToolText)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(Color.holoPrimary.opacity(0.2)))
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, HoloSpacing.lg)
-                .padding(.bottom, 6)
-                .transition(.move(edge: .top).combined(with: .opacity))
-        }
-    }
-}
-
 // MARK: - 待确认任务卡编辑会话
 // PendingTaskEdit 与弹层路由 ChatTaskEditSheet 已拆 ChatTaskEditSheets.swift
-// （2026-09-23 栈溢出三修）。
+// （2026-09-23 栈溢出三修）。ChatMemoryNoticeBar 已拆 ChatMemoryNoticeBar.swift。

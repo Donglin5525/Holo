@@ -50,6 +50,7 @@ struct ChatInputView: View {
     /// >0 表示需要落焦，消费后立即归零——AI 页每次切换都会重建，
     /// 若用 onChange 检测「变化」，重建视图拿到的已是最新值，永远不触发
     @Binding var inputFocusTrigger: Int
+    @Binding var imagePickerTrigger: Int
 
     init(
         viewModel: ChatViewModel,
@@ -57,7 +58,8 @@ struct ChatInputView: View {
         onVoiceInputTap: @escaping () -> Void = {},
         onImagePicked: ((Data) -> Void)? = nil,
         onImagePickFailed: ((String) -> Void)? = nil,
-        inputFocusTrigger: Binding<Int> = .constant(0)
+        inputFocusTrigger: Binding<Int> = .constant(0),
+        imagePickerTrigger: Binding<Int> = .constant(0)
     ) {
         self.viewModel = viewModel
         self.composerStore = viewModel.composerStore
@@ -66,6 +68,7 @@ struct ChatInputView: View {
         self.onImagePicked = onImagePicked
         self.onImagePickFailed = onImagePickFailed
         self._inputFocusTrigger = inputFocusTrigger
+        self._imagePickerTrigger = imagePickerTrigger
     }
 
     /// 承接/追问草稿条：从输入框顶部轻落；减少动态效果时只淡入
@@ -630,6 +633,7 @@ struct ChatInputView: View {
             #endif
         }
         .onChange(of: inputFocusTrigger) { _, _ in consumeInputFocusSignal() }
+        .onChange(of: imagePickerTrigger) { _, _ in consumeImagePickerSignal() }
         .onChange(of: composerStore.inputFocusRequestNonce) { _, _ in
             onInputActivated()
             isInputFocused = true
@@ -648,6 +652,15 @@ struct ChatInputView: View {
         inputFocusTrigger = 0
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
             isInputFocused = true
+        }
+    }
+
+    /// 消费外部相册选图信号（首次最佳实践引导「去发一张付款截图」）
+    private func consumeImagePickerSignal() {
+        guard imagePickerTrigger > 0 else { return }
+        imagePickerTrigger = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+            showPhotoPicker = true
         }
     }
 

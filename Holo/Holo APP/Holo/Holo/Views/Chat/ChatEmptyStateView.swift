@@ -12,6 +12,7 @@ import SwiftUI
 struct ChatEmptyStateView: View {
 
     @ObservedObject var viewModel: ChatViewModel
+    var onReplayBestPracticeGuide: (() -> Void)? = nil
     @State private var showsAllCapabilities = false
     @Environment(\.holoContentWidth) private var emptyContentWidth
 
@@ -62,6 +63,26 @@ struct ChatEmptyStateView: View {
                 // 按时间动态变化的随口轻提示（解决「查日程/查本周任务」入口藏得太深）
                 if !isNewUser {
                     quickAskSection
+                }
+
+                if let onReplayBestPracticeGuide {
+                    Button {
+                        HapticManager.selection()
+                        onReplayBestPracticeGuide()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(String(localized: "再看一次使用示例"))
+                                .font(.system(size: 12.5))
+                        }
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .frame(minHeight: 36, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("chat.empty.replayBestPracticeGuide")
                 }
 
                 Spacer(minLength: HoloSpacing.xl)

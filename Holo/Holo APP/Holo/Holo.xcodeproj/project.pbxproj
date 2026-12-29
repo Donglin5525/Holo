@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		4F60C048A36C0F661D341F57 /* ChatBestPracticeGuideSmokeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C532E992D08A575B77B7BD94 /* ChatBestPracticeGuideSmokeUITests.swift */; };
 		CD6AC6D2DF1C6D2261B95371 /* Services/AI/ChatAgent/ChatAgentFinanceTrustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D526BD9D3BAC6095CA88177D /* Services/AI/ChatAgent/ChatAgentFinanceTrustTests.swift */; };
 		73FA241DD1812200BA47A01E /* Services/AI/ChatAgent/ChatAgentFinanceAnswerGuardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1DCC5DA4685831673EF332 /* Services/AI/ChatAgent/ChatAgentFinanceAnswerGuardTests.swift */; };
 		E852D7BC43D3F909FA76EB27 /* Models/Finance/FinanceFactCalculatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58370D1AF54A5B3779440D15 /* Models/Finance/FinanceFactCalculatorTests.swift */; };
@@ -718,6 +719,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		C532E992D08A575B77B7BD94 /* ChatBestPracticeGuideSmokeUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChatBestPracticeGuideSmokeUITests.swift; sourceTree = "<group>"; };
 		D526BD9D3BAC6095CA88177D /* Services/AI/ChatAgent/ChatAgentFinanceTrustTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/ChatAgent/ChatAgentFinanceTrustTests.swift; sourceTree = "<group>"; };
 		1D1DCC5DA4685831673EF332 /* Services/AI/ChatAgent/ChatAgentFinanceAnswerGuardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Services/AI/ChatAgent/ChatAgentFinanceAnswerGuardTests.swift; sourceTree = "<group>"; };
 		58370D1AF54A5B3779440D15 /* Models/Finance/FinanceFactCalculatorTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Models/Finance/FinanceFactCalculatorTests.swift; sourceTree = "<group>"; };
@@ -2437,6 +2439,7 @@
 		FE1000000000000000000004 /* HoloUITests */ = {
 			isa = PBXGroup;
 			children = (
+				C532E992D08A575B77B7BD94 /* ChatBestPracticeGuideSmokeUITests.swift */,
 				E3779EB96B028C90A484ED5A /* IPadAuditDriverUITests.swift */,
 				CC86AE37AF0211F711AC2F91 /* TodayJudgmentWalkthroughUITests.swift */,
 				15FDD2944C95EAD281B545FC /* IPadSidebarOrientationUITests.swift */,
@@ -3366,6 +3369,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4F60C048A36C0F661D341F57 /* ChatBestPracticeGuideSmokeUITests.swift in Sources */,
 				44019CC152691902D3CD8545 /* IPadAuditDriverUITests.swift in Sources */,
 				97971A64E671B7A783746BE4 /* TodayJudgmentWalkthroughUITests.swift in Sources */,
 				47CB69F25587157771927C07 /* IPadSidebarOrientationUITests.swift in Sources */,
