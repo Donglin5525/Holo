@@ -223,6 +223,34 @@ export function detectChatAgentReceiptCapabilities(clientTools) {
   };
 }
 
+const CHAT_AGENT_RECEIPT_RULES = typeof defaultPrompts._chat_agent_receipt_rules === "string"
+  ? defaultPrompts._chat_agent_receipt_rules
+  : "";
+
+const RECEIPT_TEXT_SIGNAL_PATTERN = /小票|购物小账|购物明细|商品明细|单品|哪几样|哪三样|最贵|最便宜|消费排行|消费结构|补货|什么时候买|什么时候补|买贵|比价|单价|单位价|购买频率|购买间隔|山姆|盒马|开市客|costco|超市|便利店|同款|别名|不参与\s*ai|排除(?:这|那|该)?(?:张|单)|这单|那张|刚才那张|待用户确认的补货提醒提案/i;
+const RECEIPT_STRUCTURAL_SIGNAL_PATTERN = /transaction_id|receipt_items|item_replenishment|item_frequency|item_price|item_structure|receipt_auto_summary|receipt_analytics|candidate_receipts|needs_receipt_disambiguation|fulfilled_replenishment_reminders|manage_receipt_ai_preferences|analysis_focus/i;
+
+export function shouldInjectChatAgentReceiptRules(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return false;
+  // 只扫描对话中的用户、工具回执和系统上下文，忽略无关长文本
+  for (const msg of messages) {
+    if (!msg) continue;
+    const content = typeof msg.content === "string" ? msg.content : "";
+    if (content && (RECEIPT_TEXT_SIGNAL_PATTERN.test(content) || RECEIPT_STRUCTURAL_SIGNAL_PATTERN.test(content))) {
+      return true;
+    }
+    if (Array.isArray(msg.tool_calls)) {
+      for (const tc of msg.tool_calls) {
+        const args = typeof tc?.function?.arguments === "string" ? tc.function.arguments : "";
+        if (args && RECEIPT_STRUCTURAL_SIGNAL_PATTERN.test(args)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function buildOldClientReceiptDirective(clientTools) {
   if (!Array.isArray(clientTools)) return "";
   const caps = detectChatAgentReceiptCapabilities(clientTools);
@@ -273,8 +301,18 @@ export function injectServerPrompt(purpose, messages, options = {}) {
   if (languageDirective && LANGUAGE_ALLOWED_PURPOSES.has(purpose)) {
     finalSystemContent += languageDirective;
   }
-  if (purpose === "chat_agent" && Array.isArray(options.clientTools)) {
-    finalSystemContent += buildOldClientReceiptDirective(options.clientTools);
+  if (purpose === "chat_agent") {
+    const oldClientDirective = Array.isArray(options.clientTools)
+      ? buildOldClientReceiptDirective(options.clientTools)
+      : "";
+    if (oldClientDirective) {
+      finalSystemContent += oldClientDirective;
+    }
+    const supportsReceipt = !Array.isArray(options.clientTools)
+      || detectChatAgentReceiptCapabilities(options.clientTools).supportsReceiptAnalytics;
+    if (supportsReceipt && CHAT_AGENT_RECEIPT_RULES && shouldInjectChatAgentReceiptRules(messages)) {
+      finalSystemContent += CHAT_AGENT_RECEIPT_RULES;
+    }
   }
   if (purpose === "intent" && options.intentQuantityVersion === "1") {
     const timeIndex = finalSystemContent.lastIndexOf("\n\n[HOLO_INTENT_TIME_V29]");

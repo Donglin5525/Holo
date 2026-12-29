@@ -371,9 +371,9 @@ test("购物小账接入：query_life_data 与 manage_tasks 同步新增可选�
 test("旧客户端与过渡客户端混用新后端时，自动注入版本能力边界提示；新客户端不注入降级提示", async () => {
   const { injectServerPrompt, detectChatAgentReceiptCapabilities } = await import("../src/prompts/serverPromptPolicy.js");
   const { getPrompt } = await import("../src/prompts/promptRegistry.js");
-  assert.equal(getPrompt("chat_agent").version, 13);
+  assert.equal(getPrompt("chat_agent").version, 14);
 
-  // 1. 新客户端：全支持，无降级提示
+  // 1. 新客户端：全支持，无降级提示；且问小票问题时按需注入完整购物小账细则
   const fullCaps = detectChatAgentReceiptCapabilities(CHAT_AGENT_TOOLS);
   assert.deepEqual(fullCaps, {
     supportsReceiptAnalytics: true,
@@ -384,6 +384,19 @@ test("旧客户端与过渡客户端混用新后端时，自动注入版本能�
     clientTools: CHAT_AGENT_TOOLS,
   });
   assert.doesNotMatch(newPrompt.messages[0].content, /【客户端版本能力边界】/);
+  assert.match(newPrompt.messages[0].content, /【购物小账与补货专项细则（本轮按需生效）】/);
+  assert.match(newPrompt.messages[0].content, /needs_receipt_disambiguation=true/);
+
+  // 1b. 日常极简记账（如「买烟 25」）：不注入 2200+ 字购物小账专项细则，保持上下文轻量聚焦
+  const bareExpensePrompt = injectServerPrompt("chat_agent", [{ role: "user", content: "买烟 25" }], {
+    clientTools: CHAT_AGENT_TOOLS,
+  });
+  assert.doesNotMatch(bareExpensePrompt.messages[0].content, /【购物小账与补货专项细则（本轮按需生效）】/);
+  assert.doesNotMatch(bareExpensePrompt.messages[0].content, /needs_receipt_disambiguation=true/);
+  assert.ok(
+    newPrompt.messages[0].content.length - bareExpensePrompt.messages[0].content.length > 2000,
+    "日常记账应比小票专项场景显著瘦身 >2000 字",
+  );
 
   // 2. 旧客户端（无购物小账参数）：必须注入明确的不支持提示
   const legacyTools = [
