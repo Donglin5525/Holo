@@ -139,7 +139,8 @@ enum MemorySignalDataAdapter {
         let stanceCues = ["我认为", "我觉得", "我的观点", "我支持", "我反对", "我不认同", "我更认同"]
         return thoughts.compactMap { thought in
             guard thought.updatedAt >= recentStart,
-                  stanceCues.contains(where: { thought.content.contains($0) }) else { return nil }
+                  stanceCues.contains(where: { thought.content.contains($0) }),
+                  !Self.isQuotedOrThirdPartyOrPastStance(thought.content) else { return nil }
             let topics = ThoughtTopicLinkProjection.effectiveTopics(for: thought).map(\.title).sorted()
             let topic = topics.first ?? "个人观点"
             return ThoughtMemoryInput(
@@ -262,16 +263,38 @@ enum MemorySignalDataAdapter {
         }.value) ?? []
     }
 
-    nonisolated private static func conversationStatementKind(
+    nonisolated static func conversationStatementKind(
         for content: String
     ) -> ConversationMemoryStatementKind? {
-        let preferenceCues = ["我喜欢", "我不喜欢", "我更喜欢", "我偏好", "我更偏好"]
-        if preferenceCues.contains(where: { content.contains($0) }) { return .explicitPreference }
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        // 1. 纠错意图最高优先级（避免「你记错了，我不喜欢X」被误分类为 explicitPreference）
+        let correctionCues = ["不是这样的", "你记错了", "纠正一下", "别再这样记", "不要这样记", "说错了"]
+        if correctionCues.contains(where: { trimmed.contains($0) }) { return .correction }
+        // 2. 过滤疑问/质疑句与转述他人话语（避免「你为什么认为我喜欢这个？」「朋友问我喜欢吃什么」被误捕为本人偏好）
+        if isQuestionOrReportedSpeech(trimmed) { return nil }
         let contextCues = ["请记住", "记住我", "以后请", "以后不要", "对我来说很重要"]
-        if contextCues.contains(where: { content.contains($0) }) { return .importantContext }
-        let correctionCues = ["不是这样的", "你记错了", "纠正一下"]
-        if correctionCues.contains(where: { content.contains($0) }) { return .correction }
+        if contextCues.contains(where: { trimmed.contains($0) }) { return .importantContext }
+        let preferenceCues = ["我喜欢", "我不喜欢", "我更喜欢", "我偏好", "我更偏好"]
+        if preferenceCues.contains(where: { trimmed.contains($0) }) { return .explicitPreference }
         return nil
+    }
+
+    /// 过滤明显的他人转述、书摘引用或已否定的过去立场（避免把朋友/书本的观点当成用户当前立场）
+    nonisolated static func isQuotedOrThirdPartyOrPastStance(_ text: String) -> Bool {
+        let reportedCues = [
+            "朋友说", "同事说", "家人说", "他说", "她说", "别人说", "书里说", "书里写", "文章说", "作者认为",
+            "曾经觉得", "以前觉得", "以前认为", "曾经认为", "现在不想了", "现在不这样觉得"
+        ]
+        return reportedCues.contains { text.contains($0) }
+    }
+
+    nonisolated private static func isQuestionOrReportedSpeech(_ text: String) -> Bool {
+        if text.contains("？") || text.contains("?") || text.contains("为什么认为") || text.contains("你确定") {
+            return true
+        }
+        let thirdPartyCues = ["朋友问", "朋友说", "同事问", "同事说", "他说", "她说", "别人问", "如果以后"]
+        return thirdPartyCues.contains { text.contains($0) }
     }
 
     nonisolated private static func stableDigest(_ value: String) -> String {

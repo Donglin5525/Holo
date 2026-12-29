@@ -18,6 +18,7 @@
 
 import Foundation
 import CoreData
+import UserNotifications
 
 enum ChatAgentLocalWriteAdapter {
 
@@ -757,8 +758,24 @@ enum ChatAgentLocalWriteAdapter {
             if !reminderSet.isEmpty {
                 try? todoRepo.updateTask(task, reminders: reminderSet)
                 let labels = reminderSet.map(\.displayTitle).sorted()
-                notes.append("已设置 \(reminderSet.count) 条提醒")
+                let settings = await UNUserNotificationCenter.current().notificationSettings()
+                let notifAuthorized: Bool = {
+                    #if os(iOS)
+                    return settings.authorizationStatus == .authorized
+                        || settings.authorizationStatus == .provisional
+                        || settings.authorizationStatus == .ephemeral
+                    #else
+                    return settings.authorizationStatus == .authorized
+                        || settings.authorizationStatus == .provisional
+                    #endif
+                }()
                 metadata["reminders_count"] = reminderSet.count
+                metadata["notification_authorized"] = notifAuthorized
+                if notifAuthorized {
+                    notes.append("已设置 \(reminderSet.count) 条提醒")
+                } else {
+                    notes.append("已保存 \(reminderSet.count) 条提醒设置，但系统通知权限未开启，请前往系统设置开启通知后生效")
+                }
                 cardRenderPatch["extraRemindersSummary"] = "提醒：" + labels.prefix(2).joined(separator: "、")
             }
         }

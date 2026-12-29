@@ -322,6 +322,14 @@ extension ChatAgentLocalWriteAdapter {
                 issuedAt: Date()
             )
             _ = try await service.apply(request, projection: nil)
+            // 同步联动清理 PortraitStore 与今日简报缓存，根治「记忆中心删了但画像还在」的跨存储残留
+            if ["forget_memory", "disable_memory", "mark_memory_inaccurate", "mark_memory_outdated", "correct_memory"].contains(action) {
+                HoloAILifecycleInvalidator.onMemoryUserControlled(
+                    summary: target.displaySummary,
+                    subjectKey: target.subjectKey,
+                    reason: doneLabel
+                )
+            }
             let receiptTitle = (action == "correct_memory")
                 ? (((args["content"] as? String) ?? target.displaySummary).trimmingCharacters(in: .whitespacesAndNewlines))
                 : target.displaySummary

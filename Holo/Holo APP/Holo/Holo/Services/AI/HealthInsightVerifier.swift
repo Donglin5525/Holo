@@ -30,24 +30,34 @@ struct HealthInsightVerifier {
     ]
 
     func verify(_ parsed: HealthInsightParsedInsights, evidence: [HealthInsightEvidence]) -> HealthInsightParsedInsights {
+        let evidenceById = Dictionary(evidence.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let domainById = Dictionary(evidence.map { ($0.id, $0.domain) }, uniquingKeysWith: { first, _ in first })
 
-        let core = parsed.coreInsight.flatMap { verifyCore($0, domainById: domainById) }
-        let loops = parsed.lifestyleLoops.compactMap { verifyLoop($0, domainById: domainById) }
+        let core = parsed.coreInsight.flatMap { verifyCore($0, domainById: domainById, evidenceById: evidenceById) }
+        let loops = parsed.lifestyleLoops.compactMap { verifyLoop($0, domainById: domainById, evidenceById: evidenceById) }
 
         return HealthInsightParsedInsights(coreInsight: core, lifestyleLoops: loops)
     }
 
     // MARK: - 校验规则
 
-    private func verifyCore(_ insight: GeneratedHealthInsight, domainById: [String: HealthInsightDomain]) -> GeneratedHealthInsight? {
+    private func verifyCore(
+        _ insight: GeneratedHealthInsight,
+        domainById: [String: HealthInsightDomain],
+        evidenceById: [String: HealthInsightEvidence]
+    ) -> GeneratedHealthInsight? {
         let validIds = insight.evidenceIds.filter { domainById[$0] != nil }
         guard validIds.count >= 1 else { return nil }
         guard passesLengthAndSafety(insight) else { return nil }
+        guard passesNumericGrounding(insight, citedEvidence: validIds.compactMap { evidenceById[$0] }) else { return nil }
         return insight
     }
 
-    private func verifyLoop(_ insight: GeneratedHealthInsight, domainById: [String: HealthInsightDomain]) -> GeneratedHealthInsight? {
+    private func verifyLoop(
+        _ insight: GeneratedHealthInsight,
+        domainById: [String: HealthInsightDomain],
+        evidenceById: [String: HealthInsightEvidence]
+    ) -> GeneratedHealthInsight? {
         guard insight.confidence >= minLoopConfidence else { return nil }
         let validIds = insight.evidenceIds.filter { domainById[$0] != nil }
         guard validIds.count >= 2 else { return nil }
@@ -55,6 +65,7 @@ struct HealthInsightVerifier {
         let domains = Set(validIds.compactMap { domainById[$0] })
         guard domains.count >= 2 else { return nil }
         guard passesLengthAndSafety(insight) else { return nil }
+        guard passesNumericGrounding(insight, citedEvidence: validIds.compactMap { evidenceById[$0] }) else { return nil }
         return insight
     }
 
@@ -63,5 +74,55 @@ struct HealthInsightVerifier {
         guard insight.summary.count <= maxSummaryLength else { return false }
         let combined = insight.title + insight.summary + (insight.caveat ?? "")
         return !bannedTerms.contains { combined.contains($0) }
+    }
+
+    /// 2026-12-28 对抗排查新增：健康洞察数字真实性校验。
+    /// 正文中出现的带单位健康指标（小时/步/分钟/bpm/ms/kg/%）必须能匹配所引用 evidence 中的真实数值，
+    /// 防止 LLM 挂着真实 evidenceId 却在正文里编造睡眠时长或步数。
+    private func passesNumericGrounding(
+        _ insight: GeneratedHealthInsight,
+        citedEvidence: [HealthInsightEvidence]
+    ) -> Bool {
+        var allowed: [Double] = []
+        for ev in citedEvidence {
+            if let val = ev.metricValue, val.isFinite {
+                allowed.append(val)
+                if val > 0 && val <= 1 { allowed.append(val * 100) }
+            }
+            allowed.append(contentsOf: Self.extractAllNumbers(from: ev.title))
+            allowed.append(contentsOf: Self.extractAllNumbers(from: ev.detail))
+        }
+        guard !allowed.isEmpty else { return true }
+
+        let text = insight.title + " " + insight.summary
+        let claimed = Self.extractUnitMetrics(from: text)
+        for val in claimed {
+            // 跳过 <1 的微小差值（如「多了 0.3 小时」）
+            if abs(val) < 1.0 { continue }
+            let matched = allowed.contains { a in
+                let tol = max(0.15, abs(a) * 0.03)
+                return abs(a - val) <= tol || abs(a * 100 - val) <= tol
+            }
+            if !matched { return false }
+        }
+        return true
+    }
+
+    private static func extractAllNumbers(from text: String) -> [Double] {
+        let pattern = #"[0-9][0-9,]*(?:\.[0-9]+)?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            Double(ns.substring(with: m.range).replacingOccurrences(of: ",", with: ""))
+        }
+    }
+
+    private static func extractUnitMetrics(from text: String) -> [Double] {
+        let pattern = #"([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:小时|个小时|h\b|步|分钟|min\b|bpm|ms|kg|公斤|%)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            Double(ns.substring(with: m.range(at: 1)).replacingOccurrences(of: ",", with: ""))
+        }
     }
 }

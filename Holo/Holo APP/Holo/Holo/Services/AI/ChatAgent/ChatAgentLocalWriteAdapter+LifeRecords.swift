@@ -198,7 +198,11 @@ extension ChatAgentLocalWriteAdapter {
                 if StrongReminderScheduler.isPlatformSupported {
                     StrongReminderStore.shared.setHabitEnabled(habit.id, enabled: true)
                     HabitReminderScheduler.shared.refresh()
-                    notes.append("已开启强提醒")
+                    if StrongReminderScheduler.shared.isAuthorized {
+                        notes.append("已开启强提醒")
+                    } else {
+                        notes.append("已开启强提醒开关，需在系统设置中授权闹钟权限后生效")
+                    }
                 } else {
                     notes.append("强提醒仅支持 iOS 26 及以上系统")
                 }
@@ -288,7 +292,11 @@ extension ChatAgentLocalWriteAdapter {
                         updates.reminderMode = .solo
                     }
                     StrongReminderStore.shared.setHabitEnabled(habit.id, enabled: true)
-                    changes.append("已开启强提醒")
+                    if StrongReminderScheduler.shared.isAuthorized {
+                        changes.append("已开启强提醒")
+                    } else {
+                        changes.append("已开启强提醒开关，需在系统设置中授权闹钟权限后生效")
+                    }
                 } else {
                     changes.append("强提醒仅支持 iOS 26 及以上系统")
                 }
@@ -444,12 +452,26 @@ extension ChatAgentLocalWriteAdapter {
         guard let day = parseDateTimeString(dateRaw) else {
             return needsClarification(action: "retroactive_check_in", message: "请告诉我具体要补哪一天的卡。")
         }
-        let value = parseDouble(args["value"])
-        if habit.isNumericType && value == nil {
+        let rawValue = parseDouble(args["value"])
+        if habit.isNumericType && rawValue == nil {
             return needsClarification(
                 action: "retroactive_check_in",
                 message: "「\(habit.name)」是数值型习惯，请告诉我要补记的具体数值。"
             )
+        }
+        // 补卡单位换算：例如习惯单位是 ml，用户说「补卡 1 升」自动换算为 1000 ml
+        let value: Double?
+        if let rawValue, habit.isNumericType {
+            let inputUnit = (args["unit"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let storageUnit = habit.unit?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let inputUnit, !inputUnit.isEmpty, let storageUnit, !storageUnit.isEmpty,
+               let converted = Self.convertHabitUnit(rawValue, from: inputUnit, to: storageUnit) {
+                value = converted
+            } else {
+                value = rawValue
+            }
+        } else {
+            value = rawValue
         }
         let note = (args["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
@@ -500,7 +522,21 @@ extension ChatAgentLocalWriteAdapter {
         guard let habit = matchHabit(keyword: kw) else {
             return notFound(action: "cancel_check_in", message: "未找到习惯「\(kw)」。")
         }
+        // 支持按 args["date"] 取消指定日期（如昨天）的打卡或补卡，不再忽略日期误删今天记录
+        let targetDay: Date? = (args["date"] as? String)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : parseDateTimeString($0) }
+        let calendar = Calendar.current
         do {
+            if let targetDay, !calendar.isDateInToday(targetDay) {
+                let dayRecords = HabitRepository.shared.records(for: habit, on: targetDay)
+                    .sorted { $0.createdAt > $1.createdAt }
+                guard let latestOnDay = dayRecords.first else {
+                    return notFound(action: "cancel_check_in", message: "「\(habit.name)」在那天没有可撤回的打卡记录。")
+                }
+                try HabitRepository.shared.deleteRecord(latestOnDay)
+                return applied(action: "cancel_check_in", summary: "已撤回「\(habit.name)」在指定日期的一条打卡记录")
+            }
             if habit.isNumericType {
                 let removed = try HabitRepository.shared.removeLatestTodayRecord(for: habit)
                 return removed
@@ -1239,6 +1275,25 @@ extension ChatAgentLocalWriteAdapter {
             fields["enable"] = enable ? "true" : "false"
         }
         return fields
+    }
+
+    nonisolated static func convertHabitUnit(_ value: Double, from rawFrom: String, to rawTo: String) -> Double? {
+        let f = rawFrom.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let t = rawTo.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if f == t { return value }
+        // 体积（以 ml 为基准）
+        let volToML: [String: Double] = ["ml": 1, "毫升": 1, "l": 1000, "升": 1000, "杯": 250]
+        if let a = volToML[f], let b = volToML[t] { return value * a / b }
+        // 质量（以 g 为基准）
+        let massToG: [String: Double] = ["g": 1, "克": 1, "kg": 1000, "公斤": 1000, "千克": 1000, "斤": 500, "lb": 453.59237, "lbs": 453.59237, "磅": 453.59237]
+        if let a = massToG[f], let b = massToG[t] { return value * a / b }
+        // 长度（以 m 为基准）
+        let lenToM: [String: Double] = ["m": 1, "米": 1, "km": 1000, "公里": 1000, "千米": 1000]
+        if let a = lenToM[f], let b = lenToM[t] { return value * a / b }
+        // 时长（以分钟为基准）
+        let timeToMin: [String: Double] = ["min": 1, "分钟": 1, "分": 1, "h": 60, "hr": 60, "小时": 60, "个小时": 60]
+        if let a = timeToMin[f], let b = timeToMin[t] { return value * a / b }
+        return nil
     }
 
     nonisolated static func localizedMoodFallback(_ mood: String) -> String {

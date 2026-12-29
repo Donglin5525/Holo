@@ -53,6 +53,14 @@ actor ThoughtAIExclusionService {
             // 加「不参与 AI」→ 受影响脉络派生失效（W3，§6 C3 统一收口给
             // ChangeFeed；防抖与定向清理由 feed 内完成）
             await ThoughtSemanticChangeFeed.shared.invalidateFollowupDerived(thoughtIDs: outcome.excluded)
+            // 同步级联失效依赖这些想法的长期记忆与今日简报缓存（2026-12-28 对抗排查闭环）
+            for excludedID in outcome.excluded {
+                NotificationCenter.default.post(
+                    name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+                    object: nil,
+                    userInfo: ["sourceID": excludedID.uuidString]
+                )
+            }
         }
         if outcome.excluded.count + outcome.restored > 0 {
             logger.info("AI 排除 reconcile：退出 \(outcome.excluded.count) 条，恢复 \(outcome.restored) 条")

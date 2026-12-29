@@ -542,6 +542,11 @@ class HabitRepository: ObservableObject {
         }
         loadActiveHabits()
         notifyDataChange(habitId: habitId)
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": habitId.uuidString]
+        )
     }
 
     /// 一次删除事件里随习惯本体一起进回收站的对象：本体 + 全部有效打卡记录。

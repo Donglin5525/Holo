@@ -621,6 +621,7 @@ class TodoRepository: ObservableObject {
             inheritStrongReminder(from: task, to: next)
             rescheduleRemindersIfNeeded(for: next)
         }
+        NotificationCenter.default.post(name: Notification.Name("HoloAILifeDataMutated"), object: nil)
         return next != nil
     }
 
@@ -671,6 +672,11 @@ class TodoRepository: ObservableObject {
         notifyTaskChange(.deleted, taskId: task.id)
 
         TodoNotificationService.shared.removeReminders(for: task)
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": task.id.uuidString]
+        )
     }
 
     /// 恢复任务（从回收站）

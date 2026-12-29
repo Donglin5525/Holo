@@ -59,6 +59,9 @@ nonisolated enum HoloCloudAnalysisSnapshotBuilder {
         let version: Int
         let generatedAt: Date
         let historyDays: Int
+        /// 客户端本地时区偏移（分钟，如 UTC+8 为 480、纽约 UTC-5 为 -300），
+        /// 与后端 deepReport/factComputator.js resolveTzOffsetMs 对齐，消除海外用户跨日错位。
+        var timeZoneOffsetMinutes: Int = TimeZone.current.secondsFromGMT() / 60
         let datasets: [String: Dataset]
         var answerTask: AnswerTask? = nil
         /// S2 融合版（2026-10-18）：财务确定性台账文本——后端注入

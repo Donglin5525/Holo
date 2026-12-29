@@ -539,6 +539,11 @@ class ThoughtRepository {
         thought.updatedAt = Date()
 
         try context.save()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": id.uuidString]
+        )
     }
 
     /// 回收站批次摘要用的短标题（超长截断，空内容给占位）
@@ -590,6 +595,11 @@ class ThoughtRepository {
         thought.updatedAt = Date()
 
         try context.save()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": id.uuidString]
+        )
     }
 
     /// 取消归档想法

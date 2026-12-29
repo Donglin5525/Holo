@@ -21,6 +21,7 @@ struct HoloMacApp: App {
         Self.registerBundledFonts()
         // 理解引擎授权撤回监听 + 长期记忆/分类学习幂等迁移（与 iOS HoloApp 对齐）
         UnderstandingConsentSweeper.install(.holoAIDataProcessingConsentDidChange)
+        HoloAILifecycleInvalidator.installObservers()
         HoloLongTermMemoryStore.performSemanticV2MigrationIfNeeded()
         CategoryLearnedMapping.migrateOldFormatKeys()
 
