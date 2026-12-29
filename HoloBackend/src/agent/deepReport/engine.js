@@ -4,6 +4,7 @@
 // （callModel：重试/日志/超时归执行器），本模块只做编排，便于单测。
 import { computeFactSheet } from "./factComputator.js";
 import { flagSentenceNumbers, extractStats } from "./numberCheck.js";
+import { buildFinanceInvariants, flagInvariantViolations } from "./factInvariantGuard.js";
 import { mapReportToResult, parseReport } from "./mapper.js";
 import { ProfileCompiler } from "./profileCompiler.js";
 import { DOMAIN_LABELS } from "./domainRouter.js";
@@ -172,19 +173,31 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
   // 已删句子永不复活：修复轮若原样吐回旧稿（实测会发生），把删过的句子再剥一次
   const stripDeleted = (text) => stats.deleted.reduce((acc, d) => (acc.includes(d) ? acc.replace(d, "") : acc), text);
 
-  // 2) 数字与业务角色核对（程序）→ 修复 → 全量复验（不再只留首轮逐字相同句，防止修复轮改写产生新错数）
+  // 2) 数字与业务不变量核对（程序）→ 修复 → 全量复验（收回模型修改事实的权限）
   onStage("verify_facts", "running", null);
   const allowed = sheet.whitelist;
-  // 白名单之外再核「日期 + 金额」「金额业务角色（实付/原价/退款）」「日期 + 非财务指标」错绑
   const bindings = sheet.financeRowBindings ?? [];
   const financeRoleSummary = sheet.financeRoleSummary ?? null;
   const metricBindings = sheet.metricRowBindings ?? [];
-  const numFlagged1 = flagSentenceNumbers(report, allowed, bindings, metricBindings, financeRoleSummary);
+  const financeInvariants = buildFinanceInvariants(snapshot);
+  const runProgramAudit = (text) => {
+    const base = flagSentenceNumbers(text, allowed, bindings, metricBindings, financeRoleSummary);
+    const inv = flagInvariantViolations(text, financeInvariants);
+    if (!inv.length) return base;
+    const bySentence = new Map(base.map((f) => [f.sentence, [...f.numbers]]));
+    for (const f of inv) {
+      const existing = bySentence.get(f.sentence) ?? [];
+      bySentence.set(f.sentence, [...existing, ...f.numbers]);
+    }
+    return [...bySentence.entries()].map(([sentence, numbers]) => ({ sentence, numbers }));
+  };
+
+  const numFlagged1 = runProgramAudit(report);
   stats.flaggedNumbers = numFlagged1.length;
   if (numFlagged1.length) {
-    report = stripDeleted(await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `程序核对发现下面这些句子里的数字或业务含义（如原价/退款/实付）与事实清单不符：\n${numFlagged1.map((f) => `- 「${f.sentence}」（问题：${f.numbers.join("、")}）`).join("\n")}\n请只改这些句子：换成事实清单里对应口径的准确数字，或去掉数字改用文字描述；不要新增清单里没有的数字；其他内容一字不改。直接输出修改后的完整全文，不要解释。` }], { purpose: "cloud_deep_report_repair", route: routes.writer }));
-    // 全量重验：包括修复轮新改写或新引入的错误数字/错绑，绝不能只筛首轮原句
-    const numFlagged2 = flagSentenceNumbers(report, allowed, bindings, metricBindings, financeRoleSummary);
+    report = stripDeleted(await callModel([...messages, { role: "assistant", content: report }, { role: "user", content: `程序核对发现下面这些句子里的数字或业务事实（如原价/退款/实付、实体归属、退款状态或比较方向）与事实清单不符：\n${numFlagged1.map((f) => `- 「${f.sentence}」（问题：${f.numbers.join("、")}）`).join("\n")}\n请只改这些句子：换成事实清单里对应口径的准确事实，或去掉错误断言；不要新增清单里没有的数字；其他内容一字不改。直接输出修改后的完整全文，不要解释。` }], { purpose: "cloud_deep_report_repair", route: routes.writer }));
+    // 全量重验：包括修复轮新改写或新引入的错误数字/错绑/不变量违背
+    const numFlagged2 = runProgramAudit(report);
     if (numFlagged2.length) {
       const del = deleteSentences(report, numFlagged2.map((f) => f.sentence), { force: true });
       report = del.text;
@@ -232,10 +245,10 @@ export async function generateDeepReport({ snapshot, question, callModel, buildW
     }
   }
 
-  // 3b) 交付前最终强制程序核验（2026-12-28 全域可信度 P0 治理）：
+  // 3b) 交付前最终强制程序核验（2026-12-28/29 确定性事实不变量终审）：
   // 无论语义修复是否改写正文、语义检查器是否空输出或漏判，实际交付前必须再过一次确定性核验；
-  // 任何仍带错误数字/角色错绑/日期错绑的句子无条件剥离，绝不允许因删句预算耗尽而放行错数。
-  const finalFlagged = flagSentenceNumbers(report, allowed, bindings, metricBindings, financeRoleSummary);
+  // 任何仍带错误数字/角色错绑/不变量违背的句子无条件剥离，正文被清空则由权威事实清单重建。
+  const finalFlagged = runProgramAudit(report);
   if (finalFlagged.length) {
     stats.flaggedNumbers += finalFlagged.length;
     const del = deleteSentences(report, finalFlagged.map((f) => f.sentence), { force: true });

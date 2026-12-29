@@ -292,15 +292,30 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             }
         }
 
-        // 1c. 金额业务角色核验（2026-12-28 全域可信度 P0 治理）：
-        //     防止把退款前原价当实付、把实付当退款、把退款当原价等「真数字说错业务含义」逃过核验。
+        // 1c. 金额业务角色核验（12A P0-2 架构升级：净额默认 + 原价/退款白名单豁免原则）：
+        //     当事实包存在明确角色区分时，仅显式标明「原价/退款前」才允许引用纯原价，仅显式标明「退款/退回」才允许引用纯退款；
+        //     其余一切未标明原价/退款的支出表述（无论写成「自掏腰包」「扣除退款后一共支付了」「由我承担」「减掉退款后是」等）
+        //     全部默认按 .net（实付）核验，彻底堵死近义词绕过。
+        let hasRefundInFacts = tokens.contains { $0.role == .refund }
         for mention in mentions where mention.kind == .amount {
-            guard let expectedRole = inferAmountRole(for: mention, in: sentence) else { continue }
+            let explicitRole = inferAmountRole(for: mention, in: sentence)
             let matchedTokens = tokens.filter { tokenMatches(mention, $0) }
-            // 当事实包中为该数值标记了明确角色时，必须至少有一条 token 匹配所宣称角色；
-            // 若仅有 .unspecified（兼容老夹具/无角色汇总），才放行
             let hasExplicitRoles = matchedTokens.contains { $0.role != .unspecified }
-            if hasExplicitRoles {
+            guard hasExplicitRoles else { continue }
+
+            let effectiveRole: FactRecord.AmountRole?
+            if let explicitRole {
+                effectiveRole = explicitRole
+            } else if hasRefundInFacts {
+                // 白名单豁免之外，且该金额并非中性/派生指标（日均/差额/收入/余额/转账）时，默认按实付 .net 核验
+                let isNeutralOrDerived = matchedTokens.contains {
+                    [.income, .transfer, .balance, .dailyAverage, .delta].contains($0.role)
+                }
+                effectiveRole = isNeutralOrDerived ? nil : .net
+            } else {
+                effectiveRole = nil
+            }
+            if let expectedRole = effectiveRole {
                 let roleMatches = matchedTokens.contains { $0.role == expectedRole }
                 if !roleMatches {
                     return "金额角色错绑（\(expectedRole.rawValue)）"
@@ -386,24 +401,42 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             break
         }
 
-        // 5. 主体错绑：金额附近点了某个分类/对象/商品/备注的名字，这个金额就必须是它的
+        // 5. 主体错绑：金额附近点了某个分类/对象/商品/备注的名字，这个金额就必须是它的。
+        //    当句中使用「分别」（如「眼药水和处方粮分别实付 45 元和 212 元」），按实体出现顺序与金额出现顺序做 1:1 位置配对核验，
+        //    既放行正确顺序，又精准拦截对调（212 元和 45 元）。
         let names = knownNames(tokens: tokens, rows: rows, vocabulary: facts.flatMap(\.vocabulary))
-        let distributes = names.count >= 2 && (sentence.contains("各") || sentence.contains("分别"))
-        for mention in mentions where mention.kind == .amount {
-            let nearby = subjects(in: localWindow(of: mention, in: sentence), names: names)
-            if nearby.isEmpty { continue }
-            let owners = Set(tokens.filter { matchesAmount(mention.value, $0) }.flatMap { token -> [String] in
-                var parts = token.subject.map { $0.components(separatedBy: "/") } ?? []
-                if let rowID = token.rowID, let row = rows.first(where: { $0.id == rowID }) {
-                    parts.append(row.title)
-                    parts.append(contentsOf: row.category.components(separatedBy: "/"))
-                    parts.append(contentsOf: row.tags)
+        let amountMentions = mentions.filter { $0.kind == .amount }
+        if sentence.contains("分别"), amountMentions.count >= 2 {
+            let orderedSubjects = orderedSubjectsInSentence(sentence, names: names)
+            if orderedSubjects.count >= 2, orderedSubjects.count == amountMentions.count {
+                let sortedMentions = amountMentions.sorted {
+                    ($0.range?.lowerBound ?? sentence.startIndex) < ($1.range?.lowerBound ?? sentence.startIndex)
                 }
-                return parts
-            })
-            if owners.isEmpty || !hasOwner(owners, matching: nearby) { return "主体错绑" }
-            if distributes && !nearby.allSatisfy({ subject in hasOwner(owners, matching: [subject]) }) {
-                return "主体错绑（各/分别）"
+                for (subject, mention) in zip(orderedSubjects, sortedMentions) {
+                    let owners = ownersForAmount(mention.value, tokens: tokens, rows: rows)
+                    if owners.isEmpty || !hasOwner(owners, matching: [subject]) {
+                        return "主体错绑（分别顺序不符：\(subject)）"
+                    }
+                }
+            } else {
+                // 非标准 1:1 分别句回落常规逐金额校验
+                for mention in amountMentions {
+                    let nearby = subjects(in: localWindow(of: mention, in: sentence), names: names)
+                    if nearby.isEmpty { continue }
+                    let owners = ownersForAmount(mention.value, tokens: tokens, rows: rows)
+                    if owners.isEmpty || !hasOwner(owners, matching: nearby) { return "主体错绑" }
+                }
+            }
+        } else {
+            let distributes = names.count >= 2 && sentence.contains("各")
+            for mention in amountMentions {
+                let nearby = subjects(in: localWindow(of: mention, in: sentence), names: names)
+                if nearby.isEmpty { continue }
+                let owners = ownersForAmount(mention.value, tokens: tokens, rows: rows)
+                if owners.isEmpty || !hasOwner(owners, matching: nearby) { return "主体错绑" }
+                if distributes && !nearby.allSatisfy({ subject in hasOwner(owners, matching: [subject]) }) {
+                    return "主体错绑（各/分别）"
+                }
             }
         }
 
@@ -454,25 +487,43 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
         return String(sentence[lower..<upper])
     }
 
-    /// 根据金额紧邻前文（不跨非千分位分句标点，最多 24 字）推断正文宣称的财务业务角色（实付 / 原价 / 退款）。
-    /// 优先级：复合明确角色（如「退款前一共花了」→ gross、「退款后实际自付」→ net）> 退款词 > 普通消费动词（花了/支出 → net）。
+    /// 根据金额紧邻前文与后文（不跨非千分位分句标点，前 26 字、后 10 字）推断正文宣称的财务业务角色（实付 / 原价 / 退款）。
+    /// 支持后置角色（「316元由我承担」「1343元退回」）与「原价减掉退款后是 X」（X 为 .net）。
     private static func inferAmountRole(for mention: Mention, in sentence: String) -> FactRecord.AmountRole? {
         guard let range = mention.range else { return nil }
         var lower = range.lowerBound
         var steps = 0
-        while steps < 24, lower > sentence.startIndex {
+        while steps < 26, lower > sentence.startIndex {
             let previous = sentence.index(before: lower)
             if clauseDelimiters.contains(sentence[previous]) && !isThousandsComma(at: previous, in: sentence) { break }
             lower = previous
             steps += 1
         }
+        var upper = range.upperBound
+        steps = 0
+        while steps < 10, upper < sentence.endIndex {
+            if clauseDelimiters.contains(sentence[upper]) && !isThousandsComma(at: upper, in: sentence) { break }
+            upper = sentence.index(after: upper)
+            steps += 1
+        }
         let prefix = String(sentence[lower..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let suffix = String(sentence[range.upperBound..<upper]).trimmingCharacters(in: .whitespaces)
+
+        // 后置角色优先（「316元由我承担」「1343元退回」）
+        if suffix.range(of: #"^(?:由我承担|自付|实付|净付)"#, options: .regularExpression) != nil { return .net }
+        if suffix.range(of: #"^(?:退回|退款|已退|退还|返还)"#, options: .regularExpression) != nil { return .refund }
+        if suffix.range(of: #"^(?:原价|退款前)"#, options: .regularExpression) != nil { return .gross }
+
         guard !prefix.isEmpty else { return nil }
+        // 「原价减掉退款后是 X」「扣除退款后一共支付了 X」→ X 必然是 .net，不被前面「原价/退款」抢走
+        if prefix.range(of: #"(?:减掉|扣除|扣完|减去)退款后[^，,。；;]{0,12}$"#, options: .regularExpression) != nil {
+            return .net
+        }
 
         let patterns: [(FactRecord.AmountRole, String, Int)] = [
+            (.net, #"(?:(?:退款后|扣完?退款后|扣除退款后|折后)(?:[^，,。；;]{0,8}?))?(?:实付|净付|净支出|实际支出|实际付了?|实际自付|只?自付了?|自掏腰包|一共支付了?|支付了?|净花了?|实际花了?|最终支出|最终花了?|实际承担|净消费|net\s+spend|actually\s+spent|actually\s+paid|net\s+paid|final\s+spend)(?:\s*(?:金额)?(?:为|是|共|合计|约))?"#, 4),
             (.gross, #"(?:原价|退款前|退前|原始金额|原始支出|原本|未退款前|before\s+refund|gross(?:\s+amount)?|original\s+price)(?:[^，,。；;]{0,6}?)(?:花了?|支出|消费|共计?|合计|为|是|约)?"#, 3),
-            (.net, #"(?:(?:退款后|扣完?退款后|扣除退款后|折后)(?:[^，,。；;]{0,6}?))?(?:实付|净付|净支出|实际支出|实际付了?|实际自付|只?自付了?|净花了?|实际花了?|最终支出|最终花了?|实际承担|净消费|net\s+spend|actually\s+spent|actually\s+paid|net\s+paid|final\s+spend)(?:\s*(?:为|是|共|合计|约))?"#, 3),
-            (.refund, #"(?:退款(?!前|后)|退回|退了|已退|退还|退单|返还|退款拿回|refunded|refund)(?:\s*(?:为|是|共|合计|约))?"#, 2),
+            (.refund, #"(?:退款(?!前|后)|退回|退了|已退|退还|退单|返还|退款拿回|refunded|refund)(?:\s*(?:金额)?(?:为|是|共|合计|约))?"#, 2),
             (.net, #"(?:一共花了?|总共花了?|花了|花费|支出|消费|spent)(?:\s*(?:为|是|共|合计|约))?"#, 1),
         ]
 
@@ -485,7 +536,7 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             guard let last = matches.last else { continue }
             let endOffset = last.range.location + last.range.length
             let tail = ns.substring(from: endOffset).trimmingCharacters(in: .whitespaces)
-            guard tail.count <= 4, tail.rangeOfCharacter(from: .decimalDigits) == nil else { continue }
+            guard tail.count <= 6, tail.rangeOfCharacter(from: .decimalDigits) == nil, !tail.contains("）"), !tail.contains(")") else { continue }
             if let current = best {
                 if abs(endOffset - current.endOffset) <= 4 {
                     if priority > current.priority { best = (role, endOffset, priority) }
@@ -497,6 +548,32 @@ nonisolated enum ChatAgentFinanceAnswerGuard {
             }
         }
         return best?.role
+    }
+
+    private static func ownersForAmount(_ value: Decimal, tokens: [FactRecord.Token], rows: [FactRecord.RowBinding]) -> Set<String> {
+        Set(tokens.filter { matchesAmount(value, $0) }.flatMap { token -> [String] in
+            var parts = token.subject.map { $0.components(separatedBy: "/") } ?? []
+            if let rowID = token.rowID, let row = rows.first(where: { $0.id == rowID }) {
+                parts.append(row.title)
+                parts.append(contentsOf: row.category.components(separatedBy: "/"))
+                parts.append(contentsOf: row.tags)
+            }
+            return parts
+        })
+    }
+
+    private static func orderedSubjectsInSentence(_ sentence: String, names: Set<String>) -> [String] {
+        var hits: [(name: String, lower: String.Index)] = []
+        let sortedNames = names.sorted { $0.count > $1.count }
+        for name in sortedNames {
+            if let range = sentence.range(of: name) {
+                let overlaps = hits.contains { existing in
+                    range.lowerBound >= existing.lower && range.lowerBound < sentence.index(existing.lower, offsetBy: existing.name.count, limitedBy: sentence.endIndex) ?? sentence.endIndex
+                }
+                if !overlaps { hits.append((name, range.lowerBound)) }
+            }
+        }
+        return hits.sorted { $0.lower < $1.lower }.map(\.name)
     }
 
     private static func isIncomeOnlySentence(_ sentence: String) -> Bool {

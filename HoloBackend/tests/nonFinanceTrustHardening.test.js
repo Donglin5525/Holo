@@ -301,4 +301,85 @@ describe("HoloAI 非财务个人数据可信度后端防线", () => {
       assert.throws(() => validatedInsight(makeReplay(badBody), "stop", false, allowed), /INVALID_INSIGHT_JSON/, `错误回放必须拦截: ${badBody}`);
     }
   });
+
+  it("12A P0-2/P0-3 永久回归：确定性事实不变量（住宿车票分别对调、修车无退款与两倍反转、自掏腰包/扣除退款后、任务清零/中文分数/分别对调）", async () => {
+    const { generateDeepReport } = await import("../src/agent/deepReport/engine.js");
+    const runDeep = async (snapshot, body) => {
+      const report = `# 分析\n\n按实际净额统计。\n\n${body}\n\n请以原单为准。`;
+      return generateDeepReport({
+        snapshot,
+        question: snapshot.question,
+        routes: {},
+        checkerSystemPrompt: "检查",
+        buildWriterMessages: (c) => [{ role: "user", content: c }],
+        callModel: async (_, { purpose }) => (purpose.endsWith("checker") ? '{"problems":[]}' : report),
+      });
+    };
+
+    // 1) 住宿 430.50（原价 912.80 退 482.30）与车票 912.80（无退款）
+    const tripSnap = {
+      generatedAt: "2026-12-26T18:00:00+08:00",
+      question: "12月19日住宿和车票分别实际花费多少？",
+      datasets: {
+        "finance.transactions": {
+          rows: [
+            { type: "expense", amount: 430.5, grossAmount: 912.8, refunded: 482.3, occurredAt: "2026-12-19T12:00:00+08:00", category: "住宿", note: "酒店" },
+            { type: "expense", amount: 912.8, grossAmount: 912.8, refunded: 0, occurredAt: "2026-12-19T13:00:00+08:00", category: "交通", note: "车票" },
+          ],
+        },
+      },
+    };
+    assert.equal(JSON.stringify((await runDeep(tripSnap, "12月19日住宿和车票实付分别为430.50元和912.80元。")).result).includes("430.50元和912.80元"), true);
+    assert.equal(JSON.stringify((await runDeep(tripSnap, "12月19日住宿和车票实付分别为912.80元和430.50元。")).result).includes("912.80元和430.50元"), false);
+    assert.equal(JSON.stringify((await runDeep(tripSnap, "12月19日住宿实付912.80元，车票实付430.50元。")).result).includes("住宿实付912.80元"), false);
+
+    // 2) 修车 520 → 260 无退款：拦截「两倍」与「已全额退回」
+    const carSnap = {
+      generatedAt: "2026-12-26T18:00:00+08:00",
+      question: "两次修车哪次花得多？有退款吗？",
+      datasets: {
+        "finance.transactions": {
+          rows: [
+            { type: "expense", amount: 520, grossAmount: 520, refunded: 0, occurredAt: "2026-12-12T12:00:00+08:00", category: "交通", note: "修车" },
+            { type: "expense", amount: 260, grossAmount: 260, refunded: 0, occurredAt: "2026-12-19T12:00:00+08:00", category: "交通", note: "修车" },
+          ],
+        },
+      },
+    };
+    assert.equal(JSON.stringify((await runDeep(carSnap, "12月12日修车实付520元，12月19日修车实付260元。第二次是第一次的一半。")).result).includes("第二次是第一次的一半"), true);
+    assert.equal(JSON.stringify((await runDeep(carSnap, "12月12日修车实付520元，12月19日修车实付260元。第二次是第一次的两倍。")).result).includes("第二次是第一次的两倍"), false);
+    assert.equal(JSON.stringify((await runDeep(carSnap, "12月12日修车实付520元，12月19日修车实付260元。两次都没有收到退款。")).result).includes("两次都没有收到退款"), true);
+    assert.equal(JSON.stringify((await runDeep(carSnap, "12月12日修车实付520元，12月19日修车实付260元。第二次已全额退回。")).result).includes("第二次已全额退回"), false);
+
+    // 3) 治疗原价 1659 净额 316：白名单外默认按净额拦截（自掏腰包 / 扣除退款后一共支付了 / 净支出金额为）
+    const petSnap = {
+      generatedAt: "2026-12-26T18:00:00+08:00",
+      question: "这个月宠物花了多少",
+      datasets: { "finance.transactions": { rows: [{ type: "expense", amount: 316, grossAmount: 1659, refunded: 1343, occurredAt: "2026-12-12T12:00:00+08:00", category: "宠物", note: "治疗" }] } },
+    };
+    for (const bad of ["12月12日治疗自掏腰包 1,659 元。", "12月12日治疗扣除退款后一共支付了 1,659 元。", "12月12日治疗的净支出金额为 1,659 元。"]) {
+      assert.equal(JSON.stringify((await runDeep(petSnap, bad)).result).includes(bad), false, `净额不变量必须拦截: ${bad}`);
+    }
+
+    // 4) 周期回放 9/12 + 习惯 25%、7/10、5/8 + 习惯 75%
+    const mk = (body) => JSON.stringify({ title: "本周回放", summary: body, suggestedQuestions: [], usedMemoryIDs: [], cards: [{ id: "c1", type: "task", title: "任务", body, evidence: [{ id: "e1", label: "统计" }] }] });
+    const a9 = extractAllowedNumbersFromMaterial({ tasks: { completed: 9, total: 12 }, habits: { completionRate: 0.25 } });
+    assert.doesNotThrow(() => validatedInsight(mk("任务和习惯的完成率分别是75%和25%。"), "stop", false, a9));
+    assert.throws(() => validatedInsight(mk("任务和习惯的完成率分别是25%和75%。"), "stop", false, a9), /INVALID_INSIGHT_JSON/);
+    assert.doesNotThrow(() => validatedInsight(mk("本周还有四分之一的任务没做完。"), "stop", false, a9));
+    assert.throws(() => validatedInsight(mk("本周只有四分之一的任务完成了。"), "stop", false, a9), /INVALID_INSIGHT_JSON/);
+
+    const a7 = extractAllowedNumbersFromMaterial({ tasks: { completed: 7, total: 10 } });
+    assert.doesNotThrow(() => validatedInsight(mk("共10项任务，完成7项。完成的比未完成的多。"), "stop", false, a7));
+    assert.throws(() => validatedInsight(mk("共10项任务，完成7项。完成的比未完成的少。"), "stop", false, a7), /INVALID_INSIGHT_JSON/);
+    assert.doesNotThrow(() => validatedInsight(mk("共10项任务，完成7项。仍有任务待办。"), "stop", false, a7));
+    assert.throws(() => validatedInsight(mk("共10项任务，完成7项。待办已清零。"), "stop", false, a7), /INVALID_INSIGHT_JSON/);
+
+    const a5 = extractAllowedNumbersFromMaterial({ tasks: { completed: 5, total: 8 }, habits: { completionRate: 0.75 } });
+    assert.doesNotThrow(() => validatedInsight(mk("任务没有全部完成，只完成了5项。"), "stop", false, a5));
+    assert.throws(() => validatedInsight(mk("本周任务中完成的占75%。"), "stop", false, a5), /INVALID_INSIGHT_JSON/);
+    assert.throws(() => validatedInsight(mk("本周8项任务无一遗漏，全部做完。"), "stop", false, a5), /INVALID_INSIGHT_JSON/);
+    assert.throws(() => validatedInsight(mk("本周8项任务仅剩1项未完成。"), "stop", false, a5), /INVALID_INSIGHT_JSON/);
+    assert.throws(() => validatedInsight(mk("本周习惯达成率为62.5%。"), "stop", false, a5), /INVALID_INSIGHT_JSON/);
+  });
 });

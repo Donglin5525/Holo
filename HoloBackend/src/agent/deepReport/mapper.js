@@ -245,17 +245,21 @@ export function mapReportToResult({ reportText, sheet, window, question = "", sn
   const bodyParagraphs = paragraphs.length > 1 ? paragraphs.slice(1) : (paragraphs.length ? paragraphs : []);
   if (!bodyParagraphs.length) return { result: null, empty: true };
 
-  const claims = bodyParagraphs.map((p, i) => ({
-    id: `p${i + 1}`,
-    type: "observation",
-    displayText: p,
-    // 证据引用刻意置空：iOS citedEvidence 会把「metricKey 命中」与「同数据集 rows」
-    // 两条通道叠加，同一条事实会被列两次；改为把「被引用的事实」直接作为证据全集下发，
-    // 引用过滤直通（无引用时原样保留），依据页一条不重复。
-    evidenceIDs: [],
-    metricAssertions: [],
-    confidence: 0.9,
-  }));
+  const claims = bodyParagraphs.map((p, i) => {
+    const hasVerifiedNumber = /\d/.test(p);
+    return {
+      id: `p${i + 1}`,
+      type: "observation",
+      displayText: p,
+      // 证据引用刻意置空：iOS citedEvidence 会把「metricKey 命中」与「同数据集 rows」
+      // 两条通道叠加，同一条事实会被列两次；改为把「被引用的事实」直接作为证据全集下发，
+      // 引用过滤直通（无引用时原样保留），依据页一条不重复。
+      evidenceIDs: [],
+      metricAssertions: [],
+      // 无可核验数值/证据锚点的纯文字段落不盲目赋 0.9 高置信度
+      confidence: hasVerifiedNumber ? 0.9 : 0.6,
+    };
+  });
   const textById = new Map(claims.map((c) => [c.id, c.displayText]));
 
   let reportStructure = null;

@@ -597,4 +597,35 @@ final class ChatAgentFinanceAnswerGuardTests: XCTestCase {
         XCTAssertFalse(stripped.contains("这个月有两笔："), "剥离列表后不应保留悬空冒号引导句：\(stripped)")
         XCTAssertTrue(stripped.contains("服饰这一栏看到的是扣完之后的净额。"))
     }
+
+    /// 2026-12-29 12A P0-2 永久回归（10B + 11 号探针 5 全集）：
+    /// 验证「净额默认 + 原价/退款白名单豁免」与「多实体分别顺序配对」无需靠特判近义词即可守住底线且不误杀。
+    func test12AP02DefaultNetInvariantAndParallelSubjectBinding() {
+        let facts = [incidentRecord()]
+        // 1) 11 号探针 5 全部反例：自掏腰包 / 扣除退款后一共支付了 / 净支出金额为
+        XCTAssertEqual(resolve("小石头治疗实付 316 元。", facts: facts), "小石头治疗实付 316 元。")
+        for bad in [
+            "小石头治疗实付 1,659 元。",
+            "小石头治疗扣除退款后一共支付了 1,659 元。",
+            "小石头治疗自掏腰包 1,659 元。",
+            "小石头治疗的净支出金额为 1,659 元。",
+            "12月宠物扣除退款后一共支付了 2,322.57 元。",
+        ] {
+            XCTAssertNotEqual(resolve(bad, facts: facts), bad, "净额不变量必须拦截：\(bad)")
+        }
+
+        // 2) 10B 全部 3 组正反对照：分别顺序配对、后置角色（由我承担/退回）、原价减掉退款后
+        let pairs: [(Bool, String)] = [
+            (true, "眼药水和处方粮分别实付45元和212元。"),
+            (false, "眼药水和处方粮分别实付212元和45元。"),
+            (true, "治疗花费中，316元由我承担，1343元退回。"),
+            (false, "治疗花费中，1343元由我承担，316元退回。"),
+            (true, "治疗费的原价减掉退款后是316元。"),
+            (false, "治疗费的原价减掉退款后是1659元。"),
+        ]
+        for (expectedKept, text) in pairs {
+            let visible = resolve(text, facts: facts)
+            XCTAssertEqual(visible == text, expectedKept, "10B 对照「\(text)」期望保留=\(expectedKept)，实际=\(visible)")
+        }
+    }
 }

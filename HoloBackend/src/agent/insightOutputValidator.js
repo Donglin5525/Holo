@@ -305,12 +305,26 @@ export function extractAllowedNumbersFromMaterial(rawMaterial) {
 
 const numInSet = (val, arr, tol = 0.005) => Array.isArray(arr) && arr.some((x) => Math.abs(Number(x) - Number(val)) <= tol);
 
+const CN_FRACTION_PCT = {
+  "一半": 50,
+  "二分之一": 50,
+  "三分之一": 33.33,
+  "三分之二": 66.67,
+  "四分之一": 25,
+  "四分之三": 75,
+  "五分之一": 20,
+  "五分之二": 40,
+  "五分之三": 60,
+  "五分之四": 80,
+};
+
 /**
- * 周期回放指标角色一致性核验：
- * - 拦截任务「总数冒充完成数」（含主动/被动/定语/英文语序），保留「共 8 项、完成 5 项，另有 3 项未完成」；
- * - 拦截任务无数字全称错误（completed < total 时写「8 项任务均已完成」「全部任务已完成」）；
- * - 拦截跨域完成率错绑（拿习惯完成率 75% 冒充任务完成率 62.5%，或反向错绑）；
- * - 拦截财务「原价冒充实付/花了/最终支出」「实付冒充退款」（完整支持千分位 1,659）。
+ * 周期回放指标不变量核验（12A P0-2/P0-3）：
+ * - 任务状态不变量：remaining > 0 时拦截「全部做完/无一遗漏/待办已清零/均已完成」，保护正确否定（如「没有全部完成」「仍有任务待办」）；
+ * - 剩余数与比较方向不变量：拦截「仅剩 1 项未完成」（当剩余 3 项）、「完成的比未完成的少」（当 7 > 3）；
+ * - 中文分数不变量：放行「还有四分之一的任务没做完」，拦截「只有四分之一的任务完成了」；
+ * - 多指标并行「分别」与跨域完成率隔离：拦截「任务和习惯的完成率分别是 25% 和 75%」「任务中完成的占 75%」「习惯达成率为 62.5%」；
+ * - 财务角色不变量：支持千分位与净额默认原则。
  */
 function checkInsightRoleConsistency(text, rc) {
   if (!rc) return false;
@@ -318,6 +332,23 @@ function checkInsightRoleConsistency(text, rc) {
   for (const sentence of sentences) {
     const clauses = splitClausesSafe(sentence);
     for (const clause of clauses) {
+      const isNegated = /(?:没有全部|未全部|并未全部|不是全部|还没全部|没有都|并非全部|没做完|未完成)/.test(clause);
+
+      // 0) 多指标并行配对（「任务和习惯的完成率分别是 25% 和 75%」）
+      if (rc.taskCompletionRatePct?.length > 0 && rc.habitCompletionRatePct?.length > 0 && /分别/.test(clause)) {
+        const taskIdx = clause.indexOf("任务");
+        const habitIdx = clause.indexOf("习惯");
+        const pcts = [...clause.matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map((m) => Number(m[1]));
+        if (taskIdx >= 0 && habitIdx >= 0 && pcts.length >= 2) {
+          const [firstSet, secondSet] = taskIdx < habitIdx
+            ? [rc.taskCompletionRatePct, rc.habitCompletionRatePct]
+            : [rc.habitCompletionRatePct, rc.taskCompletionRatePct];
+          if (!numInSet(pcts[0], firstSet, 0.25) || !numInSet(pcts[1], secondSet, 0.25)) {
+            return true;
+          }
+        }
+      }
+
       // 1) 任务完成数（主动、被动、定语、英文）
       if (rc.taskCompleted.length > 0) {
         for (const m of clause.matchAll(/(?:完成了?|达成(?:了)?|做完了?)\s*(\d+)\s*(?:项|个|条|件)(?:\s*任务)?/g)) {
@@ -332,20 +363,40 @@ function checkInsightRoleConsistency(text, rc) {
           if (!numInSet(n, rc.taskCompleted, 0.001)) return true;
         }
       }
-      // 2) 任务总数
+      // 2) 任务总数与剩余数
       if (rc.taskTotal.length > 0) {
         for (const m of clause.matchAll(/(?:共有?|总计|一共|总共|全部)\s*(\d+)\s*(?:项|个|条|件)\s*任务/g)) {
           if (!numInSet(Number(m[1]), rc.taskTotal, 0.001)) return true;
         }
       }
-      // 3) 任务无数字全称/否定错误（当存在未完成任务时，严禁说「均已完成」「全部完成」）
+      if (rc.taskPending?.length > 0) {
+        for (const m of clause.matchAll(/(?:仅剩|还剩|还有|剩余)\s*(\d+)\s*(?:项|个|条|件)(?:\s*(?:未完成|没做完|待办|任务))?/g)) {
+          if (!numInSet(Number(m[1]), rc.taskPending, 0.001)) return true;
+        }
+      }
+      // 3) 任务状态、比较方向与中文分数不变量
       if (rc.taskCompleted.length > 0 && rc.taskTotal.length > 0) {
-        const hasIncomplete = rc.taskCompleted.every((c) => rc.taskTotal.some((t) => c < t));
-        if (hasIncomplete) {
-          if (/(?:(?:全部|所有|整[周月年]的?)\s*(?:\d+\s*(?:项|个|条|件)\s*)?任务\s*(?:均|都|全部|全都|悉数)?\s*已?完成|任务\s*(?:均|都|全部|全都|悉数)\s*已?完成|(?:均|都|全部|全都)\s*已完成.*任务|\ball\s+(?:\d+\s+)?tasks?\s+(?:are\s+|were\s+)?completed\b)/i.test(clause)) {
+        const comp = rc.taskCompleted[0];
+        const tot = rc.taskTotal[0];
+        const rem = tot - comp;
+        const hasIncomplete = rem > 0;
+        if (hasIncomplete && !isNegated) {
+          if (/(?:(?:全部|所有|整[周月年]的?)\s*(?:\d+\s*(?:项|个|条|件)\s*)?任务\s*(?:均|都|全部|全都|悉数)?\s*已?(?:完成|做完)|任务\s*(?:均|都|全部|全都|悉数)\s*已?(?:完成|做完)|(?:均|都|全部|全都)\s*已?(?:完成|做完).*任务|无一遗漏|全部做完|待办已清零|任务已清零|待办清空|\ball\s+(?:\d+\s+)?tasks?\s+(?:are\s+|were\s+)?completed\b)/i.test(clause)) {
             return true;
           }
         }
+        if (comp > rem && /完成的?比未完成的?少/.test(clause)) return true;
+        if (comp < rem && /完成的?比未完成的?多/.test(clause)) return true;
+
+        if (tot > 0 && /任务/.test(clause)) {
+          for (const [phrase, pctVal] of Object.entries(CN_FRACTION_PCT)) {
+            if (!clause.includes(phrase)) continue;
+            const isRemPhrase = /(?:没做完|未完成|还没完成|待办|没完成)/.test(clause);
+            const expectedPct = isRemPhrase ? (rem / tot) * 100 : (comp / tot) * 100;
+            if (Math.abs(pctVal - expectedPct) > 2.0) return true;
+          }
+        }
+
         const hasAnyCompleted = rc.taskCompleted.some((c) => c > 0);
         if (hasAnyCompleted && /(?:没有完成任何任务|一项任务都没完成|任务完成数为\s*0|0\s*项任务完成)/.test(clause)) {
           return true;
@@ -357,17 +408,19 @@ function checkInsightRoleConsistency(text, rc) {
           if (!numInSet(Number(m[1]), rc.taskOverdue, 0.001)) return true;
         }
       }
-      // 5) 跨域完成率隔离：任务完成率 vs 习惯完成率
-      if (rc.taskCompletionRatePct?.length > 0) {
-        for (const m of clause.matchAll(/(?:任务(?:的)?完成率(?:为|是|达|达到|约)?\s*(\d+(?:\.\d+)?)\s*%|task\s+completion\s+rate\s+(?:is|was|of)?\s*(\d+(?:\.\d+)?)\s*%)/gi)) {
-          const pct = Number(m[1] ?? m[2]);
-          if (!numInSet(pct, rc.taskCompletionRatePct, 0.25)) return true;
+      // 5) 跨域完成率隔离（单句非「分别」写法）：任务完成率/占比 vs 习惯完成率/达成率
+      if (!/分别/.test(clause)) {
+        if (rc.taskCompletionRatePct?.length > 0) {
+          for (const m of clause.matchAll(/(?:任务(?:的)?(?:完成率|达成率)|任务中完成的占)(?:为|是|达|达到|约)?\s*(\d+(?:\.\d+)?)\s*%|task\s+completion\s+rate\s+(?:is|was|of)?\s*(\d+(?:\.\d+)?)\s*%/gi)) {
+            const pct = Number(m[1] ?? m[2]);
+            if (!numInSet(pct, rc.taskCompletionRatePct, 0.25)) return true;
+          }
         }
-      }
-      if (rc.habitCompletionRatePct?.length > 0) {
-        for (const m of clause.matchAll(/(?:习惯(?:的)?(?:完成率|打卡率|坚持率)(?:为|是|达|达到|约)?\s*(\d+(?:\.\d+)?)\s*%|habit\s+completion\s+rate\s+(?:is|was|of)?\s*(\d+(?:\.\d+)?)\s*%)/gi)) {
-          const pct = Number(m[1] ?? m[2]);
-          if (!numInSet(pct, rc.habitCompletionRatePct, 0.25)) return true;
+        if (rc.habitCompletionRatePct?.length > 0) {
+          for (const m of clause.matchAll(/(?:习惯(?:的)?(?:完成率|达成率|打卡率|坚持率)|习惯中完成的占)(?:为|是|达|达到|约)?\s*(\d+(?:\.\d+)?)\s*%|habit\s+completion\s+rate\s+(?:is|was|of)?\s*(\d+(?:\.\d+)?)\s*%/gi)) {
+            const pct = Number(m[1] ?? m[2]);
+            if (!numInSet(pct, rc.habitCompletionRatePct, 0.25)) return true;
+          }
         }
       }
       // 6) 财务原价 vs 退款 vs 实付（与深度报告同源：支持千分位与「最终支出/花了」）
