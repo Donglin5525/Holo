@@ -538,14 +538,60 @@ nonisolated struct TransactionCardData: Equatable {
         return subCategory ?? primaryCategory ?? String(localized: "未分类")
     }
 
-    /// 分类路径（如 "餐饮 · 午餐"）
+    /// 分类路径（如 "餐饮 · 午餐"；一级与二级同名时自动去重，不出现 "其他 · 其他"）
     var categoryPath: String? {
-        guard let primary = primaryCategory else { return nil }
-        if let sub = subCategory, !sub.isEmpty {
+        guard let primary = primaryCategory?.trimmingCharacters(in: .whitespacesAndNewlines), !primary.isEmpty else {
+            return subCategory?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        }
+        if let sub = subCategory?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !sub.isEmpty,
+           sub != primary {
             return "\(primary) · \(sub)"
         }
         return primary
     }
+
+    /// 票根展示用单一最精准分类名（有二级直接用二级，不再重复拼一级）
+    var singleCategoryName: String? {
+        if let sub = subCategory?.trimmingCharacters(in: .whitespacesAndNewlines), !sub.isEmpty {
+            return sub
+        }
+        if let primary = primaryCategory?.trimmingCharacters(in: .whitespacesAndNewlines), !primary.isEmpty {
+            return primary
+        }
+        return nil
+    }
+
+    /// 千分位格式化金额文本（用于实体票根精致展示，如 "3000" -> "3,000"）
+    var formattedTicketAmount: String {
+        let cleaned = amount.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let decimal = Decimal(string: cleaned) else { return amount }
+        let hasFraction = cleaned.contains(".") && !cleaned.hasSuffix(".00") && !cleaned.hasSuffix(".0")
+        let formatter = hasFraction ? Self.ticketDecimalFormatter : Self.ticketIntegerFormatter
+        return formatter.string(from: NSDecimalNumber(decimal: decimal)) ?? amount
+    }
+
+    private static let ticketIntegerFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 0
+        f.minimumFractionDigits = 0
+        f.groupingSeparator = ","
+        return f
+    }()
+
+    private static let ticketDecimalFormatter: NumberFormatter = {
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.maximumFractionDigits = 2
+        f.minimumFractionDigits = 0
+        f.groupingSeparator = ","
+        return f
+    }()
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 // MARK: - 预算卡片数据

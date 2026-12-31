@@ -28,15 +28,20 @@ struct HabitCheckInChatCard: View {
     }
 
     var body: some View {
+        let streakText = (data.completed && (data.streak ?? 0) >= 2)
+            ? String(localized: "连续 \(data.streak ?? 0) 天")
+            : nil
         ChatSlimReceiptRow(
             dotColor: data.completed ? .holoToolSuccess : .holoToolTextSecondary,
+            iconName: data.completed ? "checkmark.circle" : "arrow.uturn.backward.circle",
+            iconTint: data.completed ? .holoToolSuccess : .holoToolTextSecondary,
             title: data.habitName,
-            subtitle: data.completed ? String(localized: "习惯 · 自动记录") : String(localized: "已取消打卡"),
-            signals: confirmedSignals,
-            trailingText: data.recordedValue ?? (data.completed ? String(localized: "已打卡") : String(localized: "已取消")),
+            footerLeadingText: data.completed ? String(localized: "已打卡") : String(localized: "已取消打卡"),
+            footerTrailingText: streakText,
+            trailingText: data.recordedValue ?? (data.completed ? String(localized: "已完成") : String(localized: "已取消")),
             trailingColor: data.completed ? .holoToolSuccess : .holoToolTextSecondary,
             trailingIsMonospaced: data.recordedValue != nil,
-            showsCheckmark: data.completed,
+            showsCheckmark: false,
             showsTopDivider: showsTopDivider,
             showsBottomDivider: true,
             onTap: onTap

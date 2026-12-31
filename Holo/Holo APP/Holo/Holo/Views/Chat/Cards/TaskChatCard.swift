@@ -194,18 +194,27 @@ struct TaskChatCard: View {
 
     private var receiptRow: some View {
         let signalState = confirmedSignals
+        let listLabel = (data.listName?.isEmpty == false) ? data.listName! : String(localized: "收集箱")
+        let rightHeroText: String = {
+            if isDeleteMode { return String(localized: "已删除") }
+            if let due = dueDateDisplay, !due.isEmpty { return due }
+            return String(localized: "已创建")
+        }()
         return ChatSlimReceiptRow(
             dotColor: signalState.needsAuth ? .holoToolWarning : .holoToolInfo,
+            iconName: isDeleteMode ? "trash" : "checkmark.circle",
+            iconTint: isDeleteMode ? .holoToolTextSecondary : (signalState.needsAuth ? .holoToolWarning : .holoToolInfo),
             title: data.title,
-            subtitle: confirmedSubtitle,
-            badgeText: (signalState.signals.isEmpty && !data.subtasks.isEmpty) ? String(localized: "\(data.subtasks.count)项") : nil,
+            badgeText: !data.subtasks.isEmpty ? String(localized: "\(data.subtasks.count)项") : nil,
+            footerLeadingText: listLabel,
+            footerTrailingText: isDeleteMode ? nil : String(localized: "待办"),
             signals: signalState.signals,
             signalActionTitle: signalState.needsAuth ? String(localized: "去授权") : nil,
             onSignalAction: signalState.needsAuth ? { requestStrongReminderAuthorization() } : nil,
-            trailingText: isDeleteMode ? String(localized: "已删除") : String(localized: "已创建"),
-            trailingColor: isDeleteMode ? .holoToolTextSecondary : .holoToolSuccess,
-            trailingIsMonospaced: false,
-            showsCheckmark: !isDeleteMode,
+            trailingText: rightHeroText,
+            trailingColor: isDeleteMode ? .holoToolTextSecondary : .holoToolInfo,
+            trailingIsMonospaced: dueDateDisplay != nil && !isDeleteMode,
+            showsCheckmark: false,
             showsTopDivider: showsTopDivider,
             showsBottomDivider: true,
             onTap: isDeleteMode ? nil : onTap

@@ -531,7 +531,12 @@ final class ReceiptBookingCoordinator {
                 HoloProductAnalytics.shared.track(.billCreated, ["source": "receipt", "operation": HoloProductAnalytics.operationKey(request.invocationID)])
                 return .booked(Self.makeReceipt(
                     amountText: Self.formatAmount(draft.amount),
-                    categoryPath: [names.primary, names.sub].compactMap { $0 }.joined(separator: "/"),
+                    categoryPath: {
+                        if let sub = names.sub, !sub.isEmpty, sub != names.primary {
+                            return "\(names.primary)/\(sub)"
+                        }
+                        return names.primary
+                    }(),
                     accountName: accountName,
                     projectName: projectName,
                     usedDefaultAccount: usedDefaultAccount,

@@ -817,11 +817,7 @@ struct MessageBubbleView: View {
                     }
                 )
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(cards.enumerated()), id: \.offset) { index, card in
-                        cardView(for: card, showsTopDivider: index == 0)
-                    }
-                }
+                settledCardsView(cards: cards)
             }
 
             ForEach(textItems) { item in
@@ -832,6 +828,86 @@ struct MessageBubbleView: View {
                     .padding(.vertical, HoloSpacing.xs)
             }
         }
+    }
+
+    /// 已落库多卡渲染：同轮 >= 2 笔已入账交易自动合进同一张实体票根（底栏左账户右总计，零中点）
+    @ViewBuilder
+    private func settledCardsView(cards: [ChatCardData]) -> some View {
+        let isDeletedFinance = message.isEntityDeleted(for: .finance)
+        let confirmedTxs: [TransactionCardData] = cards.compactMap { card in
+            guard case .transaction(let tx) = card,
+                  !isDeletedFinance,
+                  !tx.isCancelled,
+                  !tx.requiresConfirmation,
+                  !tx.isFailed else { return nil }
+            return tx
+        }
+        let otherCards: [ChatCardData] = cards.filter { card in
+            if case .transaction(let tx) = card,
+               confirmedTxs.count >= 2,
+               !isDeletedFinance,
+               !tx.isCancelled,
+               !tx.requiresConfirmation,
+               !tx.isFailed {
+                return false
+            }
+            return true
+        }
+
+        VStack(alignment: .leading, spacing: 6) {
+            if confirmedTxs.count >= 2 {
+                batchTransactionTicket(transactions: confirmedTxs)
+            }
+            ForEach(Array(otherCards.enumerated()), id: \.offset) { index, card in
+                cardView(for: card, showsTopDivider: index == 0)
+            }
+        }
+    }
+
+    private func batchTransactionTicket(transactions: [TransactionCardData]) -> some View {
+        let entries: [ChatTicketBatchTransactionCard.Entry] = transactions.enumerated().map { idx, tx in
+            let glyph = TransactionChatCard.resolveTicketGlyph(for: tx)
+            let title = (tx.note?.isEmpty == false) ? tx.note! : tx.displayTitle
+            let rawCat = tx.singleCategoryName
+            let catLabel = (rawCat != nil && rawCat != title) ? rawCat : nil
+            return ChatTicketBatchTransactionCard.Entry(
+                id: tx.itemID ?? tx.entityID ?? "\(idx)-\(title)-\(tx.amount)",
+                data: tx,
+                iconName: glyph.icon,
+                iconTint: glyph.tint,
+                title: title,
+                categoryLabel: catLabel,
+                formattedAmount: tx.formattedTicketAmount,
+                isIncome: !tx.isExpense
+            )
+        }
+        let accounts = Set(transactions.compactMap { $0.accountName?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        let accountLabel: String? = {
+            if accounts.count == 1 { return accounts.first }
+            if accounts.count > 1 { return String(localized: "多账户") }
+            return nil
+        }()
+        let totalDecimal = transactions.reduce(Decimal.zero) { partial, tx in
+            let cleaned = tx.amount.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return partial + (Decimal(string: cleaned) ?? 0)
+        }
+        let isAllIncome = transactions.allSatisfy { !$0.isExpense }
+        let totalFormatter = NumberFormatter()
+        totalFormatter.numberStyle = .decimal
+        totalFormatter.maximumFractionDigits = 2
+        totalFormatter.minimumFractionDigits = 0
+        totalFormatter.groupingSeparator = ","
+        let totalText = totalFormatter.string(from: NSDecimalNumber(decimal: totalDecimal)) ?? "\(totalDecimal)"
+
+        return ChatTicketBatchTransactionCard(
+            entries: entries,
+            accountLabel: accountLabel,
+            totalAmountText: totalText,
+            isAllIncome: isAllIncome,
+            onTapEntry: { txData in
+                onCardTap?(message, .transaction(txData))
+            }
+        )
     }
 
     private func handleGroupedCardTap(_ card: ChatCardData) {

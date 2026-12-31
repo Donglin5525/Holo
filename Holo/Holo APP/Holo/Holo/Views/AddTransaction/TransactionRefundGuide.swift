@@ -505,7 +505,12 @@ struct RefundCandidate: Identifiable, Equatable {
             originalId: transaction.id,
             title: (title?.isEmpty == false ? title : (names.sub ?? primary)) ?? primary,
             amountText: transaction.amountAsDecimal.formattedAsCurrency(),
-            categoryPath: names.sub.map { "\(primary)/\($0)" } ?? primary,
+            categoryPath: {
+                if let sub = names.sub, !sub.isEmpty, sub != primary {
+                    return "\(primary)/\(sub)"
+                }
+                return primary
+            }(),
             dateText: dateText,
             accountId: transaction.account?.id,
             refundable: refundable

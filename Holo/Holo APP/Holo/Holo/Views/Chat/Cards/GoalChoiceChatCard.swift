@@ -73,12 +73,15 @@ struct GoalChoiceChatCard: View {
             } else {
                 ChatSlimReceiptRow(
                     dotColor: .holoToolInfo,
+                    iconName: "target",
+                    iconTint: .holoToolInfo,
                     title: data.selectedGoalTitle ?? String(localized: "已完成"),
-                    subtitle: String(localized: "已\(data.actionLabel)"),
+                    footerLeadingText: String(localized: "已\(data.actionLabel)"),
+                    footerTrailingText: String(localized: "目标"),
                     trailingText: String(localized: "已完成"),
                     trailingColor: .holoToolSuccess,
                     trailingIsMonospaced: false,
-                    showsCheckmark: true
+                    showsCheckmark: false
                 )
             }
         }

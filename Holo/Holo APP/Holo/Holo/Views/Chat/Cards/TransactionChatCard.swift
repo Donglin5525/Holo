@@ -245,24 +245,76 @@ struct TransactionChatCard: View {
         return data.installmentSummary ?? String(localized: "按月分期")
     }
 
-    // MARK: - 2. 已确认态（方向 A：54pt 无卡发丝线回执 + 方向二外层轻标注）
+    // MARK: - 2. 已确认态（2026-12-31 iOS 精修实体票根：柔和科目微徽章 + 双层纸面 + 精准半圆咬口虚线，零中点）
 
     private var confirmedReceiptRow: some View {
-        let parts = [data.categoryPath, data.accountName, relativeDateText].compactMap { $0 }.filter { !$0.isEmpty }
-        let subtitle = parts.isEmpty ? String(localized: "已入账") : parts.joined(separator: " · ") + String(localized: " · 已入账")
+        let glyph = Self.resolveTicketGlyph(for: data)
+        let title = metadataTitle
+        let rawCat = data.singleCategoryName
+        let isSameAsTitle = rawCat != nil && rawCat == title
+        let footCategory: String = {
+            if isSameAsTitle {
+                return data.isExpense ? String(localized: "支出") : String(localized: "收入")
+            }
+            return rawCat ?? (data.isExpense ? String(localized: "支出") : String(localized: "收入"))
+        }()
+        let isFallbackMuted = footCategory == "其他" || footCategory == "未分类" || footCategory == FinancePendingCategory.currentName
+
         return ChatSlimReceiptRow(
-            dotColor: data.isExpense ? .holoToolAction : .holoToolSuccess,
-            title: metadataTitle,
-            subtitle: subtitle,
+            dotColor: glyph.tint,
+            iconName: glyph.icon,
+            iconTint: glyph.tint,
+            title: title,
+            footerLeadingText: footCategory,
+            footerLeadingMuted: isFallbackMuted,
+            footerTrailingText: data.accountName,
+            footerTrailingSecondary: relativeDateText,
             signals: confirmedSignals,
             trailingText: formattedAmount,
             trailingColor: data.isExpense ? .holoToolText : .holoToolSuccess,
             trailingIsMonospaced: true,
-            showsCheckmark: true,
+            amountDisplay: (amount: data.formattedTicketAmount, isIncome: !data.isExpense),
+            showsCheckmark: false,
             showsTopDivider: showsTopDivider,
             showsBottomDivider: true,
             onTap: onTap
         )
+    }
+
+    /// 供单笔与多笔合票共用的科目图标与柔和纸本色解析（优先真实 Category，回退标准映射）
+    static func resolveTicketGlyph(for data: TransactionCardData) -> (icon: String, tint: Color) {
+        if data.isRefundCandidate {
+            return ("arrow.uturn.backward", .holoToolSuccess)
+        }
+        let liveTx = data.entityID.flatMap(UUID.init(uuidString:)).flatMap { FinanceRepository.shared.findTransaction(by: $0) }
+        if let cat = liveTx?.category {
+            let icon = cat.icon.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedIcon = !icon.isEmpty ? icon : data.categoryIcon
+            let tint = paperTint(forPrimary: data.primaryCategory, sub: data.singleCategoryName, isExpense: data.isExpense)
+            return (resolvedIcon, tint)
+        }
+        let tint = paperTint(forPrimary: data.primaryCategory, sub: data.singleCategoryName, isExpense: data.isExpense)
+        return (data.categoryIcon, tint)
+    }
+
+    /// 纸本低饱和语义色板（严格贴合 Holo 纸感色系，避免高饱和荧光色）
+    private static func paperTint(forPrimary primary: String?, sub: String?, isExpense: Bool) -> Color {
+        if !isExpense { return .holoToolSuccess }
+        let key = (sub ?? primary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let primaryKey = (primary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if ["人情", "红包礼金", "送礼", "请客", "医疗", "健康"].contains(where: { key.contains($0) || primaryKey.contains($0) }) {
+            return .holoToolError
+        }
+        if ["话费", "通讯", "交通", "出行", "数码", "办公", "学习", "房租", "住房"].contains(where: { key.contains($0) || primaryKey.contains($0) }) {
+            return .holoToolInfo
+        }
+        if ["餐饮", "食品", "烟酒", "零食", "咖啡", "饮品", "购物", "服饰", "日用"].contains(where: { key.contains($0) || primaryKey.contains($0) }) {
+            return .holoToolWarning
+        }
+        if ["娱乐", "运动", "宠物", "旅行", "订阅"].contains(where: { key.contains($0) || primaryKey.contains($0) }) {
+            return .holoToolAction
+        }
+        return .holoToolTextSecondary
     }
 
     private var confirmedSignals: [HoloStatusSignal] {

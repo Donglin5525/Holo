@@ -65,11 +65,15 @@ struct BudgetChatCard: View {
                 }
             } else {
                 ChatSlimReceiptRow(
-                    dotColor: .holoToolSuccess,
+                    dotColor: .holoToolAction,
+                    iconName: "chart.pie",
+                    iconTint: .holoToolAction,
                     title: data.scopeTitle,
-                    subtitle: "\(data.periodLabel)预算上限 · 已生效",
+                    footerLeadingText: String(localized: "\(data.periodLabel)预算"),
+                    footerTrailingText: String(localized: "已生效"),
                     trailingText: "¥\(data.amount)",
-                    showsCheckmark: true,
+                    amountDisplay: (amount: data.amount, isIncome: false),
+                    showsCheckmark: false,
                     showsTopDivider: showsTopDivider,
                     showsBottomDivider: true
                 )

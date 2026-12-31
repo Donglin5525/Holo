@@ -187,138 +187,406 @@ struct ChatFocusActionBar: View {
     }
 }
 
-// MARK: - 3. 已确认 54pt 无卡发丝线回执（取方向 A：剥壳落纸）
+// MARK: - 3. 已确认实体票根（2026-12-31 iOS 精修定稿：16pt 连续圆角 + 双层纸面 + 精准半圆咬口虚线 + 柔和科目微徽章，零中点）
 
+/// 柔和科目色微徽章（单笔 30pt r=9；多笔合票 26pt r=7.5）
+struct ChatTicketGlyphBadge: View {
+    let systemName: String
+    let tint: Color
+    var compact: Bool = false
+
+    private var boxSize: CGFloat { compact ? 26 : 30 }
+    private var cornerRadius: CGFloat { compact ? 7.5 : 9 }
+    private var iconSize: CGFloat { compact ? 13.5 : 15 }
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(tint.opacity(0.12))
+            Image(systemName: systemName)
+                .font(.system(size: iconSize, weight: .medium))
+                .foregroundStyle(tint)
+        }
+        .frame(width: boxSize, height: boxSize)
+    }
+}
+
+/// 精排等宽金额视图（单笔 20pt / 多笔 17pt；¥ 13pt 轻色贴齐基线；支出纯净无负号，收入苔绿带 +）
+struct ChatTicketAmountView: View {
+    let amount: String
+    var isIncome: Bool = false
+    var compact: Bool = false
+
+    private var numberSize: CGFloat { compact ? 17 : 20 }
+    private var primaryColor: Color { isIncome ? .holoToolSuccess : .holoToolText }
+    private var symbolColor: Color { isIncome ? .holoToolSuccess.opacity(0.85) : .holoToolTextSecondary.opacity(0.72) }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 1.5) {
+            if isIncome {
+                Text("+")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(primaryColor)
+            }
+            Text("¥")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(symbolColor)
+            Text(amount)
+                .font(.system(size: numberSize, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(primaryColor)
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// 实体票根中轴：左右精准 5.5pt 半径内凹半圆咬口 + 3.5pt 虚线撕痕
+struct ChatTicketNotchDivider: View {
+    private let notchRadius: CGFloat = 5.5
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                Color.holoToolSurface
+                Color.holoToolInset.opacity(0.62)
+            }
+
+            GeometryReader { geo in
+                let midY = geo.size.height / 2
+                let width = geo.size.width
+
+                // 中轴虚线（左右避开半圆咬口）
+                Path { path in
+                    path.move(to: CGPoint(x: 11, y: midY))
+                    path.addLine(to: CGPoint(x: max(11, width - 11), y: midY))
+                }
+                .stroke(
+                    Color.holoToolBorder,
+                    style: StrokeStyle(lineWidth: 0.9, lineCap: .round, dash: [3.5, 3.5])
+                )
+
+                // 左内凹半圆咬口（底色与对话纸底严丝合缝）
+                Circle()
+                    .fill(Color.holoToolBackground)
+                    .frame(width: notchRadius * 2, height: notchRadius * 2)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+                    }
+                    .position(x: 0, y: midY)
+
+                // 右内凹半圆咬口
+                Circle()
+                    .fill(Color.holoToolBackground)
+                    .frame(width: notchRadius * 2, height: notchRadius * 2)
+                    .overlay {
+                        Circle()
+                            .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+                    }
+                    .position(x: width, y: midY)
+            }
+        }
+        .frame(height: 12)
+        .clipped()
+    }
+}
+
+/// 实体票根外框容器（16pt 连续圆角 + 0.5pt 暖灰描边 + 上下双层纸面）
+struct ChatTicketShell<Top: View, Foot: View>: View {
+    @ViewBuilder let top: () -> Top
+    @ViewBuilder let foot: () -> Foot
+
+    var body: some View {
+        VStack(spacing: 0) {
+            top()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.holoToolSurface)
+
+            ChatTicketNotchDivider()
+
+            foot()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.holoToolInset.opacity(0.62))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
+        }
+        .padding(.vertical, 3)
+    }
+}
+
+struct ChatTicketPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.985 : 1.0)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+/// 单项已确认实体票根（全家族回执统一底座：记账 / 待办 / 习惯 / 预算 / 纪念日 / 体重 / 心情）
 struct ChatSlimReceiptRow: View {
     let dotColor: Color
+    var iconName: String? = nil
+    var iconTint: Color? = nil
     let title: String
     var subtitle: String? = nil
     var badgeText: String? = nil
+    var footerLeadingText: String? = nil
+    var footerLeadingMuted: Bool = false
+    var footerTrailingText: String? = nil
+    var footerTrailingSecondary: String? = nil
     var signals: [HoloStatusSignal] = []
     var signalActionTitle: String? = nil
     var onSignalAction: (() -> Void)? = nil
     let trailingText: String
     var trailingColor: Color = .holoToolText
     var trailingIsMonospaced: Bool = true
+    var amountDisplay: (amount: String, isIncome: Bool)? = nil
     var showsCheckmark: Bool = true
     var showsTopDivider: Bool = true
     var showsBottomDivider: Bool = true
     var onTap: (() -> Void)? = nil
 
-    private var hasSignals: Bool {
-        !signals.isEmpty || (signalActionTitle != nil && onSignalAction != nil)
+    private var effectiveTint: Color { iconTint ?? dotColor }
+
+    private var effectiveFootLeading: String? {
+        if let footerLeadingText { return footerLeadingText }
+        return subtitle
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: hasSignals ? 5 : 0) {
+        Group {
             if let onTap {
                 Button {
                     HapticManager.selection()
                     onTap()
                 } label: {
-                    rowContent(showsChevron: true)
+                    ticketContent
                 }
-                .buttonStyle(ChatSlimRowPressStyle())
+                .buttonStyle(ChatTicketPressStyle())
             } else {
-                rowContent(showsChevron: false)
-            }
-
-            if hasSignals {
-                HoloStatusSignalStrip(
-                    signals: signals,
-                    leadingInset: 15,
-                    actionTitle: signalActionTitle,
-                    onAction: onSignalAction
-                )
-                .padding(.horizontal, 2)
-                .padding(.bottom, 8)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if let onTap {
-                        HapticManager.selection()
-                        onTap()
-                    }
-                }
-            }
-        }
-        .overlay(alignment: .top) {
-            if showsTopDivider {
-                HoloHairlineDivider()
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if showsBottomDivider {
-                HoloHairlineDivider()
+                ticketContent
             }
         }
     }
 
-    private func rowContent(showsChevron: Bool) -> some View {
-        HStack(alignment: .center, spacing: 9) {
-            Circle()
-                .fill(dotColor)
-                .frame(width: 6, height: 6)
+    private var ticketContent: some View {
+        ChatTicketShell {
+            HStack(alignment: .center, spacing: 10) {
+                if let iconName, !iconName.isEmpty {
+                    ChatTicketGlyphBadge(systemName: iconName, tint: effectiveTint)
+                }
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(title)
-                        .font(.system(size: 14.5, weight: .medium))
+                        .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(Color.holoToolText)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     if let badgeText, !badgeText.isEmpty {
                         Text(badgeText)
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.holoToolTextSecondary)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Color.holoToolInset)
-                            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .strokeBorder(Color.holoToolBorder, lineWidth: 0.5)
-                            }
+                            .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color.holoToolTextSecondary)
+                if let amountDisplay {
+                    ChatTicketAmountView(amount: amountDisplay.amount, isIncome: amountDisplay.isIncome)
+                } else {
+                    Text(trailingText)
+                        .font(.system(size: trailingIsMonospaced ? 15 : 13.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(trailingColor)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            .padding(.top, 13)
+            .padding(.bottom, 12)
+            .padding(.leading, iconName != nil ? 13 : 16)
+            .padding(.trailing, 16)
+        } foot: {
+            ticketFooter
+        }
+    }
+
+    private var ticketFooter: some View {
+        HStack(alignment: .center, spacing: 8) {
+            HStack(spacing: 6) {
+                if let leading = effectiveFootLeading, !leading.isEmpty {
+                    Text(leading)
+                        .font(.system(size: 12, weight: footerLeadingMuted ? .regular : .medium))
+                        .foregroundStyle(footerLeadingMuted ? Color.holoToolTextSecondary.opacity(0.78) : Color.holoToolTextSecondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                }
+
+                ForEach(signals.prefix(2)) { signal in
+                    Text(signal.text)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(signalForeground(signal.tone))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(signalBackground(signal.tone), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            HStack(spacing: 4) {
-                Text(trailingText)
-                    .font(.system(size: trailingIsMonospaced ? 14 : 11.5, weight: trailingIsMonospaced ? .semibold : .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(trailingColor)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-
-                if showsCheckmark {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.holoToolSuccess)
+            HStack(spacing: 8) {
+                if let actionTitle = signalActionTitle, let onSignalAction {
+                    Button {
+                        HapticManager.selection()
+                        onSignalAction()
+                    } label: {
+                        Text(actionTitle)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(Color.holoToolAction)
+                    }
+                    .buttonStyle(.plain)
                 }
 
-                if showsChevron {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.65))
+                if let secondary = footerTrailingSecondary, !secondary.isEmpty {
+                    Text(secondary)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.78))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                if let trailing = footerTrailingText, !trailing.isEmpty {
+                    Text(trailing)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.78))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
-        .padding(.top, 9)
-        .padding(.bottom, hasSignals ? 2 : 9)
-        .padding(.horizontal, 2)
-        .frame(minHeight: hasSignals ? 38 : 52)
-        .contentShape(Rectangle())
+        .padding(.top, 7)
+        .padding(.bottom, 10)
+        .padding(.leading, 15)
+        .padding(.trailing, 16)
+    }
+
+    private func signalForeground(_ tone: HoloStatusSignalTone) -> Color {
+        switch tone {
+        case .warning: return .holoToolWarning
+        case .error: return .holoToolError
+        case .success: return .holoToolSuccess
+        case .info: return .holoToolInfo
+        case .neutral: return .holoToolTextSecondary
+        }
+    }
+
+    private func signalBackground(_ tone: HoloStatusSignalTone) -> Color {
+        switch tone {
+        case .warning: return Color.holoToolWarning.opacity(0.11)
+        case .error: return Color.holoToolError.opacity(0.11)
+        case .success: return Color.holoToolSuccess.opacity(0.11)
+        case .info: return Color.holoToolInfo.opacity(0.10)
+        case .neutral: return Color.holoToolBorder.opacity(0.55)
+        }
+    }
+}
+
+/// 多笔合并实体票根：同一轮对话连记多笔已入账交易自动合进一张小票，底栏左右留白分列账户与总计（零中点）
+struct ChatTicketBatchTransactionCard: View {
+    struct Entry: Identifiable {
+        let id: String
+        let data: TransactionCardData
+        let iconName: String
+        let iconTint: Color
+        let title: String
+        let categoryLabel: String?
+        let formattedAmount: String
+        let isIncome: Bool
+    }
+
+    let entries: [Entry]
+    let accountLabel: String?
+    let totalAmountText: String
+    let isAllIncome: Bool
+    var onTapEntry: ((TransactionCardData) -> Void)? = nil
+
+    var body: some View {
+        ChatTicketShell {
+            VStack(spacing: 10) {
+                ForEach(entries) { entry in
+                    Button {
+                        HapticManager.selection()
+                        onTapEntry?(entry.data)
+                    } label: {
+                        HStack(alignment: .center, spacing: 10) {
+                            ChatTicketGlyphBadge(
+                                systemName: entry.iconName,
+                                tint: entry.iconTint,
+                                compact: true
+                            )
+
+                            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                Text(entry.title)
+                                    .font(.system(size: 15.5, weight: .semibold))
+                                    .foregroundStyle(Color.holoToolText)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+
+                                if let cat = entry.categoryLabel, !cat.isEmpty {
+                                    Text(cat)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            ChatTicketAmountView(
+                                amount: entry.formattedAmount,
+                                isIncome: entry.isIncome,
+                                compact: true
+                            )
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 13)
+            .padding(.bottom, 12)
+            .padding(.leading, 13)
+            .padding(.trailing, 16)
+        } foot: {
+            HStack(alignment: .center, spacing: 8) {
+                if let accountLabel, !accountLabel.isEmpty {
+                    Text(accountLabel)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.78))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(String(localized: "共 \(entries.count) 笔"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.78))
+                    Text("\(isAllIncome ? "+" : "")¥\(totalAmountText)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(isAllIncome ? Color.holoToolSuccess : Color.holoToolText)
+                }
+            }
+            .padding(.top, 7)
+            .padding(.bottom, 10)
+            .padding(.leading, 15)
+            .padding(.trailing, 16)
+        }
     }
 }
 

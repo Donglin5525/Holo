@@ -17,12 +17,14 @@ struct WeightChatCard: View {
     var body: some View {
         ChatSlimReceiptRow(
             dotColor: .holoToolSuccess,
+            iconName: "scalemass",
+            iconTint: .holoToolSuccess,
             title: String(localized: "体重记录"),
-            subtitle: String(localized: "健康 · 已入账"),
+            footerLeadingText: String(localized: "健康"),
             trailingText: "\(data.weight) \(data.unit)",
             trailingColor: .holoToolText,
             trailingIsMonospaced: true,
-            showsCheckmark: true,
+            showsCheckmark: false,
             showsTopDivider: showsTopDivider,
             showsBottomDivider: true,
             onTap: onTap

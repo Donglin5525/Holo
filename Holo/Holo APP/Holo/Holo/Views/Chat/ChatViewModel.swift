@@ -3621,6 +3621,10 @@ HoloCloudPushTokenService.shared.requestAuthorizationAndRegister()
                 }
                 if let txId = routeResult.transactionId {
                     confirmedRenderData["transactionId"] = txId.uuidString
+                    if let accountName = FinanceRepository.shared.findTransaction(by: txId)?.account?.name,
+                       !accountName.isEmpty {
+                        confirmedRenderData["accountName"] = accountName
+                    }
                     if let receiptDetail = ReceiptLineItemDraftStore.shared.load(forMessageID: message.id),
                        let tx = FinanceRepository.shared.findTransaction(by: txId) {
                         if let summary = ReceiptLineItemAttachmentService.persistVisionDetail(

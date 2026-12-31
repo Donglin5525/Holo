@@ -69,13 +69,16 @@ struct AnniversaryChatCard: View {
             } else {
                 ChatSlimReceiptRow(
                     dotColor: .holoToolInfo,
+                    iconName: "calendar",
+                    iconTint: .holoToolInfo,
                     title: data.title,
-                    subtitle: [data.typeDisplayName, data.displayDate].compactMap { $0 }.joined(separator: " · "),
+                    footerLeadingText: data.typeDisplayName,
+                    footerTrailingText: String(localized: "纪念日"),
                     signals: confirmedSignals,
-                    trailingText: String(localized: "已创建"),
-                    trailingColor: .holoToolSuccess,
-                    trailingIsMonospaced: false,
-                    showsCheckmark: true,
+                    trailingText: data.displayDate ?? String(localized: "已创建"),
+                    trailingColor: .holoToolInfo,
+                    trailingIsMonospaced: true,
+                    showsCheckmark: false,
                     showsTopDivider: showsTopDivider,
                     showsBottomDivider: true,
                     onTap: onTap

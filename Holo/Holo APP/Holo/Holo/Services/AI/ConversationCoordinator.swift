@@ -602,7 +602,11 @@ final class ConversationCoordinator {
                 continue
             }
 
-            if item.intent == .createTask {
+            // 方案 A 交互收口（2026-12-31）：开启 ChatAgent 新通道时，本地快通道命中的简单记账/建待办
+            // 与云端通道统一为「直接落库 + 实体票根」，不再弹出老版待确认卡，消除同一 HoloAI 内的交互割裂。
+            let isLocalFastPathDirectWrite = HoloServerFeatureFlags.chatAgentV1 && item.routeSource == "local_fast_path"
+
+            if item.intent == .createTask && !isLocalFastPathDirectWrite {
                 // 合并组成员：由锚点项统一产出一张合并确认卡
                 if let plan = taskGroupPlan, plan.memberIndices.contains(itemIndex), plan.anchorIndex != itemIndex {
                     continue
@@ -711,7 +715,7 @@ final class ConversationCoordinator {
                 continue
             }
 
-            if item.intent.isFinance {
+            if item.intent.isFinance && !isLocalFastPathDirectWrite {
                 var renderData = item.extractedData ?? [:]
 
                 // 分期记账：触发 action parser 补充 installment 字段
@@ -1054,6 +1058,10 @@ final class ConversationCoordinator {
         }
         if let txId = routeResult.transactionId {
             data["transactionId"] = txId.uuidString
+            if let accountName = FinanceRepository.shared.findTransaction(by: txId)?.account?.name,
+               !accountName.isEmpty {
+                data["accountName"] = accountName
+            }
         }
         if let taskId = routeResult.taskId {
             data["taskId"] = taskId.uuidString

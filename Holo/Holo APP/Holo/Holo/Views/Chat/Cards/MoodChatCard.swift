@@ -14,12 +14,15 @@ struct MoodChatCard: View {
     var body: some View {
         ChatSlimReceiptRow(
             dotColor: .holoToolAI,
+            iconName: "face.smiling",
+            iconTint: .holoToolAI,
             title: data.mood ?? String(localized: "心情记录"),
-            subtitle: data.content,
+            footerLeadingText: data.content,
+            footerTrailingText: String(localized: "心情"),
             trailingText: String(localized: "已记录"),
             trailingColor: .holoToolSuccess,
             trailingIsMonospaced: false,
-            showsCheckmark: true
+            showsCheckmark: false
         )
         .accessibilityLabel(String(localized: "心情卡片：\(data.mood ?? String(localized: "心情记录"))"))
     }
