@@ -3933,6 +3933,15 @@ const PRODUCT_EVENT_NAMES = new Set([
   // v2.8（2026-12-15）：月度积分被后端拒绝的统一上报——识图/对话/洞察/语音等全部入口
   // 的额度拒绝都经 APIClient 在同一处解码，记在这里才能回答「撞线后用户看到了什么、还回不回来」
   "quota_exceeded",
+  // v2.9（2026-12-30）：启动来源 / 页签浏览 / 编辑删除——回答「只有启动记录的设备是谁拉起的」
+  // 与「打开了模块但没动手的人在看什么」。params 只含受控枚举，不含用户内容。
+  // tab_view：module=finance/task/habit/home，tab=页签稳定英文标识（禁止界面显示文字）
+  // record_edited / record_deleted：entity=bill/task/habit/habitRecord/thought/goal/account/list/folder/project
+  // app_launch（stage=attempt）同批补 appState=active/inactive/background 与 source=user/remoteNotification/
+  // localNotification/url/shortcutItem/widget/location/systemTask/unknown，事件名不变
+  "tab_view",
+  "record_edited",
+  "record_deleted",
 ]);
 
 const CRASH_REPORT_KINDS = new Set(["crash", "hang"]);

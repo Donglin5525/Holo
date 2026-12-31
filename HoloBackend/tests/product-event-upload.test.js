@@ -73,6 +73,34 @@ test("同一事件 id 重发幂等去重（上报失败重试不产生重复行�
   assert.equal(store.count(), 1);
 });
 
+test("v2.9 字典 3 个新事件名全部在白名单内并带枚举参数落库（启动来源 / 页签浏览 / 编辑删除）", async () => {
+  const database = createDatabase({ dbPath: ":memory:" });
+  const store = createProductEventStore(database.db);
+  const app = createTestApp({ productEventStore: store });
+
+  const events = [
+    makeEvent({ name: "tab_view", params: { module: "finance", tab: "ledger", platform: "ios" } }),
+    makeEvent({ name: "record_edited", params: { entity: "task", platform: "ios" } }),
+    makeEvent({ name: "record_deleted", params: { entity: "bill", platform: "ios" } }),
+    makeEvent({ name: "app_launch", params: { stage: "attempt", state: "foreground_candidate", appState: "inactive", source: "user", platform: "ios" } }),
+  ];
+  const response = await sendEvents(app, events);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).accepted, 4);
+  assert.equal(store.count(), 4);
+
+  const byName = new Map(store.listByDevice("device-a").map((row) => [row.name, row]));
+  const tabView = JSON.parse(byName.get("tab_view").params);
+  assert.equal(tabView.module, "finance");
+  assert.equal(tabView.tab, "ledger");
+  assert.equal(JSON.parse(byName.get("record_edited").params).entity, "task");
+  assert.equal(JSON.parse(byName.get("record_deleted").params).entity, "bill");
+  const launch = JSON.parse(byName.get("app_launch").params);
+  assert.equal(launch.stage, "attempt");
+  assert.equal(launch.appState, "inactive");
+  assert.equal(launch.source, "user");
+});
+
 test("未知事件名与缺 id 拒绝 400", async () => {
   const app = createTestApp();
   const bad1 = await sendEvents(app, [makeEvent({ name: "not_a_real_event" })]);
