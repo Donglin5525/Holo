@@ -5,6 +5,7 @@
 // 一起变化检查与 iOS 生活体检台账同口径（对齐≥10 天、|r|≥0.35、Top3）。
 // 快照自带的 financeEvidenceLedger / crossDomainCheckup 台账文本原文收录（不重算），
 // 且 crossDomainCheckup 在场时跳过本文件的习惯本期对比行（台账带每周目标口径更准）。
+import { AsyncLocalStorage } from "node:async_hooks";
 import { extractStats, extractCountedStats } from "./numberCheck.js";
 import { computeGenericComponents } from "./componentComputator.js";
 import { computeGoalComponents } from "./goalComponents.js";
@@ -40,7 +41,8 @@ export function resolveSelectedDomains(snapshot) {
 }
 
 const DEFAULT_TZ_OFFSET_MS = 8 * 3600 * 1000;
-let activeTzOffsetMs = DEFAULT_TZ_OFFSET_MS;
+const tzStorage = new AsyncLocalStorage();
+const getActiveTzOffsetMs = () => tzStorage.getStore() ?? DEFAULT_TZ_OFFSET_MS;
 
 /** 解析客户端时区偏移（分钟）；未传时兼容默认 UTC+8 */
 export function resolveTzOffsetMs(snapshot) {
@@ -65,7 +67,7 @@ const median = (xs) => {
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
-const localDate = (ms) => new Date(ms + activeTzOffsetMs);
+const localDate = (ms) => new Date(ms + getActiveTzOffsetMs());
 const ymd = (ms) => localDate(ms).toISOString().slice(0, 10);
 const md = (ms) => localDate(ms).toISOString().slice(5, 10);
 const weekday = (ms) => WD[localDate(ms).getUTCDay()];
@@ -110,10 +112,11 @@ function monthSpans(snapshot) {
   const startMs = genMs - days * 86400_000;
   const endMs = genMs;
   const spans = [];
-  let cur = Date.UTC(new Date(startMs + activeTzOffsetMs).getUTCFullYear(), new Date(startMs + activeTzOffsetMs).getUTCMonth(), 1) - activeTzOffsetMs;
+  const tzMs = getActiveTzOffsetMs();
+  let cur = Date.UTC(new Date(startMs + tzMs).getUTCFullYear(), new Date(startMs + tzMs).getUTCMonth(), 1) - tzMs;
   for (;;) {
     const d = localDate(cur);
-    const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - activeTzOffsetMs;
+    const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - tzMs;
     if (cur >= endMs) break;
     const label = `${d.getUTCMonth() + 1}月`;
     const full = cur >= startMs && next <= endMs;
@@ -177,12 +180,34 @@ class Sheet {
 }
 
 function financeRows(snapshot) {
-  const rows = snapshot?.datasets?.["finance.transactions"]?.rows ?? [];
-  return rows
-    .filter((r) => typeof r.occurredAt === "string")
-    .map((r) => ({ ...r, t: Date.parse(r.occurredAt) }))
-    .filter((r) => Number.isFinite(r.t));
+  const dataset = snapshot?.datasets?.["finance.transactions"];
+  const rawRows = dataset?.rows ?? [];
+  const valid = [];
+  let droppedInvalid = 0;
+  for (const r of rawRows) {
+    if (!r || typeof r.occurredAt !== "string") {
+      droppedInvalid += 1;
+      continue;
+    }
+    const t = Date.parse(r.occurredAt);
+    const amt = Number(r.amount);
+    const ref = r.refunded == null ? 0 : Number(r.refunded);
+    const gross = r.grossAmount == null ? amt + ref : Number(r.grossAmount);
+    if (!Number.isFinite(t) || !Number.isFinite(amt) || !Number.isFinite(ref) || !Number.isFinite(gross)) {
+      droppedInvalid += 1;
+      continue;
+    }
+    const currency = String(r.currency || "CNY").trim().toUpperCase() || "CNY";
+    valid.push({ ...r, t, amount: amt, refunded: ref, grossAmount: gross, currency });
+  }
+  valid.datasetMissing = dataset == null;
+  valid.droppedInvalid = droppedInvalid;
+  return valid;
 }
+
+const isFullRefundRow = (r) => (Number(r.refunded) || 0) > 0.004 && Math.abs(Number(r.amount) || 0) <= 0.004;
+const isEffectiveExpense = (r) => expense(r) && !isFullRefundRow(r);
+const isPrimaryCurrency = (r) => (r.currency || "CNY") === "CNY";
 
 const inWin = (t, s, e) => t >= s && t <= e;
 // 固定支出（周期自动扣款，iOS 端标 fixed=true）不是一次性项目——绑了 SpendingProject
@@ -218,10 +243,37 @@ function delta(cur, prev, unit = "元", digits = 2) {
 }
 
 function financeSection(S, snapshot, rows, w) {
-  const cur = rows.filter((r) => expense(r) && inWin(r.t, w.startMs, w.endMs));
-  const prev = w.hasPrev ? rows.filter((r) => expense(r) && inWin(r.t, w.prevStartMs, w.startMs - 1)) : [];
+  if (rows.datasetMissing) {
+    S.section("财务·总览（数据缺失）");
+    S.add("财务数据暂不可用（快照未包含 finance.transactions 数据集，可能采集失败或未上传），无法核对本期支出总额与笔数，禁止按 0 元处理。");
+    return { cur: [], prev: [], dailyCur: [], dailyPrev: [], hasProj: false };
+  }
+  const allCur = rows.filter((r) => expense(r) && inWin(r.t, w.startMs, w.endMs));
+  const allPrev = w.hasPrev ? rows.filter((r) => expense(r) && inWin(r.t, w.prevStartMs, w.startMs - 1)) : [];
+  // 按币种严格隔离：CNY 主汇总绝不混入 USD/EUR 等外币；有效消费笔数排除全额退款（net == 0 && refunded > 0）
+  const cur = allCur.filter((r) => isPrimaryCurrency(r) && isEffectiveExpense(r));
+  const prev = allPrev.filter((r) => isPrimaryCurrency(r) && isEffectiveExpense(r));
+  const curFullRefundCount = allCur.filter((r) => isPrimaryCurrency(r) && isFullRefundRow(r)).length;
+  const foreignCur = allCur.filter((r) => !isPrimaryCurrency(r) && isEffectiveExpense(r));
+
   S.section("财务·总览（全部支出，含一次性项目）");
-  S.add(`本期支出合计 ${fmt2(total(cur))} 元，共 ${cur.length} 笔。`);
+  if (rows.droppedInvalid > 0) {
+    S.add(`数据清洗提示：发现并剔除 ${rows.droppedInvalid} 条金额或日期异常的畸形财务记录（不计入合计）。`);
+  }
+  const fullRefundNote = curFullRefundCount > 0 ? `（另有 ${curFullRefundCount} 笔全额退款已归零，不计入有效消费笔数）` : "";
+  S.add(`本期支出合计 ${fmt2(total(cur))} 元，共 ${cur.length} 笔${fullRefundNote}。`);
+  if (foreignCur.length > 0) {
+    const byCurrency = new Map();
+    for (const r of foreignCur) {
+      const b = byCurrency.get(r.currency) ?? { sum: 0, n: 0 };
+      b.sum += Number(r.amount) || 0;
+      b.n += 1;
+      byCurrency.set(r.currency, b);
+    }
+    for (const [currency, stat] of byCurrency.entries()) {
+      S.add(`外币支出（${currency}，无汇率依据，严禁按 1:1 折算并入人民币）：本期合计 ${fmt2(stat.sum)} ${currency}，共 ${stat.n} 笔。`);
+    }
+  }
   if (w.noPrevRecords) {
     S.add(`上期没有记账记录（第一条账单在 ${ymd(w.firstFinMs)}），本期不做和上期的增减对比；没记账不等于没花钱。`);
   }
@@ -813,16 +865,32 @@ function historySection(S, snapshot, rows, w) {
 }
 
 function habitRows(snapshot) {
-  const by = new Map();
+  const rawByKey = new Map();
+  const nameToKeys = new Map();
   for (const r of snapshot?.datasets?.["habit.daily"]?.rows ?? []) {
-    if (!r.occurredAt || !r.habit) continue;
+    const baseName = String(r?.habit ?? r?.name ?? "").trim();
+    if (!r?.occurredAt || !baseName) continue;
     const t = Date.parse(r.occurredAt);
     if (!Number.isFinite(t)) continue;
-    const list = by.get(r.habit) ?? [];
-    list.push({ ...r, t });
-    by.set(r.habit, list);
+    const inferredType = r.type ?? (r.unit ? "count" : "check");
+    const statusTag = r.archived ? "archived" : (r.status || "active");
+    const stableKey = r.habitId ?? r.habitID ?? `${baseName}::${statusTag}::${r.unit || ""}::${r.frequency || ""}`;
+    const list = rawByKey.get(stableKey) ?? [];
+    list.push({ ...r, habit: baseName, type: inferredType, t });
+    rawByKey.set(stableKey, list);
+    if (!nameToKeys.has(baseName)) nameToKeys.set(baseName, new Set());
+    nameToKeys.get(baseName).add(stableKey);
   }
-  for (const list of by.values()) list.sort((a, b) => a.t - b.t);
+  const by = new Map();
+  for (const [stableKey, list] of rawByKey.entries()) {
+    list.sort((a, b) => a.t - b.t);
+    const first = list[0];
+    const isDuplicateName = (nameToKeys.get(first.habit)?.size ?? 0) > 1;
+    const displayName = isDuplicateName
+      ? `「${first.habit}」（${first.archived ? "已归档" : "活跃"}${first.unit ? `·${first.unit}` : ""}·${stableKey}）`
+      : first.habit;
+    by.set(displayName, list);
+  }
   return by;
 }
 
@@ -871,7 +939,7 @@ function habitSection(S, snapshot, w, rows, skipCurrent) {
     if (parts.length) S.add(`${name}按月：${parts.join("；")}。`);
   }
   const genDay = localDate(w.genMs);
-  const yesterdayEnd = Date.UTC(genDay.getUTCFullYear(), genDay.getUTCMonth(), genDay.getUTCDate()) - activeTzOffsetMs - 1;
+  const yesterdayEnd = Date.UTC(genDay.getUTCFullYear(), genDay.getUTCMonth(), genDay.getUTCDate()) - getActiveTzOffsetMs() - 1;
   for (const [name, rs] of by) {
     if (rs[0].type !== "check") {
       if (rs[0].type === "count") {
@@ -1207,9 +1275,7 @@ function scopeSnapshotToGoal(snapshot, relatedHabitNames) {
 }
 
 export function computeFactSheet(rawSnapshot) {
-  const previousTz = activeTzOffsetMs;
-  activeTzOffsetMs = resolveTzOffsetMs(rawSnapshot);
-  try {
+  return tzStorage.run(resolveTzOffsetMs(rawSnapshot), () => {
   const w = resolveAnalysisWindow(rawSnapshot);
   // 2026-11-20 报告改版：组件与事实同一次计算（目标复盘走目标组件，其余走通用组件）
   const goal = rawSnapshot?.goalReview ? computeGoalComponents(rawSnapshot, w) : null;
@@ -1352,7 +1418,5 @@ export function computeFactSheet(rawSnapshot) {
       includeCrossDomain: scope.includeCrossDomain,
     },
   };
-  } finally {
-    activeTzOffsetMs = previousTz;
-  }
+  });
 }

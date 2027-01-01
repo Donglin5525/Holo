@@ -121,12 +121,37 @@ function isoWeekKeyOfDate(dateStr) {
   return isoWeekKey(new Date(Date.UTC(y, m - 1, d)));
 }
 
-/** 行 → 分组键（与 iOS HoloDataTool.buckets 同构，按用户本地日历分桶）。
- * 时间桶直接切时间值字符串的本地部分（带时区偏移的 ISO 前缀即本地日期，
- * 如 2026-09-22T01:00:00+08:00 的本地日期是 09-22）——不经 Date→toISOString
- * 的 UTC 往返，否则东八区凌晨交易会被切进前一天（既有错日缺陷，本次根治）。
- * 纯日期值（旧快照无时刻成分）hour 桶落 "unknown"，模型按能力声明绕行时段分析。 */
-function bucketKeyFor(row, grouping) {
+function resolveSnapshotTzOffsetMinutes(snapshot) {
+  const raw = snapshot?.timeZoneOffsetMinutes
+    ?? snapshot?.timezoneOffsetMinutes
+    ?? snapshot?.clientTimezoneOffsetMinutes
+    ?? snapshot?.answerTask?.timeZoneOffsetMinutes;
+  const mins = Number(raw);
+  if (Number.isFinite(mins) && mins >= -12 * 60 && mins <= 14 * 60) return mins;
+  return 480; // 默认东八区 UTC+8
+}
+
+/** 将任意绝对 ISO 时间（含 Z 结尾 UTC 或带偏移时间）按用户当地时区换算为 { localDate, localHour } */
+function resolveLocalDateAndHour(rawStr, tzOffsetMinutes = 480) {
+  const raw = String(rawStr ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}/.test(raw)) return null;
+  const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw);
+  if (hasExplicitOffset) {
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms)) {
+      const shifted = new Date(ms + tzOffsetMinutes * 60_000);
+      const iso = shifted.toISOString();
+      return { localDate: iso.slice(0, 10), localHour: iso.slice(11, 13) };
+    }
+  }
+  const localDate = raw.slice(0, 10);
+  const t = raw.indexOf("T");
+  const hh = t >= 0 ? raw.slice(t + 1, t + 3) : null;
+  return { localDate, localHour: hh && /^\d{2}$/.test(hh) ? hh : null };
+}
+
+/** 行 → 分组键（按用户当地自然日分桶，支持 UTC Z、带偏移、跨年、夏令时与并发多时区） */
+function bucketKeyFor(row, grouping, tzOffsetMinutes = 480) {
   if (!grouping || grouping.type !== "field") {
     switch (grouping?.type) {
       case "day":
@@ -134,9 +159,9 @@ function bucketKeyFor(row, grouping) {
       case "month":
       case "weekend":
       case "hour": {
-        const raw = String(row?.occurredAt ?? row?.date ?? "");
-        if (!/^\d{4}-\d{2}-\d{2}/.test(raw)) return "unknown";
-        const localDate = raw.slice(0, 10);
+        const parsed = resolveLocalDateAndHour(row?.occurredAt ?? row?.date ?? "", tzOffsetMinutes);
+        if (!parsed) return "unknown";
+        const { localDate, localHour } = parsed;
         if (grouping.type === "day") return localDate;
         if (grouping.type === "month") return localDate.slice(0, 7);
         if (grouping.type === "week") return isoWeekKeyOfDate(localDate);
@@ -144,15 +169,73 @@ function bucketKeyFor(row, grouping) {
           const wd = localWeekdayOf(localDate);
           return (wd === 0 || wd === 6) ? "weekend" : "weekday";
         }
-        const t = raw.indexOf("T");
-        if (t < 0) return "unknown"; // 纯日期旧快照：无时刻成分，时段不可判
-        const hh = raw.slice(t + 1, t + 3);
-        return /^\d{2}$/.test(hh) ? hh : "unknown";
+        return localHour ?? "unknown";
       }
       default: return "all";
     }
   }
   return String(row[grouping.field] ?? "unknown");
+}
+
+const STEP_SOURCE_PRIORITY = (source) => {
+  const s = String(source ?? "").toLowerCase();
+  if (s.includes("watch")) return 3;
+  if (s.includes("healthkit") || s.includes("merged") || s.includes("aggregate")) return 4;
+  if (s.includes("iphone") || s.includes("phone")) return 2;
+  return 1;
+};
+
+/** 健康步数多源去重：同日出现多设备（如 Apple Watch + iPhone）重叠全天步数时按优先级取主源，防止步数翻倍；互补不重叠时段保留累加 */
+function dedupeMultiSourceStepRows(rows, tzOffsetMinutes) {
+  const byDay = new Map();
+  const passthrough = [];
+  for (const row of rows) {
+    const parsed = resolveLocalDateAndHour(row?.occurredAt ?? row?.date ?? "", tzOffsetMinutes);
+    if (!parsed) {
+      passthrough.push(row);
+      continue;
+    }
+    const list = byDay.get(parsed.localDate) ?? [];
+    list.push(row);
+    byDay.set(parsed.localDate, list);
+  }
+  const out = [...passthrough];
+  for (const dayRows of byDay.values()) {
+    if (dayRows.length <= 1) {
+      out.push(...dayRows);
+      continue;
+    }
+    // 检查是否存在显式不重叠区间（startAt/endAt）
+    const allHaveIntervals = dayRows.every((r) => r.startAt && r.endAt && Number.isFinite(Date.parse(r.startAt)) && Number.isFinite(Date.parse(r.endAt)));
+    if (allHaveIntervals) {
+      const sorted = [...dayRows].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
+      let hasOverlap = false;
+      for (let i = 1; i < sorted.length; i++) {
+        if (Date.parse(sorted[i].startAt) < Date.parse(sorted[i - 1].endAt)) {
+          hasOverlap = true;
+          break;
+        }
+      }
+      if (!hasOverlap) {
+        out.push(...dayRows); // 互补不重叠时段，保留全部
+        continue;
+      }
+    }
+    // 多来源同日重复步数（如 Apple Watch + iPhone）：按来源优先级取主源（同优先级取较大值）
+    const sources = new Set(dayRows.map((r) => String(r.source ?? "")).filter(Boolean));
+    if (sources.size > 1) {
+      const best = [...dayRows].sort((a, b) => {
+        const pa = STEP_SOURCE_PRIORITY(a.source);
+        const pb = STEP_SOURCE_PRIORITY(b.source);
+        if (pa !== pb) return pb - pa;
+        return (Number(b.value) || 0) - (Number(a.value) || 0);
+      })[0];
+      out.push(best);
+    } else {
+      out.push(...dayRows);
+    }
+  }
+  return out;
 }
 
 export function createCloudAnalysisQueryEngine() {
@@ -478,8 +561,12 @@ export function createCloudAnalysisQueryEngine() {
       return toolResultEnvelope(toolRequestID, tool, { status: "error", error: filterError });
     }
 
+    const tzOffsetMinutes = resolveSnapshotTzOffsetMinutes(snapshot);
     const searchFields = searchableFields(dataset);
     let rows = dataset.rows ?? [];
+    if (plan.source === "health.steps") {
+      rows = dedupeMultiSourceStepRows(rows, tzOffsetMinutes);
+    }
     for (const filter of plan.filters ?? []) {
       rows = rows.filter((row) => filterPasses(row, filter, searchFields));
     }
@@ -527,7 +614,7 @@ export function createCloudAnalysisQueryEngine() {
       if (!grouping) return [{ key: "all", rows: sourceRows }];
       const byKey = new Map();
       for (const row of sourceRows) {
-        const key = bucketKeyFor(row, grouping);
+        const key = bucketKeyFor(row, grouping, tzOffsetMinutes);
         if (!byKey.has(key)) byKey.set(key, []);
         byKey.get(key).push(row);
       }

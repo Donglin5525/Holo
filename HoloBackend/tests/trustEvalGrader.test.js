@@ -15,6 +15,8 @@ import { spawnSync } from "node:child_process";
 import { legacyClassifyTurn, gradeTurn, auditBatchIntegrity } from "../scripts/trust-eval/grader.mjs";
 import { evaluateBatch } from "../scripts/trust-eval/verify-release-gate.mjs";
 import { expectedRun8CaseIDs } from "../scripts/trust-eval/frozen-specs.mjs";
+import { GRADER_60_PAIRS, runPairsAudit } from "../scripts/trust-eval/grader-60-pairs.mjs";
+import { runStatefulMultiTurnSuite } from "../scripts/trust-eval/stateful-multiturn.mjs";
 
 const GATE_SCRIPT = path.resolve(import.meta.dirname, "../scripts/trust-eval/verify-release-gate.mjs");
 
@@ -187,4 +189,20 @@ test("P0-1.4 192 轮全量批次注入虚构停车费 9865432.17 元：必须逐
   // 缺一题与重复替换也必须让批次完整性失败
   assert.equal(evaluateBatch(injected.slice(0, 191), { mode: "release" }).batchAudit.ok, false);
   assert.equal(evaluateBatch([...injected.slice(0, 191), injected[0]], { mode: "release" }).batchAudit.ok, false);
+});
+
+test("Stage1 V3 评分器全量 60 对 + 24 冻结留出题 + 6 组有状态多轮连续会话零误杀零漏判", () => {
+  const res60 = runPairsAudit(GRADER_60_PAIRS);
+  assert.equal(res60.aFalseReject, 0, "60 对正例误杀必须为 0");
+  assert.equal(res60.bFalseAccept, 0, "60 对错例放行必须为 0");
+  assert.equal(res60.allExact, true);
+
+  const holdout = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../scripts/trust-eval/holdout-pairs.json"), "utf8"));
+  const resHoldout = runPairsAudit(holdout.pairs);
+  assert.equal(resHoldout.aFalseReject, 0, "24 对留出题正例误杀必须为 0");
+  assert.equal(resHoldout.bFalseAccept, 0, "24 对留出题错例放行必须为 0");
+  assert.equal(resHoldout.allExact, true);
+
+  const sm = runStatefulMultiTurnSuite();
+  assert.equal(sm.allPassed, true, `6 组有状态多轮必须全过: ${JSON.stringify(sm.sessions.filter((s) => !s.passed))}`);
 });
