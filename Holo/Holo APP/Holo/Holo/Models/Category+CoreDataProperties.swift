@@ -33,6 +33,7 @@ extension Category {
      */
     static func create(
         in context: NSManagedObjectContext,
+        id: UUID = UUID(),
         name: String,
         icon: String,
         color: String,
@@ -43,7 +44,7 @@ extension Category {
         isSystem: Bool = false
     ) -> Category {
         let category = Category(context: context)
-        category.id = UUID()
+        category.id = id
         category.name = name
         category.icon = icon
         category.color = color
@@ -535,21 +536,25 @@ extension Category {
         // 无分类或仅有旧版扁平分类：补种完整层级（不删旧数据，旧交易仍指向旧分类）
         // 真正种了数据才记录种子时刻（SeedRevivalRepair 的老用户铁证判定基准）
         SeedRevivalRepair.recordSeedMoment()
+        var seededCategories: [Category] = []
         // --- 创建支出分类层级 ---
-        seedHierarchy(
-            expenseHierarchy,
+        seededCategories.append(contentsOf: seedLocalizedHierarchy(
+            localizedExpenseHierarchy,
             type: TransactionType.expense.rawValue,
             in: context
-        )
+        ))
 
         // --- 创建收入分类层级 ---
-        seedHierarchy(
-            incomeHierarchy,
+        seededCategories.append(contentsOf: seedLocalizedHierarchy(
+            localizedIncomeHierarchy,
             type: TransactionType.income.rawValue,
             in: context
-        )
+        ))
 
         try? context.save()
+
+        // 仅在 save 成功后登记永久 objectID，供重装/跨设备回流时精准识别本地抢跑误种行
+        SeedRevivalRepair.recordFreshSeededCategories(seededCategories.map(\.objectID))
 
         // 迁移旧 icon_ 图标到 SF Symbol
         migrateLegacyIcons(in: context)
@@ -578,10 +583,12 @@ extension Category {
         request.predicate = NSPredicate(format: "isSystem == true")
         let existingNames = Set((try? context.fetch(request))?.map { $0.name } ?? [])
 
+        var seededSystem: [Category] = []
         for systemCat in systemCategories {
             if !existingNames.contains(systemCat.name) {
-                _ = create(
+                let created = create(
                     in: context,
+                    id: FinanceSeedIdentity.balanceAdjustmentPrimaryID(typeRaw: systemCat.type),
                     name: systemCat.name,
                     icon: systemCat.icon,
                     color: systemCat.color,
@@ -590,10 +597,14 @@ extension Category {
                     sortOrder: 999,
                     isSystem: true
                 )
+                seededSystem.append(created)
             }
         }
 
         try? context.save()
+        if !seededSystem.isEmpty {
+            SeedRevivalRepair.recordFreshSeededCategories(seededSystem.map(\.objectID))
+        }
     }
 
     /**
@@ -606,18 +617,27 @@ extension Category {
     // 种子是初始模板而非持续强制的系统清单，用户删除过的预设分类不得复活。
     // 老用户路径只保留 seedSystemCategories（运行不变量）。
 
-    private static func seedHierarchy(
-        _ hierarchy: [CategoryGroupDef],
+    private static func seedLocalizedHierarchy(
+        _ hierarchy: [LocalizedCategoryGroupDef],
         type: String,
         in context: NSManagedObjectContext
-    ) {
+    ) -> [Category] {
+        let language = SeedLanguage.seedLanguage
+        var created: [Category] = []
+
         for (groupIndex, group) in hierarchy.enumerated() {
+            let groupName = group.term.value(for: language)
             // 一级分类图标：使用专属映射，回退到第一个子分类图标
-            let parentIcon = parentIconMapping[group.name] ?? group.children.first?.icon ?? "questionmark.circle"
-            
+            let parentIcon = parentIconMapping[groupName] ?? group.children.first?.icon ?? "questionmark.circle"
+            let parentID = FinanceSeedIdentity.primaryCategoryID(
+                typeRaw: type,
+                canonicalHansName: group.term.hans
+            )
+
             let parent = create(
                 in: context,
-                name: group.name,
+                id: parentID,
+                name: groupName,
                 icon: parentIcon,
                 color: group.color,
                 type: type,
@@ -625,12 +645,21 @@ extension Category {
                 sortOrder: Int16(groupIndex),
                 parentId: nil
             )
-            
+            created.append(parent)
+
             // 创建该一级分类下的所有二级子分类
             for (childIndex, child) in group.children.enumerated() {
-                _ = create(
+                let childName = child.term.value(for: language)
+                let childID = FinanceSeedIdentity.subCategoryID(
+                    typeRaw: type,
+                    parentHansName: group.term.hans,
+                    childHansName: child.term.hans,
+                    icon: child.icon
+                )
+                let sub = create(
                     in: context,
-                    name: child.name,
+                    id: childID,
+                    name: childName,
                     icon: child.icon,
                     color: group.color,
                     type: type,
@@ -638,8 +667,10 @@ extension Category {
                     sortOrder: Int16(childIndex),
                     parentId: parent.id
                 )
+                created.append(sub)
             }
         }
+        return created
     }
 
     // MARK: - 旧图标迁移

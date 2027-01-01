@@ -75,6 +75,33 @@ extension FinanceRepository {
             .sorted(by: Category.precedesInUserOrder)
     }
     
+    /// 检查同收支类型、同一父级下是否已存在同名活着分类（仅用于手动新建/重命名 UI 校验，不阻断底层同步/导入）
+    func hasDuplicateSiblingCategoryName(
+        _ rawName: String,
+        type: TransactionType,
+        parentId: UUID?,
+        excludingCategoryId: UUID? = nil
+    ) async -> Bool {
+        let normalized = FinanceSeedIdentity.normalizeName(rawName)
+        guard !normalized.isEmpty else { return false }
+        let siblings: [Category]
+        do {
+            if let parentId {
+                siblings = try await getSubCategories(parentId: parentId)
+            } else {
+                siblings = try await getTopLevelCategories(by: type)
+            }
+        } catch {
+            return false
+        }
+        return siblings.contains { sibling in
+            if let excludingCategoryId, sibling.id == excludingCategoryId {
+                return false
+            }
+            return FinanceSeedIdentity.normalizeName(sibling.name) == normalized
+        }
+    }
+
     @discardableResult
     func addCategory(
         name: String,
@@ -239,8 +266,12 @@ extension FinanceRepository {
             // 同待遇，不受「删过的预设不复活」约束）——缺了它，AI 记账的分类兜底会被
             // 入账闸门拦成死路（2026-11-01 用户实报「记账必须选择二级分类」根因）。
             // 外观与种子层级同源，保证按名查重与 UI 展示不漂移。
+            let parentHans = type == .expense
+                ? FinanceSeedVocabulary.other.hans
+                : FinanceSeedVocabulary.otherIncome.hans
             parentId = Category.create(
                 in: context,
+                id: FinanceSeedIdentity.primaryCategoryID(typeRaw: type.rawValue, canonicalHansName: parentHans),
                 name: parentName,
                 icon: Category.parentIconMapping[parentName] ?? "cat_other_exp",
                 color: type == .expense ? HoloEntityPalette.warmStone.lightHex : HoloEntityPalette.celadon.lightHex,
@@ -253,6 +284,7 @@ extension FinanceRepository {
 
         let category = Category.create(
             in: context,
+            id: FinanceSeedIdentity.pendingCategoryID(typeRaw: type.rawValue),
             name: FinancePendingCategory.currentName,
             icon: "cat_other_exp",
             color: HoloEntityPalette.wheat.lightHex,

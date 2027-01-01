@@ -212,6 +212,26 @@ class FinanceRepository {
         }
         guard let cloudContainer = CoreDataStack.shared.persistentContainer as? NSPersistentCloudKitContainer else { return }
         do {
+            let catDupResult = try CategoryDuplicateRepair.repair(in: bgContext) { objectID in
+                cloudContainer.recordID(for: objectID)?.recordName
+            }
+            if catDupResult.totalRemoved > 0 || catDupResult.conflictingGroups > 0 || catDupResult.deferredGroups > 0 {
+                NSLog("分类语义重复合并：合并 %d 组，移除一级 %d 二级 %d，改挂交易 %d 子分类 %d 预算 %d 固定支出 %d 小账明细 %d，冲突保留 %d，等同步身份 %d",
+                      catDupResult.mergedGroups, catDupResult.removedPrimary, catDupResult.removedSecondary,
+                      catDupResult.remappedTransactions, catDupResult.remappedChildren,
+                      catDupResult.remappedBudgets, catDupResult.remappedProjects, catDupResult.remappedLineItems,
+                      catDupResult.conflictingGroups, catDupResult.deferredGroups)
+            }
+            if catDupResult.totalRemoved > 0 {
+                CategoryDuplicateRepair.recordPendingMergeNotice(mergedGroups: catDupResult.mergedGroups)
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: .financeDataDidChange, object: nil)
+                }
+            }
+        } catch {
+            NSLog("分类语义重复合并未保存：%@", error.localizedDescription)
+        }
+        do {
             let result = try FinanceDuplicateRepair.repair(in: bgContext) { objectID in
                 cloudContainer.recordID(for: objectID)?.recordName
             }

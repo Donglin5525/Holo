@@ -20,6 +20,7 @@ extension Account {
     /// 创建新的账户
     static func create(
         in context: NSManagedObjectContext,
+        id: UUID = UUID(),
         name: String,
         type: String,
         isDefault: Bool = false,
@@ -30,7 +31,7 @@ extension Account {
         notes: String? = nil
     ) -> Account {
         let account = Account(context: context)
-        account.id = UUID()
+        account.id = id
         account.name = name
         account.type = type
         account.isDefault = isDefault
@@ -81,11 +82,17 @@ extension Account {
         // 真正种了数据才记录种子时刻（SeedRevivalRepair 的老用户铁证判定基准）
         SeedRevivalRepair.recordSeedMoment()
 
-        // 创建默认账户（第一个设为默认账户）
-        for (index, accountData) in defaultAccounts.enumerated() {
+        // 创建默认账户（第一个设为默认账户，使用确定性固定 ID 防多端重复）
+        let language = SeedLanguage.seedLanguage
+        for (index, accountData) in localizedDefaultAccounts.enumerated() {
+            let fixedID = FinanceSeedIdentity.defaultAccountID(
+                typeRaw: accountData.type.rawValue,
+                canonicalHansName: accountData.term.hans
+            )
             _ = create(
                 in: context,
-                name: accountData.name,
+                id: fixedID,
+                name: accountData.term.value(for: language),
                 type: accountData.type.rawValue,
                 isDefault: index == 0,
                 icon: accountData.icon,

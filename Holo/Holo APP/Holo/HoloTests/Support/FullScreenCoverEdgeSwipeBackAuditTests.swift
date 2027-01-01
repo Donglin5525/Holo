@@ -272,6 +272,7 @@ final class PhysicalDeleteAuditTests: XCTestCase {
     private static let fileExempts: [String: String] = [
         "Account+CoreDataProperties.swift": "模板生成代码",
         "AccountDataDeletionService.swift": "账户注销全清通道（用户主动触发的整库清理）",
+        "CategoryDuplicateRepair.swift": "iCloud 重复预设/系统分类安全合并",
         "CategoryLearningStore.swift": "名称制学习规则（系统数据，非用户数据）",
         "ConvergenceRejectionRepository.swift": "过期拒绝记录清理（系统维护）",
         "CoreDataHoloMemoryRepository.swift": "记忆系统内部生命周期（upsert/墓碑，有自己的治理）",

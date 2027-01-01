@@ -499,6 +499,7 @@ extension FinanceRepository {
 
         let category = Category.create(
             in: context,
+            id: FinanceSeedIdentity.balanceAdjustmentSubID(typeRaw: type.rawValue),
             name: adjustmentName,
             icon: "arrow.triangle.2.circlepath",
             color: "#94A3B8",
@@ -940,7 +941,7 @@ extension FinanceRepository {
         let parent = try context.fetch(parentReq).first
 
         let category = Category(context: context)
-        category.id = UUID()
+        category.id = FinanceSeedIdentity.transferFeeCategoryID()
         category.name = feeName
         category.icon = "banknote"
         category.color = parent?.color ?? "#6E6E6E"

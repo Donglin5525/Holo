@@ -113603,6 +113603,40 @@
           }
         }
       }
+    },
+    "已自动整理重复的默认分类，所有账单与预算均已完整保留" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicate default categories have been merged automatically. All transactions and budgets are preserved."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已自动整理重复的默认分类，所有账单与预算均已完整保留"
+          }
+        }
+      }
+    },
+    "已存在同名分类，请更换名称" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A category with this name already exists. Please use a different name."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已存在同名分类，请更换名称"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -42,11 +42,40 @@ struct CategoryManagementView: View {
     @State private var errorMessage: String?
     @State private var isSorting = false
     @State private var visibleParentID: UUID?
+    @State private var showDuplicateMergeNotice = CategoryDuplicateRepair.pendingMergeNoticeCount() > 0
     
     var body: some View {
         VStack(spacing: 0) {
             // 支出/收入 Tab
             typePicker
+
+            if showDuplicateMergeNotice {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(.holoPrimary)
+                    Text("已自动整理重复的默认分类，所有账单与预算均已完整保留")
+                        .font(.holoCaption)
+                        .foregroundColor(.holoTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button {
+                        CategoryDuplicateRepair.consumePendingMergeNotice()
+                        showDuplicateMergeNotice = false
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(.holoTextSecondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.holoToolSurface)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
 
             if isLoading {
                 Spacer()
@@ -908,6 +937,7 @@ struct AddCategorySheet: View {
     @State private var parentCategory: Category?
     @State private var isSaving = false
     @State private var showDismissAlert: Bool = false
+    @State private var duplicateNameError: String?
 
     private let presetColors = HoloEntityPalette.presetHexes
 
@@ -925,8 +955,19 @@ struct AddCategorySheet: View {
                     .listRowBackground(Color.holoToolSurface)
                 }
 
-                Section("分类名称") {
+                Section {
                     TextField("请输入名称", text: $name)
+                        .onChange(of: name) { _, _ in
+                            if duplicateNameError != nil { duplicateNameError = nil }
+                        }
+                } header: {
+                    Text("分类名称")
+                } footer: {
+                    if let duplicateNameError {
+                        Text(duplicateNameError)
+                            .font(.holoCaption)
+                            .foregroundColor(.holoError)
+                    }
                 }
                 .listRowBackground(Color.holoToolSurface)
 
@@ -1020,6 +1061,16 @@ struct AddCategorySheet: View {
         guard !trimmed.isEmpty else { return }
         isSaving = true
         Task {
+            let isDuplicate = await repository.hasDuplicateSiblingCategoryName(
+                trimmed,
+                type: type,
+                parentId: parentId
+            )
+            if isDuplicate {
+                duplicateNameError = String(localized: "已存在同名分类，请更换名称")
+                isSaving = false
+                return
+            }
             do {
                 _ = try await repository.addCategory(
                     name: trimmed,
@@ -1055,6 +1106,7 @@ struct EditCategorySheet: View {
     @State private var defaultIconName: String?
     @State private var isSaving = false
     @State private var showDismissAlert: Bool = false
+    @State private var duplicateNameError: String?
 
     private var canRestoreDefaultIcon: Bool {
         guard let defaultIconName else { return false }
@@ -1064,8 +1116,19 @@ struct EditCategorySheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("分类名称") {
+                Section {
                     TextField("名称", text: $name)
+                        .onChange(of: name) { _, _ in
+                            if duplicateNameError != nil { duplicateNameError = nil }
+                        }
+                } header: {
+                    Text("分类名称")
+                } footer: {
+                    if let duplicateNameError {
+                        Text(duplicateNameError)
+                            .font(.holoCaption)
+                            .foregroundColor(.holoError)
+                    }
                 }
                 .listRowBackground(Color.holoToolSurface)
                 Section("图标") {
@@ -1157,6 +1220,17 @@ struct EditCategorySheet: View {
         guard !trimmed.isEmpty else { return }
         isSaving = true
         Task {
+            let isDuplicate = await repository.hasDuplicateSiblingCategoryName(
+                trimmed,
+                type: category.transactionType,
+                parentId: category.parentId,
+                excludingCategoryId: category.id
+            )
+            if isDuplicate {
+                duplicateNameError = String(localized: "已存在同名分类，请更换名称")
+                isSaving = false
+                return
+            }
             do {
                 var updates = CategoryUpdates()
                 updates.name = trimmed
