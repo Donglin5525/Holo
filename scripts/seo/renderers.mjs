@@ -2,7 +2,7 @@
 // 所有页面经此生成，保证 canonical / hreflang / og:image / JSON-LD / 标签配平与统计埋点一致。
 
 export const SITE_ORIGIN = 'https://holoapp.cn'
-export const LAST_MOD = '2026-12-09'
+export const LAST_MOD = '2027-01-01'
 export const APP_STORE_CN = 'https://apps.apple.com/cn/app/id6770199832'
 export const APP_STORE_EN = 'https://apps.apple.com/app/id6770199832'
 export const OG_ZH = `${SITE_ORIGIN}/media/og-cover.png`
@@ -29,7 +29,7 @@ function buildAlternates(alternates = []) {
     .join('\n')
 }
 
-function buildHead({
+export function buildHead({
   lang = 'zh-CN',
   title,
   description,
@@ -72,26 +72,27 @@ ${buildAlternates(alternates)}
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" href="/icons/icon-512.png">
 <link rel="apple-touch-icon" href="/icons/icon-512.png">
-<link rel="stylesheet" href="/media/content.css">
+<link rel="stylesheet" href="/media/content.css?v=20270101">
 ${jsonLdScript(schemas)}
 </head>`
 }
 
-function buildHeader({ lang = 'zh-CN', currentPath = '', langSwitch }) {
+export function buildHeader({ lang = 'zh-CN', currentPath = '', langSwitch }) {
   const isEn = lang.startsWith('en')
   const homeHref = isEn ? '/en' : '/'
   const storeHref = isEn ? APP_STORE_EN : APP_STORE_CN
   const nav = isEn
     ? [
         { label: 'Receipt Scan', href: '/en/screenshot-expense-tracker' },
-        { label: 'All-in-One', href: '/en/all-in-one-ios-planner' },
-        { label: 'Support', href: '/support' },
+        { label: 'HoloAI', href: '/en/holo-ai' },
+        { label: 'Guides', href: '/en/guides' },
+        { label: 'Human 3.0 Audit', href: '/en/tools/human-3-assessment' },
       ]
     : [
         { label: '截图记账', href: '/screenshot-bookkeeping' },
-        { label: '习惯打卡', href: '/habit-tracker' },
-        { label: '记忆长廊', href: '/memory-gallery' },
+        { label: 'HoloAI', href: '/holo-ai' },
         { label: '使用指南', href: '/guides' },
+        { label: 'Human 3.0 自测', href: '/tools/human-3-assessment' },
       ]
 
   const switchLink = langSwitch
@@ -117,7 +118,7 @@ function buildHeader({ lang = 'zh-CN', currentPath = '', langSwitch }) {
 </header>`
 }
 
-function buildFooter({ lang = 'zh-CN' }) {
+export function buildFooter({ lang = 'zh-CN' }) {
   const isEn = lang.startsWith('en')
   if (isEn) {
     return `<footer class="wrap site-footer">
@@ -126,8 +127,10 @@ function buildFooter({ lang = 'zh-CN' }) {
       <a href="/en">Home</a>
       <a href="/en/screenshot-expense-tracker">Screenshot Expense Tracker</a>
       <a href="/en/all-in-one-ios-planner">All-in-One iPhone Planner</a>
+      <a href="/en/holo-ai">HoloAI</a>
+      <a href="/en/guides">Guides</a>
+      <a href="/en/tools/human-3-assessment">Human 3.0 Self-Audit</a>
       <a href="/">中文官网</a>
-      <a href="/guides">中文使用指南</a>
     </nav>
   </div>
   <div class="footer-group">
@@ -150,7 +153,9 @@ function buildFooter({ lang = 'zh-CN' }) {
       <a href="/habit-tracker">习惯打卡</a>
       <a href="/all-in-one-planner">一个 App 管五件事</a>
       <a href="/memory-gallery">记忆长廊</a>
+      <a href="/holo-ai">HoloAI</a>
       <a href="/guides">使用指南</a>
+      <a href="/tools/human-3-assessment">Human 3.0 自测</a>
       <a href="/en" lang="en">English</a>
     </nav>
   </div>
@@ -166,7 +171,7 @@ function buildFooter({ lang = 'zh-CN' }) {
 </footer>`
 }
 
-function breadcrumbHtml(items, containerClass = 'wrap') {
+export function breadcrumbHtml(items, containerClass = 'wrap') {
   if (!items?.length) return ''
   return `<nav class="${containerClass} breadcrumb" aria-label="Breadcrumb">
   ${items
@@ -181,7 +186,7 @@ function breadcrumbHtml(items, containerClass = 'wrap') {
 </nav>`
 }
 
-function breadcrumbSchema(items) {
+export function breadcrumbSchema(items) {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -214,7 +219,7 @@ function softwareSchema(lang) {
   }
 }
 
-function faqSchema(faqs) {
+export function faqSchema(faqs) {
   if (!faqs?.length) return null
   return {
     '@context': 'https://schema.org',
@@ -227,7 +232,7 @@ function faqSchema(faqs) {
   }
 }
 
-function renderRelatedCards(related = [], heading = '延伸阅读') {
+export function renderRelatedCards(related = [], heading = '延伸阅读', defaultMore = '阅读指南 →') {
   if (!related.length) return ''
   return `<section class="wrap related-section">
     <h2>${esc(heading)}</h2>
@@ -240,7 +245,7 @@ function renderRelatedCards(related = [], heading = '延伸阅读') {
           <h3>${esc(r.title)}</h3>
           <p>${esc(r.desc)}</p>
         </div>
-        <span class="guide-more">${esc(r.moreLabel || '阅读指南 →')}</span>
+        <span class="guide-more">${esc(r.moreLabel || defaultMore)}</span>
       </a>`,
         )
         .join('\n      ')}
@@ -359,7 +364,7 @@ ${buildFooter({ lang })}
 `
 }
 
-function renderBlock(block) {
+export function renderBlock(block) {
   switch (block.type) {
     case 'h2':
       return `<h2>${esc(block.text)}</h2>`
@@ -375,6 +380,15 @@ function renderBlock(block) {
       return `<aside class="callout">
       <div class="callout-title">${esc(block.title)}</div>
       <p>${block.html}</p>
+    </aside>`
+    case 'toolBanner':
+      return `<aside class="tool-banner">
+      <div class="tool-banner-copy">
+        <span class="tool-banner-tag">${esc(block.tag)}</span>
+        <h3>${esc(block.title)}</h3>
+        <p>${esc(block.desc)}</p>
+      </div>
+      <a class="store-link" href="${block.href}">${esc(block.ctaLabel)}</a>
     </aside>`
     case 'table':
       return `<div class="table-scroll">
@@ -398,9 +412,16 @@ function renderBlock(block) {
 }
 
 export function renderGuideArticle(guide) {
+  const lang = guide.lang || 'zh-CN'
+  const isEn = lang.startsWith('en')
+  const storeHref = isEn ? APP_STORE_EN : APP_STORE_CN
+  const ogImg = isEn ? OG_EN : OG_ZH
+  const updated = guide.lastmod || LAST_MOD
+  const hubsHref = isEn ? '/en/guides' : '/guides'
+
   const crumbs = [
-    { label: '首页', href: '/' },
-    { label: '使用指南', href: '/guides' },
+    { label: isEn ? 'Home' : '首页', href: isEn ? '/en' : '/' },
+    { label: isEn ? 'Guides' : '使用指南', href: hubsHref },
     { label: guide.shortTitle, href: guide.path },
   ]
 
@@ -409,10 +430,10 @@ export function renderGuideArticle(guide) {
     '@type': 'Article',
     headline: guide.h1,
     description: guide.description,
-    inLanguage: 'zh-CN',
-    image: OG_ZH,
-    datePublished: LAST_MOD,
-    dateModified: LAST_MOD,
+    inLanguage: lang,
+    image: ogImg,
+    datePublished: guide.datePublished || updated,
+    dateModified: updated,
     author: { '@type': 'Organization', name: 'Holo', url: `${SITE_ORIGIN}/` },
     publisher: {
       '@type': 'Organization',
@@ -438,30 +459,34 @@ export function renderGuideArticle(guide) {
     : null
 
   const schemas = [breadcrumbSchema(crumbs), articleSchema, howToSchema, faqSchema(guide.faqs)]
-
   const bodyHtml = guide.blocks.map(renderBlock).join('\n    ')
 
   const faqHtml = guide.faqs?.length
     ? `<section class="article-wrap faq">
-    <h2>常见问题</h2>
+    <h2>${isEn ? 'Frequently Asked Questions' : '常见问题'}</h2>
     ${guide.faqs.map(({ q, a }) => `<h3>${esc(q)}</h3>\n    <p>${esc(a)}</p>`).join('\n    ')}
   </section>`
     : ''
 
+  const langSwitch =
+    guide.langSwitch ||
+    (isEn ? { label: '中文', href: '/guides', lang: 'zh-CN' } : { label: 'EN', href: '/en/guides', lang: 'en' })
+
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${lang}">
 ${buildHead({
-  lang: 'zh-CN',
+  lang,
   title: guide.title,
   description: guide.description,
   path: guide.path,
   ogType: 'article',
   ogTitle: guide.h1,
   ogDescription: guide.description,
+  alternates: guide.alternates,
   schemas,
 })}
 <body>
-${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN', href: '/en', lang: 'en' } })}
+${buildHeader({ lang, currentPath: hubsHref, langSwitch })}
 
 <main>
   ${breadcrumbHtml(crumbs, 'article-wrap')}
@@ -472,12 +497,12 @@ ${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN'
       <h1>${esc(guide.h1)}</h1>
       <p class="article-lead">${esc(guide.lead)}</p>
       <div class="article-meta">
-        <span>适用设备：iPhone / iPad / Mac</span>
-        <span>更新于 ${LAST_MOD}</span>
-        <span>阅读约 ${esc(guide.readTime)}</span>
+        <span>${isEn ? 'Devices: iPhone / iPad / Mac' : '适用设备：iPhone / iPad / Mac'}</span>
+        <span>${isEn ? `Updated ${updated}` : `更新于 ${updated}`}</span>
+        <span>${isEn ? `${esc(guide.readTime)} read` : `阅读约 ${esc(guide.readTime)}`}</span>
       </div>
       <div class="article-summary">
-        <strong>一分钟看懂</strong>
+        <strong>${isEn ? 'TL;DR' : '一分钟看懂'}</strong>
         <p>${esc(guide.tldr)}</p>
       </div>
     </header>
@@ -489,62 +514,110 @@ ${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN'
 
   ${faqHtml}
 
-  ${renderRelatedCards(guide.related, '继续阅读')}
+  ${renderRelatedCards(
+    guide.related,
+    isEn ? 'Continue Reading' : '继续阅读',
+    isEn ? 'Read guide →' : '阅读指南 →',
+  )}
 
   <section class="cta-band">
-    <h2>${esc(guide.ctaHeading || '在 iPhone 上直接试一次')}</h2>
-    <a class="store-link store-link--big" href="${APP_STORE_CN}" data-hit="download">在 App Store 免费下载 Holo</a>
-    <p>适用于 iPhone、iPad 和 Mac · 记录通过你的 iCloud 私有同步</p>
+    <h2>${esc(guide.ctaHeading || (isEn ? 'Try it directly on your iPhone' : '在 iPhone 上直接试一次'))}</h2>
+    <a class="store-link store-link--big" href="${storeHref}" data-hit="download">${isEn ? 'Download Holo Free on the App Store' : '在 App Store 免费下载 Holo'}</a>
+    <p>${isEn ? 'Available for iPhone, iPad, and Mac · Syncs privately via your own iCloud' : '适用于 iPhone、iPad 和 Mac · 记录通过你的 iCloud 私有同步'}</p>
   </section>
 </main>
 
-${buildFooter({ lang: 'zh-CN' })}
+${buildFooter({ lang })}
 <script src="/media/site.js" defer></script>
 </body>
 </html>
 `
 }
 
-export function renderGuidesHub({ guides, featureCards }) {
+export function renderGuidesHub({
+  lang = 'zh-CN',
+  guides,
+  featureCards,
+  toolCards = [],
+  alternates = [],
+}) {
+  const isEn = lang.startsWith('en')
+  const hubPath = isEn ? '/en/guides' : '/guides'
+  const storeHref = isEn ? APP_STORE_EN : APP_STORE_CN
   const crumbs = [
-    { label: '首页', href: '/' },
-    { label: '使用指南', href: '/guides' },
+    { label: isEn ? 'Home' : '首页', href: isEn ? '/en' : '/' },
+    { label: isEn ? 'Guides' : '使用指南', href: hubPath },
   ]
+  const pageTitle = isEn
+    ? 'Holo Guides: Human 3.0 Life OS, Notion Alternatives & iPhone Workflows'
+    : 'Holo 使用指南：Human 3.0 人生系统、截图记账、四象限与工具对比教程'
+  const pageDesc = isEn
+    ? 'Practical guides for iPhone, iPad, and Mac users: Human 3.0 Life OS setup, Notion Life OS alternatives, replacing fragmented apps with private iCloud sync, and AI life reviews.'
+    : '面向 iPhone、iPad 与 Mac 用户的实操教程与方法论：Human 3.0 人生操作系统落地、Notion 与 Apple 手记对比替代、敲背面自动截图记账、四象限时间管理与微信支付宝账单导入。'
+
   const schemas = [
     breadcrumbSchema(crumbs),
     {
       '@context': 'https://schema.org',
       '@type': 'CollectionPage',
-      name: 'Holo 使用指南 — iPhone 截图记账、四象限、专注与账单迁移教程',
-      description: '面向 iPhone、iPad 与 Mac 用户的 Holo 实操指南：敲背面截图记账、四象限任务排法、灵动岛番茄钟、装修与旅行项目预算、微信支付宝账单导入。',
-      url: `${SITE_ORIGIN}/guides`,
+      name: pageTitle,
+      description: pageDesc,
+      inLanguage: lang,
+      url: `${SITE_ORIGIN}${hubPath}`,
     },
   ]
 
+  const toolSectionHtml = toolCards.length
+    ? `\n  <section class="wrap hub-group">
+    <h2>${isEn ? 'Free Interactive Self-Audit' : '免费互动自测工具'}</h2>
+    <div class="guides-grid">
+      ${toolCards
+        .map(
+          (t) => `<a class="guide-card" href="${t.href}">
+        <div>
+          <span class="guide-tag">${esc(t.tag)}</span>
+          <h3>${esc(t.title)}</h3>
+          <p>${esc(t.desc)}</p>
+        </div>
+        <span class="guide-more">${esc(t.moreLabel || (isEn ? 'Start free audit →' : '开始免费自测 →'))}</span>
+      </a>`,
+        )
+        .join('\n      ')}
+    </div>
+  </section>`
+    : ''
+
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${lang}">
 ${buildHead({
-  lang: 'zh-CN',
-  title: 'Holo 使用指南：iPhone 截图记账、四象限、番茄钟与账单导入教程',
-  description: '面向 iPhone、iPad 与 Mac 用户的实操教程：敲两下背面自动截图记账、记账待办合一对比、四象限时间管理、灵动岛专注计时、装修旅行项目预算与微信支付宝 CSV 导入。',
-  path: '/guides',
+  lang,
+  title: pageTitle,
+  description: pageDesc,
+  path: hubPath,
   ogType: 'website',
+  alternates,
   schemas,
 })}
 <body>
-${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN', href: '/en', lang: 'en' } })}
+${buildHeader({
+  lang,
+  currentPath: hubPath,
+  langSwitch: isEn
+    ? { label: '中文', href: '/guides', lang: 'zh-CN' }
+    : { label: 'EN', href: '/en/guides', lang: 'en' },
+})}
 
 <main>
   ${breadcrumbHtml(crumbs)}
 
   <section class="wrap hub-head">
-    <p class="kicker">Holo · 使用指南</p>
-    <h1>把日常记顺手的<span>实操方法</span></h1>
-    <p>写给 iPhone、iPad 和 Mac 用户的具体教程——从敲两下手机背面自动记账，到把微信支付宝旧账单迁进来，每篇都能照着一步步用起来。</p>
-  </section>
+    <p class="kicker">${isEn ? 'Holo · Guides & Frameworks' : 'Holo · 使用指南与方法论'}</p>
+    <h1>${isEn ? 'Practical workflows for a <span>calm life database</span>' : '把日常记顺手的<span>实操方法与系统</span>'}</h1>
+    <p>${isEn ? 'Actionable playbooks for iPhone, iPad, and Mac — from implementing a Human 3.0 Life OS to replacing bloated templates with one fast, private iCloud app.' : '写给 iPhone、iPad 和 Mac 用户的具体教程——从 Human 3.0 人生操作系统落地、Notion 与独立 App 方案对比，到敲两下手机背面自动记账，每篇都能照着一步步用起来。'}</p>
+  </section>${toolSectionHtml}
 
   <section class="wrap hub-group">
-    <h2>实操教程与方案对比</h2>
+    <h2>${isEn ? 'Playbooks & Comparisons' : '实操教程、方法论与方案对比'}</h2>
     <div class="guides-grid">
       ${guides
         .map(
@@ -554,7 +627,7 @@ ${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN'
           <h3>${esc(g.h1)}</h3>
           <p>${esc(g.lead)}</p>
         </div>
-        <span class="guide-more">阅读教程（${esc(g.readTime)}）→</span>
+        <span class="guide-more">${isEn ? `Read guide (${esc(g.readTime)}) →` : `阅读教程（${esc(g.readTime)}）→`}</span>
       </a>`,
         )
         .join('\n      ')}
@@ -562,7 +635,7 @@ ${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN'
   </section>
 
   <section class="wrap hub-group">
-    <h2>核心功能介绍</h2>
+    <h2>${isEn ? 'Core Features' : '核心功能介绍'}</h2>
     <div class="guides-grid">
       ${featureCards
         .map(
@@ -572,7 +645,7 @@ ${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN'
           <h3>${esc(f.title)}</h3>
           <p>${esc(f.desc)}</p>
         </div>
-        <span class="guide-more">查看功能 →</span>
+        <span class="guide-more">${isEn ? 'Explore feature →' : '查看功能 →'}</span>
       </a>`,
         )
         .join('\n      ')}
@@ -580,13 +653,13 @@ ${buildHeader({ lang: 'zh-CN', currentPath: '/guides', langSwitch: { label: 'EN'
   </section>
 
   <section class="cta-band">
-    <h2>从今天，记下一件事。</h2>
-    <a class="store-link store-link--big" href="${APP_STORE_CN}" data-hit="download">在 App Store 下载 Holo</a>
-    <p>适用于 iPhone、iPad 和 Mac · 记录通过你的 iCloud 同步</p>
+    <h2>${isEn ? 'Start logging today in one calm place.' : '从今天，记下一件事。'}</h2>
+    <a class="store-link store-link--big" href="${storeHref}" data-hit="download">${isEn ? 'Download Holo on the App Store' : '在 App Store 下载 Holo'}</a>
+    <p>${isEn ? 'For iPhone, iPad, and Mac · Syncs privately via your iCloud' : '适用于 iPhone、iPad 和 Mac · 记录通过你的 iCloud 同步'}</p>
   </section>
 </main>
 
-${buildFooter({ lang: 'zh-CN' })}
+${buildFooter({ lang })}
 <script src="/media/site.js" defer></script>
 </body>
 </html>
@@ -654,8 +727,11 @@ ${rows}
 `
 }
 
-export function renderLlmsTxt({ guides }) {
+export function renderLlmsTxt({ guides, enGuides = [] }) {
   const guideLines = guides
+    .map((g) => `- [${g.h1}](${SITE_ORIGIN}${g.path}): ${g.description}`)
+    .join('\n')
+  const enGuideLines = enGuides
     .map((g) => `- [${g.h1}](${SITE_ORIGIN}${g.path}): ${g.description}`)
     .join('\n')
 
@@ -677,7 +753,7 @@ export function renderLlmsTxt({ guides }) {
 - **CSV / WeChat / Alipay Bill Import**: Stream-import CSV, Excel (.xlsx), WeChat Pay, Alipay, and third-party bookkeeping exports with automatic header detection and refund matching.
 - **Tasks & Eisenhower Matrix**: Lists, calendar, timeline, and full-screen Important/Urgent matrix, with local schedule conflict hints and Anniversary annual rings.
 - **Habits & Focus Timer**: Check-in, cumulative (pages/km), and measurement habits; bad-habit tracking; backfill missed days; Pomodoro focus timer with 5 free animated themes (Incense, Moon Phase, Ink Wash, Tide, Tree Rings) plus Lock Screen & Dynamic Island countdown.
-- **Memory Gallery & HoloAI**: Daily timeline, calendar, Life Almanac, Weekly Review, and "One Discovery" observational insights grounded strictly in your own records.
+- **Memory Gallery & HoloAI**: Daily timeline, calendar, Life Almanac, Weekly Review, and "One Discovery" observational insights grounded strictly in your own records — ideal for implementing a Human 3.0 Life OS (Mind, Body, Spirit, Vocation) without maintaining heavy Notion templates.
 
 ## Feature Pages
 - [首页 / Home (zh-CN)](${SITE_ORIGIN}/): Holo 产品总览
@@ -686,12 +762,22 @@ export function renderLlmsTxt({ guides }) {
 - [习惯打卡与专注 / Habits & Focus](${SITE_ORIGIN}/habit-tracker): 打卡、量化累计、补记、坏习惯与专注计时
 - [一个 App 管五件事 / All-in-One Planner](${SITE_ORIGIN}/all-in-one-planner): 记账、待办、习惯、想法、健康打通管理
 - [记忆长廊 / Memory Gallery](${SITE_ORIGIN}/memory-gallery): 时间线、日历、人生年鉴与一个发现
+- [HoloAI 私人生活复盘与助理](${SITE_ORIGIN}/holo-ai): 基于你自己的真实生活记录做截图识账、日常整理与跨维度复盘，独立授权可随时关闭
 - [AI Screenshot Expense Tracker (EN)](${SITE_ORIGIN}/en/screenshot-expense-tracker): Turn receipt & payment screenshots into reviewed expense records on iPhone
 - [All-in-One iPhone Life Planner (EN)](${SITE_ORIGIN}/en/all-in-one-ios-planner): Expenses, tasks, habits, focus timer, and notes synced with private iCloud
+- [HoloAI Private Life Assistant (EN)](${SITE_ORIGIN}/en/holo-ai): Grounded AI life reviews, receipt parsing, and personal insights built strictly on your own records
+
+## Interactive Tools (Free, No Login)
+- [Human 3.0 四象限人生状态自测 (zh-CN)](${SITE_ORIGIN}/tools/human-3-assessment): 2 分钟评估心智、身体、精神与职业四象限状态，生成 SVG 雷达图、瓶颈诊断与可直接复制的 AI 复盘提示词
+- [Human 3.0 Four Quadrants Life Audit (EN)](${SITE_ORIGIN}/en/tools/human-3-assessment): Free 2-minute interactive self-audit across Mind, Body, Spirit, and Vocation with instant radar chart and custom AI audit prompt
 
 ## Practical Guides (zh-CN)
 - [全部使用指南 / Guides Hub](${SITE_ORIGIN}/guides)
 ${guideLines}
+
+## Practical Guides (EN)
+- [All English Guides](${SITE_ORIGIN}/en/guides)
+${enGuideLines}
 
 ## Support & Policies
 - [用户支持 / Support](${SITE_ORIGIN}/support)

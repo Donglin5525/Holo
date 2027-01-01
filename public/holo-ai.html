@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#faf6ee">
+<title>HoloAI：基于你真实生活记录的私人 AI 复盘与记账助理 - Holo</title>
+<meta name="description" content="HoloAI 是内置在 Holo 人生数据库里的私人 AI 助理：支持账单截图识图、自然语言随手记、跨模块深度复盘与「一个发现」洞察。需你明确授权开启，关闭后本地记录全部照常可用。">
+
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Holo">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="HoloAI · 只基于你真实记录的私人 AI 助理">
+<meta property="og:description" content="不编造、不灌鸡汤。从你的账单、待办、习惯、想法与健康记录里整理日常、找出值得留意的变化。">
+<meta property="og:url" content="https://holoapp.cn/holo-ai">
+<meta property="og:image" content="https://holoapp.cn/media/og-cover.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="HoloAI · 只基于你真实记录的私人 AI 助理">
+<meta name="twitter:description" content="不编造、不灌鸡汤。从你的账单、待办、习惯、想法与健康记录里整理日常、找出值得留意的变化。">
+<meta name="twitter:image" content="https://holoapp.cn/media/og-cover.png">
+<meta name="apple-itunes-app" content="app-id=6770199832">
+<link rel="canonical" href="https://holoapp.cn/holo-ai">
+<link rel="alternate" hreflang="zh-CN" href="https://holoapp.cn/holo-ai">
+<link rel="alternate" hreflang="en" href="https://holoapp.cn/en/holo-ai">
+<link rel="alternate" hreflang="x-default" href="https://holoapp.cn/holo-ai">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" href="/icons/icon-512.png">
+<link rel="apple-touch-icon" href="/icons/icon-512.png">
+<link rel="stylesheet" href="/media/content.css?v=20270101">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "首页",
+      "item": "https://holoapp.cn/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "HoloAI",
+      "item": "https://holoapp.cn/holo-ai"
+    }
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "MobileApplication",
+  "name": "Holo",
+  "operatingSystem": "iOS, iPadOS, macOS",
+  "applicationCategory": "LifestyleApplication",
+  "inLanguage": "zh-CN",
+  "url": "https://holoapp.cn/",
+  "downloadUrl": "https://apps.apple.com/cn/app/id6770199832",
+  "image": "https://holoapp.cn/icons/icon-512.png",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "CNY"
+  }
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "不开通 HoloAI，Holo 还能正常使用吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "完全可以。记账、账单导入、四象限待办、习惯打卡、灵动岛番茄钟、想法、Apple 健康回看和记忆长廊全部属于本地核心能力，不依赖 AI，也不受关闭 AI 开关影响。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "HoloAI 和直接把记录复制给通用大模型有什么区别？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "通用大模型没有你的连续上下文，每次都要手动复制账单、睡眠和待办；HoloAI 直接在你的授权范围内读取跨模块结构化记录，既省去搬运整理，也能把每条观察直接回链到原始记录核对。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "HoloAI 免费用户能体验吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "可以。免费下载后即可体验基础记录与部分 AI 能力，高频截图识别与深度复盘额度可通过按需订阅 Holo Plus 解锁。"
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/"><img src="/icons/icon-512.png" width="28" height="28" alt="Holo">Holo</a>
+    <nav class="page-nav" aria-label="功能与指南导航">
+      <a href="/screenshot-bookkeeping">截图记账</a>
+      <a href="/holo-ai" aria-current="page">HoloAI</a>
+      <a href="/guides">使用指南</a>
+      <a href="/tools/human-3-assessment">Human 3.0 自测</a>
+    </nav>
+    <div class="header-actions">
+      <a class="lang-switch" href="/en/holo-ai" lang="en">EN</a>
+      <a class="store-link" href="https://apps.apple.com/cn/app/id6770199832" data-hit="download">App Store</a>
+    </div>
+  </div>
+</header>
+
+<main>
+  <nav class="wrap breadcrumb" aria-label="Breadcrumb">
+  <a href="/">首页</a>
+  <span aria-hidden="true">/</span><span aria-current="page">HoloAI</span>
+</nav>
+  <section class="wrap hero">
+    <div>
+      <p class="kicker">功能 · HoloAI 私人助理</p>
+      <h1>懂你的 AI，<span>只看你的真实记录</span></h1>
+      <p class="hero-lead">不用每次重新向通用大模型解释自己是谁、最近花了多少钱、睡得怎么样。HoloAI 直接长在你的日常记录之上——帮你在平时减负记账，在周末把零散生活串成有依据的复盘。</p>
+      <div class="hero-actions">
+        <a class="store-link store-link--big" href="https://apps.apple.com/cn/app/id6770199832" data-hit="download">在 App Store 下载</a>
+        <a class="text-link" href="#how">看看怎么用</a>
+      </div>
+      <p class="device-note">适用于 iPhone、iPad 和 Mac · 通过你的 iCloud 同步</p>
+    </div>
+    <div class="phone-shell">
+      <img class="phone-screen" src="/media/app-holoai.webp" width="603" height="1311" alt="HoloAI 对话与深度分析界面演示，结合近 30 天消费、睡眠和习惯给出有依据的观察" loading="eager">
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="section-copy">
+      <h2>平时帮你减负：<em>一句话、一张截图都能记</em></h2>
+      <p>把支付截图、外卖单或打车收据发给 HoloAI，自动解析金额、商家、分类、多笔合并与部分退款；或者直接用大白话告诉它“今天午饭 38，下午三点提醒我回电话”，生成待确认卡片，你点头后才真正入账或建待办。</p>
+      <ul class="detail-list">
+        <li>所有 AI 写入都会先给你过目确认，不会自作主张乱改账本</li>
+        <li>配合 iPhone 快捷指令，敲两下手机背面即可静默识图入账</li>
+        <li>支持语音口述想法，自动整理出清晰易读的双稿对照笔记</li>
+      </ul>
+      <p><a class="text-link" href="/guides/iphone-back-tap-screenshot-bookkeeping">看敲两下背面自动截图记账教程 →</a></p>
+    </div>
+    <div class="section-art">
+      <div class="phone-shell">
+        <img class="phone-screen" src="/media/app-finance.webp" width="603" height="1311" alt="Holo 账本与截图记账识别演示" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section section--flip">
+    <div class="section-copy">
+      <h2>周末帮你复盘：<em>跨模块找出真正的变化</em></h2>
+      <p>只看账本看不出为什么这周花钱变多，只看习惯看不出为什么连续三天没打卡。因为账单、任务、习惯、想法和 Apple 健康都在同一个数据库里，HoloAI 可以结合你的个人档案做跨维度深度分析。</p>
+      <ul class="detail-list">
+        <li><strong>每周回顾</strong>：把一周的消费、完成任务、习惯轨迹和想法变化理成一页纸面总结</li>
+        <li><strong>一个发现</strong>：只提炼有真实记录对照的异常或趋势，每条结论都可回溯到原记录</li>
+        <li><strong>Human 3.0 人生审计</strong>：直接用 AI 检视心智、身体、精神与职业四个象限的失衡点</li>
+      </ul>
+    </div>
+    <div class="section-art">
+      <div class="phone-shell">
+        <img class="phone-screen" src="/media/app-memory.webp" width="603" height="1311" alt="Holo 记忆长廊与每周回顾界面" loading="lazy">
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="section-copy">
+      <h2>隐私边界清晰：<em>独立授权，随时可关</em></h2>
+      <p>你的日常记录默认保存在本机并通过你自己的 Apple iCloud 私有数据库同步。开启 HoloAI 需要你单独阅读并明确同意数据使用说明；如果你不想让任何数据经过 AI 处理，随时在设置里关闭开关即可，记账、待办、习惯、想法与记忆长廊全部照常离线可用。</p>
+      <ul class="detail-list">
+        <li>默认零广告追踪，不出售用户生活记录</li>
+        <li>Apple 健康数据权限与 HoloAI 权限彼此独立，按需开启</li>
+        <li>支持随时导出个人数据或彻底删除账号与云端记录</li>
+      </ul>
+    </div>
+  </section>
+  <section class="wrap steps" id="how">
+    <h2>三步把 HoloAI 用成你的私人复盘教练</h2>
+    <ol>
+      <li><strong>先积累 7 天真实日常</strong><p>不用刻意写长文，每天随手截图记几笔账、打几个习惯卡、记一两条想法就够了。</p></li>
+      <li><strong>在需要时明确开启 HoloAI</strong><p>首次使用 AI 时按提示授权，之后可直接在对话页提问，或触发截图识别与深度分析。</p></li>
+      <li><strong>每周日做一次 5 分钟复盘</strong><p>问它“我这周时间与钱主要花在哪？下周最该调整哪一件事？”，拿到基于事实而非空话的建议。</p></li>
+    </ol>
+  </section>
+  <section class="wrap faq">
+    <h2>常见问题</h2>
+    <h3>不开通 HoloAI，Holo 还能正常使用吗？</h3>
+    <p>完全可以。记账、账单导入、四象限待办、习惯打卡、灵动岛番茄钟、想法、Apple 健康回看和记忆长廊全部属于本地核心能力，不依赖 AI，也不受关闭 AI 开关影响。</p>
+    <h3>HoloAI 和直接把记录复制给通用大模型有什么区别？</h3>
+    <p>通用大模型没有你的连续上下文，每次都要手动复制账单、睡眠和待办；HoloAI 直接在你的授权范围内读取跨模块结构化记录，既省去搬运整理，也能把每条观察直接回链到原始记录核对。</p>
+    <h3>HoloAI 免费用户能体验吗？</h3>
+    <p>可以。免费下载后即可体验基础记录与部分 AI 能力，高频截图识别与深度复盘额度可通过按需订阅 Holo Plus 解锁。</p>
+  </section>
+
+  <section class="wrap related-section">
+    <h2>相关教程与功能</h2>
+    <div class="guides-grid">
+      <a class="guide-card" href="/tools/human-3-assessment">
+        <div>
+          <span class="guide-tag">免费自测</span>
+          <h3>Human 3.0 四象限人生状态自测工具</h3>
+          <p>2 分钟测出你的四象限雷达图，一键生成可直接发给 HoloAI 的深度复盘提示词。</p>
+        </div>
+        <span class="guide-more">开始免费自测 →</span>
+      </a>
+      <a class="guide-card" href="/guides/human-3-life-os-iphone">
+        <div>
+          <span class="guide-tag">方法论落地</span>
+          <h3>Human 3.0 人生操作系统怎么在 iPhone 上落地？</h3>
+          <p>把心智、身体、精神与职业四个象限落到每天 3 分钟记录与每周 AI 复盘。</p>
+        </div>
+        <span class="guide-more">阅读指南 →</span>
+      </a>
+      <a class="guide-card" href="/screenshot-bookkeeping">
+        <div>
+          <span class="guide-tag">功能介绍</span>
+          <h3>截图记账：把账单交给 HoloAI</h3>
+          <p>了解 AI 如何自动处理多笔合并账单与部分退款。</p>
+        </div>
+        <span class="guide-more">查看功能 →</span>
+      </a>
+      <a class="guide-card" href="/memory-gallery">
+        <div>
+          <span class="guide-tag">功能介绍</span>
+          <h3>记忆长廊：哪一天都能翻回去</h3>
+          <p>时间线、日历与人生年鉴，把记录沉淀为可翻看的生活档案。</p>
+        </div>
+        <span class="guide-more">查看功能 →</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="cta-band">
+    <h2>从今天，记下一件事。</h2>
+    <a class="store-link store-link--big" href="https://apps.apple.com/cn/app/id6770199832" data-hit="download">在 App Store 下载 Holo</a>
+    <p>适用于 iPhone、iPad 和 Mac</p>
+  </section>
+</main>
+
+<footer class="wrap site-footer">
+  <div class="footer-group">
+    <nav class="footer-links" aria-label="功能介绍">
+      <a href="/">首页</a>
+      <a href="/screenshot-bookkeeping">截图记账</a>
+      <a href="/habit-tracker">习惯打卡</a>
+      <a href="/all-in-one-planner">一个 App 管五件事</a>
+      <a href="/memory-gallery">记忆长廊</a>
+      <a href="/holo-ai">HoloAI</a>
+      <a href="/guides">使用指南</a>
+      <a href="/tools/human-3-assessment">Human 3.0 自测</a>
+      <a href="/en" lang="en">English</a>
+    </nav>
+  </div>
+  <div class="footer-group">
+    <nav class="footer-links" aria-label="帮助与政策">
+      <a href="/support">用户支持</a>
+      <a href="/privacy">隐私政策</a>
+      <a href="/terms">用户协议</a>
+      <a href="/data-deletion">账号与数据删除</a>
+    </nav>
+  </div>
+  <a class="registration" href="https://beian.miit.gov.cn/">粤ICP备2026075484号-1</a>
+</footer>
+<script src="/media/site.js" defer></script>
+</body>
+</html>

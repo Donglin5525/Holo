@@ -41,28 +41,28 @@ export const productModules = [
 
 export const featuredGuides = [
   {
+    tag: '免费自测',
+    title: 'Human 3.0 四象限人生状态自测工具',
+    description: '2 分钟生成心智、身体、精神与职业雷达图，并附可直接发给 AI 的复盘提示词。',
+    href: '/tools/human-3-assessment',
+  },
+  {
+    tag: '方法论落地',
+    title: 'Human 3.0 人生操作系统怎么在 iPhone 上落地？',
+    description: '避开复杂模板维护陷阱，用每天 3 分钟日常记录与每周 AI 复盘打通四象限。',
+    href: '/guides/human-3-life-os-iphone',
+  },
+  {
+    tag: '选型对比',
+    title: '用 Notion 搭人生系统太重怎么办？替代方案对比',
+    description: '从手机单手速度、离线可用性、Apple 健康联动与 iCloud 隐私做客观对比。',
+    href: '/guides/notion-life-os-alternative-iphone',
+  },
+  {
     tag: '记账教程',
     title: 'iPhone 敲两下背面自动截图记账教程',
     description: '3 分钟用系统快捷指令把「截屏 + 用 Holo 识别图片」绑到操作按钮或轻点背面。',
     href: '/guides/iphone-back-tap-screenshot-bookkeeping',
-  },
-  {
-    tag: '选型对比',
-    title: '总在 5 个 App 间来回切？一体化方案对比',
-    description: '从单手速度、隐私同步和订阅成本，客观比较独立拼装、Notion 与原生一体化。',
-    href: '/guides/iphone-all-in-one-life-app-comparison',
-  },
-  {
-    tag: '专注计时',
-    title: 'iPhone 锁屏与灵动岛番茄钟用法',
-    description: '五款免费东方意向动效，把每一段专注时长直接关联进习惯与任务。',
-    href: '/guides/iphone-dynamic-island-pomodoro',
-  },
-  {
-    tag: '数据迁移',
-    title: '导入微信、支付宝与 CSV 账单指南',
-    description: '自动跳过表头废话、识别部分退款，把过去几年的账单完整迁进 Holo。',
-    href: '/guides/import-wechat-alipay-csv-bills',
   },
 ]
 
@@ -86,7 +86,9 @@ export const contentPages = [
   { title: '习惯打卡', href: '/habit-tracker' },
   { title: '一个 App 管五件事', href: '/all-in-one-planner' },
   { title: '记忆长廊', href: '/memory-gallery' },
+  { title: 'HoloAI', href: '/holo-ai' },
   { title: '使用指南', href: '/guides' },
+  { title: 'Human 3.0 自测', href: '/tools/human-3-assessment' },
 ]
 
 // 首页以外的路径是嵌入独立页面的承接页。

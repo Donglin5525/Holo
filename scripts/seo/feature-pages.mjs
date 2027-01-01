@@ -483,6 +483,130 @@ export const zhFeaturePages = [
       },
     ],
   },
+  {
+    path: '/holo-ai',
+    lang: 'zh-CN',
+    title: 'HoloAI：基于你真实生活记录的私人 AI 复盘与记账助理 - Holo',
+    description:
+      'HoloAI 是内置在 Holo 人生数据库里的私人 AI 助理：支持账单截图识图、自然语言随手记、跨模块深度复盘与「一个发现」洞察。需你明确授权开启，关闭后本地记录全部照常可用。',
+    ogTitle: 'HoloAI · 只基于你真实记录的私人 AI 助理',
+    ogDescription:
+      '不编造、不灌鸡汤。从你的账单、待办、习惯、想法与健康记录里整理日常、找出值得留意的变化。',
+    kicker: '功能 · HoloAI 私人助理',
+    crumbLabel: 'HoloAI',
+    h1Html: '懂你的 AI，<span>只看你的真实记录</span>',
+    heroLead:
+      '不用每次重新向通用大模型解释自己是谁、最近花了多少钱、睡得怎么样。HoloAI 直接长在你的日常记录之上——帮你在平时减负记账，在周末把零散生活串成有依据的复盘。',
+    heroImage: {
+      src: '/media/app-holoai.webp',
+      alt: 'HoloAI 对话与深度分析界面演示，结合近 30 天消费、睡眠和习惯给出有依据的观察',
+    },
+    langSwitch: { label: 'EN', href: '/en/holo-ai', lang: 'en' },
+    alternates: [
+      { lang: 'zh-CN', href: '/holo-ai' },
+      { lang: 'en', href: '/en/holo-ai' },
+      { lang: 'x-default', href: '/holo-ai' },
+    ],
+    sections: [
+      {
+        headingHtml: '平时帮你减负：<em>一句话、一张截图都能记</em>',
+        body: '把支付截图、外卖单或打车收据发给 HoloAI，自动解析金额、商家、分类、多笔合并与部分退款；或者直接用大白话告诉它“今天午饭 38，下午三点提醒我回电话”，生成待确认卡片，你点头后才真正入账或建待办。',
+        bullets: [
+          '所有 AI 写入都会先给你过目确认，不会自作主张乱改账本',
+          '配合 iPhone 快捷指令，敲两下手机背面即可静默识图入账',
+          '支持语音口述想法，自动整理出清晰易读的双稿对照笔记',
+        ],
+        image: {
+          src: '/media/app-finance.webp',
+          alt: 'Holo 账本与截图记账识别演示',
+        },
+        link: { label: '看敲两下背面自动截图记账教程 →', href: '/guides/iphone-back-tap-screenshot-bookkeeping' },
+      },
+      {
+        flip: true,
+        headingHtml: '周末帮你复盘：<em>跨模块找出真正的变化</em>',
+        body: '只看账本看不出为什么这周花钱变多，只看习惯看不出为什么连续三天没打卡。因为账单、任务、习惯、想法和 Apple 健康都在同一个数据库里，HoloAI 可以结合你的个人档案做跨维度深度分析。',
+        bullets: [
+          '<strong>每周回顾</strong>：把一周的消费、完成任务、习惯轨迹和想法变化理成一页纸面总结',
+          '<strong>一个发现</strong>：只提炼有真实记录对照的异常或趋势，每条结论都可回溯到原记录',
+          '<strong>Human 3.0 人生审计</strong>：直接用 AI 检视心智、身体、精神与职业四个象限的失衡点',
+        ],
+        image: {
+          src: '/media/app-memory.webp',
+          alt: 'Holo 记忆长廊与每周回顾界面',
+        },
+      },
+      {
+        headingHtml: '隐私边界清晰：<em>独立授权，随时可关</em>',
+        body: '你的日常记录默认保存在本机并通过你自己的 Apple iCloud 私有数据库同步。开启 HoloAI 需要你单独阅读并明确同意数据使用说明；如果你不想让任何数据经过 AI 处理，随时在设置里关闭开关即可，记账、待办、习惯、想法与记忆长廊全部照常离线可用。',
+        bullets: [
+          '默认零广告追踪，不出售用户生活记录',
+          'Apple 健康数据权限与 HoloAI 权限彼此独立，按需开启',
+          '支持随时导出个人数据或彻底删除账号与云端记录',
+        ],
+      },
+    ],
+    steps: {
+      heading: '三步把 HoloAI 用成你的私人复盘教练',
+      items: [
+        {
+          title: '先积累 7 天真实日常',
+          desc: '不用刻意写长文，每天随手截图记几笔账、打几个习惯卡、记一两条想法就够了。',
+        },
+        {
+          title: '在需要时明确开启 HoloAI',
+          desc: '首次使用 AI 时按提示授权，之后可直接在对话页提问，或触发截图识别与深度分析。',
+        },
+        {
+          title: '每周日做一次 5 分钟复盘',
+          desc: '问它“我这周时间与钱主要花在哪？下周最该调整哪一件事？”，拿到基于事实而非空话的建议。',
+        },
+      ],
+    },
+    faqs: [
+      {
+        q: '不开通 HoloAI，Holo 还能正常使用吗？',
+        a: '完全可以。记账、账单导入、四象限待办、习惯打卡、灵动岛番茄钟、想法、Apple 健康回看和记忆长廊全部属于本地核心能力，不依赖 AI，也不受关闭 AI 开关影响。',
+      },
+      {
+        q: 'HoloAI 和直接把记录复制给通用大模型有什么区别？',
+        a: '通用大模型没有你的连续上下文，每次都要手动复制账单、睡眠和待办；HoloAI 直接在你的授权范围内读取跨模块结构化记录，既省去搬运整理，也能把每条观察直接回链到原始记录核对。',
+      },
+      {
+        q: 'HoloAI 免费用户能体验吗？',
+        a: '可以。免费下载后即可体验基础记录与部分 AI 能力，高频截图识别与深度复盘额度可通过按需订阅 Holo Plus 解锁。',
+      },
+    ],
+    related: [
+      {
+        tag: '免费自测',
+        title: 'Human 3.0 四象限人生状态自测工具',
+        desc: '2 分钟测出你的四象限雷达图，一键生成可直接发给 HoloAI 的深度复盘提示词。',
+        href: '/tools/human-3-assessment',
+        moreLabel: '开始免费自测 →',
+      },
+      {
+        tag: '方法论落地',
+        title: 'Human 3.0 人生操作系统怎么在 iPhone 上落地？',
+        desc: '把心智、身体、精神与职业四个象限落到每天 3 分钟记录与每周 AI 复盘。',
+        href: '/guides/human-3-life-os-iphone',
+      },
+      {
+        tag: '功能介绍',
+        title: '截图记账：把账单交给 HoloAI',
+        desc: '了解 AI 如何自动处理多笔合并账单与部分退款。',
+        href: '/screenshot-bookkeeping',
+        moreLabel: '查看功能 →',
+      },
+      {
+        tag: '功能介绍',
+        title: '记忆长廊：哪一天都能翻回去',
+        desc: '时间线、日历与人生年鉴，把记录沉淀为可翻看的生活档案。',
+        href: '/memory-gallery',
+        moreLabel: '查看功能 →',
+      },
+    ],
+  },
 ]
 
 export const enPages = [
@@ -797,6 +921,124 @@ export const enPages = [
         desc: 'Back to the full English overview of Holo.',
         href: '/en',
         moreLabel: 'View home →',
+      },
+    ],
+  },
+  {
+    path: '/en/holo-ai',
+    lang: 'en',
+    title: 'HoloAI: Private AI Life Review & Receipt Assistant on iPhone - Holo',
+    description:
+      'HoloAI turns your own expenses, habits, tasks, notes, and Apple Health trends into grounded weekly reviews and fast receipt parsing — with explicit opt-in consent and offline-first recording.',
+    ogTitle: 'HoloAI — Grounded Personal AI Built on Your Own Life Logs',
+    ogDescription:
+      'Skip generic AI advice. HoloAI helps capture receipts in seconds and delivers weekly insights anchored strictly in your own records.',
+    kicker: 'Feature · HoloAI Personal Assistant',
+    crumbLabel: 'HoloAI',
+    h1Html: 'Personal AI grounded in <span>your real records</span>',
+    heroLead:
+      'Stop re-explaining your week to a generic chatbot. HoloAI sits directly on top of your personal life database—parsing payment screenshots on busy days and connecting spending, habits, notes, and sleep into honest weekly reviews.',
+    heroImage: {
+      src: '/media/app-holoai.webp',
+      alt: 'HoloAI deep life review screen summarizing 30-day spending, sleep, and habit trends',
+    },
+    langSwitch: { label: '中文', href: '/holo-ai', lang: 'zh-CN' },
+    alternates: [
+      { lang: 'en', href: '/en/holo-ai' },
+      { lang: 'zh-CN', href: '/holo-ai' },
+      { lang: 'x-default', href: '/holo-ai' },
+    ],
+    sections: [
+      {
+        headingHtml: 'Frictionless capture: <em>screenshots & natural language</em>',
+        body: 'Send a receipt, ride-share invoice, or payment screenshot to HoloAI—it extracts amount, merchant, category, multi-item splits, and partial refunds for your confirmation. You can also log expenses or tasks in plain language and review every card before saving.',
+        bullets: [
+          'Always shows a clear confirmation card before writing to your ledger or tasks',
+          'Pairs with iPhone Back Tap or Action Button Shortcuts for one-gesture receipt logging',
+          'Turns spoken thoughts into clean dual-draft notes without losing your raw words',
+        ],
+        image: {
+          src: '/media/app-finance.webp',
+          alt: 'Holo receipt recognition and expense ledger view',
+        },
+        link: { label: 'Explore AI Screenshot Expense Tracker →', href: '/en/screenshot-expense-tracker' },
+      },
+      {
+        flip: true,
+        headingHtml: 'Cross-domain reviews: <em>connect spending, habits & sleep</em>',
+        body: 'An expense tracker alone cannot explain why dining spend spiked, and a habit app alone cannot see your sleep dip. Because Holo unifies five life domains, HoloAI surfaces concrete patterns across your real history.',
+        bullets: [
+          '<strong>Weekly Review</strong>: Summarizes your week’s finances, tasks, habits, and reflections on one calm page',
+          '<strong>One Discovery</strong>: Highlights meaningful shifts backed by links to your underlying records',
+          '<strong>Human 3.0 Life Audit</strong>: Audit Mind, Body, Spirit, and Vocation from actual logs instead of guesswork',
+        ],
+        image: {
+          src: '/media/app-memory.webp',
+          alt: 'Holo Memory Gallery timeline and weekly review',
+        },
+      },
+      {
+        headingHtml: 'Strict opt-in privacy: <em>turn AI off anytime</em>',
+        body: 'Your records live locally first and sync through your own Apple iCloud private database. HoloAI requires separate, explicit consent before processing any request, and turning it off leaves every offline recording feature working at full speed.',
+        bullets: [
+          'No third-party ad tracking or data resale',
+          'Apple Health access and HoloAI permissions are completely separate toggles',
+          'Full data export and in-app account deletion built in',
+        ],
+      },
+    ],
+    steps: {
+      heading: 'How to get real value from HoloAI in one week',
+      items: [
+        {
+          title: 'Log 7 days with minimal friction',
+          desc: 'Snap receipts, check off 2 core habits, and drop quick thoughts as they happen.',
+        },
+        {
+          title: 'Opt in to HoloAI when you are ready',
+          desc: 'Grant explicit consent once, then use AI for receipt parsing or cross-domain questions.',
+        },
+        {
+          title: 'Run a 5-minute Sunday review',
+          desc: 'Ask what quietly drained your energy or budget this week and pick one concrete adjustment.',
+        },
+      ],
+    },
+    faqs: [
+      {
+        q: 'Can I use Holo without enabling HoloAI?',
+        a: 'Yes. All core recording features—manual & CSV bookkeeping, Eisenhower tasks, habits, Dynamic Island focus timer, notes, Apple Health trends, and Memory Gallery—work fully offline without AI.',
+      },
+      {
+        q: 'How is HoloAI different from pasting my journal into ChatGPT?',
+        a: 'You never have to manually export or copy-paste fragmented spreadsheets and journals. HoloAI works directly over your structured multi-domain history when you ask, and grounds observations in verifiable records.',
+      },
+      {
+        q: 'Is HoloAI available on iPad and Mac as well?',
+        a: 'Yes. Holo runs natively on iPhone, iPad, and Mac with your private iCloud sync and shared Holo Plus subscription.',
+      },
+    ],
+    related: [
+      {
+        tag: 'Free Tool',
+        title: 'Human 3.0 Four Quadrants Life Audit',
+        desc: 'Map Mind, Body, Spirit, and Vocation in 2 minutes and generate a custom AI audit prompt.',
+        href: '/en/tools/human-3-assessment',
+        moreLabel: 'Take free audit →',
+      },
+      {
+        tag: 'Playbook',
+        title: 'How to Build a Human 3.0 Life OS on iPhone',
+        desc: 'Turn the four-quadrant framework into a sustainable 3-minute daily workflow.',
+        href: '/en/guides/human-3-life-os-iphone',
+        moreLabel: 'Read playbook →',
+      },
+      {
+        tag: 'Comparison',
+        title: 'Notion Life OS Alternative for iPhone',
+        desc: 'Compare native capture speed and zero-maintenance sync against Notion templates.',
+        href: '/en/guides/notion-life-os-alternative-iphone',
+        moreLabel: 'Read comparison →',
       },
     ],
   },

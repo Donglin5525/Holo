@@ -16,7 +16,7 @@
 - **CSV / WeChat / Alipay Bill Import**: Stream-import CSV, Excel (.xlsx), WeChat Pay, Alipay, and third-party bookkeeping exports with automatic header detection and refund matching.
 - **Tasks & Eisenhower Matrix**: Lists, calendar, timeline, and full-screen Important/Urgent matrix, with local schedule conflict hints and Anniversary annual rings.
 - **Habits & Focus Timer**: Check-in, cumulative (pages/km), and measurement habits; bad-habit tracking; backfill missed days; Pomodoro focus timer with 5 free animated themes (Incense, Moon Phase, Ink Wash, Tide, Tree Rings) plus Lock Screen & Dynamic Island countdown.
-- **Memory Gallery & HoloAI**: Daily timeline, calendar, Life Almanac, Weekly Review, and "One Discovery" observational insights grounded strictly in your own records.
+- **Memory Gallery & HoloAI**: Daily timeline, calendar, Life Almanac, Weekly Review, and "One Discovery" observational insights grounded strictly in your own records — ideal for implementing a Human 3.0 Life OS (Mind, Body, Spirit, Vocation) without maintaining heavy Notion templates.
 
 ## Feature Pages
 - [首页 / Home (zh-CN)](https://holoapp.cn/): Holo 产品总览
@@ -25,17 +25,32 @@
 - [习惯打卡与专注 / Habits & Focus](https://holoapp.cn/habit-tracker): 打卡、量化累计、补记、坏习惯与专注计时
 - [一个 App 管五件事 / All-in-One Planner](https://holoapp.cn/all-in-one-planner): 记账、待办、习惯、想法、健康打通管理
 - [记忆长廊 / Memory Gallery](https://holoapp.cn/memory-gallery): 时间线、日历、人生年鉴与一个发现
+- [HoloAI 私人生活复盘与助理](https://holoapp.cn/holo-ai): 基于你自己的真实生活记录做截图识账、日常整理与跨维度复盘，独立授权可随时关闭
 - [AI Screenshot Expense Tracker (EN)](https://holoapp.cn/en/screenshot-expense-tracker): Turn receipt & payment screenshots into reviewed expense records on iPhone
 - [All-in-One iPhone Life Planner (EN)](https://holoapp.cn/en/all-in-one-ios-planner): Expenses, tasks, habits, focus timer, and notes synced with private iCloud
+- [HoloAI Private Life Assistant (EN)](https://holoapp.cn/en/holo-ai): Grounded AI life reviews, receipt parsing, and personal insights built strictly on your own records
+
+## Interactive Tools (Free, No Login)
+- [Human 3.0 四象限人生状态自测 (zh-CN)](https://holoapp.cn/tools/human-3-assessment): 2 分钟评估心智、身体、精神与职业四象限状态，生成 SVG 雷达图、瓶颈诊断与可直接复制的 AI 复盘提示词
+- [Human 3.0 Four Quadrants Life Audit (EN)](https://holoapp.cn/en/tools/human-3-assessment): Free 2-minute interactive self-audit across Mind, Body, Spirit, and Vocation with instant radar chart and custom AI audit prompt
 
 ## Practical Guides (zh-CN)
 - [全部使用指南 / Guides Hub](https://holoapp.cn/guides)
+- [Human 3.0 人生操作系统怎么落地？在 iPhone 上打通心智、身体、精神与职业](https://holoapp.cn/guides/human-3-life-os-iphone): 拆解 Dan Koe 的 Human 3.0 四象限模型（Mind/Body/Spirit/Vocation）与三级意识演进，避开只搭复杂模板却坚持不了的“虚假成长”，用每天 3 分钟 iPhone 日常记录与每周 AI 复盘真正落地。
+- [用 Notion 搭人生管理系统太重怎么办？iPhone 原生一体化替代方案对比](https://holoapp.cn/guides/notion-life-os-alternative-iphone): 很多人在 Notion 上搭了豪华的 Life OS 人生管理系统，最后却因为手机端打开慢、记账打卡太繁琐而沦为“装修工程”。本文客观对比 Notion 与 Holo 在 iPhone 日常记录上的真实差异。
+- [Apple 手记（日记）不够用怎么办？把想法、账单、习惯和健康放进同一条时间线](https://holoapp.cn/guides/apple-journal-alternative-life-database): iPhone 自带的 Apple 手记适合偶尔写情绪日记，但缺少消费账单、任务待办、习惯打卡与跨维度 AI 复盘。本文对比 Apple 手记与 Holo 记忆长廊，帮你找到更完整的个人人生数据库。
 - [iPhone 敲两下背面自动截图记账：快捷指令 + AI 识图完整教程](https://holoapp.cn/guides/iphone-back-tap-screenshot-bookkeeping): 用 iPhone 系统快捷指令把「截屏」和「用 Holo 识别图片」串成一键动作，绑到操作按钮或轻点背面。微信、支付宝、外卖付完款敲两下手机背面，自动识别金额、商家、分类与退款，核对后入账。
 - [记账、待办、习惯、笔记总切 5 个 App？iPhone 一体化生活管理方案对比](https://holoapp.cn/guides/iphone-all-in-one-life-app-comparison): 在 iPhone 上管理日常，到底该装 5 个独立 App、用 Notion 自己搭模板，还是用一个原生一体化 App？从记录速度、数据打通、隐私与订阅成本四个维度做客观对比。
 - [iPhone 四象限时间管理怎么排？清单、日历、四象限完整用法](https://holoapp.cn/guides/iphone-eisenhower-matrix-tasks): 待办清单越积越长却不知道先做哪件？教你用 iPhone 上的四象限（重要/紧急矩阵）配合清单、日历时间轴与日程冲突提示，每天早上 2 分钟理清真正该做的事。
 - [iPhone 锁屏与灵动岛番茄钟：把专注时长连到你的习惯和任务](https://holoapp.cn/guides/iphone-dynamic-island-pomodoro): 在 iPhone 上用番茄钟最怕计完时只剩一个孤立的数字。Holo 专注内置线香、月相、墨晕、潮汐、年轮五款免费东方意向动效，支持锁屏实时活动与灵动岛倒计时，还能把专注时长直接归档到对应习惯或任务。
 - [装修记账与旅行预算怎么做？按项目管预算不混日常账](https://holoapp.cn/guides/project-budget-renovation-travel): 一趟旅行或一次装修，花销跨度几周到几个月，直接混进日常月度账本会让每月消费曲线完全失真。教你用 Holo 的「项目预算」把专项花销单独归集、盯紧总预算，又不影响日常记账。
 - [换记账软件怕丢旧账？iPhone 导入微信、支付宝与 CSV 账单完整指南](https://holoapp.cn/guides/import-wechat-alipay-csv-bills): 想换到更好用的 iPhone 记账 App，却舍不得过去几年的账单记录？教你如何导出微信账单、支付宝账单或其他记账软件的 CSV / Excel 文件，直接导入 Holo，自动识别表头与部分退款。
+
+## Practical Guides (EN)
+- [All English Guides](https://holoapp.cn/en/guides)
+- [How to Build a Human 3.0 Life OS on iPhone: Mind, Body, Spirit & Vocation](https://holoapp.cn/en/guides/human-3-life-os-iphone): Turn Dan Koe’s Human 3.0 four-quadrant framework (Mind, Body, Spirit, Vocation) into a 3-minute daily iPhone workflow and grounded weekly AI life audit—without maintaining bloated Notion templates.
+- [Notion Life OS Too Heavy on iPhone? Native All-in-One Alternative Comparison](https://holoapp.cn/en/guides/notion-life-os-alternative-iphone): Love the idea of a unified Life OS but tired of slow mobile loading, brittle templates, and no Apple Health or offline sync? Compare Notion Life OS against Holo’s native iPhone experience.
+- [Replacing Day One, Things 3, and Expense Trackers with One Private iCloud App](https://holoapp.cn/en/guides/day-one-things-ynab-all-in-one-alternative): Paying for separate journal, task, habit, and budget apps on iPhone? Compare keeping a fragmented stack versus unifying your daily life database in Holo with private iCloud sync.
 
 ## Support & Policies
 - [用户支持 / Support](https://holoapp.cn/support)

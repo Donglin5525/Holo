@@ -68,7 +68,7 @@ test('every content page exists in public/ and in the sitemap', async () => {
 test('all sitemap URLs have matching files, valid SEO metadata, balanced tags, and analytics', async () => {
   const sitemap = await readFile(new URL('../public/sitemap.xml', import.meta.url), 'utf8')
   const locs = [...sitemap.matchAll(/<loc>https:\/\/holoapp\.cn([^<]*)<\/loc>/g)].map((m) => m[1])
-  assert.ok(locs.length >= 15, `expected at least 15 sitemap URLs, got ${locs.length}`)
+  assert.ok(locs.length >= 25, `expected at least 25 sitemap URLs, got ${locs.length}`)
 
   const proxyPaths = new Set(['/privacy', '/terms'])
   for (const route of locs) {
@@ -92,6 +92,25 @@ test('all sitemap URLs have matching files, valid SEO metadata, balanced tags, a
   for (const guide of featuredGuides) {
     assert.ok(locs.includes(guide.href), `featured guide ${guide.href} missing from sitemap`)
   }
+})
+
+test('Human 3.0 assessment tools and HoloAI bilingual pages render interactive and SEO anchors', async () => {
+  for (const toolPath of ['/tools/human-3-assessment', '/en/tools/human-3-assessment']) {
+    const html = await readFile(new URL(`../public${toolPath}.html`, import.meta.url), 'utf8')
+    assert.ok(html.includes('id="h3-form"'), `${toolPath} missing quiz form`)
+    assert.ok(html.includes('id="h3-result"'), `${toolPath} missing quiz result panel`)
+    assert.ok(html.includes('id="h3-prompt"'), `${toolPath} missing AI prompt output`)
+    assert.ok(html.includes('"@type": "WebApplication"'), `${toolPath} missing WebApplication schema`)
+    assert.ok(html.includes('hreflang="en"'), `${toolPath} missing English hreflang`)
+    assert.ok(html.includes('hreflang="zh-CN"'), `${toolPath} missing Chinese hreflang`)
+  }
+
+  const llms = await readFile(new URL('../public/llms.txt', import.meta.url), 'utf8')
+  assert.ok(llms.includes('/tools/human-3-assessment'), 'llms.txt missing zh assessment tool')
+  assert.ok(llms.includes('/en/tools/human-3-assessment'), 'llms.txt missing en assessment tool')
+  assert.ok(llms.includes('/holo-ai'), 'llms.txt missing zh HoloAI page')
+  assert.ok(llms.includes('/en/holo-ai'), 'llms.txt missing en HoloAI page')
+  assert.ok(llms.includes('/en/guides/human-3-life-os-iphone'), 'llms.txt missing en Human 3.0 guide')
 })
 
 test('core SEO assets exist and are non-empty', async () => {
