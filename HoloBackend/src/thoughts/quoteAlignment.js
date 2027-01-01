@@ -58,15 +58,21 @@ export function stripQuoteWrapping(quote) {
   return start < end ? quote.slice(start, end) : null;
 }
 
+function hasMinimumMeaningfulLength(text) {
+  const core = String(text ?? "").replace(/[\s\p{P}\p{S}]+/gu, "");
+  return core.length >= 2;
+}
+
 /**
  * 归一化对齐（容忍空白/大小写/引号形态/全半角标点）。
  * 对不上返回 null，不作模糊/相似匹配。
  */
 function alignNormalized(quote, source) {
   if (typeof quote !== "string" || typeof source !== "string" || !quote.length) return null;
+  if (!hasMinimumMeaningfulLength(quote)) return null;
   if (source.includes(quote)) return quote;
   const q = normalizedWithMap(quote);
-  if (!q.text.length) return null;
+  if (!q.text.length || !hasMinimumMeaningfulLength(q.text)) return null;
   const s = normalizedWithMap(source);
   const hit = s.text.indexOf(q.text);
   if (hit < 0) return null;

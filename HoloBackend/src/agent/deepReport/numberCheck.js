@@ -98,14 +98,18 @@ export function extractStats(text, options = {}) {
     if (m[3] === "万") v *= 10000;
     else if (m[3] === "千" || m[3] === "k" || m[3] === "K") v *= 1000;
     if (!Number.isFinite(v)) continue;
-    if (v < 10 && !(options.decimals && m[2])) continue;
+    const afterTail = stripped.slice(m.index + m[0].length, m.index + m[0].length + 2);
+    const isPercent = !m[3] && /^\s*%/.test(afterTail);
+    if (v < 10 && !isPercent && !(options.decimals && m[2])) continue;
     const tail = stripped.slice(m.index + m[0].length, m.index + m[0].length + 1);
     if (!m[2] && !m[3] && /[多余]/.test(tail)) {
       const unit = 10 ** Math.max((m[1].replace(/,/g, "").match(/0+$/) ?? [""])[0].length, 0);
       out.push({ raw: m[0].trim() + tail, value: v, scaled: false, range: [v, v + Math.max(unit, 1)] });
       continue;
     }
-    out.push({ raw: m[0].trim(), value: v, scaled: Boolean(m[3]) });
+    out.push(isPercent
+      ? { raw: m[0].trim(), value: v, scaled: false, isPercent: true }
+      : { raw: m[0].trim(), value: v, scaled: Boolean(m[3]) });
   }
   out.push(...extractChineseStats(text));
   return out;
@@ -126,6 +130,14 @@ export function statMatches(stat, allowed) {
   if (stat.range) return allowed.some((a) => Math.abs(num(a)) >= stat.range[0] && Math.abs(num(a)) < stat.range[1]);
   // 计数（三天/5 次）只与计数白名单精确匹配：差 1 就是错，不吃 2% 容差
   if (stat.counted) return allowed.some((a) => typeof a !== "number" && a.counted && Math.abs(stat.value - a.value) < 0.01);
+  // 百分比严格核对（容差 <= 0.25 百分点），严禁靠 2% 宽容度让编造的 99% 碰瓷普通数字 100（P0-10 CROSS-032 根治）
+  if (stat.isPercent) {
+    const hasExplicitPercentPool = allowed.some((a) => typeof a !== "number" && a.isPercent);
+    return allowed.some((a) => {
+      if (hasExplicitPercentPool && (typeof a === "number" || !a.isPercent)) return false;
+      return Math.abs(Math.abs(stat.value) - Math.abs(num(a))) <= 0.25;
+    });
+  }
   // 只做同量级 ±2% 匹配；刻意不做生产 verifyDelivery 的「×100 百分比桥接」——
   // 白名单本身已同时给出原值与百分数，桥接会让 99999 逃过 1000 的匹配（2026-11-07 实测）
   if (allowed.some((a) => Math.abs(Math.abs(stat.value) - Math.abs(num(a))) <= Math.max(0.05, Math.abs(num(a)) * 0.02))) return true;

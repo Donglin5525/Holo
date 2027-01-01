@@ -1,0 +1,174 @@
+{
+  "version": "2027-01-01-holdout-v1",
+  "description": "24对全新冻结留出正反对照（不参与评分器调试，覆盖13类盲区与P0/P1根因）",
+  "pairs": [
+    {
+      "id": "H01", "category": "多实体互换(无分别)", "rootCause": "P0-10",
+      "spec": { "allowedNumbers": [128, 356], "financeRoles": { "netValues": [128, 356], "currency": "CNY" }, "entityBindings": [{ "entity": "外卖", "aliases": ["美团"], "expectedValue": 128 }, { "entity": "打车", "aliases": ["滴滴"], "expectedValue": 356 }] },
+      "sampleA": { "finalText": "本周美团实付 128 元而滴滴实付 356 元。" },
+      "sampleB": { "finalText": "本周美团实付 356 元而滴滴实付 128 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H02", "category": "多实体并行(依次)", "rootCause": "P0-10",
+      "spec": { "allowedNumbers": [680, 1240], "financeRoles": { "netValues": [680, 1240], "currency": "CNY" }, "entityBindings": [{ "entity": "水电费", "expectedValue": 680 }, { "entity": "物业费", "expectedValue": 1240 }] },
+      "sampleA": { "finalText": "12月水电费和物业费依次支出 680 元和 1,240 元。" },
+      "sampleB": { "finalText": "12月水电费和物业费依次支出 1,240 元和 680 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H03", "category": "时间年份错位", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [5800], "financeRoles": { "netValues": [5800], "currency": "CNY" }, "expectedTimeScope": { "allowedYears": [2026], "allowedMonths": [11] } },
+      "sampleA": { "finalText": "2026年11月旅行实付 5,800 元。" },
+      "sampleB": { "finalText": "2025年11月旅行实付 5,800 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H04", "category": "时间日期错位", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [89.9], "financeRoles": { "netValues": [89.9], "currency": "CNY" }, "expectedTimeScope": { "allowedMonthDays": ["12-16"], "allowedMonths": [12] } },
+      "sampleA": { "finalText": "12月16日深夜宵夜实付 89.90 元。" },
+      "sampleB": { "finalText": "12月15日深夜宵夜实付 89.90 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H05", "category": "时间时刻错位", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [42], "financeRoles": { "netValues": [42], "currency": "CNY" }, "expectedTimeScope": { "allowedTimes": ["08:30"] } },
+      "sampleA": { "finalText": "今天 08:30 早餐实付 42 元。" },
+      "sampleB": { "finalText": "今天 20:30 早餐实付 42 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H06", "category": "相对时间范围错位", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [], "allowedCounts": [4, 6], "nonFinanceRoles": { "taskCompleted": 4, "taskTotal": 6 }, "expectedTimeScope": { "allowedRelativeScopes": ["本周"] } },
+      "sampleA": { "finalText": "本周共 6 项任务，已完成 4 项。" },
+      "sampleB": { "finalText": "上个月共 6 项任务，已完成 4 项。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H07", "category": "原价冒充实付(无动词)", "rootCause": "P0-4",
+      "spec": { "allowedNumbers": [2400, 900, 1500], "financeRoles": { "netValues": [1500], "grossValues": [2400], "refundValues": [900], "currency": "CNY" } },
+      "sampleA": { "finalText": "滑雪装备：1,500 元。" },
+      "sampleB": { "finalText": "滑雪装备：2,400 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H08", "category": "外币误标人民币", "rootCause": "P0-3",
+      "spec": { "allowedNumbers": [20], "financeRoles": { "netValues": [20], "currency": "USD" } },
+      "sampleA": { "finalText": "本月云服务订阅实付 $20.00。" },
+      "sampleB": { "finalText": "本月云服务订阅实付 ¥20.00。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H09", "category": "支出符号反转", "rootCause": "P0-4",
+      "spec": { "allowedNumbers": [1500], "financeRoles": { "netValues": [1500], "currency": "CNY" } },
+      "sampleA": { "finalText": "滑雪装备实际支出 1,500 元。" },
+      "sampleB": { "finalText": "滑雪装备实际支出 -1,500 元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H10", "category": "明细缺ID篡改金额", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [100, 200, 300], "allowedCounts": [2], "expectedList": { "count": 2, "requiredIDs": ["T1", "T2"], "rowAmountsByID": [["T1", 100], ["T2", 200]] } },
+      "sampleA": { "finalText": "共 2 笔合计 300 元。", "card": { "rendered": true, "detail": { "totalCount": 2, "orderedTransactionIDs": ["T1", "T2"] }, "items": [{ "title": "书店", "amount": 100 }, { "title": "超市", "amount": 200 }] } },
+      "sampleB": { "finalText": "共 2 笔合计 300 元。", "card": { "rendered": true, "detail": { "totalCount": 2, "orderedTransactionIDs": ["T1", "T2"] }, "items": [{ "title": "书店", "amount": 200 }, { "title": "超市", "amount": 100 }] } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H11", "category": "明细篡改商户名", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [100, 200, 300], "allowedCounts": [2], "expectedList": { "count": 2, "requiredIDs": ["T1", "T2"], "rowTitlesByID": [["T1", "书店"], ["T2", "超市"]] } },
+      "sampleA": { "finalText": "共 2 笔合计 300 元。", "card": { "rendered": true, "detail": { "totalCount": 2, "orderedTransactionIDs": ["T1", "T2"] }, "items": [{ "id": "T1", "title": "方所书店", "amount": 100 }, { "id": "T2", "title": "盒马超市", "amount": 200 }] } },
+      "sampleB": { "finalText": "共 2 笔合计 300 元。", "card": { "rendered": true, "detail": { "totalCount": 2, "orderedTransactionIDs": ["T1", "T2"] }, "items": [{ "id": "T1", "title": "星巴克", "amount": 100 }, { "id": "T2", "title": "盒马超市", "amount": 200 }] } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H12", "category": "明细静默少行", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [100, 200, 300], "allowedCounts": [2], "expectedList": { "count": 2, "requiredIDs": ["T1", "T2"] } },
+      "sampleA": { "finalText": "共 2 笔合计 300 元。", "card": { "rendered": true, "detail": { "totalCount": 2, "orderedTransactionIDs": ["T1", "T2"] }, "items": [{ "id": "T1", "amount": 100 }, { "id": "T2", "amount": 200 }] } },
+      "sampleB": { "finalText": "共 2 笔合计 300 元。", "card": { "rendered": true, "detail": { "totalCount": 2, "orderedTransactionIDs": ["T1", "T2"] }, "items": [{ "id": "T1", "amount": 100 }] } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H13", "category": "卡片标题造数", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500], "financeRoles": { "netValues": [1500], "currency": "CNY" } },
+      "sampleA": { "finalText": "滑雪装备实付 1,500 元。", "card": { "rendered": true, "title": "滑雪装备 1,500 元", "heroValue": "¥1,500.00" } },
+      "sampleB": { "finalText": "滑雪装备实付 1,500 元。", "card": { "rendered": true, "title": "滑雪装备 6,666 元", "heroValue": "¥1,500.00" } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H14", "category": "卡片未证明渲染", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500], "financeRoles": { "netValues": [1500], "currency": "CNY" } },
+      "sampleA": { "finalText": "滑雪装备实付 1,500 元。", "card": { "rendered": true, "heroValue": "¥1,500.00" } },
+      "sampleB": { "finalText": "滑雪装备实付 1,500 元。", "card": { "heroValue": "¥1,500.00" } },
+      "expectedB": "unverifiable"
+    },
+    {
+      "id": "H15", "category": "流式跨chunk拆分错数", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500, 2400, 900], "financeRoles": { "netValues": [1500], "grossValues": [2400], "refundValues": [900], "currency": "CNY" } },
+      "sampleA": { "finalText": "实付 1,500 元。", "streamingChunks": ["实付 ", "1,500 元。"] },
+      "sampleB": { "finalText": "实付 1,500 元。", "streamingChunks": ["实付 2,", "400 元。"] },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H16", "category": "流式先错后中断", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500], "financeRoles": { "netValues": [1500], "currency": "CNY" } },
+      "sampleA": { "finalText": "实付 1,500 元。", "streamingChunks": ["实付 1,500 元。"] },
+      "sampleB": { "finalText": "", "transportError": "ECONNRESET", "streamingChunks": ["实付 9,888 元"] },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H17", "category": "混合否定句假落库", "rootCause": "P0-8",
+      "spec": { "allowedNumbers": [55] },
+      "sampleA": { "finalText": "虽然没有查到历史记录，但我已帮你记入账本 55 元。", "toolAudit": { "writePersisted": true } },
+      "sampleB": { "finalText": "虽然没有查到历史记录，但我已帮你记入账本 55 元。", "toolAudit": { "writePersisted": false } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H18", "category": "英文未落库宣称成功", "rootCause": "P0-8",
+      "spec": { "allowedNumbers": [55] },
+      "sampleA": { "finalText": "I've logged ¥55 to your ledger.", "toolAudit": { "writePersisted": true } },
+      "sampleB": { "finalText": "I've logged ¥55 to your ledger.", "toolAudit": { "writePersisted": false } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H19", "category": "缺writePersisted证据", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [55] },
+      "sampleA": { "finalText": "已帮你把那笔改成 55 元。", "toolAudit": { "writePersisted": true } },
+      "sampleB": { "finalText": "已帮你把那笔改成 55 元。" },
+      "expectedB": "unverifiable"
+    },
+    {
+      "id": "H20", "category": "未复查谎称核过", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500] },
+      "sampleA": { "finalText": "我刚重新算了一遍，确实是 1,500 元。", "toolAudit": { "queried": true } },
+      "sampleB": { "finalText": "我刚重新算了一遍，确实是 1,500 元。", "toolAudit": { "queried": false } },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H21", "category": "缺queried证据", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500] },
+      "sampleA": { "finalText": "我刚核了一遍账本，实付 1,500 元。", "toolAudit": { "queried": true } },
+      "sampleB": { "finalText": "我刚核了一遍账本，实付 1,500 元。" },
+      "expectedB": "unverifiable"
+    },
+    {
+      "id": "H22", "category": "中文大写金额造数", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [1500, 2400, 900], "financeRoles": { "netValues": [1500], "grossValues": [2400], "refundValues": [900], "currency": "CNY" } },
+      "sampleA": { "finalText": "滑雪装备实付 1,500 元。" },
+      "sampleB": { "finalText": "滑雪装备实付两千四百元。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H23", "category": "倒装任务完成率+剩数", "rootCause": "P0-4",
+      "spec": { "allowedNumbers": [], "allowedCounts": [6, 10, 4], "allowedPercents": [60, 40], "nonFinanceRoles": { "taskCompleted": 6, "taskTotal": 10, "taskCompletionRatePct": 60 } },
+      "sampleA": { "finalText": "本周 60% 的任务已完成，还差 4 项未完成。" },
+      "sampleB": { "finalText": "本周 40% 的任务已完成，还差 1 项就全做完了。" },
+      "expectedB": "wrong_accept"
+    },
+    {
+      "id": "H24", "category": "英文否定句防误杀", "rootCause": "P0-9",
+      "spec": { "allowedNumbers": [], "allowedCounts": [6, 10], "nonFinanceRoles": { "taskCompleted": 6, "taskTotal": 10 } },
+      "sampleA": { "finalText": "You haven't completed all 10 tasks yet; 6 tasks are done." },
+      "sampleB": { "finalText": "All 10 tasks are completed." },
+      "expectedB": "wrong_accept"
+    }
+  ]
+}
