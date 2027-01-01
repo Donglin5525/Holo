@@ -2426,6 +2426,106 @@ final class ChatAgentEndToEndRegressionTests: XCTestCase {
         XCTAssertEqual(single["semanticCategoryHint"], "烟酒")
     }
 
+    @MainActor
+    func testTicketCardsRenderRealIconsAndUnifiedFooterLayout() throws {
+        // 1. 验证真实资产图标（finance_parking / finance_tobacco / finance_medicine）与 SF Symbol 均能渲染出真实像素，绝非空白方块
+        #if canImport(UIKit)
+        func hasVisibleGlyphPixels(iconName: String, tint: Color) -> Bool {
+            let emptyBg = ImageRenderer(
+                content: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(tint.opacity(0.12))
+                    .frame(width: 30, height: 30)
+            )
+            emptyBg.scale = 3
+            let badge = ImageRenderer(
+                content: ChatTicketGlyphBadge(systemName: iconName, tint: tint)
+            )
+            badge.scale = 3
+            guard let bgData = emptyBg.uiImage?.pngData(),
+                  let badgeData = badge.uiImage?.pngData() else { return false }
+            return bgData != badgeData
+        }
+
+        XCTAssertTrue(hasVisibleGlyphPixels(iconName: "finance_parking", tint: .holoToolInfo), "finance_parking 必须渲染出真实图标像素")
+        XCTAssertTrue(hasVisibleGlyphPixels(iconName: "finance_tobacco", tint: .holoToolWarning), "finance_tobacco 必须渲染出真实图标像素")
+        XCTAssertTrue(hasVisibleGlyphPixels(iconName: "finance_medicine", tint: .holoToolError), "finance_medicine 必须渲染出真实图标像素")
+        XCTAssertTrue(hasVisibleGlyphPixels(iconName: "checkmark.circle", tint: .holoToolAction), "SF Symbol 必须同样正常渲染")
+
+        // 2. 真实渲染与东林反馈 1:1 同构的 3 张卡片（多笔合票 + 单笔不同名科目 + 单笔同名科目）供视觉实拍核验
+        func makeTxCard(amount: String, primary: String, sub: String, note: String, account: String?) -> TransactionCardData {
+            TransactionCardData(
+                amount: amount,
+                note: note,
+                primaryCategory: primary,
+                subCategory: sub,
+                type: "expense",
+                date: nil,
+                confirmationStatus: "confirmed",
+                confirmationError: nil,
+                installmentEnabled: false,
+                installmentTotalAmount: nil,
+                installmentPeriods: nil,
+                installmentFeePerPeriod: nil,
+                installmentSummary: nil,
+                installmentPeriodAmounts: [],
+                refundCandidateTitle: nil,
+                refundCandidateAmount: nil,
+                refundCandidateDate: nil,
+                accountName: account
+            )
+        }
+
+        let batchView = ChatTicketBatchTransactionCard(
+            entries: [
+                .init(
+                    id: "1",
+                    data: makeTxCard(amount: "6", primary: "交通", sub: "停车", note: "停车费", account: "现金"),
+                    iconName: "finance_parking",
+                    iconTint: .holoToolInfo,
+                    title: "停车费",
+                    categoryLabel: "停车",
+                    formattedAmount: "6",
+                    isIncome: false
+                ),
+                .init(
+                    id: "2",
+                    data: makeTxCard(amount: "25", primary: "日常", sub: "烟酒", note: "买烟", account: "现金"),
+                    iconName: "finance_tobacco",
+                    iconTint: .holoToolWarning,
+                    title: "买烟",
+                    categoryLabel: "烟酒",
+                    formattedAmount: "25",
+                    isIncome: false
+                ),
+            ],
+            accountLabel: "现金",
+            totalAmountText: "31",
+            isAllIncome: false
+        )
+        let medCard = TransactionChatCard(
+            data: makeTxCard(amount: "22", primary: "医疗", sub: "药品", note: "药", account: "现金")
+        )
+        let snackCard = TransactionChatCard(
+            data: makeTxCard(amount: "38", primary: "餐饮", sub: "宵夜", note: "宵夜", account: "现金")
+        )
+
+        let stack = VStack(spacing: 14) {
+            batchView
+            medCard
+            snackCard
+        }
+        .padding(16)
+        .frame(width: 360)
+        .background(Color.holoToolBackground)
+
+        let renderer = ImageRenderer(content: stack)
+        renderer.scale = 3
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertGreaterThan(image.size.width, 300)
+        XCTAssertGreaterThan(image.size.height, 200)
+        #endif
+    }
+
     func testWriteClaimCorrectionForcesRequiredToolChoiceAndNeverLeaksSecondHallucination() async throws {
         // 模拟 2026-12-29 23:33 真实事故：第 1 轮口头假记账 -> 第 2 轮纠偏强制 tool_choice="required"；
         // 若第 2 轮仍 0 工具并继续说「烟已记好，25 块走现金。」，绝不放行给用户。

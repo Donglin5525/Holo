@@ -251,24 +251,22 @@ struct TransactionChatCard: View {
         let glyph = Self.resolveTicketGlyph(for: data)
         let title = metadataTitle
         let rawCat = data.singleCategoryName
-        let isSameAsTitle = rawCat != nil && rawCat == title
-        let footCategory: String = {
-            if isSameAsTitle {
-                return data.isExpense ? String(localized: "支出") : String(localized: "收入")
-            }
-            return rawCat ?? (data.isExpense ? String(localized: "支出") : String(localized: "收入"))
-        }()
-        let isFallbackMuted = footCategory == "其他" || footCategory == "未分类" || footCategory == FinancePendingCategory.currentName
+        // 方案 A（单笔/多笔 100% 统一）：
+        // - 上半部：标题右侧放科目轻字（若科目与标题同名如「宵夜」，省略不重复，绝不硬塞「支出/收入」）；
+        // - 底栏：左侧统一放账户名（快照缺失时实时兜底查库，不再丢失账户）+ 状态胶囊，右侧放相对日期。
+        let categoryBesideTitle = (rawCat != nil && rawCat != title) ? rawCat : nil
+        let resolvedAccount = Self.resolveAccountName(for: data)
 
         return ChatSlimReceiptRow(
             dotColor: glyph.tint,
             iconName: glyph.icon,
             iconTint: glyph.tint,
             title: title,
-            footerLeadingText: footCategory,
-            footerLeadingMuted: isFallbackMuted,
-            footerTrailingText: data.accountName,
-            footerTrailingSecondary: relativeDateText,
+            badgeText: categoryBesideTitle,
+            footerLeadingText: resolvedAccount,
+            footerLeadingMuted: false,
+            footerTrailingText: relativeDateText,
+            footerTrailingSecondary: nil,
             signals: confirmedSignals,
             trailingText: formattedAmount,
             trailingColor: data.isExpense ? .holoToolText : .holoToolSuccess,
@@ -279,6 +277,18 @@ struct TransactionChatCard: View {
             showsBottomDivider: true,
             onTap: onTap
         )
+    }
+
+    /// 供单笔与多笔合票共用的账户名解析（优先快照，缺失时实时查真实交易账户，防旧消息或快通道漏账户）
+    static func resolveAccountName(for data: TransactionCardData) -> String? {
+        if let name = data.accountName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            return name
+        }
+        if let liveTx = data.entityID.flatMap(UUID.init(uuidString:)).flatMap({ FinanceRepository.shared.findTransaction(by: $0) }) {
+            let liveName = liveTx.account?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !liveName.isEmpty { return liveName }
+        }
+        return nil
     }
 
     /// 供单笔与多笔合票共用的科目图标与柔和纸本色解析（优先真实 Category，回退标准映射）

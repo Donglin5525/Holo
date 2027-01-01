@@ -881,7 +881,7 @@ struct MessageBubbleView: View {
                 isIncome: !tx.isExpense
             )
         }
-        let accounts = Set(transactions.compactMap { $0.accountName?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+        let accounts = Set(transactions.compactMap { TransactionChatCard.resolveAccountName(for: $0) })
         let accountLabel: String? = {
             if accounts.count == 1 { return accounts.first }
             if accounts.count > 1 { return String(localized: "多账户") }

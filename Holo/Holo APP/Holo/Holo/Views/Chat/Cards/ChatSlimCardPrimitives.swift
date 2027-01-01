@@ -190,6 +190,7 @@ struct ChatFocusActionBar: View {
 // MARK: - 3. 已确认实体票根（2026-12-31 iOS 精修定稿：16pt 连续圆角 + 双层纸面 + 精准半圆咬口虚线 + 柔和科目微徽章，零中点）
 
 /// 柔和科目色微徽章（单笔 30pt r=9；多笔合票 26pt r=7.5）
+/// 统一走 categoryIconGlyph 渲染链（支持 Holo 线性资产图标、Emoji、SF Symbol 与兜底图标），绝不因非 SF Symbol 名字渲染成空方块。
 struct ChatTicketGlyphBadge: View {
     let systemName: String
     let tint: Color
@@ -197,15 +198,19 @@ struct ChatTicketGlyphBadge: View {
 
     private var boxSize: CGFloat { compact ? 26 : 30 }
     private var cornerRadius: CGFloat { compact ? 7.5 : 9 }
-    private var iconSize: CGFloat { compact ? 13.5 : 15 }
+    private var iconSize: CGFloat { compact ? 14 : 15.5 }
+
+    private var normalizedIconName: String {
+        let trimmed = systemName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "entity_tag" }
+        return trimmed.hasPrefix("icon_") ? "entity_tag" : trimmed
+    }
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(tint.opacity(0.12))
-            Image(systemName: systemName)
-                .font(.system(size: iconSize, weight: .medium))
-                .foregroundStyle(tint)
+            categoryIconGlyph(normalizedIconName, size: iconSize, color: tint)
         }
         .frame(width: boxSize, height: boxSize)
     }
@@ -389,8 +394,8 @@ struct ChatSlimReceiptRow: View {
 
                     if let badgeText, !badgeText.isEmpty {
                         Text(badgeText)
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.holoToolTextSecondary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
