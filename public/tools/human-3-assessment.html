@@ -28,7 +28,7 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" href="/icons/icon-512.png">
 <link rel="apple-touch-icon" href="/icons/icon-512.png">
-<link rel="stylesheet" href="/media/content.css?v=20270101">
+<link rel="stylesheet" href="/media/content.css?v=20270101b">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -489,6 +489,10 @@
           <span class="result-stage-badge" id="h3-stage-badge"></span>
           <h2 id="h3-stage-title"></h2>
           <p id="h3-stage-desc"></p>
+          <div class="result-actions">
+            <button class="share-card-btn" type="button" id="h3-share-btn">生成纸面分享卡片图</button>
+            <a class="share-card-secondary" href="https://apps.apple.com/cn/app/id6770199832" data-hit="download">在 App Store 体验 Holo</a>
+          </div>
         </div>
       </div>
 
@@ -501,6 +505,20 @@
         </div>
         <p style="font-size:13.5px;color:var(--muted);margin-bottom:10px;">可直接粘贴到 HoloAI 或任意 AI 对话中，围绕你的最低分象限做 15 分钟深度审计：</p>
         <textarea id="h3-prompt" readonly aria-label="你的专属 Human 3.0 AI 复盘提示词"></textarea>
+      </div>
+    </div>
+
+    <div class="share-modal-backdrop" id="h3-share-modal" role="dialog" aria-modal="true" aria-labelledby="h3-share-title" hidden>
+      <div class="share-modal">
+        <div class="share-modal-head">
+          <h3 id="h3-share-title">你的 Human 3.0 结果卡片</h3>
+          <button class="share-modal-close" type="button" id="h3-share-close">关闭</button>
+        </div>
+        <img class="share-modal-preview" id="h3-share-preview" alt="你的 Human 3.0 结果卡片">
+        <p class="share-modal-hint">手机端可直接长按上方图片保存到相册，电脑端点击下方按钮下载 PNG</p>
+        <div class="share-modal-actions">
+          <a class="share-card-btn" id="h3-share-download" download="holo-human-3-audit.png">下载高清图片（PNG）</a>
+        </div>
       </div>
     </div>
   </section>
@@ -607,8 +625,14 @@
   var promptArea = document.getElementById('h3-prompt');
   var copyBtn = document.getElementById('h3-copy-btn');
   var resetBtn = document.getElementById('h3-reset-btn');
+  var shareBtn = document.getElementById('h3-share-btn');
+  var shareModal = document.getElementById('h3-share-modal');
+  var sharePreview = document.getElementById('h3-share-preview');
+  var shareDownload = document.getElementById('h3-share-download');
+  var shareClose = document.getElementById('h3-share-close');
   if (!form) return;
 
+  var latestState = null;
   var totalQuestions = 12;
 
   function countAnswered() {
@@ -807,11 +831,271 @@
       promptArea.value = buildPrompt(scores, avg, minQ, maxQ, stage);
     }
 
+    latestState = { scores: scores, avg: avg, minQ: minQ, maxQ: maxQ, stage: stage };
+
     if (resultBox) {
       resultBox.hidden = false;
       resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
+
+  function drawRoundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+    var lines = [];
+    var words = cfg.isEn ? text.split(' ') : text.split('');
+    var line = '';
+    for (var i = 0; i < words.length; i++) {
+      var test = line ? (cfg.isEn ? line + ' ' + words[i] : line + words[i]) : words[i];
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = words[i];
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    if (maxLines && lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+    }
+    lines.forEach(function (l, idx) {
+      ctx.fillText(l, x, y + idx * lineHeight);
+    });
+    return y + lines.length * lineHeight;
+  }
+
+  function renderShareCardDataUrl(state) {
+    var W = 1080, H = 1440;
+    var canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    var ctx = canvas.getContext('2d');
+
+    var serifFont = cfg.isEn
+      ? 'Georgia, "Times New Roman", serif'
+      : '"Songti SC", "STSong", "Noto Serif SC", Georgia, serif';
+    var sansFont = cfg.isEn
+      ? '-apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif'
+      : '"PingFang SC", "Noto Sans SC", -apple-system, sans-serif';
+
+    // 纸底背景与顶部暖光晕
+    ctx.fillStyle = '#faf6ee';
+    ctx.fillRect(0, 0, W, H);
+
+    var glow = ctx.createRadialGradient(W * 0.82, H * 0.12, 20, W * 0.82, H * 0.12, 560);
+    glow.addColorStop(0, 'rgba(158, 65, 38, 0.11)');
+    glow.addColorStop(1, 'rgba(158, 65, 38, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    // 外框装帧
+    drawRoundRect(ctx, 44, 44, W - 88, H - 88, 28);
+    ctx.fillStyle = '#fffdf8';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#dcd6cc';
+    ctx.stroke();
+
+    // 顶部眉标与日期
+    var today = new Date();
+    var dateStr = today.getFullYear() + '.' + String(today.getMonth() + 1).padStart(2, '0') + '.' + String(today.getDate()).padStart(2, '0');
+    ctx.fillStyle = '#9e4126';
+    ctx.font = '600 24px ' + sansFont;
+    ctx.textAlign = 'left';
+    ctx.fillText('HOLO · HUMAN 3.0 LIFE AUDIT', 92, 118);
+
+    ctx.fillStyle = '#575c53';
+    ctx.font = '500 24px ' + sansFont;
+    ctx.textAlign = 'right';
+    ctx.fillText(dateStr, W - 92, 118);
+
+    ctx.beginPath();
+    ctx.moveTo(92, 146);
+    ctx.lineTo(W - 92, 146);
+    ctx.strokeStyle = '#e6dfd3';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 阶段徽章
+    var badgeText = state.stage.badge + '  ·  ' + state.avg + ' / 100';
+    ctx.font = '600 24px ' + sansFont;
+    var badgeW = ctx.measureText(badgeText).width + 44;
+    drawRoundRect(ctx, 92, 178, badgeW, 50, 25);
+    ctx.fillStyle = 'rgba(158, 65, 38, 0.11)';
+    ctx.fill();
+    ctx.fillStyle = '#9e4126';
+    ctx.textAlign = 'left';
+    ctx.fillText(badgeText, 114, 211);
+
+    // 标题
+    ctx.fillStyle = '#252923';
+    ctx.font = '600 44px ' + serifFont;
+    wrapCanvasText(ctx, state.stage.title, 92, 290, W - 184, 58, 2);
+
+    // 中央四象限雷达图
+    var cx = W / 2, cy = 620, maxR = 200;
+    var angles = [-Math.PI / 2, 0, Math.PI / 2, Math.PI];
+    var keys = ['mind', 'body', 'vocation', 'spirit'];
+    var labels = cfg.isEn
+      ? ['Mind', 'Body', 'Vocation', 'Spirit']
+      : ['心智 Mind', '身体 Body', '职业 Vocation', '精神 Spirit'];
+
+    [0.25, 0.5, 0.75, 1].forEach(function (ratio) {
+      ctx.beginPath();
+      angles.forEach(function (a, i) {
+        var px = cx + Math.cos(a) * maxR * ratio;
+        var py = cy + Math.sin(a) * maxR * ratio;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = '#dcd6cc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+
+    angles.forEach(function (a) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * maxR, cy + Math.sin(a) * maxR);
+      ctx.strokeStyle = '#dcd6cc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    });
+
+    ctx.beginPath();
+    keys.forEach(function (k, i) {
+      var r = maxR * (state.scores[k] / 100);
+      var px = cx + Math.cos(angles[i]) * r;
+      var py = cy + Math.sin(angles[i]) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(158, 65, 38, 0.22)';
+    ctx.fill();
+    ctx.strokeStyle = '#9e4126';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+
+    keys.forEach(function (k, i) {
+      var r = maxR * (state.scores[k] / 100);
+      var px = cx + Math.cos(angles[i]) * r;
+      var py = cy + Math.sin(angles[i]) * r;
+      ctx.beginPath();
+      ctx.arc(px, py, 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#9e4126';
+      ctx.fill();
+
+      var lr = maxR + 46;
+      var lx = cx + Math.cos(angles[i]) * lr;
+      var ly = cy + Math.sin(angles[i]) * lr + 8;
+      ctx.fillStyle = '#252923';
+      ctx.font = '600 26px ' + sansFont;
+      ctx.textAlign = 'center';
+      ctx.fillText(labels[i] + ' ' + state.scores[k], lx, ly);
+    });
+
+    // 2x2 四象限得分卡
+    var cardW = 434, cardH = 128, gapX = 28, gapY = 22;
+    var startX = 92, startY = 918;
+    cfg.quadrants.forEach(function (q, idx) {
+      var col = idx % 2;
+      var row = Math.floor(idx / 2);
+      var x = startX + col * (cardW + gapX);
+      var y = startY + row * (cardH + gapY);
+      var isMin = q.key === state.minQ.key;
+      var isMax = q.key === state.maxQ.key;
+
+      drawRoundRect(ctx, x, y, cardW, cardH, 18);
+      ctx.fillStyle = isMin ? '#f8ede4' : '#faf6ee';
+      ctx.fill();
+      ctx.lineWidth = isMin ? 2 : 1.5;
+      ctx.strokeStyle = isMin ? '#9e4126' : '#dcd6cc';
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#252923';
+      ctx.font = '600 27px ' + sansFont;
+      ctx.fillText(q.short, x + 26, y + 50);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#9e4126';
+      ctx.font = '700 34px ' + serifFont;
+      ctx.fillText(state.scores[q.key] + ' / 100', x + cardW - 26, y + 52);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isMin ? '#9e4126' : '#575c53';
+      ctx.font = '500 21px ' + sansFont;
+      var tag = isMin
+        ? (cfg.isEn ? 'Current Bottleneck · Focus here first' : '当前核心短板 · 建议优先补齐')
+        : (isMax
+            ? (cfg.isEn ? 'Strongest Quadrant · Keep momentum' : '当前最强优势 · 保持正向惯性')
+            : (cfg.isEn ? 'Steady · Keep logging weekly' : '运行平稳 · 保持每周记录与复盘'));
+      ctx.fillText(tag, x + 26, y + 96);
+    });
+
+    // 底部品牌落款
+    ctx.beginPath();
+    ctx.moveTo(92, 1236);
+    ctx.lineTo(W - 92, 1236);
+    ctx.strokeStyle = '#e6dfd3';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#252923';
+    ctx.font = '600 30px ' + serifFont;
+    ctx.fillText(cfg.isEn ? 'Holo · Your Personal Life Database' : 'Holo · 你的人生数据库', 92, 1296);
+
+    ctx.fillStyle = '#575c53';
+    ctx.font = '400 22px ' + sansFont;
+    ctx.fillText(
+      cfg.isEn
+        ? 'Free 2-min audit: holoapp.cn/en/tools/human-3-assessment'
+        : '免费 2 分钟自测：holoapp.cn/tools/human-3-assessment',
+      92,
+      1340
+    );
+
+    return canvas.toDataURL('image/png');
+  }
+
+  function closeShareModal() {
+    if (shareModal) shareModal.hidden = true;
+  }
+
+  if (shareBtn) {
+    shareBtn.addEventListener('click', function () {
+      if (!latestState) return;
+      var url = renderShareCardDataUrl(latestState);
+      if (sharePreview) sharePreview.src = url;
+      if (shareDownload) {
+        shareDownload.href = url;
+        shareDownload.download = cfg.isEn ? 'holo-human-3-audit.png' : 'holo-human3-四象限自测结果.png';
+      }
+      if (shareModal) shareModal.hidden = false;
+    });
+  }
+
+  if (shareClose) shareClose.addEventListener('click', closeShareModal);
+  if (shareModal) {
+    shareModal.addEventListener('click', function (ev) {
+      if (ev.target === shareModal) closeShareModal();
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !shareModal.hidden) closeShareModal();
+    });
+  }
 
   if (copyBtn && promptArea) {
     copyBtn.addEventListener('click', function () {

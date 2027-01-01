@@ -100,6 +100,8 @@ test('Human 3.0 assessment tools and HoloAI bilingual pages render interactive a
     assert.ok(html.includes('id="h3-form"'), `${toolPath} missing quiz form`)
     assert.ok(html.includes('id="h3-result"'), `${toolPath} missing quiz result panel`)
     assert.ok(html.includes('id="h3-prompt"'), `${toolPath} missing AI prompt output`)
+    assert.ok(html.includes('id="h3-share-btn"'), `${toolPath} missing share card button`)
+    assert.ok(html.includes('id="h3-share-modal"'), `${toolPath} missing share card modal`)
     assert.ok(html.includes('"@type": "WebApplication"'), `${toolPath} missing WebApplication schema`)
     assert.ok(html.includes('hreflang="en"'), `${toolPath} missing English hreflang`)
     assert.ok(html.includes('hreflang="zh-CN"'), `${toolPath} missing Chinese hreflang`)

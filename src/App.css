@@ -809,11 +809,34 @@ a:focus-visible {
 
 @media (max-width: 700px) {
   .header-inner {
-    min-height: 65px;
+    min-height: auto;
+    flex-wrap: wrap;
+    padding-block: 10px 0;
+    gap: 0;
   }
 
   .primary-nav {
+    display: flex;
+    order: 3;
+    flex: 1 0 100%;
+    margin-top: 8px;
+    padding: 8px 0 10px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    gap: 18px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    white-space: nowrap;
+  }
+
+  .primary-nav::-webkit-scrollbar {
     display: none;
+  }
+
+  .primary-nav a {
+    flex: none;
+    font-size: 13.5px;
+    padding-block: 2px;
   }
 
   .hero,
