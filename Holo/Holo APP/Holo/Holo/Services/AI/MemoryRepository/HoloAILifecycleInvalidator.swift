@@ -53,8 +53,22 @@ enum HoloAILifecycleInvalidator {
         }
     }
 
-    /// 原始个人记录被删除或标记「不参与 AI」时调用：
-    /// 异步级联失效依赖该 sourceID 的长期记忆，并立即失效今日简报缓存。
+    static let staleInsightWatermarkKey = "holo.ai.lastLifeDataMutationTimestamp"
+
+    /// 记录最近一次数据源变更时间，用于判定历史周月报是否已过时（P0-7 MEM-008：禁止过时旧报告继续作为上期回顾回灌）
+    static func markLifeDataMutatedForInsights(now: Date = Date()) {
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: staleInsightWatermarkKey)
+    }
+
+    /// 判断某份历史周月报是否在数据源变更前生成（已过时）
+    static func isInsightStale(generatedAt: Date) -> Bool {
+        let ts = UserDefaults.standard.double(forKey: staleInsightWatermarkKey)
+        guard ts > 0 else { return false }
+        return generatedAt.timeIntervalSince1970 < ts
+    }
+
+    /// 原始个人记录被删除、编辑或标记「不参与 AI」时调用：
+    /// 同步清理 PortraitStore 关联画像 + 失效今日简报缓存 + 标记历史周月报过时 + 异步级联失效 HoloMemoryRepository。
     static func onSourceDeletedOrExcluded(
         sourceID: String,
         storageDirectory: URL? = nil,
@@ -63,11 +77,19 @@ enum HoloAILifecycleInvalidator {
         let trimmed = sourceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        // 1. 立即失效今日简报缓存（防展示已删除记录）
+        // 1. 立即失效今日简报缓存并标记历史周月报过时水位
         let dir = storageDirectory ?? UnderstandingShadowRunner.storageDirectory()
         HoloTodayBriefCacheStore.invalidateToday(directory: dir, now: now)
+        markLifeDataMutatedForInsights(now: now)
 
-        // 2. 异步级联失效 HoloMemoryRepository 中引用该来源的全部记忆与派生记忆
+        // 2. 同步清理 PortraitStore 中引用该 sourceID 的动态画像条目（P0-7 MEM-005/009 根治）
+        var portraitStore = PortraitStore.load(directory: dir)
+        let removedPortraitCount = portraitStore.removeEntries(dependingOnSourceID: trimmed, now: now)
+        if removedPortraitCount > 0 {
+            try? portraitStore.save(to: dir)
+        }
+
+        // 3. 异步级联失效 HoloMemoryRepository 中引用该来源的全部记忆与派生记忆
         Task.detached(priority: .utility) {
             guard let repo = try? await HoloMemoryRuntime.shared.repository() else { return }
             let service = HoloMemoryForgettingService(store: repo)

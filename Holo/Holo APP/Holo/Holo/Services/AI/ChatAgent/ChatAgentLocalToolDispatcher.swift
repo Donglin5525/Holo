@@ -235,9 +235,14 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
     ) async -> String? {
         guard let input, !input.isEmpty else { return nil }
         guard !negationWords.contains(where: { input.contains($0) }) else { return nil }
-        guard let dataset = try? await dataProvider.fetchFinance(
-            startDate: calendarQuarterAgo(now), endDate: now, asOf: now, budgetKeyword: nil
-        ) else { return nil }
+        let dataset: ChatAgentFinanceDataset
+        do {
+            dataset = try await dataProvider.fetchFinance(
+                startDate: calendarQuarterAgo(now), endDate: now, asOf: now, budgetKeyword: nil
+            )
+        } catch {
+            return nil
+        }
         let names = dataset.objectTagNames
             .union(dataset.transactions.map(\.categoryName))
             .union(dataset.transactions.compactMap(\.parentCategoryName))
@@ -256,12 +261,17 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         dataProvider: any ChatAgentLifeDataProviding,
         now: Date
     ) async -> String? {
-        guard let dataset = try? await dataProvider.fetchFinance(
-            startDate: calendarQuarterAgo(now),
-            endDate: now,
-            asOf: now,
-            budgetKeyword: nil
-        ) else { return nil }
+        let dataset: ChatAgentFinanceDataset
+        do {
+            dataset = try await dataProvider.fetchFinance(
+                startDate: calendarQuarterAgo(now),
+                endDate: now,
+                asOf: now,
+                budgetKeyword: nil
+            )
+        } catch {
+            return nil
+        }
         let names = dataset.objectTagNames
             .union(dataset.transactions.map(\.categoryName))
             .union(dataset.transactions.compactMap(\.parentCategoryName))
@@ -2811,19 +2821,36 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         async let anniversariesFuture = dataProvider.fetchAnniversaries(now: now)
         async let todayPlanFuture = dataProvider.fetchTodayPlan(now: now, calendar: calendar)
         async let focusFuture = dataProvider.fetchFocusSessions(startDate: start, endDate: cappedEnd)
-        async let financeFuture: ChatAgentFinanceDataset? = try? dataProvider.fetchFinance(
-            startDate: start,
-            endDate: cappedEnd,
-            asOf: now,
-            budgetKeyword: nil
-        )
+        async let financeResultFuture: Result<ChatAgentFinanceDataset, Error> = {
+            do {
+                return .success(try await dataProvider.fetchFinance(
+                    startDate: start,
+                    endDate: cappedEnd,
+                    asOf: now,
+                    budgetKeyword: nil
+                ))
+            } catch {
+                return .failure(error)
+            }
+        }()
 
         let tasks = await tasksFuture
         let habits = await habitsFuture
         let anniversaries = await anniversariesFuture
         let todayPlan = await todayPlanFuture
         let focusSessions = await focusFuture
-        let financeDataset = await financeFuture
+        let financeResult = await financeResultFuture
+        let financeDataset: ChatAgentFinanceDataset?
+        let financeLoadErrorMessage: String?
+        switch financeResult {
+        case .success(let ds):
+            financeDataset = ds
+            financeLoadErrorMessage = nil
+        case .failure(let err):
+            financeDataset = nil
+            financeLoadErrorMessage = err.localizedDescription
+        }
+        _ = financeLoadErrorMessage
 
         var filter = TaskQueryEngine.parseFilter(
             extractedData: [
@@ -2974,12 +3001,18 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         let habitWindowStart = calendar.date(byAdding: .day, value: -89, to: calendar.startOfDay(for: now)) ?? now
 
         async let tasksFuture = dataProvider.fetchTasks(includeArchived: true, now: now)
-        async let financeFuture: ChatAgentFinanceDataset? = try? dataProvider.fetchFinance(
-            startDate: useTimeWindow ? window.start : nil,
-            endDate: now,
-            asOf: now,
-            budgetKeyword: nil
-        )
+        async let financeResultFuture: Result<ChatAgentFinanceDataset, Error> = {
+            do {
+                return .success(try await dataProvider.fetchFinance(
+                    startDate: useTimeWindow ? window.start : nil,
+                    endDate: now,
+                    asOf: now,
+                    budgetKeyword: nil
+                ))
+            } catch {
+                return .failure(error)
+            }
+        }()
         async let thoughtsFuture = dataProvider.fetchAIVisibleThoughts()
         async let goalsFuture = dataProvider.fetchGoals()
         async let habitsFuture = dataProvider.fetchHabits(windowStart: habitWindowStart, windowEnd: now, now: now)
@@ -2988,7 +3021,18 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         async let todayPlanFuture = dataProvider.fetchTodayPlan(now: now, calendar: calendar)
 
         let allTasks = await tasksFuture
-        let financeDataset = await financeFuture
+        let financeResult = await financeResultFuture
+        let financeDataset: ChatAgentFinanceDataset?
+        let financeSearchErrorMessage: String?
+        switch financeResult {
+        case .success(let ds):
+            financeDataset = ds
+            financeSearchErrorMessage = nil
+        case .failure(let err):
+            financeDataset = nil
+            financeSearchErrorMessage = err.localizedDescription
+        }
+        _ = financeSearchErrorMessage
         let allThoughts = await thoughtsFuture
         let allGoals = await goalsFuture
         let allHabits = await habitsFuture

@@ -360,7 +360,7 @@ nonisolated enum ChatAgentFinanceCaption {
             return "\(scopeText)\(target)没有查到有效消费。"
         }
         if metrics.refundedTotal > 0 {
-            text += "，原价 ¥\(money(metrics.grossExpense))，退款 ¥\(money(metrics.refundedTotal))，实付 ¥\(money(metrics.netExpense))"
+            text += "，原价 ¥\(money(metrics.grossExpense))，退款 ¥\(money(metrics.refundedTotal))，实付 ¥\(money(metrics.netExpense))（口径：退款归属原消费期冲减；与账本统计页按到账月现金流口径如存在差额，来自跨月退款归属期差异）"
         } else {
             text += "，合计 ¥\(money(metrics.netExpense))"
         }

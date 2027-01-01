@@ -53,6 +53,8 @@ nonisolated struct PortraitEntry: Codable, Equatable, Sendable, Identifiable {
     var usageHint: String
     var updatedAt: Date
     var isUserConfirmed: Bool
+    /// 血缘来源记录 ID（P0-7：支持按精确 sourceID 级联失效动态画像，缺省 nil 兼容旧存量 JSON）
+    var sourceIDs: [String]? = nil
 }
 
 nonisolated struct PortraitClarification: Codable, Equatable, Sendable, Identifiable {
@@ -432,6 +434,23 @@ nonisolated struct PortraitStore: Codable, Equatable, Sendable {
                 rejectedAt: now
             ))
         }
+    }
+
+    /// 按精确 sourceID 血缘级联清理动态画像（P0-7：原始记录被删/排除 AI/修改正文时同步移除关联画像，防长期残留）。
+    @discardableResult
+    mutating func removeEntries(dependingOnSourceID sourceID: String, reason: String = "原始记录已删除或修改", now: Date) -> Int {
+        let trimmed = sourceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return 0 }
+        let matchedKeys = entries.values.compactMap { entry -> String? in
+            if let ids = entry.sourceIDs, ids.contains(trimmed) { return entry.key }
+            if entry.evidenceSummary.contains(trimmed) || entry.key.contains(trimmed) { return entry.key }
+            return nil
+        }
+        guard !matchedKeys.isEmpty else { return 0 }
+        for key in matchedKeys {
+            reject(key: key, reason: reason, now: now)
+        }
+        return matchedKeys.count
     }
 
     /// 从「不再提醒」黑名单中恢复某一条，返回被移除的条目（未命中返回 nil）。

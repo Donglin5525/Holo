@@ -161,6 +161,11 @@ final class GoalRepository: ObservableObject {
         goal.goalStatus = status
         try context.save()
         loadGoals()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": goal.id.uuidString, "domain": "goal"]
+        )
     }
 
     func updateAIContext(_ goal: Goal, allow: Bool) throws {
@@ -168,6 +173,11 @@ final class GoalRepository: ObservableObject {
         goal.updatedAt = Date()
         try context.save()
         loadGoals()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": goal.id.uuidString, "domain": "goal"]
+        )
     }
 
     func updateProactiveNudge(_ goal: Goal, enabled: Bool) throws {
@@ -488,6 +498,11 @@ final class GoalRepository: ObservableObject {
         try context.save()
         loadGoals()
         TodoRepository.shared.loadActiveTasks()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": goal.id.uuidString, "domain": "goal"]
+        )
         HabitRepository.shared.loadActiveHabits()
         for habitID in ownedHabitIDs {
             HabitRepository.shared.notifyDataChange(habitId: habitID)

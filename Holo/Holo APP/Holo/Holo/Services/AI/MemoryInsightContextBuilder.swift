@@ -1861,6 +1861,10 @@ struct MemoryInsightContextBuilder {
             limit: recentReplayLimit
         )
         let recentEntries: [RecentReplayEntry] = recent.compactMap { insight in
+            // P0-7 MEM-008：数据源变更前生成的历史周月报已过时，不再作为「上期回顾」回灌下期，防止错误跨月滚雪球
+            if HoloAILifecycleInvalidator.isInsightStale(generatedAt: insight.generatedAt) {
+                return nil
+            }
             guard let payload = insight.parsedPayload else { return nil }
             return RecentReplayEntry(
                 periodType: MemoryInsightPeriodType(rawValue: insight.periodType) ?? .custom,

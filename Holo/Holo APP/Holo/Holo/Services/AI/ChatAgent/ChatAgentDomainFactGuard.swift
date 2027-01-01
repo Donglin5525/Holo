@@ -269,13 +269,53 @@ nonisolated enum ChatAgentDomainFactGuard {
             for sentence in splitSentences(line) {
                 let s = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !s.isEmpty else { continue }
-                let lower = s.lowercased()
                 if s.contains("？") || s.contains("?") { continue }
-                if negationTokens.contains(where: { lower.contains($0) }) { continue }
-                if tokensToCheck.contains(where: { s.contains($0) }) { return true }
-                if s.range(of: zhClaimRegex, options: .regularExpression) != nil { return true }
-                if s.range(of: enClaimRegex, options: .regularExpression) != nil { return true }
+                // 按分句（逗号/分号/转折词）拆开，避免前半句含「虽然没有…」放行后半句「但我已经帮你记入账本了」（P0-8 根治）
+                for clause in splitClausesSafe(s) {
+                    let c = clause.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !c.isEmpty else { continue }
+                    if isClauseHallucinatedWriteClaim(
+                        c,
+                        tokensToCheck: tokensToCheck,
+                        zhClaimRegex: zhClaimRegex,
+                        enClaimRegex: enClaimRegex,
+                        negationTokens: negationTokens
+                    ) {
+                        return true
+                    }
+                }
             }
+        }
+        return false
+    }
+
+    /// 局部否定窗口判断：只有否定词紧邻出现在写宣称之前（10 字符以内），才视为对该动作的否定；
+    /// 绝不因为分句前部或另一分句出现「没有/未」而跳过肯定落库宣称。
+    private static func isClauseHallucinatedWriteClaim(
+        _ clause: String,
+        tokensToCheck: [String],
+        zhClaimRegex: String,
+        enClaimRegex: String,
+        negationTokens: [String]
+    ) -> Bool {
+        func isLocallyNegated(before matchStart: String.Index) -> Bool {
+            let prefixStart = clause.index(matchStart, offsetBy: -10, limitedBy: clause.startIndex) ?? clause.startIndex
+            let prefix = String(clause[prefixStart..<matchStart]).lowercased()
+            return negationTokens.contains(where: { prefix.contains($0) })
+        }
+
+        for token in tokensToCheck {
+            if let range = clause.range(of: token), !isLocallyNegated(before: range.lowerBound) {
+                return true
+            }
+        }
+        if let range = clause.range(of: zhClaimRegex, options: .regularExpression),
+           !isLocallyNegated(before: range.lowerBound) {
+            return true
+        }
+        if let range = clause.range(of: enClaimRegex, options: .regularExpression),
+           !isLocallyNegated(before: range.lowerBound) {
+            return true
         }
         return false
     }

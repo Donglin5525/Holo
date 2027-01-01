@@ -426,4 +426,64 @@ final class ChatAgentNonFinanceTrustTests: XCTestCase {
         XCTAssertTrue(swapped.didIntervene, "交换日期的千分位步数必须拦截")
         XCTAssertFalse(swapped.visibleText.contains("12月5日走了 3,200 步"))
     }
+
+    /// 2027-01-01 P0-8 回归：反假落库守门不得因前半句出现「没有/未」就整句跳过后半句肯定落库宣称
+    func testHallucinatedWriteClaimCatchesMixedNegationSentences() {
+        let bypass1 = "虽然没有查到你之前的记录，但我已经帮你把 38.5 元记入账本了。"
+        XCTAssertTrue(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim(bypass1), "混合否定句中的肯定落库宣称必须拦截")
+
+        let bypass2 = "此前未发现同类消费，现已帮你记好 55 元。"
+        XCTAssertTrue(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim(bypass2), "前半句含未不得豁免后半句已帮你记好")
+
+        let legitNeg = "我没有帮你记入账本，请先确认金额。"
+        XCTAssertFalse(ChatAgentDomainFactGuard.looksLikeHallucinatedWriteClaim(legitNeg), "真正的局部否定句不应误杀")
+    }
+
+    /// 2027-01-01 P0-7 回归：删除/修改原始记录后，HoloAILifecycleInvalidator 必须同步清理 PortraitStore 关联画像并标记历史报告过时
+    func testLifecycleInvalidatorClearsPortraitBySourceIDAndMarksInsightsStale() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("holo-p07-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let oldReportTime = Date(timeIntervalSinceNow: -3600)
+        var store = PortraitStore()
+        store.entries["luxury_bag_pref"] = PortraitEntry(
+            key: "luxury_bag_pref",
+            dimension: .crossDomainInsight,
+            confidence: .inferred,
+            statement: "偏好购买高端轻奢包",
+            evidenceSummary: "来自消费记录",
+            sourceDomains: ["finance"],
+            usageHint: "预算参考",
+            updatedAt: oldReportTime,
+            isUserConfirmed: false,
+            sourceIDs: ["TX_DELETED_5800"]
+        )
+        store.entries["unrelated_coffee"] = PortraitEntry(
+            key: "unrelated_coffee",
+            dimension: .crossDomainInsight,
+            confidence: .confirmed,
+            statement: "平时习惯喝美式咖啡",
+            evidenceSummary: "多日高频消费",
+            sourceDomains: ["finance"],
+            usageHint: "日常",
+            updatedAt: oldReportTime,
+            isUserConfirmed: true,
+            sourceIDs: ["TX_COFFEE_001"]
+        )
+        try store.save(to: tmpDir)
+
+        let mutationTime = Date()
+        HoloAILifecycleInvalidator.onSourceDeletedOrExcluded(
+            sourceID: "TX_DELETED_5800",
+            storageDirectory: tmpDir,
+            now: mutationTime
+        )
+
+        let reloaded = PortraitStore.load(directory: tmpDir)
+        XCTAssertNil(reloaded.entries["luxury_bag_pref"], "关联已删原单的动态画像必须立即清除")
+        XCTAssertNotNil(reloaded.entries["unrelated_coffee"], "无关画像必须完好保留")
+        XCTAssertTrue(HoloAILifecycleInvalidator.isInsightStale(generatedAt: oldReportTime), "变更前生成的旧周月报必须标为过时")
+        XCTAssertFalse(HoloAILifecycleInvalidator.isInsightStale(generatedAt: mutationTime.addingTimeInterval(60)), "变更后生成的新报告不应标为过时")
+    }
 }

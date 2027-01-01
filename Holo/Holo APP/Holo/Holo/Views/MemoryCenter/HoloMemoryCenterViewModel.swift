@@ -380,6 +380,17 @@ final class HoloMemoryCenterViewModel: ObservableObject {
     ) async {
         switch outcome {
         case .applied(let newVersion, let undoableID):
+            // P0-7 MEM-006：记忆中心 UI 手动遗忘/停用/标错/过时/更正，统一走 HoloAILifecycleInvalidator 同步清理 PortraitStore 与今日简报缓存
+            switch action {
+            case .forget, .disable, .markInaccurate, .markOutdated, .correct:
+                HoloAILifecycleInvalidator.onMemoryUserControlled(
+                    summary: projection.displayText,
+                    subjectKey: projection.recordID,
+                    reason: "记忆中心手动\(action)"
+                )
+            default:
+                break
+            }
             if let undoableID, action != .forget {
                 receipt = ActionReceipt(
                     recordID: projection.recordID,

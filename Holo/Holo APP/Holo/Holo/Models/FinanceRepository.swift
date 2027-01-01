@@ -519,6 +519,11 @@ class FinanceRepository {
         transaction.updatedAt = Date()
         try context.save()
         broadcastFinanceDataDidChange()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": transaction.id.uuidString, "domain": "finance"]
+        )
     }
 
     /// 删除交易：软删除进回收站批次（30 天可恢复、到期物理清理），与分类删除同链路。
@@ -554,6 +559,11 @@ class FinanceRepository {
         }
         try context.save()
         broadcastFinanceDataDidChange()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": transaction.id.uuidString, "domain": "finance"]
+        )
     }
 
     /// 删除确认文案（账本滑动删除 / 编辑页删除共用）：原消费名下还有退款时写明退款会一起进回收站，
@@ -1119,6 +1129,11 @@ class FinanceRepository {
         transaction.updatedAt = Date()
         try context.save()
         broadcastFinanceDataDidChange()
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": original.id.uuidString, "domain": "finance"]
+        )
         return transaction
     }
 

@@ -290,6 +290,12 @@ class ThoughtRepository {
         }
 
         try context.save()
+        // P0-7 MEM-007：编辑修改原始想法正文后级联失效旧记忆与画像，避免旧观点持续残留
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": thought.id.uuidString, "domain": "thought"]
+        )
         return thought
     }
 
@@ -426,6 +432,12 @@ class ThoughtRepository {
         }
 
         try context.save()
+        // P0-7 MEM-007：编辑修改原始想法正文后级联失效旧记忆与画像，避免旧观点持续残留
+        NotificationCenter.default.post(
+            name: Notification.Name("HoloAILifeDataSourceInvalidated"),
+            object: nil,
+            userInfo: ["sourceID": thought.id.uuidString, "domain": "thought"]
+        )
         return thought
     }
 

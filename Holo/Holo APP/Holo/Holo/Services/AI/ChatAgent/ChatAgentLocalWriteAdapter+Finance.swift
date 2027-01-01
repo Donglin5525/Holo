@@ -14,41 +14,64 @@ import CoreData
 extension ChatAgentLocalWriteAdapter {
 
     @MainActor
+    /// P1-4 写操作意图级幂等缓存（按显式 idempotency_key / client_intent_id 去重，防保存后丢回执/重试重复落库；不同意图同额操作各自独立成功）
+    private static var writeIdempotencyCache: [String: ChatAgentToolExecutionOutput] = [:]
+
+    static func resetWriteIdempotencyCacheForTesting() {
+        writeIdempotencyCache.removeAll()
+    }
+
     static func handleManageFinance(args: [String: Any], originalInput: String? = nil) async -> ChatAgentToolExecutionOutput {
         let action = ((args["action"] as? String) ?? "").lowercased()
+        let rawIntentKey = (args["idempotency_key"] as? String)
+            ?? (args["client_intent_id"] as? String)
+            ?? (args["intent_id"] as? String)
+        let normalizedIntentKey = rawIntentKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let key = normalizedIntentKey, !key.isEmpty,
+           let cached = await MainActor.run(body: { writeIdempotencyCache[key] }) {
+            return cached
+        }
         FinanceRepository.shared.setup()
 
+        let output: ChatAgentToolExecutionOutput
         switch action {
         case "record_expense", "record_income":
-            return await handleRecordExpenseOrIncome(action: action, args: args, originalInput: originalInput)
+            output = await handleRecordExpenseOrIncome(action: action, args: args, originalInput: originalInput)
         case "record_transfer":
-            return handleRecordTransfer(args: args)
+            output = handleRecordTransfer(args: args)
         case "record_refund":
-            return await handleRecordRefund(args: args)
+            output = await handleRecordRefund(args: args)
         case "update_transaction":
-            return await handleUpdateTransaction(args: args)
+            output = await handleUpdateTransaction(args: args)
         case "delete_transaction":
-            return await handleDeleteTransaction(args: args)
+            output = await handleDeleteTransaction(args: args)
         case "set_budget":
             let fields = buildManageFinanceFields(action: action, args: args)
-            return await routeThroughIntentRouter(intent: .setBudget, fields: fields, action: action, originalInput: originalInput)
+            output = await routeThroughIntentRouter(intent: .setBudget, fields: fields, action: action, originalInput: originalInput)
         case "delete_budget":
-            return handleDeleteBudget(args: args)
+            output = handleDeleteBudget(args: args)
         case "reconcile_account":
-            return handleReconcileAccount(args: args)
+            output = handleReconcileAccount(args: args)
         case "manage_spending_project":
-            return handleManageSpendingProject(args: args)
+            output = handleManageSpendingProject(args: args)
         case "manage_finance_project":
-            return handleManageFinanceProject(args: args)
+            output = handleManageFinanceProject(args: args)
         case "manage_account":
-            return handleManageAccount(args: args)
+            output = handleManageAccount(args: args)
         case "manage_category":
-            return await handleManageCategory(args: args)
+            output = await handleManageCategory(args: args)
         case "manage_receipt_ai_preferences":
-            return handleManageReceiptAIPreferences(args: args)
+            output = handleManageReceiptAIPreferences(args: args)
         default:
             return errorOutput(action: action, message: "不支持的财务操作类型：\(action)")
         }
+        if let key = normalizedIntentKey, !key.isEmpty,
+           (output.writtenAction != nil || output.actionReceipt != nil) {
+            await MainActor.run {
+                writeIdempotencyCache[key] = output
+            }
+        }
+        return output
     }
 
     /// 购物小账 AI 偏好管理：保存/移除用户确认商品别名，以及单张敏感小票「不参与 AI 分析」开关
