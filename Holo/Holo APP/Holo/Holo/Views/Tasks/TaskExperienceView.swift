@@ -145,6 +145,9 @@ struct TaskExperienceView: View {
             await CoreDataStack.shared.waitUntilReady()
             guard !Task.isCancelled else { return }
             repository.setup()
+            #if DEBUG
+            await TaskCalendarRepeatUITestSeeder.seedReductionReviewIfNeeded(repository: repository)
+            #endif
             model.setPresentationVisible(true)
             model.startPresentation()
             if let taskID = pendingCreatedTaskID {
@@ -656,13 +659,19 @@ struct TaskExperienceView: View {
         )
     }
 
-    /// 列表 / 时间轴模式的原生下拉维度切换菜单（告别不自然的四象限侧栏卡片）
+    /// 列表 / 时间轴模式的原生下拉维度切换菜单（P1-A：已过期带件数，未分象限迁回四象限）
     @ViewBuilder
     private var paperScopeMenuItems: some View {
+        let overdueCount = model.scopeCounts[.overdue] ?? 0
         Section {
             scopeMenuItem(.todayDue, title: String(localized: "今天"))
             scopeMenuItem(.allUncompleted, title: String(localized: "全部未完成"))
-            scopeMenuItem(.overdue, title: String(localized: "已过期"))
+            scopeMenuItem(
+                .overdue,
+                title: overdueCount > 0
+                    ? String(localized: "已过期（\(overdueCount) 件）")
+                    : String(localized: "已过期")
+            )
             scopeMenuItem(.inbox, title: String(localized: "收件箱"))
         }
 
@@ -678,14 +687,6 @@ struct TaskExperienceView: View {
         Section {
             scopeMenuItem(.completed, title: String(localized: "已完成"))
             scopeMenuItem(.archived, title: String(localized: "归档"))
-        }
-
-        if !model.scope.isHistorical && model.unclassifiedCount > 0 {
-            Section {
-                Button { HapticManager.selection(); showPendingTasksSheet = true } label: {
-                    Label(String(localized: "未分象限（\(model.unclassifiedCount)）"), systemImage: "square.grid.2x2")
-                }.accessibilityIdentifier("tasks.scopeMenu.unclassified")
-            }
         }
 
         Section {
@@ -710,13 +711,17 @@ struct TaskExperienceView: View {
         }
     }
 
-    /// 范围行计数：四象限紧跟范围名写数字；列表页下方已有衬线结论句，不重复计数
+    /// 范围行计数：四象限紧跟范围名写数字；列表页仅在「已过期」专页显示件数
     private var headerCountText: String? {
         guard !model.scope.isHistorical else { return nil }
         if effectiveViewMode == .matrix {
             return "\(model.conservedTotal)"
         }
         if effectiveViewMode == .list && TaskPaperFlag.isEnabled {
+            if model.scope == .overdue {
+                let count = model.paperOverduePartition.overdueActiveCount
+                return count > 0 ? String(localized: "\(count) 件") : nil
+            }
             return nil
         }
         return String(localized: "共 \(model.conservedTotal) 件")
@@ -730,26 +735,16 @@ struct TaskExperienceView: View {
         }
     }
 
-    // MARK: - 「···」菜单（2026-11-05 顶栏减负：三视图切换与象限规则收进此处）
+    // MARK: - 「···」菜单（P1-A 减负：移除与顶栏/范围重复的三视图切换与新建清单）
 
     private var moreMenu: some View {
         Menu {
-            // inline Picker：行左对齐 + 行首勾，与其余菜单项（图标+左对齐）版式一致
-            Picker(String(localized: "查看方式"), selection: viewModeBinding) {
-                ForEach(TaskViewMode.allCases) { mode in
-                    Text(mode.displayTitle).tag(mode)
+            if effectiveViewMode == .matrix {
+                Button {
+                    showRulesSheet = true
+                } label: {
+                    Label(String(localized: "象限规则"), systemImage: "square.grid.2x2")
                 }
-            }
-            .pickerStyle(.inline)
-            Button {
-                showRulesSheet = true
-            } label: {
-                Label(String(localized: "象限规则"), systemImage: "square.grid.2x2")
-            }
-            Button {
-                showAddListSheet = true
-            } label: {
-                Label(String(localized: "新建清单"), systemImage: "folder.badge.plus")
             }
             if session.viewMode == .calendar && !model.scope.isHistorical {
                 TaskCalendarFilterMenu(repository: repository, session: session)

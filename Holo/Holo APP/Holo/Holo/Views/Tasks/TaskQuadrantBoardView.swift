@@ -272,21 +272,23 @@ struct TaskQuadrantBoardView: View {
         .padding(.bottom, 14)
     }
 
-    /// 四格为空但仍有未分象限任务时的提示条：直接打开侧栏，避免误报全部完成
+    /// 四格为空但仍有未分象限任务时的提示条（P2-A：明确已保存，不误导空库）
     private var unclassifiedOnlyBanner: some View {
         Button {
             HapticManager.selection()
             onOpenSidebar?()
         } label: {
-            HStack(spacing: 8) {
-                Text(String(localized: "还有 \(model.unclassifiedCount) 件任务未分象限"))
-                    .font(.system(size: 13, weight: .medium))
+            HStack(spacing: 10) {
+                Text(String(localized: "这些任务已经保存。可以先做，也可以现在整理。"))
+                    .font(.system(size: 13))
                     .foregroundColor(.holoToolText)
-                    .monospacedDigit()
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
                 HStack(spacing: 3) {
-                    Text(String(localized: "查看"))
-                        .font(.system(size: 12.5))
+                    Text(String(localized: "查看未分象限"))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                 }

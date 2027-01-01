@@ -7,7 +7,7 @@
 //  - 四象限视图：左上保留侧栏按钮，点标题/范围行拉出待确认+范围侧栏（不改四象限交互）；
 //  - 列表/时间轴视图：隐藏四象限侧栏按钮，点大标题「今天 ▾」直接呼出原生下拉菜单切换维度与清单，
 //    点击「待确认 N」印记可直达四象限待确认侧栏；
-//  - 范围行右侧常驻极简下划线三段切换「四象限 · 列表 · 时间轴」。
+//  - 范围行右侧常驻极简下划线三段切换「列表 · 四象限 · 日历」。
 //
 
 import SwiftUI
@@ -29,7 +29,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
     var showsPendingStamp: Bool = true
     /// 范围行右侧轻解释（未传视图切换时兜底）
     let trailingHint: String?
-    /// 范围行右侧极简视图切换（四象限 / 列表 / 日历）
+    /// 范围行右侧极简视图切换（列表 / 四象限 / 日历）
     var activeViewMode: TaskViewMode? = nil
     var onSelectViewMode: ((TaskViewMode) -> Void)? = nil
     /// 日历刊头定制（nil/false 时四象限与列表完全保持原样）
@@ -295,10 +295,19 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
         .accessibilityHidden(true)
     }
 
-    // MARK: 范围行（左侧范围/待确认；右侧极简切换「四象限 / 列表 / 时间轴」）
+    // MARK: 范围行（左侧稳定三段切换「列表 / 四象限 / 日历」；右侧范围计数/回今天/未分象限，原型 01/19/22 屏）
 
     private var scopeRow: some View {
         HStack(alignment: .center, spacing: 8) {
+            if let activeViewMode, let onSelectViewMode {
+                #if !os(macOS)
+                viewModeStrip(active: activeViewMode, onSelect: onSelectViewMode)
+                    .layoutPriority(1)
+                #endif
+            }
+
+            Spacer(minLength: 4)
+
             HStack(alignment: .center, spacing: 8) {
                 if scopeLabel != nil || countText != nil {
                     Button(action: onToggleScope) {
@@ -318,7 +327,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                                     .lineLimit(1)
                             }
                         }
-                        .frame(minHeight: 44, alignment: .leading)
+                        .frame(minHeight: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -368,40 +377,28 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                     .accessibilityLabel(String(localized: "未分象限 \(pendingCount) 项"))
                     .accessibilityIdentifier("tasks.unclassified.stamp")
                 }
-            }
 
-            Spacer(minLength: 4)
-
-            if let activeViewMode, let onSelectViewMode {
-                #if !os(macOS)
-                viewModeStrip(active: activeViewMode, onSelect: onSelectViewMode)
-                    .layoutPriority(1)
-                #endif
-            } else if let trailingHint {
-                Text(trailingHint)
-                    .font(.system(size: 12))
-                    .foregroundColor(.holoToolTextSecondary)
-                    .lineLimit(1)
+                if activeViewMode == nil, let trailingHint {
+                    Text(trailingHint)
+                        .font(.system(size: 12))
+                        .foregroundColor(.holoToolTextSecondary)
+                        .lineLimit(1)
+                }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
     }
 
-    /// 极简纸感三段切换（四象限 / 列表 / 日历）：暖墨下划线选中态，零胶囊零橙色
+    /// 极简纸感三段切换（列表 / 四象限 / 日历）：暖墨下划线选中态，零胶囊零橙色
     private func viewModeStrip(active: TaskViewMode, onSelect: @escaping (TaskViewMode) -> Void) -> some View {
-        let items: [(mode: TaskViewMode, title: String)] = [
-            (.matrix, String(localized: "四象限")),
-            (.list, String(localized: "列表")),
-            (.calendar, String(localized: "日历"))
-        ]
         return HStack(spacing: 12) {
-            ForEach(items, id: \.mode) { item in
-                let isSelected = active == item.mode
+            ForEach(TaskViewMode.allCases) { mode in
+                let isSelected = active == mode
                 Button {
-                    onSelect(item.mode)
+                    onSelect(mode)
                 } label: {
-                    Text(item.title)
+                    Text(mode.displayTitle)
                         .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? Color.holoInkDeep : Color.holoInkSoft)
                         .lineLimit(1)
@@ -419,7 +416,7 @@ struct TaskExperienceHeader<Trailing: View, ScopeMenu: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("tasks.viewMode.\(item.mode.rawValue)")
+                .accessibilityIdentifier("tasks.viewMode.\(mode.rawValue)")
             }
         }
     }

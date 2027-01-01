@@ -383,7 +383,7 @@ struct TaskStarterSection: View {
             .buttonStyle(.holoSecondary)
         }
 
-        Button("其实不用办了") {
+        Button("归档这件事") {
             showArchiveConfirm = true
         }
         .buttonStyle(.holoGhostInk)

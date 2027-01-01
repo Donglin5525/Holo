@@ -275,4 +275,222 @@ final class TaskPaperLogicTests: XCTestCase {
         XCTAssertTrue(TaskQuickPostpone.isAlreadyTomorrow(dueDate: makeDate(2026, 11, 29, 10, 0), now: now, calendar: calendar))
         XCTAssertFalse(TaskQuickPostpone.isAlreadyTomorrow(dueDate: makeDate(2026, 11, 28, 10, 0), now: now, calendar: calendar))
     }
+
+    // MARK: - P0 固定样本与回归验收（T03 / T04 / T05 / T10）
+
+    private func makeBenchmarkDate(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0, _ s: Int = 0) -> Date {
+        let comps = DateComponents(
+            calendar: calendar,
+            timeZone: calendar.timeZone,
+            year: y, month: m, day: d, hour: h, minute: min, second: s
+        )
+        return calendar.date(from: comps)!
+    }
+
+    func testP0FixedSampleBenchmarkCountsAndOrder() {
+        let refNow = makeBenchmarkDate(2026, 12, 31, 10, 0, 0)
+        let workID = UUID()
+        let lifeID = UUID()
+        let orphanListID = UUID()
+        let activeLists = [
+            TaskPaperListLogic.ListDescriptor(id: workID, name: "工作", colorHex: nil),
+            TaskPaperListLogic.ListDescriptor(id: lifeID, name: "生活", colorHex: nil)
+        ]
+
+        let a = makeSnap(title: "缴停车费", dueDate: makeBenchmarkDate(2026, 12, 29), isAllDay: true, listID: lifeID, listName: "生活", listAvailable: true)
+        let b = makeSnap(title: "回复邮件", dueDate: makeBenchmarkDate(2026, 12, 31, 9, 30), isAllDay: false, listID: workID, listName: "工作", listAvailable: true)
+        let c = makeSnap(title: "取花", dueDate: makeBenchmarkDate(2026, 12, 31, 18, 30), isAllDay: false, listID: lifeID, listName: "生活", listAvailable: true)
+        let d = makeSnap(title: "买牛奶", dueDate: nil, isAllDay: true)
+        let e = makeSnap(title: "交提纲", dueDate: makeBenchmarkDate(2026, 12, 31), isAllDay: true, listID: workID, listName: "工作", listAvailable: true)
+        let f = makeSnap(title: "还书", dueDate: makeBenchmarkDate(2027, 1, 1), isAllDay: true)
+        let g = makeSnap(
+            title: "整理相册",
+            dueDate: nil,
+            isAllDay: true,
+            listID: orphanListID,
+            listName: nil,
+            listAvailable: false,
+            plannedStart: makeBenchmarkDate(2026, 12, 31, 8, 0),
+            plannedEnd: makeBenchmarkDate(2026, 12, 31, 9, 0)
+        )
+        let h = makeSnap(title: "预约洗牙", dueDate: makeBenchmarkDate(2026, 12, 30), isAllDay: true, completed: true, completedAt: makeBenchmarkDate(2026, 12, 31, 8, 30), listID: workID, listName: "工作", listAvailable: true)
+        let j = makeSnap(title: "旧计划", dueDate: makeBenchmarkDate(2026, 12, 30), isAllDay: true, archived: true, listID: lifeID, listName: "生活", listAvailable: true)
+        let k = makeSnap(title: "旧备忘", dueDate: makeBenchmarkDate(2026, 12, 30), isAllDay: true, deleted: true)
+
+        let all = [a, b, c, d, e, f, g, h, j, k]
+
+        // 1. 全部未完成 = 7，过期 A, B 共 2，常规组顺序：收件箱(D,F) -> 工作(E) -> 生活(C) -> 未归属清单(G)
+        let allActive = TaskExperienceScope.allUncompleted.activeMembers(from: all, now: refNow, calendar: calendar)
+        let allPartition = TaskPaperListLogic.partitionOverdue(displayMembers: allActive, completingIDs: [], now: refNow, calendar: calendar)
+        XCTAssertEqual(allPartition.totalActiveCount, 7)
+        XCTAssertEqual(allPartition.overdueDisplayMembers.map(\.title), ["缴停车费", "回复邮件"])
+        XCTAssertEqual(allPartition.overdueActiveCount, 2)
+        XCTAssertEqual(allPartition.regularActiveCount, 5)
+
+        let allSections = TaskPaperListLogic.regularListSections(
+            scope: .allUncompleted,
+            regularMembers: allPartition.regularDisplayMembers,
+            completingIDs: [],
+            activeLists: activeLists,
+            hasOverdueSection: true,
+            now: refNow,
+            calendar: calendar
+        )
+        XCTAssertEqual(allSections.map(\.title), ["收件箱", "工作", "生活", "未归属清单"])
+        XCTAssertEqual(Set(allSections[0].members.map(\.title)), Set(["买牛奶", "还书"]))
+        XCTAssertEqual(allSections[1].members.map(\.title), ["交提纲"])
+        XCTAssertEqual(allSections[2].members.map(\.title), ["取花"])
+        XCTAssertEqual(allSections[3].members.map(\.title), ["整理相册"])
+        XCTAssertEqual(allSections.reduce(0) { $0 + $1.activeCount } + allPartition.overdueActiveCount, 7)
+
+        // 2. 工作范围：B、E，过期 1
+        let workActive = TaskExperienceScope.list(workID).activeMembers(from: all, now: refNow, calendar: calendar)
+        let workPartition = TaskPaperListLogic.partitionOverdue(displayMembers: workActive, completingIDs: [], now: refNow, calendar: calendar)
+        XCTAssertEqual(workPartition.totalActiveCount, 2)
+        XCTAssertEqual(workPartition.overdueDisplayMembers.map(\.title), ["回复邮件"])
+        XCTAssertEqual(workPartition.regularDisplayMembers.map(\.title), ["交提纲"])
+
+        // 3. 今天列表（并入全部逾期并去重）：A, B, C, E 共 4，B 只出现一次；原今天到期 = 3
+        let todayRaw = TaskExperienceScope.todayDue.activeMembers(from: all, now: refNow, calendar: calendar)
+        XCTAssertEqual(Set(todayRaw.map(\.title)), Set(["回复邮件", "取花", "交提纲"]))
+        let overdueAll = TaskPaperListLogic.overdueAll(from: all, now: refNow, calendar: calendar)
+        let todayMerged = todayRaw + overdueAll
+        let todayPartition = TaskPaperListLogic.partitionOverdue(displayMembers: todayMerged, completingIDs: [], now: refNow, calendar: calendar)
+        XCTAssertEqual(todayPartition.totalActiveCount, 4)
+        XCTAssertEqual(todayPartition.overdueDisplayMembers.map(\.title), ["缴停车费", "回复邮件"])
+        XCTAssertEqual(Set(todayPartition.regularDisplayMembers.map(\.title)), Set(["取花", "交提纲"]))
+
+        // 4. 明天预览仅 F；今日已完成仅 H
+        XCTAssertEqual(TaskPaperListLogic.tomorrowPreview(from: all, now: refNow, calendar: calendar).map(\.title), ["还书"])
+        XCTAssertEqual(TaskPaperListLogic.completedToday(from: all, scope: .todayDue, now: refNow, calendar: calendar).map(\.title), ["预约洗牙"])
+    }
+
+    func testP0OverdueBoundaryExactSecondAndAllDay() {
+        let b = makeSnap(title: "回复邮件", dueDate: makeBenchmarkDate(2026, 12, 31, 9, 30, 0), isAllDay: false)
+        let e = makeSnap(title: "交提纲", dueDate: makeBenchmarkDate(2026, 12, 31), isAllDay: true)
+        let g = makeSnap(
+            title: "整理相册",
+            dueDate: nil,
+            isAllDay: true,
+            plannedStart: makeBenchmarkDate(2026, 12, 31, 8, 0),
+            plannedEnd: makeBenchmarkDate(2026, 12, 31, 9, 0)
+        )
+
+        // 恰好 09:30:00 不算过期
+        XCTAssertFalse(b.isOverdue(asOf: makeBenchmarkDate(2026, 12, 31, 9, 30, 0), calendar: calendar))
+        // 09:30:01 算过期
+        XCTAssertTrue(b.isOverdue(asOf: makeBenchmarkDate(2026, 12, 31, 9, 30, 1), calendar: calendar))
+        // 全天任务当天中午不算过期，翌日零点算过期
+        XCTAssertFalse(e.isOverdue(asOf: makeBenchmarkDate(2026, 12, 31, 12, 0, 0), calendar: calendar))
+        XCTAssertTrue(e.isOverdue(asOf: makeBenchmarkDate(2027, 1, 1, 0, 0, 0), calendar: calendar))
+        // 无截止仅计划时段不算过期
+        XCTAssertFalse(g.isOverdue(asOf: makeBenchmarkDate(2026, 12, 31, 10, 0, 0), calendar: calendar))
+    }
+
+    func testP0CompletionInFlightKeepsRowAndDeductsCount() {
+        let refNow = makeBenchmarkDate(2026, 12, 31, 10, 0, 0)
+        let a = makeSnap(title: "缴停车费", dueDate: makeBenchmarkDate(2026, 12, 29), isAllDay: true)
+        let b = makeSnap(title: "回复邮件", dueDate: makeBenchmarkDate(2026, 12, 31, 9, 30), isAllDay: false)
+
+        let p0 = TaskPaperListLogic.partitionOverdue(displayMembers: [a, b], completingIDs: [], now: refNow, calendar: calendar)
+        XCTAssertEqual(p0.overdueActiveCount, 2)
+        XCTAssertEqual(p0.overdueDisplayMembers.count, 2)
+
+        // 勾选 A：计数 2→1，行保留在原位过渡
+        let p1 = TaskPaperListLogic.partitionOverdue(displayMembers: [a, b], completingIDs: [a.id], now: refNow, calendar: calendar)
+        XCTAssertEqual(p1.overdueActiveCount, 1)
+        XCTAssertEqual(p1.overdueDisplayMembers.count, 2)
+
+        // 连续勾选 A 和 B：计数 2→0，不负数，两行仍在原位保留撤销过渡
+        let p2 = TaskPaperListLogic.partitionOverdue(displayMembers: [a, b], completingIDs: [a.id, b.id], now: refNow, calendar: calendar)
+        XCTAssertEqual(p2.overdueActiveCount, 0)
+        XCTAssertEqual(p2.overdueDisplayMembers.count, 2)
+    }
+
+    func testP0OverdueFoldTrackerBehavior() {
+        var tracker = TaskPaperOverdueFoldTracker()
+        let day1 = makeBenchmarkDate(2026, 12, 31, 10, 0, 0)
+        let day2 = makeBenchmarkDate(2027, 1, 1, 9, 0, 0)
+        let idA = UUID()
+        let idB = UUID()
+        let idC = UUID()
+
+        // 首次出现默认展开
+        tracker.sync(scope: .allUncompleted, overdueIDs: [idA, idB], now: day1, calendar: calendar)
+        XCTAssertFalse(tracker.isCollapsed(for: .allUncompleted))
+
+        // 手动折叠后记忆
+        tracker.toggle(scope: .allUncompleted)
+        XCTAssertTrue(tracker.isCollapsed(for: .allUncompleted))
+
+        // 已有条目减少不打扰折叠态
+        tracker.sync(scope: .allUncompleted, overdueIDs: [idA], now: day1, calendar: calendar)
+        XCTAssertTrue(tracker.isCollapsed(for: .allUncompleted))
+
+        // 新增过期 ID 自动展开
+        tracker.sync(scope: .allUncompleted, overdueIDs: [idA, idC], now: day1, calendar: calendar)
+        XCTAssertFalse(tracker.isCollapsed(for: .allUncompleted))
+
+        // 再折叠，跨业务日自动展开
+        tracker.toggle(scope: .allUncompleted)
+        XCTAssertTrue(tracker.isCollapsed(for: .allUncompleted))
+        tracker.sync(scope: .allUncompleted, overdueIDs: [idA, idC], now: day2, calendar: calendar)
+        XCTAssertFalse(tracker.isCollapsed(for: .allUncompleted))
+
+        // 清空后下次出现默认展开
+        tracker.toggle(scope: .allUncompleted)
+        tracker.sync(scope: .allUncompleted, overdueIDs: [], now: day2, calendar: calendar)
+        tracker.sync(scope: .allUncompleted, overdueIDs: [idA], now: day2, calendar: calendar)
+        XCTAssertFalse(tracker.isCollapsed(for: .allUncompleted))
+    }
+
+    func testP0OverdueRowMetaShowsListAndSteps() {
+        let overdueWithList = makeSnap(
+            dueDate: makeDate(2026, 11, 26),
+            isAllDay: true,
+            listID: UUID(),
+            listName: "生活",
+            listAvailable: true,
+            checkItems: [
+                CheckItemSnapshot(id: UUID(), title: "步1", isChecked: false, order: 0)
+            ]
+        )
+        let meta = TaskPaperRowMeta.make(for: overdueWithList, context: .general, now: now, calendar: calendar)
+        XCTAssertEqual(meta?.isOverdue, true)
+        XCTAssertEqual(meta?.listName, "生活")
+        XCTAssertEqual(meta?.stepsText, "0/1 步")
+    }
+
+    func testP0AIContentEditOnlyTitleDoesNotOverwritePriority() {
+        let prefill = TaskContentEditSheet.Prefill(
+            title: "寄快递",
+            description: "",
+            subtasks: [],
+            priorityRaw: "",
+            repeatEnabled: false,
+            repeatType: .daily,
+            repeatInterval: 1,
+            repeatWeekdays: [],
+            repeatMonthDay: 1
+        )
+        let patch = TaskContentEditSheet.makeDiffPatch(
+            prefill: prefill,
+            title: "明天寄顺丰快递",
+            detailText: "",
+            subtasks: [],
+            userTouchedSubtasks: false,
+            priority: .medium,
+            userTouchedPriority: false,
+            repeatEnabled: false,
+            repeatType: .daily,
+            repeatInterval: 1,
+            repeatWeekdays: [],
+            repeatMonthDay: 1,
+            userTouchedRepeat: false
+        )
+        XCTAssertEqual(patch["title"], "明天寄顺丰快递")
+        XCTAssertNil(patch["priority"])
+        XCTAssertNil(patch["repeatEnabled"])
+        XCTAssertNil(patch[TaskPendingDefaults.userSubtasksKey])
+    }
 }

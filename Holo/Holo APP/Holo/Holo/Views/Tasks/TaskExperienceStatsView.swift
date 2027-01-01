@@ -41,6 +41,8 @@ struct TaskExperienceStatsView: View {
     /// 热力图选中日（P2；nil=未选）
     @State private var selectedListSegmentID: String?
     @State private var selectedHeatDay: CalendarHeatmapGridView.Day? = nil
+    /// P2-C 手机端「更多分析」默认收起，首屏优先呈现完成概览、趋势与当前过期直达
+    @State private var showMoreAnalysis: Bool = false
 
 
     enum DrilldownKind: String, Identifiable {
@@ -73,7 +75,7 @@ struct TaskExperienceStatsView: View {
             }
             #endif
         }
-        .background(Color.holoBackground)
+        .background(Color.holoToolBackground)
         .task {
             await CoreDataStack.shared.waitUntilReady()
             model.reload()
@@ -132,7 +134,7 @@ struct TaskExperienceStatsView: View {
 
     private var statsScroll: some View {
         ScrollView {
-            VStack(spacing: HoloSpacing.lg) {
+            VStack(spacing: HoloSpacing.md) {
                 if model.loadFailed && model.analytics != nil {
                     staleDataBanner
                 }
@@ -166,7 +168,9 @@ struct TaskExperienceStatsView: View {
                     attentionCard(analytics)
                     #else
                     periodBar(analytics)
+                    HoloHairlineDivider()
                     overviewCard(analytics)
+                    HoloHairlineDivider()
                     if HoloAdaptiveLayout.isPadDevice {
                         // iPad：宽屏用与 Mac 相同的左右配对（左：趋势 / 时刻 / 事项，右：节奏 / 清单 / 计划），
                         // 窄于 880pt 退回单栏时按书写顺序堆叠，顺序与手机一致（见 HoloAdaptivePairedColumns）。
@@ -190,20 +194,14 @@ struct TaskExperienceStatsView: View {
                                 }
                             }
                         }
+                        attentionCard(analytics)
                     } else {
-                    trendCard(analytics)
-                    heatCard(analytics)
-                    if analytics.completedCount == 0 {
-                        // 时刻/清单/事项三卡同空：合并成一张空态卡，不再三张同句空卡
-                        completedEmptyCard
-                    } else {
-                        hourCard(analytics)
-                        listBreakdownCard(analytics)
-                        matterCard(analytics)
+                        trendCard(analytics)
+                        HoloHairlineDivider()
+                        currentOverdueDirectRow(analytics)
+                        HoloHairlineDivider()
+                        moreAnalysisDisclosure(analytics)
                     }
-                    todayPlanCard(startingOn: analytics.start)
-                    }
-                    attentionCard(analytics)
                     #endif
                     footnotes(analytics)
                 } else if model.isLoading {
@@ -298,9 +296,7 @@ struct TaskExperienceStatsView: View {
                 customPickers
             }
         }
-        .padding(HoloSpacing.md)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+        .padding(.vertical, 4)
     }
 
     private var weekStartMenu: some View {
@@ -439,9 +435,7 @@ struct TaskExperienceStatsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding(HoloSpacing.md)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+        .padding(.vertical, 4)
     }
 
     /// 比率文案：无数值（零分母）显示「—」
@@ -585,9 +579,7 @@ struct TaskExperienceStatsView: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(HoloSpacing.md)
-        .background(Color.holoCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md, style: .continuous))
+        .padding(.vertical, 4)
     }
 
     private var trendLegend: some View {
@@ -927,13 +919,87 @@ struct TaskExperienceStatsView: View {
         return (weekdays.dropFirst(firstIndex) + weekdays.prefix(firstIndex)).map(\.shortDisplayTitle)
     }
 
+    // MARK: - P2-C 当前已过期直达 & 更多分析折叠区（手机端首屏减负，原型 34 / 35 屏）
+
+    private func currentOverdueDirectRow(_ analytics: TaskAnalyticsSnapshot) -> some View {
+        let overdueCount = analytics.attention.overdueIDs.count
+        return Button {
+            HapticManager.selection()
+            activeSheet = .drilldown(.attentionOverdue)
+        } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "当前已过期"))
+                        .font(.holoBody)
+                        .foregroundColor(.holoTextPrimary)
+                    Text(String(localized: "截至现在，不随统计周期变化"))
+                        .font(.holoTinyLabel)
+                        .foregroundColor(.holoTextSecondary)
+                }
+                Spacer()
+                Text(String(localized: "\(overdueCount) 件"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundColor(overdueCount > 0 ? .holoError : .holoTextSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.holoTextPlaceholder)
+            }
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("stats.currentOverdueDirect")
+    }
+
+    private func moreAnalysisDisclosure(_ analytics: TaskAnalyticsSnapshot) -> some View {
+        VStack(spacing: HoloSpacing.md) {
+            Button {
+                HapticManager.selection()
+                withAnimation(HoloAnimation.standard) {
+                    showMoreAnalysis.toggle()
+                }
+            } label: {
+                HStack {
+                    Text(String(localized: "更多分析"))
+                        .font(.holoBody.bold())
+                        .foregroundColor(.holoTextPrimary)
+                    Spacer()
+                    Text(showMoreAnalysis ? String(localized: "收起") : String(localized: "查看全部"))
+                        .font(.holoCaption)
+                        .foregroundColor(.holoTextSecondary)
+                    Image(systemName: showMoreAnalysis ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.holoTextPlaceholder)
+                }
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("stats.moreAnalysisToggle")
+
+            if showMoreAnalysis {
+                heatCard(analytics)
+                if analytics.completedCount == 0 {
+                    completedEmptyCard
+                } else {
+                    hourCard(analytics)
+                    listBreakdownCard(analytics)
+                    matterCard(analytics)
+                }
+                todayPlanCard(startingOn: analytics.start)
+                attentionCard(analytics)
+            }
+        }
+    }
+
     // MARK: - 观察 + 当前待处理（截至现在，§7.9）
 
     /// 按时率分段条 + 三行待处理 + 一句观察（合并原独立观察卡）
     private func attentionCard(_ analytics: TaskAnalyticsSnapshot) -> some View {
         VStack(spacing: HoloSpacing.md) {
             HStack {
-                Text("现在需要处理")
+                Text("需整理与处理")
                     .font(.holoBody.bold())
                     .foregroundColor(.holoTextPrimary)
                 Spacer()
@@ -949,21 +1015,24 @@ struct TaskExperienceStatsView: View {
             attentionRow(
                 title: String(localized: "当前逾期"),
                 count: analytics.attention.overdueIDs.count,
-                action: String(localized: "打开逾期任务")
+                action: String(localized: "打开逾期任务"),
+                isAlertTone: true
             ) {
                 activeSheet = .drilldown(.attentionOverdue)
             }
             attentionRow(
                 title: String(localized: "重要未安排时段"),
                 count: analytics.attention.importantUnscheduledIDs.count,
-                action: String(localized: "直接安排时段")
+                action: String(localized: "直接安排时段"),
+                isAlertTone: false
             ) {
                 activeSheet = .drilldown(.attentionUnscheduled)
             }
             attentionRow(
                 title: String(localized: "未分象限"),
                 count: analytics.attention.unclassifiedIDs.count,
-                action: String(localized: "查看列表")
+                action: String(localized: "查看列表"),
+                isAlertTone: false
             ) {
                 activeSheet = .drilldown(.attentionUnclassified)
             }
@@ -1028,9 +1097,15 @@ struct TaskExperienceStatsView: View {
         }
     }
 
-    private func attentionRow(title: String, count: Int, action: String, onTap: @escaping () -> Void) -> some View {
+    private func attentionRow(
+        title: String,
+        count: Int,
+        action: String,
+        isAlertTone: Bool = true,
+        onTap: @escaping () -> Void
+    ) -> some View {
         // 0 计数时不渲染行动链接：点进去都是空列表，「有事要办」的橙色暗示与事实不符
-        //（11-05 挑刺专项E）
+        //（11-05 挑刺专项E）；未分象限使用中性色，不标错误红（P2-C）
         Button(action: onTap) {
             HStack {
                 Text(title)
@@ -1038,12 +1113,13 @@ struct TaskExperienceStatsView: View {
                     .foregroundColor(.holoTextPrimary)
                 Spacer()
                 Text("\(count)")
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundColor(count > 0 ? .holoError : .holoTextSecondary)
+                    .font(.system(size: 15, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundColor(count > 0 ? (isAlertTone ? .holoError : .holoTextPrimary) : .holoTextSecondary)
                 if count > 0 {
                     Text(action)
                         .font(.holoCaption)
-                        .foregroundColor(.holoPrimary)
+                        .foregroundColor(isAlertTone ? .holoPrimary : .holoTextSecondary)
                         .padding(.leading, 6)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10))

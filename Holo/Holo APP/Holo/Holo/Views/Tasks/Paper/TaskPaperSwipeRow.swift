@@ -28,9 +28,10 @@ struct TaskPaperSwipeRow<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.holoMotionSurfaceIsActive) private var motionSurfaceActive
 
-    private let actionWidth: CGFloat = 44
+    private let actionWidth: CGFloat = 60
+    /// P1-B 减负（原型 14 屏）：左滑只保留「明天」「改期」，删除与语音由长按/右键/详情/读屏承担，减少误触
     private var totalActionsWidth: CGFloat {
-        actionWidth * (onVoiceAction != nil ? 4 : 3)
+        actionWidth * 2
     }
 
     private var effectiveEnabled: Bool {
@@ -131,6 +132,9 @@ struct TaskPaperSwipeRow<Content: View>: View {
             if enabled {
                 Button(String(localized: "改到明天")) { onTomorrow() }
                 Button(String(localized: "改期")) { onReschedule() }
+                if let onVoiceAction {
+                    Button(String(localized: "对 Holo 说")) { onVoiceAction() }
+                }
                 Button(String(localized: "删除")) { onDelete() }
             }
         }
@@ -138,19 +142,11 @@ struct TaskPaperSwipeRow<Content: View>: View {
 
     private var actionsTray: some View {
         HStack(spacing: 0) {
-            if let onVoiceAction {
-                swipeButton(title: String(localized: "语音"), color: .holoAI) {
-                    closeAndRun(onVoiceAction)
-                }
-            }
             swipeButton(title: String(localized: "明天"), color: .holoChart1) {
                 closeAndRun(onTomorrow)
             }
             swipeButton(title: String(localized: "改期"), color: .holoChart8) {
                 closeAndRun(onReschedule)
-            }
-            swipeButton(title: String(localized: "删除"), color: .holoChart4) {
-                closeAndRun(onDelete)
             }
         }
         .frame(width: totalActionsWidth)

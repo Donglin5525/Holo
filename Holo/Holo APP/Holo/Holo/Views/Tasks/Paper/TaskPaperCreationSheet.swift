@@ -2,15 +2,16 @@
 //  TaskPaperCreationSheet.swift
 //  Holo
 //
-//  极速新建任务抽屉（纸感无卡重构，全 App 统一入口）：
-//  - 默认紧凑一屏：标题（含实时自然语言「已读懂」）+ 快捷时间胶囊 + 下划线两轴 + 清单 + 底部轻工具栏。
-//  - 点击「时间与提醒 ›」拉起统一 TaskDatePickerSheet（合二为一管理全天/具体时刻/时间段/提醒/强提醒/重复）。
-//  - 底部轻工具栏（备注 / 子任务 / 附件 / 重复）默认全收起不占地，点击原地展开、告别弹窗套弹窗。
-//  - 全页仅底部主按钮用朱砂色；所有标签与按钮强制单行防折行。
+//  极速新建任务抽屉（P0-C 减负版，原型 07 / 08 / 09 屏）：
+//  - 首屏极简：装饰完成圈 + 标题输入（键盘聚焦）+ 按需轻量摘要胶囊（时间/上下文/更多已填项）
+//    + 固定底部工具行（时间与提醒 / 更多 / 固定「添加」按钮）。
+//  - 不在首屏强迫判断轻重缓急，主按钮固定「添加」；普通新建未选象限保持 .unknown。
+//  - 自然语言时间识别：显式手动修改或清除后，过期的异步回调绝不写回。
+//  - 保存与提醒授权状态独立校验：通知未授权时明确告知「任务已保存。通知未开启，到时不会响铃。」
 //
 
 import SwiftUI
-import PhotosUI
+import UserNotifications
 
 struct TaskPaperCreationSheet: View {
     @Environment(\.onboardingTrace) var onboardingTrace
@@ -34,25 +35,19 @@ struct TaskPaperCreationSheet: View {
     @State private var repeatEndDate: Date? = nil
     @State private var repeatEndCount: Int = 10
 
-    // MARK: - 底部轻工具栏原地展开态
-    private enum InlineTool: String, CaseIterable {
-        case note, subtask, attachment, repeatRule
-    }
-    @State private var expandedTools: Set<InlineTool> = []
     @State private var pendingSubtasks: [String] = []
-    @State private var newSubtaskTitle: String = ""
     @State private var pendingImages: [UIImage] = []
-    @State private var showPhotoPicker = false
-    @State private var selectedPhotos: [PhotosPickerItem] = []
 
-    /// 用户是否手动修改过时间（手动设置后自然语言识别不再覆盖）
+    /// 用户是否手动修改过时间（手动设置或点叉清除后，自然语言异步回调不再写回）
     @State private var userManuallyTouchedDate = false
     @State private var inputReading: TaskInputReading? = nil
     @State private var parseTask: Task<Void, Never>? = nil
 
-    @State private var selectedDetent: PresentationDetent = .height(390)
     @State private var showTimeSheet = false
+    @State private var showMoreSheet = false
     @State private var showDismissConfirm = false
+    @State private var showClearDateRepeatAlert = false
+    @State private var showNotificationDeniedNotice = false
     @State private var isSaving = false
     @State private var saveErrorMessage: String?
     @State private var createdTask: TodoTask? = nil
@@ -80,17 +75,10 @@ struct TaskPaperCreationSheet: View {
         self.onCreatedTask = onCreatedTask
         _draft = StateObject(wrappedValue: TaskCreationDraft(context: context))
         _userManuallyTouchedDate = State(initialValue: context.dueDate != nil || context.plannedStart != nil)
-        let hasInitialNote = !(context.prefilledNote ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        _expandedTools = State(initialValue: hasInitialNote ? [.note] : [])
-    }
-
-    private var bothSelected: Bool {
-        draft.importance != .unknown && draft.urgencyMode.isManual
     }
 
     private var hasUnsavedChanges: Bool {
         let hasPendingSub = pendingSubtasks.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            || !newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return !(draft.isBlank
             && selectedReminders.isEmpty
             && !hasRepeat
@@ -99,8 +87,42 @@ struct TaskPaperCreationSheet: View {
             && selectedTimeWindow == .unspecified)
     }
 
-    private var hasConflictBanner: Bool {
-        pendingConflictMove != nil || conflictReport != nil
+    private var hasMoreAttributes: Bool {
+        draft.importance != .unknown
+            || draft.urgencyMode != .unknown
+            || hasRepeat
+            || !pendingSubtasks.isEmpty
+            || !pendingImages.isEmpty
+            || !draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var currentListName: String {
+        guard let listID = draft.listID else { return String(localized: "收件箱") }
+        return repository.findList(by: listID)?.name ?? String(localized: "收件箱")
+    }
+
+    private var currentListColorHex: String? {
+        guard let listID = draft.listID else { return nil }
+        return repository.findList(by: listID)?.color
+    }
+
+    private var hasAnySummaryChips: Bool {
+        hasScheduleSummary || hasMoreAttributes
+    }
+
+    private var hasScheduleSummary: Bool {
+        draft.hasDueDate || draft.hasPlannedRange || !selectedReminders.isEmpty || isStrongReminder
+    }
+
+    /// 紧凑高度：随内容精确贴合，不传 .medium 避免键盘弹起时拉出大片空白（原型 07 / 08 屏）
+    private var compactSheetHeight: CGFloat {
+        if pendingConflictMove != nil || conflictReport != nil {
+            return 300
+        }
+        if hasAnySummaryChips {
+            return 222
+        }
+        return 178
     }
 
     var body: some View {
@@ -108,25 +130,55 @@ struct TaskPaperCreationSheet: View {
             .sheet(isPresented: $showTimeSheet) {
                 timePickerSheet
             }
-            .photosPicker(
-                isPresented: $showPhotoPicker,
-                selection: $selectedPhotos,
-                maxSelectionCount: max(0, 9 - pendingImages.count),
-                matching: .images,
-                photoLibrary: .shared()
-            )
-            .onChange(of: selectedPhotos) { _, items in
-                loadPhotos(items)
+            .sheet(isPresented: $showMoreSheet) {
+                TaskPaperCreationMoreSheet(
+                    repository: repository,
+                    draft: draft,
+                    hasRepeat: $hasRepeat,
+                    repeatType: $repeatType,
+                    pendingSubtasks: $pendingSubtasks,
+                    pendingImages: $pendingImages,
+                    onOpenRepeatEditor: {
+                        isTitleFocused = false
+                        showTimeSheet = true
+                    }
+                )
             }
             .onChange(of: selectedReminders) { _, _ in draft.markEdited() }
             .onChange(of: hasRepeat) { _, _ in draft.markEdited() }
             .unsavedChangesAlert(
                 isPresented: $showDismissConfirm,
                 title: String(localized: "未保存的修改"),
-                message: String(localized: "已有输入的内容还没有保存，确定要关闭吗？"),
+                message: String(localized: "已有输入的内容还没有保存，确定要放弃吗？"),
                 confirmTitle: String(localized: "放弃修改")
             ) {
                 dismiss()
+            }
+            .unsavedChangesAlert(
+                isPresented: $showClearDateRepeatAlert,
+                title: String(localized: "清除时间？"),
+                message: String(localized: "清除日期后，已设置的提醒与重复规则也会一并移除。"),
+                confirmTitle: String(localized: "清除时间")
+            ) {
+                clearAllScheduleFields()
+            }
+            .alert(
+                String(localized: "任务已保存"),
+                isPresented: $showNotificationDeniedNotice
+            ) {
+                #if canImport(UIKit)
+                Button(String(localized: "去设置")) {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                    dismiss()
+                }
+                #endif
+                Button(String(localized: "暂时不用"), role: .cancel) {
+                    dismiss()
+                }
+            } message: {
+                Text(String(localized: "任务已保存。通知未开启，到时不会响铃。"))
             }
             .alert(
                 String(localized: "没有保存成功"),
@@ -140,49 +192,63 @@ struct TaskPaperCreationSheet: View {
             } message: {
                 Text(saveErrorMessage ?? String(localized: "请重试"))
             }
-            .presentationDetents([.height(390), .height(540), .large], selection: $selectedDetent)
+            .presentationDetents([.height(compactSheetHeight)])
+            .presentationDragIndicator(.visible)
     }
 
+    // MARK: - 主体布局（原型 07 / 08 屏）
+
     private var sheetBase: some View {
-        HoloSheetScaffold(
-            title: String(localized: "新建任务"),
-            onClose: handleCancel,
-            primaryTitle: primaryButtonTitle,
-            primaryAction: save,
-            primaryDisabled: !draft.canSave || isSaving,
-            primaryActionColor: .holoToolAction,
-            footerBackground: .holoToolBackground,
-            footerShowsDivider: false,
-            primaryIdentifier: "taskCreationSaveBar"
-        ) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    titleHeaderSection
-                    quickDateRow
-                    conflictSection
-                    quadrantAxisRow
-                    listPickerRow
-                    HoloHairlineDivider()
-                    quickToolbarRow
-                    expandedToolsContent
+        VStack(spacing: 0) {
+            // 顶部栏：取消 + 新建任务
+            ZStack {
+                Text(String(localized: "新建任务"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.holoInkDeep)
+                HStack {
+                    Button(action: handleCancel) {
+                        Text(String(localized: "取消"))
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.holoInkSoft)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .padding(.horizontal, 22)
+            .padding(.top, 8)
+            .padding(.bottom, 2)
+
+            VStack(alignment: .leading, spacing: 8) {
+                titleInputRow
+                if hasAnySummaryChips {
+                    summaryChipsRow
+                }
+                conflictSection
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 2)
+            .padding(.bottom, 10)
+
+            HoloHairlineDivider()
+                .padding(.horizontal, 22)
+
+            bottomToolBar
+            Spacer(minLength: 0)
         }
+        .background(Color.holoToolBackground.ignoresSafeArea())
         .interactiveDismissDisabled(hasUnsavedChanges)
         .sheetDismissGuard { handleCancel() }
         .onChange(of: draft.title) { _, value in
             if !value.isEmpty { onboardingTrace?.record(.input) }
         }
-        .onAppear { onboardingTrace?.record(.ready) }
         .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            onboardingTrace?.record(.ready)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isTitleFocused = true
             }
-            syncDetent()
         }
         .onDisappear {
             parseTask?.cancel()
@@ -190,9 +256,357 @@ struct TaskPaperCreationSheet: View {
         .task(id: conflictCheckKey) {
             await refreshConflictReport()
         }
-        .onChange(of: hasConflictBanner) { _, _ in syncDetent() }
-        .onChange(of: expandedTools) { _, _ in syncDetent() }
     }
+
+    // MARK: - 1. 装饰完成圈 + 标题输入
+
+    private var titleInputRow: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Circle()
+                .strokeBorder(Color.holoToolBorder, lineWidth: 1.5)
+                .frame(width: 22, height: 22)
+                .padding(.top, 5)
+                .accessibilityHidden(true)
+
+            TextField(
+                String(localized: "要做什么？"),
+                text: Binding(
+                    get: { draft.title },
+                    set: { handleTitleChange($0) }
+                ),
+                axis: .vertical
+            )
+            .font(.holoEditorialSerifFixed(size: 21, bold: false))
+            .foregroundStyle(Color.holoInkDeep)
+            .tint(Color.holoToolAction)
+            .lineLimit(1...3)
+            .focused($isTitleFocused)
+            .submitLabel(.done)
+            .onSubmit { save() }
+            .accessibilityIdentifier("taskCreationTitleField")
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func handleTitleChange(_ newValue: String) {
+        if newValue.contains("\n") {
+            let cleaned = newValue.replacingOccurrences(of: "\n", with: "")
+            draft.title = cleaned
+            draft.markEdited()
+            if draft.canSave {
+                save()
+            }
+            return
+        }
+
+        draft.title = newValue
+        draft.markEdited()
+
+        parseTask?.cancel()
+        guard !userManuallyTouchedDate else { return }
+
+        let snapshotText = newValue
+        let cal = calendar
+        parseTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled && !userManuallyTouchedDate else { return }
+            let reading = TaskInputReader.read(snapshotText, now: Date(), calendar: cal)
+            guard !Task.isCancelled && !userManuallyTouchedDate else { return }
+            withAnimation(reduceMotion ? nil : HoloAnimation.quick) {
+                if let parsed = reading.date {
+                    inputReading = reading
+                    draft.hasDueDate = true
+                    draft.dueDate = parsed
+                    draft.dueIsAllDay = !reading.hasClock
+                } else {
+                    inputReading = nil
+                    draft.hasDueDate = false
+                }
+            }
+        }
+    }
+
+    // MARK: - 2. 轻量摘要胶囊行（已识别时间 / 上下文预填 / 更多已选项）
+
+    private var summaryChipsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if hasScheduleSummary {
+                    scheduleSummaryChip
+                }
+
+                if draft.importance != .unknown || draft.urgencyMode != .unknown {
+                    let label = draft.previewQuadrant != .unclassified
+                        ? draft.previewQuadrant.displayTitle
+                        : String(localized: "已设分类")
+                    summaryChip(icon: "square.grid.2x2", text: label) {
+                        isTitleFocused = false
+                        showMoreSheet = true
+                    }
+                }
+
+                if hasRepeat {
+                    summaryChip(icon: "repeat", text: repeatType.displayTitle) {
+                        isTitleFocused = false
+                        showTimeSheet = true
+                    }
+                }
+
+                if !pendingSubtasks.isEmpty {
+                    summaryChip(icon: "checklist", text: String(localized: "\(pendingSubtasks.count) 步")) {
+                        isTitleFocused = false
+                        showMoreSheet = true
+                    }
+                }
+
+                if !pendingImages.isEmpty {
+                    summaryChip(icon: "photo", text: String(localized: "\(pendingImages.count) 张图片")) {
+                        isTitleFocused = false
+                        showMoreSheet = true
+                    }
+                }
+
+                if !draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    summaryChip(icon: "text.alignleft", text: String(localized: "有备注")) {
+                        isTitleFocused = false
+                        showMoreSheet = true
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .padding(.leading, 34)
+    }
+
+    private var scheduleSummaryChip: some View {
+        HStack(spacing: 6) {
+            Button {
+                isTitleFocused = false
+                showTimeSheet = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: (!selectedReminders.isEmpty || isStrongReminder) ? "bell" : "calendar")
+                        .font(.system(size: 11.5))
+                    Text(unifiedTimeSummary)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+                .foregroundStyle(Color.holoInkDeep)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 30)
+                .background(Capsule().fill(Color.holoToolInset))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                HapticManager.selection()
+                if hasRepeat || !selectedReminders.isEmpty || isStrongReminder {
+                    showClearDateRepeatAlert = true
+                } else {
+                    clearAllScheduleFields()
+                }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color.holoInkSoft)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(Color.holoToolInset))
+                    .contentShape(Rectangle().inset(by: -8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "清除时间"))
+        }
+    }
+
+    private func clearAllScheduleFields() {
+        parseTask?.cancel()
+        userManuallyTouchedDate = true
+        inputReading = nil
+        draft.hasDueDate = false
+        draft.hasPlannedRange = false
+        selectedReminders.removeAll()
+        isStrongReminder = false
+        hasRepeat = false
+        draft.markEdited()
+    }
+
+    private func summaryChip(icon: String, text: String, action: @escaping () -> Void) -> some View {
+        Button {
+            HapticManager.selection()
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.system(size: 11))
+                Text(text)
+                    .font(.system(size: 12.5))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .foregroundStyle(Color.holoInkDeep)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 30)
+            .background(Capsule().fill(Color.holoToolInset))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var unifiedTimeSummary: String {
+        var base: String
+        if draft.hasPlannedRange {
+            let dayPart = TaskCreationSheet.formatDue(draft.plannedStart, isAllDay: true)
+            let rangePart = "\(Self.plannedTimeFormatter.string(from: draft.plannedStart))–\(Self.plannedTimeFormatter.string(from: draft.plannedEnd))"
+            base = "\(dayPart) \(rangePart)"
+        } else if draft.hasDueDate {
+            base = TaskCreationSheet.formatDue(draft.dueDate, isAllDay: draft.dueIsAllDay)
+        } else {
+            base = String(localized: "时间与提醒")
+        }
+        if isStrongReminder {
+            base += " · " + String(localized: "强提醒")
+        } else if !selectedReminders.isEmpty {
+            base += " · " + String(localized: "提醒")
+        }
+        return base
+    }
+
+    // MARK: - 3. 固定底部工具行（方案 A：时间提醒 / 清单直出 / 补充 / 添加）
+
+    private var bottomToolBar: some View {
+        let lists = repository.allActiveLists().renderable
+        let hasCustomList = draft.listID != nil
+        return HStack(spacing: 10) {
+            Button {
+                HapticManager.selection()
+                isTitleFocused = false
+                showTimeSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 13.5))
+                    Text(String(localized: "时间提醒"))
+                        .font(.system(size: 13.5))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .foregroundStyle(hasScheduleSummary ? Color.holoInkDeep : Color.holoInkSoft)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(2)
+            .accessibilityIdentifier("taskCreationTimeButton")
+
+            Menu {
+                Button {
+                    HapticManager.selection()
+                    draft.listID = nil
+                    draft.markEdited()
+                } label: {
+                    if draft.listID == nil {
+                        Label(String(localized: "收件箱（默认）"), systemImage: "checkmark")
+                    } else {
+                        Text(String(localized: "收件箱（默认）"))
+                    }
+                }
+
+                if !lists.isEmpty {
+                    Divider()
+                    ForEach(lists, id: \.id) { list in
+                        Button {
+                            HapticManager.selection()
+                            draft.listID = list.id
+                            draft.markEdited()
+                        } label: {
+                            if draft.listID == list.id {
+                                Label(list.name, systemImage: "checkmark")
+                            } else {
+                                Text(list.name)
+                            }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(TaskPaperListColor.resolve(listID: draft.listID, colorHex: currentListColorHex))
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(currentListName)
+                        .font(.system(size: 13, weight: hasCustomList ? .medium : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.holoInkFaint)
+                }
+                .foregroundStyle(hasCustomList ? Color.holoInkDeep : Color.holoInkSoft)
+                .padding(.horizontal, 9)
+                .frame(height: 30)
+                .background(Capsule().fill(Color.holoToolInset))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 112, alignment: .leading)
+            .accessibilityLabel(String(localized: "所属清单：\(currentListName)"))
+            .accessibilityIdentifier("taskCreationListButton")
+
+            Button {
+                HapticManager.selection()
+                isTitleFocused = false
+                showMoreSheet = true
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 13.5))
+                    Text(String(localized: "补充"))
+                        .font(.system(size: 13.5))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if hasMoreAttributes {
+                        Circle()
+                            .fill(Color.holoToolAction)
+                            .frame(width: 5, height: 5)
+                    }
+                }
+                .foregroundStyle(hasMoreAttributes ? Color.holoInkDeep : Color.holoInkSoft)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(2)
+            .accessibilityIdentifier("taskCreationMoreButton")
+
+            Spacer(minLength: 4)
+
+            Button(action: save) {
+                Text(String(localized: "添加"))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.holoToolOnAction)
+                    .padding(.horizontal, 18)
+                    .frame(height: 38)
+                    .background(
+                        Capsule().fill(
+                            (!draft.canSave || isSaving)
+                                ? Color.holoToolAction.opacity(0.38)
+                                : Color.holoToolAction
+                        )
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .layoutPriority(3)
+            .disabled(!draft.canSave || isSaving)
+            .accessibilityIdentifier("taskCreationSaveBar")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 6)
+    }
+
+    // MARK: - 4. 时间与提醒子面板
 
     private var timePickerSheet: some View {
         TaskDatePickerSheet(
@@ -258,344 +672,6 @@ struct TaskPaperCreationSheet: View {
         )
     }
 
-    // MARK: - 1. 纸笺题头输入 + 实时自然语言「已读懂」
-
-    private var titleHeaderSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField(
-                String(localized: "要做点什么?"),
-                text: Binding(
-                    get: { draft.title },
-                    set: { handleTitleChange($0) }
-                ),
-                axis: .vertical
-            )
-            .font(.holoEditorialSerifFixed(size: expandedTools.isEmpty ? 22 : 20, bold: true))
-            .foregroundStyle(Color.holoInkDeep)
-            .tint(Color.holoToolAction)
-            .lineLimit(1...3)
-            .focused($isTitleFocused)
-            .submitLabel(.done)
-            .onSubmit { save() }
-            .padding(.vertical, 6)
-
-            if let reading = inputReading, let parsedDate = reading.date, !userManuallyTouchedDate {
-                HStack(spacing: 8) {
-                    Text(String(localized: "已读懂"))
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .tracking(1.0)
-                        .foregroundStyle(Color.holoChart3)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                    Text(TaskCreationSheet.formatDue(parsedDate, isAllDay: !reading.hasClock))
-                        .font(.system(size: 12.5, weight: .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.holoInkDeep)
-                        .lineLimit(1)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .fill(Color.holoChart3)
-                                .frame(height: 1.2)
-                                .offset(y: 2)
-                        }
-                    Spacer()
-                    Button {
-                        userManuallyTouchedDate = true
-                        draft.hasDueDate = false
-                        draft.hasPlannedRange = false
-                        selectedReminders.removeAll()
-                        isStrongReminder = false
-                        inputReading = nil
-                        HapticManager.selection()
-                    } label: {
-                        Text(String(localized: "不设时间"))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Color.holoInkSoft)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.bottom, 4)
-                .transition(.opacity)
-            }
-
-            HoloHairlineDivider()
-        }
-    }
-
-    private func handleTitleChange(_ newValue: String) {
-        if newValue.contains("\n") {
-            let cleaned = newValue.replacingOccurrences(of: "\n", with: "")
-            draft.title = cleaned
-            draft.markEdited()
-            if draft.canSave {
-                save()
-            }
-            return
-        }
-
-        draft.title = newValue
-        draft.markEdited()
-
-        parseTask?.cancel()
-        guard !userManuallyTouchedDate else { return }
-
-        let snapshotText = newValue
-        let cal = calendar
-        parseTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 150_000_000)
-            guard !Task.isCancelled else { return }
-            let reading = TaskInputReader.read(snapshotText, now: Date(), calendar: cal)
-            withAnimation(reduceMotion ? nil : HoloAnimation.quick) {
-                if let parsed = reading.date {
-                    inputReading = reading
-                    draft.hasDueDate = true
-                    draft.dueDate = parsed
-                    draft.dueIsAllDay = !reading.hasClock
-                } else {
-                    inputReading = nil
-                    if !userManuallyTouchedDate {
-                        draft.hasDueDate = false
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 2. 快捷时间行
-
-    private var quickDateRow: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    quickDateChip(title: String(localized: "今天"), offsetDays: 0)
-                    quickDateChip(title: String(localized: "明天"), offsetDays: 1)
-                    quickDateChip(title: String(localized: "后天"), offsetDays: 2)
-                    unifiedTimeChip
-                }
-                .padding(.vertical, 12)
-            }
-            HoloHairlineDivider()
-        }
-    }
-
-    private func quickDateChip(title: String, offsetDays: Int) -> some View {
-        let nowStart = calendar.startOfDay(for: Date())
-        let targetDay = calendar.date(byAdding: .day, value: offsetDays, to: nowStart) ?? nowStart
-        let isSelected = draft.hasDueDate && draft.dueIsAllDay && !draft.hasPlannedRange
-            && calendar.isDate(draft.dueDate, inSameDayAs: targetDay)
-
-        return Button {
-            HapticManager.selection()
-            userManuallyTouchedDate = true
-            inputReading = nil
-            if isSelected {
-                draft.hasDueDate = false
-                draft.hasPlannedRange = false
-                selectedReminders.removeAll()
-                isStrongReminder = false
-            } else {
-                let oldDay = draft.dueDate
-                if draft.hasDueDate && !selectedReminders.isEmpty {
-                    selectedReminders = TaskReminderDateSync.shiftAbsoluteReminders(
-                        selectedReminders,
-                        from: oldDay,
-                        to: targetDay,
-                        calendar: calendar
-                    )
-                }
-                draft.hasDueDate = true
-                draft.dueIsAllDay = true
-                draft.hasPlannedRange = false
-                draft.dueDate = targetDay
-            }
-            draft.markEdited()
-        } label: {
-            Text(title)
-                .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolTextSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 30)
-                .background(Capsule().fill(isSelected ? Color.holoInkDeep : Color.clear))
-                .overlay(Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var unifiedTimeChip: some View {
-        let hasRichSchedule: Bool = {
-            if draft.hasPlannedRange { return true }
-            if !selectedReminders.isEmpty || isStrongReminder { return true }
-            guard draft.hasDueDate else { return false }
-            if !draft.dueIsAllDay { return true }
-            let nowStart = calendar.startOfDay(for: Date())
-            for offset in 0...2 {
-                if let d = calendar.date(byAdding: .day, value: offset, to: nowStart),
-                   calendar.isDate(draft.dueDate, inSameDayAs: d) {
-                    return false
-                }
-            }
-            return true
-        }()
-
-        let label = hasRichSchedule ? unifiedTimeSummary : String(localized: "时间与提醒")
-
-        return Button {
-            isTitleFocused = false
-            showTimeSheet = true
-        } label: {
-            HStack(spacing: 4) {
-                Text(label)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .semibold))
-            }
-            .font(.system(size: 13, weight: hasRichSchedule ? .semibold : .regular))
-            .foregroundStyle(hasRichSchedule ? Color.holoToolBackground : Color.holoToolTextSecondary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 30)
-            .background(Capsule().fill(hasRichSchedule ? Color.holoInkDeep : Color.clear))
-            .overlay(Capsule().strokeBorder(hasRichSchedule ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var unifiedTimeSummary: String {
-        var base: String
-        if draft.hasPlannedRange {
-            let dayPart = TaskCreationSheet.formatDue(draft.plannedStart, isAllDay: true)
-            let rangePart = "\(Self.plannedTimeFormatter.string(from: draft.plannedStart))–\(Self.plannedTimeFormatter.string(from: draft.plannedEnd))"
-            base = "\(dayPart) \(rangePart)"
-        } else if draft.hasDueDate {
-            base = TaskCreationSheet.formatDue(draft.dueDate, isAllDay: draft.dueIsAllDay)
-        } else {
-            base = String(localized: "时间与提醒")
-        }
-        if isStrongReminder {
-            base += " · " + String(localized: "强提醒")
-        } else if !selectedReminders.isEmpty {
-            base += " · " + String(localized: "有提醒")
-        }
-        return base
-    }
-
-    // MARK: - 3. 轻重缓急两轴
-
-    private var quadrantAxisRow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                axisToggleButton(
-                    title: String(localized: "重要"),
-                    isSelected: draft.importance == .p1
-                ) {
-                    draft.importance = (draft.importance == .p1) ? .unknown : .p1
-                    draft.markEdited()
-                }
-                axisToggleButton(
-                    title: String(localized: "不重要"),
-                    isSelected: draft.importance == .p3
-                ) {
-                    draft.importance = (draft.importance == .p3) ? .unknown : .p3
-                    draft.markEdited()
-                }
-                .padding(.leading, 14)
-
-                Rectangle()
-                    .fill(Color.holoRuleStrong)
-                    .frame(width: 0.5, height: 14)
-                    .padding(.horizontal, 16)
-                    .accessibilityHidden(true)
-
-                axisToggleButton(
-                    title: String(localized: "紧急"),
-                    isSelected: draft.urgencyMode == .p1
-                ) {
-                    draft.urgencyMode = (draft.urgencyMode == .p1) ? .unknown : .p1
-                    draft.markEdited()
-                }
-                axisToggleButton(
-                    title: String(localized: "不紧急"),
-                    isSelected: draft.urgencyMode == .p3
-                ) {
-                    draft.urgencyMode = (draft.urgencyMode == .p3) ? .unknown : .p3
-                    draft.markEdited()
-                }
-                .padding(.leading, 14)
-
-                Spacer(minLength: 0)
-            }
-            .frame(minHeight: 46)
-
-            if bothSelected {
-                Text(String(localized: "将放进「\(draft.previewQuadrant.displayTitle)」"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
-            }
-
-            HoloHairlineDivider()
-        }
-    }
-
-    private func axisToggleButton(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            HapticManager.selection()
-            withAnimation(reduceMotion ? nil : HoloAnimation.quick) { action() }
-        } label: {
-            Text(title)
-                .font(.system(size: 14.5, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.holoInkDeep : Color.holoInkSoft)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.vertical, 10)
-                .overlay(alignment: .bottom) {
-                    if isSelected {
-                        Rectangle()
-                            .fill(Color.holoInkDeep)
-                            .frame(height: 1.5)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    // MARK: - 4. 清单内联选择
-
-    private var listPickerRow: some View {
-        let lists = repository.allActiveLists().renderable
-        return HStack {
-            Text(String(localized: "清单"))
-                .font(.system(size: 14))
-                .foregroundStyle(Color.holoToolTextSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer()
-            Picker(String(localized: "清单"), selection: Binding(
-                get: { draft.listID },
-                set: { draft.listID = $0; draft.markEdited() }
-            )) {
-                Text(String(localized: "收件箱")).tag(UUID?.none)
-                ForEach(lists, id: \.id) { list in
-                    Text(list.name).tag(Optional(list.id))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .tint(Color.holoToolText)
-        }
-        .frame(minHeight: 46)
-    }
-
     // MARK: - 5. 冲突轻提示
 
     @ViewBuilder
@@ -604,341 +680,12 @@ struct TaskPaperCreationSheet: View {
             TaskConflictPendingMoveView(label: pendingMove.label) {
                 pendingConflictMove = nil
             }
-            .padding(.top, 8)
         } else if let conflictReport {
             TaskConflictHintView(
                 report: conflictReport,
                 onSelect: handleConflictSuggestion,
                 onKeepBoth: handleKeepBothConflict
             )
-            .padding(.top, 8)
-        }
-    }
-
-    // MARK: - 6. 底部轻工具栏（原地展开，不弹窗套弹窗）
-
-    private var quickToolbarRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                toolButton(
-                    tool: .note,
-                    icon: "text.alignleft",
-                    title: String(localized: "备注"),
-                    hasValue: !draft.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    count: nil
-                )
-                toolButton(
-                    tool: .subtask,
-                    icon: "checklist",
-                    title: String(localized: "子任务"),
-                    hasValue: !pendingSubtasks.isEmpty,
-                    count: pendingSubtasks.isEmpty ? nil : pendingSubtasks.count
-                )
-                toolButton(
-                    tool: .attachment,
-                    icon: "paperclip",
-                    title: String(localized: "附件"),
-                    hasValue: !pendingImages.isEmpty,
-                    count: pendingImages.isEmpty ? nil : pendingImages.count
-                )
-                toolButton(
-                    tool: .repeatRule,
-                    icon: "repeat",
-                    title: hasRepeat ? repeatType.displayTitle : String(localized: "重复"),
-                    hasValue: hasRepeat,
-                    count: nil
-                )
-            }
-            .padding(.vertical, 10)
-        }
-    }
-
-    private func toolButton(
-        tool: InlineTool,
-        icon: String,
-        title: String,
-        hasValue: Bool,
-        count: Int?
-    ) -> some View {
-        let isExpanded = expandedTools.contains(tool)
-        return Button {
-            HapticManager.selection()
-            isTitleFocused = false
-            withAnimation(reduceMotion ? nil : HoloAnimation.quick) {
-                if isExpanded {
-                    expandedTools.remove(tool)
-                } else {
-                    expandedTools.insert(tool)
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                if isExpanded || hasValue {
-                    Circle()
-                        .fill(Color.holoInkDeep)
-                        .frame(width: 5, height: 5)
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 12, weight: .medium))
-                }
-                Text(count.map { "\(title) \($0)" } ?? title)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-            }
-            .font(.system(size: 12.5, weight: (isExpanded || hasValue) ? .semibold : .regular))
-            .foregroundStyle((isExpanded || hasValue) ? Color.holoToolText : Color.holoToolTextSecondary)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 32)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isExpanded ? Color.holoToolInset : Color.clear)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var expandedToolsContent: some View {
-        if expandedTools.contains(.note) {
-            VStack(alignment: .leading, spacing: 6) {
-                HoloHairlineDivider()
-                Text(String(localized: "备注"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .padding(.top, 10)
-                TextField(
-                    String(localized: "补充一点备注（选填）"),
-                    text: Binding(
-                        get: { draft.note },
-                        set: { draft.note = $0; draft.markEdited() }
-                    ),
-                    axis: .vertical
-                )
-                .font(.system(size: 14.5))
-                .foregroundStyle(Color.holoToolText)
-                .tint(Color.holoToolAction)
-                .lineLimit(1...4)
-                .padding(.bottom, 10)
-            }
-        }
-
-        if expandedTools.contains(.subtask) {
-            VStack(alignment: .leading, spacing: 8) {
-                HoloHairlineDivider()
-                HStack {
-                    Text(String(localized: "子任务"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                    Spacer()
-                    if !pendingSubtasks.isEmpty {
-                        Text("\(pendingSubtasks.count) 项")
-                            .font(.system(size: 11))
-                            .monospacedDigit()
-                            .foregroundStyle(Color.holoToolTextSecondary)
-                    }
-                }
-                .padding(.top, 10)
-
-                ForEach(Array(pendingSubtasks.enumerated()), id: \.offset) { idx, item in
-                    HStack(spacing: 10) {
-                        Circle()
-                            .strokeBorder(Color.holoToolBorder, lineWidth: 1.25)
-                            .frame(width: 16, height: 16)
-                        Text(item)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Color.holoToolText)
-                            .lineLimit(2)
-                        Spacer()
-                        Button {
-                            pendingSubtasks.remove(at: idx)
-                        } label: {
-                            Text(String(localized: "移除"))
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color.holoToolTextSecondary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.vertical, 2)
-                }
-
-                HStack(spacing: 8) {
-                    TextField(String(localized: "输入一步并回车…"), text: $newSubtaskTitle)
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color.holoToolText)
-                        .tint(Color.holoToolAction)
-                        .submitLabel(.done)
-                        .onSubmit { appendPendingSubtask() }
-                    Button(String(localized: "添加")) {
-                        appendPendingSubtask()
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.holoToolAction)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .disabled(newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(.bottom, 10)
-            }
-        }
-
-        if expandedTools.contains(.attachment) {
-            VStack(alignment: .leading, spacing: 8) {
-                HoloHairlineDivider()
-                HStack {
-                    Text(String(localized: "附件"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                    Spacer()
-                    Text("\(pendingImages.count) / 9")
-                        .font(.system(size: 11))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                }
-                .padding(.top, 10)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(pendingImages.enumerated()), id: \.offset) { index, image in
-                            ZStack(alignment: .topTrailing) {
-                                #if canImport(UIKit)
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                                    .frame(width: 64, height: 64)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                #else
-                                Image(nsImage: image)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fill)
-                                    .frame(width: 64, height: 64)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                #endif
-                                Button {
-                                    pendingImages.remove(at: index)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 18, height: 18)
-                                        .background(Circle().fill(Color.black.opacity(0.65)))
-                                }
-                                .buttonStyle(.plain)
-                                .padding(3)
-                            }
-                        }
-
-                        if pendingImages.count < 9 {
-                            Button {
-                                showPhotoPicker = true
-                            } label: {
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                                    .foregroundStyle(Color.holoToolBorder)
-                                    .frame(width: 64, height: 64)
-                                    .overlay(
-                                        Image(systemName: "plus")
-                                            .font(.system(size: 18, weight: .medium))
-                                            .foregroundStyle(Color.holoToolTextSecondary)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.bottom, 10)
-                }
-            }
-        }
-
-        if expandedTools.contains(.repeatRule) {
-            VStack(alignment: .leading, spacing: 8) {
-                HoloHairlineDivider()
-                Text(String(localized: "重复周期"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.holoToolTextSecondary)
-                    .padding(.top, 10)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        quickRepeatChip(title: String(localized: "不重复"), isSelected: !hasRepeat) {
-                            hasRepeat = false
-                            draft.markEdited()
-                        }
-                        quickRepeatChip(title: String(localized: "每天"), isSelected: hasRepeat && repeatType == .daily) {
-                            selectQuickRepeat(.daily)
-                        }
-                        quickRepeatChip(title: String(localized: "每周"), isSelected: hasRepeat && repeatType == .weekly) {
-                            selectQuickRepeat(.weekly)
-                        }
-                        quickRepeatChip(title: String(localized: "每月"), isSelected: hasRepeat && repeatType == .monthly) {
-                            selectQuickRepeat(.monthly)
-                        }
-                        quickRepeatChip(title: String(localized: "每年"), isSelected: hasRepeat && repeatType == .yearly) {
-                            selectQuickRepeat(.yearly)
-                        }
-                        quickRepeatChip(title: String(localized: "自定义…"), isSelected: false) {
-                            isTitleFocused = false
-                            showTimeSheet = true
-                        }
-                    }
-                    .padding(.bottom, 10)
-                }
-            }
-        }
-    }
-
-    private func quickRepeatChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            HapticManager.selection()
-            action()
-        } label: {
-            Text(title)
-                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? Color.holoToolBackground : Color.holoToolText)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 11)
-                .frame(minHeight: 28)
-                .background(Capsule().fill(isSelected ? Color.holoInkDeep : Color.clear))
-                .overlay(Capsule().strokeBorder(isSelected ? Color.holoInkDeep : Color.holoToolBorder, lineWidth: 0.75))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func selectQuickRepeat(_ type: RepeatType) {
-        hasRepeat = true
-        repeatType = type
-        if !draft.hasDueDate {
-            draft.hasDueDate = true
-            draft.dueIsAllDay = true
-            draft.dueDate = calendar.startOfDay(for: Date())
-            userManuallyTouchedDate = true
-        }
-        draft.markEdited()
-    }
-
-    private func appendPendingSubtask() {
-        let trimmed = newSubtaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        pendingSubtasks.append(trimmed)
-        newSubtaskTitle = ""
-        draft.markEdited()
-    }
-
-    private func loadPhotos(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
-        Task { @MainActor in
-            selectedPhotos = []
-            for item in items {
-                let outcome = await PhotoLibraryImageLoader.loadImageData(from: item)
-                if case .data(let data) = outcome, let img = UIImage(data: data) {
-                    if pendingImages.count < 9 {
-                        pendingImages.append(img)
-                    }
-                }
-            }
         }
     }
 
@@ -947,29 +694,6 @@ struct TaskPaperCreationSheet: View {
         f.dateFormat = "HH:mm"
         return f
     }()
-
-    // MARK: - 高度自适应
-
-    private func syncDetent() {
-        let target: PresentationDetent
-        if !expandedTools.isEmpty {
-            target = expandedTools.count >= 2 ? .large : .height(540)
-        } else if hasConflictBanner {
-            target = .height(540)
-        } else {
-            target = .height(390)
-        }
-        if selectedDetent != target {
-            withAnimation(reduceMotion ? nil : HoloAnimation.standard) {
-                selectedDetent = target
-            }
-        }
-    }
-
-    private var primaryButtonTitle: String {
-        guard bothSelected else { return String(localized: "添加") }
-        return String(localized: "添加到「\(draft.previewQuadrant.displayTitle)」")
-    }
 
     // MARK: - 取消 / 冲突 / 保存
 
@@ -1057,13 +781,13 @@ struct TaskPaperCreationSheet: View {
 
     private func save() {
         guard let rawTitle = draft.submitTitle, draft.isPlannedRangeValid, !isSaving else { return }
-        appendPendingSubtask()
         onboardingTrace?.record(.save)
         isSaving = true
 
         let finalTitle: String
         if !userManuallyTouchedDate, let reading = inputReading, reading.date != nil {
-            finalTitle = reading.strippedTitle
+            let stripped = reading.strippedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            finalTitle = stripped.isEmpty ? rawTitle : stripped
         } else {
             finalTitle = rawTitle
         }
@@ -1083,6 +807,7 @@ struct TaskPaperCreationSheet: View {
 
         let subTitles = pendingSubtasks.isEmpty ? nil : pendingSubtasks
         let imagesToSave = pendingImages
+        let requestedReminder = !selectedReminders.isEmpty || isStrongReminder
 
         Task { @MainActor in
             do {
@@ -1106,16 +831,29 @@ struct TaskPaperCreationSheet: View {
                 onCreatedTask?(task)
                 onSave?()
                 isSaving = false
-                dismiss()
                 NotificationCenter.default.post(
                     name: .taskExperienceCreated,
                     object: nil,
                     userInfo: ["id": task.id, "quadrant": quadrant]
                 )
+
+                // 保存成功与提醒授权状态分开验证（P0-D / G14.02）
+                if requestedReminder {
+                    let settings = await UNUserNotificationCenter.current().notificationSettings()
+                    if settings.authorizationStatus == .denied || settings.authorizationStatus == .notDetermined {
+                        showNotificationDeniedNotice = true
+                        return
+                    }
+                }
+                dismiss()
             } catch {
                 onboardingTrace?.record(.failed)
                 isSaving = false
-                saveErrorMessage = String(localized: "没有保存成功，请重试")
+                if createdTask != nil {
+                    saveErrorMessage = String(localized: "任务已保存，但重复规则写入失败，可重试补全。")
+                } else {
+                    saveErrorMessage = String(localized: "没有保存成功，请重试")
+                }
             }
         }
     }

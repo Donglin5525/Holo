@@ -29,15 +29,9 @@ struct TaskPaperListLayer: View {
 
     private var isTodayScope: Bool { model.scope == .todayDue }
 
-    private var heroKind: TaskPaperHeroKind {
-        switch model.scope {
-        case .todayDue: return .today
-        case .allUncompleted: return .allUncompleted
-        case .overdue: return .overdue
-        case .inbox: return .inbox
-        case .list: return .list
-        case .completed, .archived: return .history
-        }
+    private var overdueIDsSignature: [UUID] {
+        guard !model.scope.isHistorical && model.scope != .overdue else { return [] }
+        return model.paperOverduePartition.overdueDisplayMembers.map(\.id)
     }
 
     var body: some View {
@@ -47,6 +41,8 @@ struct TaskPaperListLayer: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if model.isLoading {
                             loadingSkeleton
+                        } else if model.loadFailed && model.snapshots.isEmpty {
+                            loadFailedState
                         } else if model.scope.isHistorical {
                             historicalSection
                         } else if isTodayScope {
@@ -58,7 +54,13 @@ struct TaskPaperListLayer: View {
                     .padding(.horizontal, HoloSpacing.page)
                     .padding(.top, HoloSpacing.xs)
                     .padding(.bottom, 108)
-                    .onAppear { onScrollProxyReady(proxy) }
+                    .onAppear {
+                        onScrollProxyReady(proxy)
+                        syncOverdueFoldState()
+                    }
+                    .onChange(of: overdueIDsSignature) { _, _ in
+                        syncOverdueFoldState()
+                    }
                     .onChange(of: model.locateTaskID) { _, newValue in
                         guard let id = newValue else { return }
                         withAnimation(reduceMotion ? nil : HoloAnimation.smooth) {
@@ -77,6 +79,7 @@ struct TaskPaperListLayer: View {
             .onChange(of: model.scope) { _, _ in
                 activeSwipeID = nil
                 completedExpanded = false
+                syncOverdueFoldState()
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 6).onChanged { _ in
@@ -97,71 +100,77 @@ struct TaskPaperListLayer: View {
         }
     }
 
-    // MARK: - 今天范围（时间段分组 + 稀疏态 + 收尾态 + 已完成折叠组）
+    private func syncOverdueFoldState() {
+        guard !model.scope.isHistorical && model.scope != .overdue else { return }
+        let ids = Set(model.paperOverduePartition.overdueDisplayMembers.map(\.id))
+        model.syncOverdueFold(scope: model.scope, overdueIDs: ids)
+    }
+
+    // MARK: - 今天范围（过期折叠组 + 时间段分组 + 稀疏态 + 收尾态 + 今日已完成折叠组）
 
     @ViewBuilder
     private var todaySection: some View {
-        let displayMembers = model.paperTodayDisplayMembers
-        let activeMembers = displayMembers.filter { !model.isCompletionInFlight($0.id) }
-        let overdueCount = activeMembers.filter { $0.isOverdue(asOf: model.now, calendar: model.calendar) }.count
+        let partition = model.paperOverduePartition
         let completedToday = model.completedTodayMembers
-        let urgentID = TaskPaperListLogic.urgentTaskID(in: activeMembers, now: model.now, calendar: model.calendar)
 
-        if displayMembers.isEmpty {
+        if partition.deduplicatedDisplayMembers.isEmpty {
             if !completedToday.isEmpty {
                 allDoneClosingView(completedToday: completedToday)
+            } else if !model.hasAnyNonDeletedTask {
+                firstTimeEmptyState
             } else {
-                emptyQuietState
+                scopedEmptyState
             }
         } else {
-            if let segments = TaskPaperListLogic.hero(
-                kind: .today,
-                remaining: activeMembers.count,
-                overdue: overdueCount,
-                completedToday: completedToday.count
-            ) {
-                verdictView(segments)
+            if !partition.overdueDisplayMembers.isEmpty {
+                overdueFoldSection(
+                    members: partition.overdueDisplayMembers,
+                    activeCount: partition.overdueActiveCount,
+                    context: .todayGroup,
+                    hidesListName: false
+                )
             }
 
-            if displayMembers.count == 1, let only = displayMembers.first {
-                // 最惨稀疏态（原型 A·3：仅 1 件，隐藏分组头，顶线加强）
-                HoloHairlineDivider()
-                    .overlay(Color.holoRuleStrong.frame(height: 0.5))
-                    .padding(.top, 20)
-                paperRow(
-                    only,
-                    context: .todayGroup,
-                    urgentID: urgentID,
-                    compactSingle: true,
-                    isHistory: false
-                )
-                HoloHairlineDivider()
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(String(localized: "其余的时间是你自己的。"))
-                    Text(String(localized: "想到什么，点右下角记一下。"))
-                }
-                .font(.holoEditorialSerifFixed(size: 15.5))
-                .lineSpacing(8)
-                .foregroundStyle(Color.holoInkSoft)
-                .padding(.top, 34)
-            } else {
-                let buckets = TaskPaperListLogic.groups(displayMembers, now: model.now, calendar: model.calendar)
-                ForEach(buckets, id: \.bucket.id) { item in
-                    bucketHeader(item.bucket.title, strongRule: true)
-                    VStack(spacing: 0) {
-                        ForEach(item.members) { member in
-                            paperRow(
-                                member,
-                                context: .todayGroup,
-                                urgentID: urgentID,
-                                compactSingle: false,
-                                isHistory: false
-                            )
-                            HoloHairlineDivider()
+            if !partition.regularDisplayMembers.isEmpty {
+                if partition.overdueDisplayMembers.isEmpty,
+                   partition.regularDisplayMembers.count == 1,
+                   let only = partition.regularDisplayMembers.first {
+                    // 仅 1 条非过期任务且无过期时省去组头
+                    HoloHairlineDivider()
+                        .overlay(Color.holoRuleStrong.frame(height: 0.5))
+                        .padding(.top, 16)
+                    paperRow(
+                        only,
+                        context: .todayGroup,
+                        compactSingle: true,
+                        isHistory: false
+                    )
+                    HoloHairlineDivider()
+                } else {
+                    let buckets = TaskPaperListLogic.groups(
+                        partition.regularDisplayMembers,
+                        now: model.now,
+                        calendar: model.calendar
+                    )
+                    ForEach(buckets, id: \.bucket.id) { item in
+                        let bucketActiveCount = item.members.filter { !model.isCompletionInFlight($0.id) }.count
+                        bucketHeader(
+                            bucketActiveCount > 0 ? "\(item.bucket.title)  \(bucketActiveCount)" : item.bucket.title,
+                            strongRule: true
+                        )
+                        VStack(spacing: 0) {
+                            ForEach(item.members) { member in
+                                paperRow(
+                                    member,
+                                    context: .todayGroup,
+                                    compactSingle: false,
+                                    isHistory: false
+                                )
+                                HoloHairlineDivider()
+                            }
                         }
+                        .animation(reduceMotion ? nil : HoloAnimation.smooth, value: item.members.map(\.id))
                     }
-                    .animation(reduceMotion ? nil : HoloAnimation.smooth, value: item.members.map(\.id))
                 }
             }
 
@@ -175,65 +184,79 @@ struct TaskPaperListLayer: View {
 
     @ViewBuilder
     private var generalSection: some View {
-        let groups = model.listGroups
-        let activeCount = model.activeMembers.count
-        let overdueCount = model.activeMembers.filter { $0.isOverdue(asOf: model.now, calendar: model.calendar) }.count
+        let partition = model.paperOverduePartition
         let completedToday = model.completedTodayMembers
-        let urgentID = TaskPaperListLogic.urgentTaskID(in: model.activeMembers, now: model.now, calendar: model.calendar)
 
-        if groups.isEmpty {
-            if model.scope == .allUncompleted && !completedToday.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(String(localized: "手头的事，\n都放下了。"))
-                        .font(.holoEditorialSerifFixed(size: 22))
-                        .lineSpacing(10)
-                        .foregroundStyle(Color.holoInkDeep)
-                        .padding(.top, 60)
-                }
-                completedTodayFold(completedToday)
+        if partition.deduplicatedDisplayMembers.isEmpty {
+            if !model.hasAnyNonDeletedTask && model.scope != .overdue {
+                firstTimeEmptyState
+            } else if model.scope == .allUncompleted {
+                allClearedState(completedToday: completedToday)
             } else {
-                emptyQuietState
+                scopedEmptyState
+            }
+        } else if model.scope == .overdue {
+            // 「已过期」专页：直接列出，不叠加同名「已过期」分组或折叠
+            HoloHairlineDivider()
+                .padding(.top, 12)
+            VStack(spacing: 0) {
+                ForEach(partition.overdueDisplayMembers) { member in
+                    paperRow(
+                        member,
+                        context: .general,
+                        compactSingle: false,
+                        isHistory: false,
+                        hidesListName: false
+                    )
+                    HoloHairlineDivider()
+                }
             }
         } else {
-            if let segments = TaskPaperListLogic.hero(
-                kind: heroKind,
-                remaining: activeCount,
-                overdue: overdueCount,
-                completedToday: completedToday.count
-            ) {
-                verdictView(segments)
-            }
-
-            let omitHeader: Bool = {
-                switch model.scope {
-                case .inbox, .list: return true
-                default: return false
-                }
+            let hasOverdue = !partition.overdueDisplayMembers.isEmpty
+            let isSingleListScope: Bool = {
+                if case .list = model.scope { return true }
+                return false
             }()
 
-            if omitHeader {
-                HoloHairlineDivider()
-                    .padding(.top, 16)
+            if hasOverdue {
+                overdueFoldSection(
+                    members: partition.overdueDisplayMembers,
+                    activeCount: partition.overdueActiveCount,
+                    context: .general,
+                    hidesListName: isSingleListScope
+                )
             }
 
-            ForEach(groups) { group in
-                if !omitHeader {
-                    let count = group.members.filter { !model.isCompletionInFlight($0.id) }.count
+            let sections = TaskPaperListLogic.regularListSections(
+                scope: model.scope,
+                regularMembers: partition.regularDisplayMembers,
+                completingIDs: model.activeCompletingIDs,
+                activeLists: model.activeListDescriptors,
+                hasOverdueSection: hasOverdue,
+                now: model.now,
+                calendar: model.calendar
+            )
+
+            ForEach(sections) { section in
+                if section.showsHeader {
                     bucketHeader(
-                        "\(group.title) · \(count)",
+                        section.activeCount > 0 ? "\(section.title)  \(section.activeCount)" : section.title,
                         strongRule: true,
-                        dotColor: TaskPaperListColor.resolve(listID: group.listID, colorHex: group.colorHex)
+                        dotColor: TaskPaperListColor.resolve(listID: section.listID, colorHex: section.colorHex)
                     )
+                } else if !hasOverdue {
+                    HoloHairlineDivider()
+                        .padding(.top, 12)
                 }
+
                 VStack(spacing: 0) {
-                    ForEach(group.members) { member in
+                    ForEach(section.members) { member in
                         paperRow(
                             member,
                             context: .general,
-                            urgentID: urgentID,
                             compactSingle: false,
                             isHistory: false,
-                            hidesListName: !omitHeader
+                            hidesListName: section.hidesRowListName
                         )
                         HoloHairlineDivider()
                     }
@@ -246,30 +269,93 @@ struct TaskPaperListLayer: View {
         }
     }
 
+    // MARK: - 可折叠「已过期 N」分组（原型 01 / 02 屏）
+
+    @ViewBuilder
+    private func overdueFoldSection(
+        members: [TaskRecordSnapshot],
+        activeCount: Int,
+        context: TaskPaperRowContext,
+        hidesListName: Bool
+    ) -> some View {
+        let isCollapsed = model.isOverdueCollapsed(for: model.scope)
+        let stateLabel = isCollapsed ? String(localized: "展开") : String(localized: "收起")
+        let countLabel = activeCount > 0 ? "\(activeCount)" : ""
+
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : HoloAnimation.standard) {
+                    model.toggleOverdueFold(for: model.scope)
+                }
+                HapticManager.selection()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(String(localized: "已过期"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Color.holoChart4)
+                    if !countLabel.isEmpty {
+                        Text(countLabel)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.holoChart4)
+                    }
+                    Spacer(minLength: 8)
+                    HStack(spacing: 3) {
+                        Text(stateLabel)
+                            .font(.system(size: 12.5, weight: .medium))
+                        Image(systemName: isCollapsed ? "chevron.down" : "chevron.up")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.holoChart4)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(String(localized: "已过期，\(activeCount) 件，\(isCollapsed ? "已折叠" : "已展开")"))
+            .accessibilityHint(String(localized: "轻点切换展开或收起"))
+            .accessibilityIdentifier("task.overdue.foldHeader")
+
+            Rectangle()
+                .fill(Color.holoChart4.opacity(0.28))
+                .frame(height: 0.5)
+                .accessibilityHidden(true)
+
+            if !isCollapsed {
+                VStack(spacing: 0) {
+                    ForEach(members) { member in
+                        paperRow(
+                            member,
+                            context: context,
+                            compactSingle: false,
+                            isHistory: false,
+                            hidesListName: hidesListName
+                        )
+                        HoloHairlineDivider()
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .padding(.top, 8)
+    }
+
     // MARK: - 历史范围（已完成 / 归档）
 
     @ViewBuilder
     private var historicalSection: some View {
         let members = model.historicalMembers
         if members.isEmpty {
-            emptyQuietState
+            scopedEmptyState
         } else {
-            if let segments = TaskPaperListLogic.hero(
-                kind: .history,
-                remaining: members.count,
-                overdue: 0,
-                completedToday: 0
-            ) {
-                verdictView(segments)
-            }
             HoloHairlineDivider()
-                .padding(.top, 16)
+                .padding(.top, 12)
             VStack(spacing: 0) {
                 ForEach(members) { member in
                     paperRow(
                         member,
                         context: .history,
-                        urgentID: nil,
                         compactSingle: false,
                         isHistory: true
                     )
@@ -279,23 +365,28 @@ struct TaskPaperListLayer: View {
         }
     }
 
-    // MARK: - 全部完成收尾态（原型 A·4）
+    // MARK: - 全部完成收尾态（原型 40 屏）
 
     private func allDoneClosingView(completedToday: [TaskRecordSnapshot]) -> some View {
         let tomorrow = model.tomorrowPreviewMembers
         return VStack(alignment: .leading, spacing: 0) {
             Text(String(localized: "今天的事，\n都放下了。"))
-                .font(.holoEditorialSerifFixed(size: 22))
+                .font(.holoEditorialSerifFixed(size: 24))
                 .lineSpacing(10)
                 .foregroundStyle(Color.holoInkDeep)
-                .padding(.top, 64)
+                .padding(.top, 56)
+
+            Text(String(localized: "其余的时间是你自己的。"))
+                .font(.system(size: 13.5))
+                .foregroundStyle(Color.holoInkSoft)
+                .padding(.top, 10)
 
             if !tomorrow.isEmpty {
                 Text(String(localized: "明天"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.8)
+                    .font(.system(size: 12, weight: .semibold))
+                    .tracking(1.2)
                     .foregroundStyle(Color.holoInkSoft)
-                    .padding(.top, 46)
+                    .padding(.top, 42)
                     .padding(.bottom, 6)
 
                 VStack(spacing: 0) {
@@ -325,7 +416,7 @@ struct TaskPaperListLayer: View {
         }
     }
 
-    // MARK: - 已完成折叠组
+    // MARK: - 今日已完成折叠组
 
     private func completedTodayFold(_ members: [TaskRecordSnapshot]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -336,9 +427,9 @@ struct TaskPaperListLayer: View {
                 HapticManager.selection()
             } label: {
                 HStack(spacing: 6) {
-                    Text(String(localized: "已完成 · \(members.count)"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .tracking(1.6)
+                    Text(String(localized: "今日已完成 · \(members.count)"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .tracking(1.2)
                         .monospacedDigit()
                         .foregroundStyle(Color.holoInkSoft)
                     Image(systemName: completedExpanded ? "chevron.up" : "chevron.down")
@@ -346,11 +437,12 @@ struct TaskPaperListLayer: View {
                         .foregroundStyle(Color.holoInkFaint)
                     Spacer()
                 }
-                .padding(.top, 24)
-                .padding(.bottom, 8)
+                .frame(minHeight: 44)
+                .padding(.top, 16)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "今日已完成，\(members.count) 件，\(completedExpanded ? "已展开" : "已折叠")"))
 
             if completedExpanded {
                 VStack(spacing: 0) {
@@ -379,18 +471,6 @@ struct TaskPaperListLayer: View {
 
     // MARK: - 子组件
 
-    private func verdictView(_ segments: [TaskPaperHeroSegment]) -> some View {
-        let mapped: [HoloVerdictSegment] = segments.map { seg in
-            switch seg {
-            case .plain(let text): return HoloVerdictSegment(text: text, style: .plain)
-            case .emphasis(let text): return HoloVerdictSegment(text: text, style: .emphasis)
-            }
-        }
-        return HoloVerdictLine(segments: mapped, size: 15.5)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-    }
-
     private func bucketHeader(_ title: String, strongRule: Bool, dotColor: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -401,8 +481,7 @@ struct TaskPaperListLayer: View {
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .tracking(1.2)
+                    .font(.system(size: 13.5, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(dotColor != nil ? Color.holoToolText : Color.holoInkSoft)
                     .lineLimit(1)
@@ -417,7 +496,7 @@ struct TaskPaperListLayer: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.top, 20)
+        .padding(.top, 18)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -425,7 +504,6 @@ struct TaskPaperListLayer: View {
     private func paperRow(
         _ member: TaskRecordSnapshot,
         context: TaskPaperRowContext,
-        urgentID: UUID?,
         compactSingle: Bool,
         isHistory: Bool,
         hidesListName: Bool = false
@@ -447,7 +525,7 @@ struct TaskPaperListLayer: View {
                 context: context,
                 calendar: model.calendar,
                 now: model.now,
-                isUrgent: urgentID == member.id,
+                isUrgent: false,
                 isCompleting: isCompleting,
                 isCompleted: member.completed,
                 isHistoryRow: isHistory,
@@ -461,26 +539,121 @@ struct TaskPaperListLayer: View {
         .id("task-\(member.id.uuidString)")
     }
 
-    private var emptyQuietState: some View {
+    /// 首次空库引导（仅全库无任何非删除任务记录时显示，原型 04 屏）
+    private var firstTimeEmptyState: some View {
         HoloQuietEmptyState(
-            line: emptyPoeticLine,
-            byline: "想做点什么，就写下来",
-            actionTitle: "写第一件事",
+            line: "有什么事怕忘了？",
+            byline: "比如「下班买牛奶」，写下来，做完就打个勾。",
+            actionTitle: "添加第一件事",
             actionStyle: .ink,
             action: onCreateTask,
             actionIdentifier: "taskEmptyCtaV2"
         )
-        .padding(.top, 24)
+        .padding(.top, 36)
+    }
+
+    /// 全部未完成为空但历史上已有任务（非首用空库）
+    private func allClearedState(completedToday: [TaskRecordSnapshot]) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(String(localized: "手头的事，\n都放下了。"))
+                .font(.holoEditorialSerifFixed(size: 24))
+                .lineSpacing(10)
+                .foregroundStyle(Color.holoInkDeep)
+                .padding(.top, 56)
+
+            Button(action: onCreateTask) {
+                Text(String(localized: "记一件新事"))
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(Color.holoInkDeep)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) {
+                        Rectangle()
+                            .fill(Color.holoInkDeep)
+                            .frame(height: 1)
+                    }
+            }
+            .buttonStyle(.plain)
+            .frame(minHeight: 44, alignment: .leading)
+
+            if !completedToday.isEmpty {
+                completedTodayFold(completedToday)
+            }
+        }
+    }
+
+    /// 当前范围为空（但其他范围可能有内容）
+    private var scopedEmptyState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(emptyPoeticLine)
+                .font(.holoEditorialSerifFixed(size: 22))
+                .lineSpacing(8)
+                .foregroundStyle(Color.holoInkDeep)
+                .padding(.top, 56)
+
+            if model.scope != .allUncompleted && !model.scope.isHistorical {
+                HStack(spacing: 16) {
+                    if model.scope != .overdue {
+                        Button(action: onCreateTask) {
+                            Text(String(localized: "记一件事"))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Color.holoInkDeep)
+                                .padding(.vertical, 8)
+                                .overlay(alignment: .bottom) {
+                                    Rectangle()
+                                        .fill(Color.holoInkDeep)
+                                        .frame(height: 1)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 44)
+                    }
+
+                    Button {
+                        HapticManager.selection()
+                        model.scope = .allUncompleted
+                    } label: {
+                        Text(String(localized: "查看全部未完成"))
+                            .font(.system(size: 14))
+                            .foregroundStyle(Color.holoInkSoft)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
+    private var loadFailedState: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(String(localized: "任务暂时没能读出来"))
+                .font(.holoEditorialSerifFixed(size: 20))
+                .foregroundStyle(Color.holoInkDeep)
+                .padding(.top, 56)
+            Text(String(localized: "请稍后重试，不会影响已保存的记录。"))
+                .font(.system(size: 13.5))
+                .foregroundStyle(Color.holoInkSoft)
+            Button {
+                HapticManager.selection()
+                model.reload()
+            } label: {
+                Text(String(localized: "重试"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.holoToolAction)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private var emptyPoeticLine: LocalizedStringKey {
         switch model.scope {
-        case .todayDue: return "今天还是\n一张白纸。"
+        case .todayDue: return "今天还没有安排。"
         case .overdue: return "没有过期的事。"
         case .inbox: return "收件箱空着。"
         case .completed: return "还没有完成的记录。"
         case .archived: return "还没有归档的任务。"
-        default: return "手头还是\n一张白纸。"
+        default: return "这个清单还是空的。"
         }
     }
 

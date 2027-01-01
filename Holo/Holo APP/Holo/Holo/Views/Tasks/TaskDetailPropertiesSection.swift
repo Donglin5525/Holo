@@ -42,6 +42,28 @@ struct TaskDetailPropertiesSection: View {
     var pendingConflictMove: Binding<PendingTaskConflictMove?> = .constant(nil)
     var onMoveSelfConflict: ((TaskRescheduleSuggestion) -> Void)? = nil
 
+    @State private var showMoreProperties = false
+
+    private var hasExplicitClassification: Bool {
+        classificationImportance != .unknown || classificationUrgencyMode.isManual
+    }
+
+    private var morePropertiesSummary: String {
+        var parts: [String] = []
+        if let goal = existingTask?.goal {
+            parts.append(goal.title)
+        }
+        if resolvedQuadrant != .unclassified {
+            parts.append(resolvedQuadrant.displayTitle)
+        } else if hasExplicitClassification {
+            parts.append(classificationImportance.displayTitle)
+        }
+        if existingTask != nil && taskStatus == .inProgress {
+            parts.append(String(localized: "进行中"))
+        }
+        return parts.isEmpty ? String(localized: "未设置") : parts.joined(separator: " · ")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HoloHairlineDivider()
@@ -127,44 +149,7 @@ struct TaskDetailPropertiesSection: View {
 
             HoloHairlineDivider()
 
-            // 2. 轻重缓急（合并原「轻重缓急」与「移动到象限」）
-            Button {
-                showClassificationSheet = true
-            } label: {
-                HStack(spacing: 12) {
-                    Text(String(localized: "轻重缓急"))
-                        .font(.system(size: 14.5))
-                        .foregroundStyle(Color.holoToolTextSecondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    Spacer(minLength: 8)
-
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text(resolvedQuadrant.displayTitle)
-                            .font(.system(size: 14.5, weight: resolvedQuadrant == .unclassified ? .regular : .medium))
-                            .foregroundStyle(resolvedQuadrant == .unclassified ? Color.holoToolTextSecondary : Color.holoToolText)
-                            .lineLimit(1)
-
-                        if let detail = classificationDetailText {
-                            Text(detail)
-                                .font(.system(size: 11.5))
-                                .monospacedDigit()
-                                .foregroundStyle(Color.holoToolTextSecondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    rowChevron
-                }
-                .frame(minHeight: 50)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            HoloHairlineDivider()
-
-            // 3. 清单
+            // 2. 清单
             Button {
                 showListPicker = true
             } label: {
@@ -190,33 +175,128 @@ struct TaskDetailPropertiesSection: View {
             }
             .buttonStyle(.plain)
 
-            // 仅在已关联目标时显示目标行（未关联时可从顶部 ⋯ 菜单添加，减少空行噪音）
-            if let goal = existingTask?.goal {
+            HoloHairlineDivider()
+
+            // 3. 象限与目标（默认收起轻重缓急、关联目标与状态；已有值时在摘要里清晰可见）
+            Button {
+                HapticManager.selection()
+                withAnimation(HoloAnimation.quick) {
+                    showMoreProperties.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Text(String(localized: "象限与目标"))
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Color.holoToolTextSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    Spacer(minLength: 8)
+
+                    Text(morePropertiesSummary)
+                        .font(.system(size: 14))
+                        .foregroundStyle(
+                            (existingTask?.goal != nil || resolvedQuadrant != .unclassified)
+                                ? Color.holoToolText
+                                : Color.holoToolTextSecondary
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Image(systemName: showMoreProperties ? "chevron.up" : "chevron.right")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color.holoToolTextSecondary.opacity(0.75))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("taskDetail.moreProperties")
+
+            if showMoreProperties {
+                // 轻重缓急（保留完整高精度设置，不在普通任务首屏强贴数字紧急分）
                 HoloHairlineDivider()
                 Button {
-                    showGoalPicker = true
+                    showClassificationSheet = true
                 } label: {
                     HStack(spacing: 12) {
-                        Text(String(localized: "目标"))
-                            .font(.system(size: 14.5))
+                        Text(String(localized: "轻重缓急"))
+                            .font(.system(size: 14))
                             .foregroundStyle(Color.holoToolTextSecondary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
 
                         Spacer(minLength: 8)
 
-                        Text(goal.title)
-                            .font(.system(size: 14.5, weight: .medium))
-                            .foregroundStyle(goal.goalDomain.badgeColor)
+                        Text(resolvedQuadrant == .unclassified ? String(localized: "未设置") : resolvedQuadrant.displayTitle)
+                            .font(.system(size: 14, weight: resolvedQuadrant == .unclassified ? .regular : .medium))
+                            .foregroundStyle(resolvedQuadrant == .unclassified ? Color.holoToolTextSecondary : Color.holoToolText)
                             .lineLimit(1)
-                            .truncationMode(.tail)
 
                         rowChevron
                     }
-                    .frame(minHeight: 48)
+                    .frame(minHeight: 46)
+                    .padding(.leading, 12)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+
+                // 目标关联
+                if existingTask != nil {
+                    HoloHairlineDivider()
+                    Button {
+                        showGoalPicker = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Text(String(localized: "关联目标"))
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+
+                            Spacer(minLength: 8)
+
+                            if let goal = existingTask?.goal {
+                                Text(goal.title)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(goal.goalDomain.badgeColor)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            } else {
+                                Text(String(localized: "未关联"))
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Color.holoToolTextSecondary)
+                            }
+
+                            rowChevron
+                        }
+                        .frame(minHeight: 46)
+                        .padding(.leading, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    // 任务状态（待办 / 进行中）
+                    if !(existingTask?.completed ?? false) && !isCompletionPending {
+                        HoloHairlineDivider()
+                        HStack(spacing: 12) {
+                            Text(String(localized: "状态"))
+                                .font(.system(size: 14))
+                                .foregroundStyle(Color.holoToolTextSecondary)
+                            Spacer(minLength: 8)
+                            Picker(String(localized: "状态"), selection: $taskStatus) {
+                                Text(String(localized: "待办")).tag(TaskStatus.todo)
+                                Text(String(localized: "进行中")).tag(TaskStatus.inProgress)
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 160)
+                        }
+                        .frame(minHeight: 46)
+                        .padding(.leading, 12)
+                    }
+                }
             }
 
             HoloHairlineDivider()

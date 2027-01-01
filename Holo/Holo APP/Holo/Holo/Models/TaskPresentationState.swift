@@ -4,8 +4,8 @@
 //
 //  任务多视图的会话状态（多视图方案 §3.2）：视图切换、日历选中日、展示月份、
 //  月览/日程、显示已完成。由 TasksView 以 @StateObject 持有并注入任务子页——
-//  模块内统计/纪念日往返不销毁，从首页新进入或冷启动才创建新会话（默认日历）。
-//  视图选择只在会话内保留，不读写旧 taskPresentation.v1.mode；
+//  模块内统计/纪念日往返不销毁，从首页新进入或冷启动才创建新会话。
+//  首次默认列表，之后记住上次选择；
 //  月览/日程与显示已完成是日历自身的独立偏好，可跨会话记住。
 //
 
@@ -14,11 +14,11 @@ import Combine
 
 // MARK: - 视图模式
 
-/// 任务页顶部三段：日历 / 四象限 / 列表
+/// 任务页顶部三段：列表 / 四象限 / 日历
 enum TaskViewMode: String, CaseIterable, Identifiable {
-    case calendar
-    case matrix
     case list
+    case matrix
+    case calendar
 
     var id: String { rawValue }
 
@@ -38,20 +38,16 @@ enum TaskViewMode: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 异常持久值回日历（§3.2）；防御原始值入口
+    /// 未设置或偏好无效时打开列表
     static func safe(_ raw: String?) -> TaskViewMode {
-        TaskViewMode(rawValue: raw ?? "") ?? .calendar
+        TaskViewMode(rawValue: raw ?? "") ?? .list
     }
 
     /// 上次使用的任务视图偏好键（2026-12-03：跨会话记住四象限 / 列表 / 时间轴）
     static let preferenceKey = "taskPresentation.v2.viewMode"
 
     static func loadPreferred() -> TaskViewMode {
-        guard let raw = UserDefaults.standard.string(forKey: preferenceKey),
-              let mode = TaskViewMode(rawValue: raw) else {
-            return .matrix
-        }
-        return mode
+        safe(UserDefaults.standard.string(forKey: preferenceKey))
     }
 
     func persist() {
@@ -102,7 +98,7 @@ enum TaskCalendarListFilter: Equatable, Hashable {
 @MainActor
 final class TaskPresentationSession: ObservableObject {
 
-    /// 记住上次打开的视图（四象限 / 列表 / 时间轴；首次默认四象限）
+    /// 记住上次打开的视图（四象限 / 列表 / 时间轴；首次默认列表）
     @Published var viewMode: TaskViewMode {
         didSet { viewMode.persist() }
     }

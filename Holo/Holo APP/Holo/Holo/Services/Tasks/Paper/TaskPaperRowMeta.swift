@@ -76,10 +76,10 @@ nonisolated struct TaskPaperRowMeta: Equatable, Sendable {
             now: now,
             calendar: calendar
         )
-        let listPart: String? = (!overdue && task.listAvailable)
+        let listPart: String? = task.listAvailable
             ? task.listName.flatMap { $0.isEmpty ? nil : $0 }
             : nil
-        let stepsPart: String? = (!overdue && !task.checkItems.isEmpty)
+        let stepsPart: String? = !task.checkItems.isEmpty
             ? String(localized: "\(task.checkItems.filter(\.isChecked).count)/\(task.checkItems.count) 步")
             : nil
 

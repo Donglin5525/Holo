@@ -74,8 +74,12 @@ struct ThoughtTaskExtractionSheet: View {
     /// 本批创建的任务 ID（供 onCreated 回调传出，调用方据此插入 ✅ 标记）
     @State private var createdTasks: [CreatedThoughtTask] = []
 
-    /// 批量任务设置：截止日期/优先级/所属清单/提醒，统一应用于本批任务
+    /// 批量任务设置：截止日期/优先级/所属清单/提醒，统一应用于本批任务（默认折叠，原型 30 屏）
     @State private var settings = ThoughtTaskBatchSettings()
+    @State private var showBatchSettings = false
+    /// 局部创建失败提示（仅重试失败项，不重创已成功项）
+    @State private var partialFailureCount = 0
+    @State private var showPartialFailureAlert = false
 
     init(
         content: String,
@@ -199,10 +203,42 @@ struct ThoughtTaskExtractionSheet: View {
             } message: {
                 Text("AI 暂时无法识别，请稍后再试，或手动勾选下方内容。")
             }
+            .alert("部分任务未创建成功", isPresented: $showPartialFailureAlert) {
+                Button("仅重试失败项") {
+                    createTasks()
+                }
+                Button("先这样", role: .cancel) {
+                    if !createdTasks.isEmpty {
+                        onCreated(createdTasks)
+                        onDismiss()
+                    }
+                }
+            } message: {
+                Text("已成功创建 \(createdCount) 项，仍有 \(partialFailureCount) 项失败。重试不会重复创建已成功的任务。")
+            }
         }
     }
 
     // MARK: - 列表
+
+    private var batchSettingsSummary: String {
+        var parts: [String] = []
+        if settings.userTouchedDate {
+            parts.append(settings.hasDueDate
+                ? ThoughtTaskSettingsCard.summaryDateLabel(settings.dueDate, isAllDay: settings.isAllDay)
+                : String(localized: "无日期"))
+        }
+        if settings.userTouchedPriority {
+            parts.append(settings.priority.displayTitle)
+        }
+        if let list = settings.selectedList {
+            parts.append(list.name)
+        }
+        if !settings.reminders.isEmpty {
+            parts.append(String(localized: "有提醒"))
+        }
+        return parts.isEmpty ? String(localized: "选填") : parts.joined(separator: " · ")
+    }
 
     private var candidateList: some View {
         ScrollView {
@@ -212,8 +248,6 @@ struct ThoughtTaskExtractionSheet: View {
                     .foregroundColor(.holoTextSecondary)
                     .padding(.horizontal, HoloSpacing.md)
                     .padding(.top, HoloSpacing.sm)
-
-                ThoughtTaskSettingsCard(settings: $settings, selectedRows: selectedCandidates)
 
                 ForEach($candidates) { $row in
                     HStack(spacing: 10) {
@@ -248,6 +282,46 @@ struct ThoughtTaskExtractionSheet: View {
                     .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).stroke(Color.holoBorder, lineWidth: 1))
                     .padding(.horizontal, HoloSpacing.md)
                 }
+
+                // 统一设置（默认折叠，原型 30 屏）
+                VStack(alignment: .leading, spacing: HoloSpacing.sm) {
+                    Button {
+                        withAnimation(HoloAnimation.quick) {
+                            showBatchSettings.toggle()
+                        }
+                    } label: {
+                        HStack {
+                            Text(String(localized: "统一设置"))
+                                .font(ThoughtLayout.body)
+                                .foregroundColor(.holoTextPrimary)
+                            Spacer()
+                            Text(batchSettingsSummary)
+                                .font(ThoughtLayout.metadata)
+                                .foregroundColor(.holoTextSecondary)
+                                .lineLimit(1)
+                            Image(systemName: showBatchSettings ? "chevron.up" : "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.holoTextSecondary)
+                        }
+                        .padding(.horizontal, HoloSpacing.md)
+                        .frame(minHeight: 46)
+                        .background(Color.holoCardBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: HoloRadius.md))
+                        .overlay(RoundedRectangle(cornerRadius: HoloRadius.md).stroke(Color.holoBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    if showBatchSettings {
+                        ThoughtTaskSettingsCard(settings: $settings, selectedRows: selectedCandidates)
+                    } else {
+                        Text(String(localized: "未设置的项目保留每条任务原有的安排。"))
+                            .font(ThoughtLayout.metadata)
+                            .foregroundColor(.holoTextSecondary)
+                            .padding(.horizontal, 4)
+                    }
+                }
+                .padding(.horizontal, HoloSpacing.md)
+                .padding(.top, HoloSpacing.xs)
 
                 Spacer(minLength: HoloSpacing.lg)
             }
@@ -298,7 +372,9 @@ struct ThoughtTaskExtractionSheet: View {
         isCreating = true
 
         var succeeded = 0
-        var tasks: [CreatedThoughtTask] = []
+        var failedIDs = Set<UUID>()
+        var succeededIDs = Set<UUID>()
+        var tasks: [CreatedThoughtTask] = createdTasks
         for item in picked {
             do {
                 let dueDate = settings.effectiveDueDate(for: item.row)
@@ -314,21 +390,35 @@ struct ThoughtTaskExtractionSheet: View {
                     sourceTextSnippet: isFromSelection ? item.title : nil
                 )
                 succeeded += 1
+                succeededIDs.insert(item.row.id)
                 tasks.append(CreatedThoughtTask(
                     id: task.id,
                     title: item.title,
                     sourceRange: item.row.sourceRange
                 ))
             } catch {
+                failedIDs.insert(item.row.id)
                 continue
             }
         }
 
+        // 取消已成功项的勾选，确保局部失败重试时只重试失败项
+        if !succeededIDs.isEmpty {
+            for idx in candidates.indices where succeededIDs.contains(candidates[idx].id) {
+                candidates[idx].isSelected = false
+            }
+        }
+
         isCreating = false
-        createdCount = succeeded
+        createdCount += succeeded
         createdTasks = tasks
-        showSuccess = succeeded > 0
-        HapticManager.success()
+        partialFailureCount = failedIDs.count
+        if !failedIDs.isEmpty {
+            showPartialFailureAlert = true
+        } else {
+            showSuccess = createdCount > 0
+            HapticManager.success()
+        }
     }
 
     // MARK: - AI 智能识别

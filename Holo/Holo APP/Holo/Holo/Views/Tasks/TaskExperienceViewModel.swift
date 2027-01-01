@@ -90,6 +90,43 @@ final class TaskExperienceViewModel: ObservableObject {
         completingTaskIDs.contains(taskID)
     }
 
+    /// 供纯逻辑层使用的正在完成集合
+    var activeCompletingIDs: Set<UUID> {
+        completingTaskIDs
+    }
+
+    /// 纸感列表过期组折叠状态（按范围在当前任务会话内记忆，不写库）
+    @Published private(set) var overdueFoldTracker = TaskPaperOverdueFoldTracker()
+
+    func isOverdueCollapsed(for scope: TaskExperienceScope) -> Bool {
+        var tracker = overdueFoldTracker
+        return tracker.isCollapsed(for: scope)
+    }
+
+    func toggleOverdueFold(for scope: TaskExperienceScope) {
+        overdueFoldTracker.toggle(scope: scope)
+    }
+
+    func syncOverdueFold(scope: TaskExperienceScope, overdueIDs: Set<UUID>) {
+        var next = overdueFoldTracker
+        next.sync(scope: scope, overdueIDs: overdueIDs, now: now, calendar: calendar)
+        if next != overdueFoldTracker {
+            overdueFoldTracker = next
+        }
+    }
+
+    /// 全库是否存在任何未删除的任务记录（含已完成/归档；仅当 false 时显示首用空库引导）
+    var hasAnyNonDeletedTask: Bool {
+        snapshots.contains { !$0.deleted }
+    }
+
+    /// 活动清单元数据（保持 allActiveLists 既有顺序）
+    var activeListDescriptors: [TaskPaperListLogic.ListDescriptor] {
+        repository.allActiveLists().map {
+            TaskPaperListLogic.ListDescriptor(id: $0.id, name: $0.name, colorHex: $0.color)
+        }
+    }
+
     private let repository: TodoRepository
     private let refreshSignposter = OSSignposter(subsystem: "com.holo.app", category: "PresentationRefresh")
     private var cancellables: Set<AnyCancellable> = []
@@ -667,5 +704,16 @@ final class TaskExperienceViewModel: ObservableObject {
             merged.append(overdue)
         }
         return merged
+    }
+
+    /// 当前纸感列表的统一过期划分（同一时刻、同一集合派生，保证计数守恒）
+    var paperOverduePartition: TaskPaperListLogic.OverduePartition {
+        let source = (scope == .todayDue) ? paperTodayDisplayMembers : displayMembers
+        return TaskPaperListLogic.partitionOverdue(
+            displayMembers: source,
+            completingIDs: completingTaskIDs,
+            now: now,
+            calendar: calendar
+        )
     }
 }

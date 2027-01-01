@@ -226,31 +226,198 @@ final class TaskQuadrantDragUITests: XCTestCase {
             "列表视图不应出现旧「待确认」文案"
         )
 
-        // 打开范围下拉菜单，点击「未分象限（N）」打开就地处理弹层
+        // 打开范围下拉菜单，验证已按 P1-A 减负：未分象限不再污染列表范围菜单，已迁回四象限
         let scopeMenu = app.buttons["tasks.scope"]
         XCTAssertTrue(scopeMenu.waitForExistence(timeout: 8), "列表范围下拉标题应存在")
         scopeMenu.tap()
+        sleep(1)
+        XCTAssertFalse(
+            app.buttons["tasks.scopeMenu.unclassified"].exists,
+            "P1-A 减负后列表范围下拉不应再展示未分象限入口"
+        )
+        // 关闭菜单并切回四象限验证未分象限入口存在
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
+        sleep(1)
+        let matrixTab = app.buttons["tasks.viewMode.matrix"]
+        XCTAssertTrue(matrixTab.waitForExistence(timeout: 6))
+        matrixTab.tap()
+        sleep(1)
+        XCTAssertTrue(
+            app.buttons["quadrant.emptyWithUnclassifiedBanner"].waitForExistence(timeout: 6)
+                || app.buttons["tasks.unclassified.stamp"].waitForExistence(timeout: 4),
+            "四象限视图应保留未分象限整理入口"
+        )
+    }
 
-        let unclassifiedItem = app.buttons["tasks.scopeMenu.unclassified"].firstMatch
-        let fallbackItem = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '未分象限'")).firstMatch
-        let targetItem = unclassifiedItem.waitForExistence(timeout: 4) ? unclassifiedItem : fallbackItem
-        XCTAssertTrue(targetItem.waitForExistence(timeout: 4), "范围下拉菜单应包含未分象限入口")
-        targetItem.tap()
+    // MARK: 6. P0–P2 全量减负端到端走查与真实界面截图取证
 
-        let explanation = app.staticTexts.matching(
-            NSPredicate(format: "label CONTAINS '这些任务已保存'")
+    func testP0P1P2ReductionWalkthroughAndCapture() throws {
+        let outDir = "/tmp/holo_p0p2_shots"
+        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+
+        func snap(_ name: String) {
+            let shot = XCUIScreen.main.screenshot()
+            let url = URL(fileURLWithPath: "\(outDir)/\(name).png")
+            try? shot.pngRepresentation.write(to: url)
+        }
+
+        try enterTaskModule(preferMatrix: false)
+        // 切到列表视图
+        let listTab = app.buttons["tasks.viewMode.list"]
+        if listTab.waitForExistence(timeout: 6), !listTab.isSelected {
+            listTab.tap()
+            sleep(1)
+        }
+        snap("01-list-initial")
+
+        // 打开快速新建任务抽屉（优先点首用 CTA 或右下加号）
+        let emptyCta = app.buttons["taskEmptyCtaV2"]
+        if emptyCta.waitForExistence(timeout: 3) {
+            emptyCta.tap()
+        } else {
+            let fab = app.buttons["todoAddFAB"]
+            XCTAssertTrue(fab.waitForExistence(timeout: 8), "新增 FAB 应出现")
+            fab.tap()
+        }
+        let titleField = app.textFields["taskCreationTitleField"].exists
+            ? app.textFields["taskCreationTitleField"]
+            : app.textFields.firstMatch
+        XCTAssertTrue(titleField.waitForExistence(timeout: 8), "极速新建标题框应出现")
+        XCTAssertTrue(app.buttons["taskCreationTimeButton"].waitForExistence(timeout: 4), "时间与提醒按钮应出现")
+        XCTAssertTrue(app.buttons["taskCreationMoreButton"].waitForExistence(timeout: 4), "更多按钮应出现")
+        XCTAssertTrue(app.buttons["taskCreationSaveBar"].waitForExistence(timeout: 4), "固定添加按钮应出现")
+        snap("02-create-sheet-empty")
+
+        // 输入「下班买牛奶」并保存
+        titleField.tap()
+        titleField.typeText("下班买牛奶")
+        sleep(1)
+        snap("03-create-sheet-typed")
+        app.buttons["taskCreationSaveBar"].tap()
+        sleep(2)
+        snap("04-list-with-task")
+
+        // 验证新任务立即可见
+        XCTAssertTrue(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS '下班买牛奶'")).firstMatch.waitForExistence(timeout: 6)
+                || app.staticTexts["下班买牛奶"].waitForExistence(timeout: 4),
+            "保存后列表应立即看到『下班买牛奶』"
+        )
+
+        // 切换四象限并截屏
+        let matrixTab = app.buttons["tasks.viewMode.matrix"]
+        XCTAssertTrue(matrixTab.waitForExistence(timeout: 6))
+        matrixTab.tap()
+        sleep(2)
+        snap("05-quadrant")
+
+        // 切换日历并截屏
+        let calendarTab = app.buttons["tasks.viewMode.calendar"]
+        XCTAssertTrue(calendarTab.waitForExistence(timeout: 6))
+        calendarTab.tap()
+        sleep(2)
+        snap("06-calendar")
+
+        // 切换底部统计页并截屏
+        let statsTab = app.buttons["统计"].firstMatch
+        if statsTab.waitForExistence(timeout: 6) {
+            statsTab.tap()
+            sleep(2)
+            XCTAssertTrue(app.buttons["stats.currentOverdueDirect"].waitForExistence(timeout: 6), "统计首屏应有当前已过期直达")
+            XCTAssertTrue(app.buttons["stats.moreAnalysisToggle"].waitForExistence(timeout: 6), "统计首屏应有更多分析折叠入口")
+            snap("07-stats")
+        }
+    }
+
+    // MARK: 7. P0–P2 复杂数据全画面实拍（过期组展开/折叠、多清单、左滑两格、详情更多属性、紧凑新建与纸感统计）
+
+    func testP0P1P2ComplexDataScreenshots() throws {
+        let outDir = "/tmp/holo_p0p2_shots"
+        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+
+        func snap(_ name: String) {
+            let shot = XCUIScreen.main.screenshot()
+            let url = URL(fileURLWithPath: "\(outDir)/\(name).png")
+            try? shot.pngRepresentation.write(to: url)
+        }
+
+        // 以隔离合成数据参数重启 App，保证有 2 条过期 + 多清单 + 带步骤任务
+        app.terminate()
+        app.launchArguments = ["UITEST_SEED_TASK_REDUCTION"]
+        app.launch()
+
+        try enterTaskModule(preferMatrix: false)
+        let listTab = app.buttons["tasks.viewMode.list"]
+        if listTab.waitForExistence(timeout: 6), !listTab.isSelected {
+            listTab.tap()
+            sleep(1)
+        }
+
+        // 1. 过期展开 + 多清单（工作/生活/收件箱）
+        let foldHeader = app.buttons["task.overdue.foldHeader"]
+        XCTAssertTrue(foldHeader.waitForExistence(timeout: 10), "应出现可折叠「已过期」分组头")
+        sleep(1)
+        snap("08-overdue-expanded")
+
+        // 2. 点击「已过期」折叠
+        foldHeader.tap()
+        sleep(1)
+        snap("09-overdue-collapsed")
+
+        // 3. 再次展开，点开「去花店取向日葵」详情页并验证「更多属性」收起/展开
+        foldHeader.tap()
+        sleep(1)
+        let targetRow = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH 'task.row.' AND label CONTAINS '去花店取向日葵'")
         ).firstMatch
-        XCTAssertTrue(explanation.waitForExistence(timeout: 6), "未分象限处理弹层应说明任务已保存")
+        XCTAssertTrue(targetRow.waitForExistence(timeout: 6), "应找到『去花店取向日葵』任务行")
+        targetRow.tap()
+        sleep(1)
+        let moreProps = app.buttons["taskDetail.moreProperties"]
+        XCTAssertTrue(moreProps.waitForExistence(timeout: 6), "详情页应显示「更多属性」折叠行")
+        snap("11-detail-collapsed")
 
-        // 关闭弹层后仍停留在列表视图
-        let close = app.buttons["关闭"].firstMatch
-        if close.exists {
-            close.tap()
+        // 4. 展开「更多属性」
+        moreProps.tap()
+        sleep(1)
+        snap("12-detail-more-expanded")
+
+        // 退出详情回到列表（详情以 sheet 呈现，先点导航栏返回钮，兜底下划关 sheet）
+        if app.navigationBars.buttons.firstMatch.exists && app.navigationBars.buttons.firstMatch.isHittable {
+            app.navigationBars.buttons.firstMatch.tap()
         } else {
             app.swipeDown()
         }
         sleep(1)
-        XCTAssertTrue(listTab.isSelected || app.buttons["tasks.scope"].exists, "关闭弹层后应停留在原列表视图")
+
+        // 5. 打开紧缩后的极速新建抽屉并输入文字（验证白墙已消除）
+        let fab = app.buttons["todoAddFAB"]
+        XCTAssertTrue(fab.waitForExistence(timeout: 8), "回到列表后新增 FAB 应存在")
+        fab.tap()
+        let titleField = app.textFields["taskCreationTitleField"].exists
+            ? app.textFields["taskCreationTitleField"]
+            : app.textFields.firstMatch
+        XCTAssertTrue(titleField.waitForExistence(timeout: 6), "极速新建标题框应存在")
+        titleField.tap()
+        titleField.typeText("下班买牛奶")
+        sleep(1)
+        snap("13-create-sheet-compact")
+
+        let cancel = app.buttons["取消"].firstMatch
+        if cancel.exists { cancel.tap() }
+        sleep(1)
+        let discard = app.buttons["放弃修改"].firstMatch
+        if discard.waitForExistence(timeout: 2) { discard.tap() }
+        sleep(1)
+
+        // 6. 切换到纸感无卡重构后的统计页首屏（验证一屏可见当前已过期与更多分析）
+        let statsTab = app.buttons["统计"].firstMatch
+        XCTAssertTrue(statsTab.waitForExistence(timeout: 6), "底栏统计页签应存在")
+        statsTab.tap()
+        sleep(2)
+        XCTAssertTrue(app.buttons["stats.currentOverdueDirect"].waitForExistence(timeout: 6), "统计首屏应有当前已过期直达")
+        XCTAssertTrue(app.buttons["stats.moreAnalysisToggle"].waitForExistence(timeout: 6), "统计首屏应有更多分析折叠入口")
+        snap("14-stats-paper-first-screen")
     }
 
     // MARK: - Helpers
@@ -284,7 +451,7 @@ final class TaskQuadrantDragUITests: XCTestCase {
         }
     }
 
-    /// FAB 新建：填标题 + 可选分段（重要/不紧急），回车提交（onSubmit=保存）
+    /// FAB 新建：填标题 + 可选在「更多」中选象限，点添加保存
     private func createTask(title: String, pickImportance: Bool, pickNotUrgent: Bool) throws {
         let fab = app.buttons["todoAddFAB"]
         XCTAssertTrue(fab.waitForExistence(timeout: 10), "新增 FAB 应出现")
@@ -293,13 +460,26 @@ final class TaskQuadrantDragUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 8), "新建弹层标题输入框应出现")
         field.tap()
         field.typeText(title)
-        if pickImportance {
-            app.buttons["重要"].firstMatch.tap()
+        if pickImportance && pickNotUrgent {
+            let moreBtn = app.buttons["taskCreationMoreButton"]
+            if moreBtn.waitForExistence(timeout: 4) {
+                moreBtn.tap()
+                let putQuadrant = app.buttons.matching(NSPredicate(format: "label CONTAINS '放入象限'")).firstMatch
+                if putQuadrant.waitForExistence(timeout: 4) {
+                    putQuadrant.tap()
+                    let target = app.buttons["重要不紧急"].firstMatch
+                    if target.waitForExistence(timeout: 4) { target.tap() }
+                }
+                let done = app.buttons["完成"].firstMatch
+                if done.waitForExistence(timeout: 4) { done.tap() }
+            }
         }
-        if pickNotUrgent {
-            app.buttons["不紧急"].firstMatch.tap()
+        let saveBtn = app.buttons["taskCreationSaveBar"]
+        if saveBtn.waitForExistence(timeout: 4) {
+            saveBtn.tap()
+        } else {
+            field.typeText("\n")
         }
-        field.typeText("\n")
     }
 
     /// 点左上筛选行拉出左侧侧栏

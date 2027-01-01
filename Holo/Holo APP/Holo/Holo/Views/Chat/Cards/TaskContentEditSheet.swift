@@ -32,6 +32,10 @@ struct TaskContentEditSheet: View {
     @State private var detailText: String
     @State private var subtasks: [String]
     @State private var priority: TaskPriority
+    @State private var userTouchedPriority: Bool = false
+    @State private var userTouchedSubtasks: Bool = false
+    @State private var userTouchedRepeat: Bool = false
+    @State private var showAdvancedOptions: Bool = false
     @State private var repeatEnabled: Bool
     @State private var repeatType: RepeatType
     @State private var repeatInterval: Int
@@ -45,7 +49,8 @@ struct TaskContentEditSheet: View {
         self._title = State(initialValue: prefill.title)
         self._detailText = State(initialValue: prefill.description)
         self._subtasks = State(initialValue: prefill.subtasks)
-        self._priority = State(initialValue: TaskPriority(rawValue: Int16(prefill.priorityRaw) ?? 1) ?? .medium)
+        let parsedPriority = Int16(prefill.priorityRaw).flatMap(TaskPriority.init(rawValue:)) ?? .medium
+        self._priority = State(initialValue: parsedPriority)
         self._repeatEnabled = State(initialValue: prefill.repeatEnabled)
         self._repeatType = State(initialValue: prefill.repeatType)
         self._repeatInterval = State(initialValue: prefill.repeatInterval)
@@ -63,8 +68,7 @@ struct TaskContentEditSheet: View {
                         titleSection
                         subtasksSection
                         descriptionSection
-                        prioritySection
-                        repeatSection
+                        advancedOptionsSection
                     }
                     .padding(.horizontal, HoloSpacing.lg)
                     .padding(.top, HoloSpacing.md)
@@ -141,7 +145,12 @@ struct TaskContentEditSheet: View {
                 HStack(spacing: HoloSpacing.sm) {
                     TextField("条目内容", text: Binding(
                         get: { subtasks.indices.contains(index) ? subtasks[index] : "" },
-                        set: { if subtasks.indices.contains(index) { subtasks[index] = $0 } }
+                        set: {
+                            if subtasks.indices.contains(index) {
+                                subtasks[index] = $0
+                                userTouchedSubtasks = true
+                            }
+                        }
                     ))
                     .font(.holoBody)
                     .foregroundColor(.holoTextPrimary)
@@ -149,6 +158,7 @@ struct TaskContentEditSheet: View {
                     Button {
                         guard subtasks.indices.contains(index) else { return }
                         subtasks.remove(at: index)
+                        userTouchedSubtasks = true
                     } label: {
                         Image(systemName: "minus.circle.fill")
                             .font(.system(size: 18))
@@ -164,6 +174,7 @@ struct TaskContentEditSheet: View {
 
             Button {
                 subtasks.append("")
+                userTouchedSubtasks = true
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "plus.circle.fill")
@@ -197,13 +208,66 @@ struct TaskContentEditSheet: View {
         }
     }
 
+    private var advancedSummaryText: String {
+        var parts: [String] = []
+        if userTouchedPriority {
+            parts.append(priority.displayTitle)
+        } else if !prefill.priorityRaw.isEmpty,
+                  let p = Int16(prefill.priorityRaw).flatMap(TaskPriority.init(rawValue:)) {
+            parts.append(p.displayTitle)
+        }
+        if repeatEnabled {
+            parts.append(repeatSummaryText)
+        }
+        return parts.isEmpty ? String(localized: "选填") : parts.joined(separator: " · ")
+    }
+
+    private var advancedOptionsSection: some View {
+        VStack(alignment: .leading, spacing: HoloSpacing.md) {
+            Button {
+                withAnimation(HoloAnimation.quick) {
+                    showAdvancedOptions.toggle()
+                }
+            } label: {
+                HStack {
+                    Text(String(localized: "更多选项（优先级、重复）"))
+                        .font(.holoBody)
+                        .foregroundColor(.holoTextPrimary)
+                    Spacer()
+                    Text(advancedSummaryText)
+                        .font(.holoCaption)
+                        .foregroundColor(.holoTextSecondary)
+                    Image(systemName: showAdvancedOptions ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.holoTextSecondary)
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color.holoCardBackground)
+                .cornerRadius(HoloRadius.sm)
+            }
+            .buttonStyle(.plain)
+
+            if showAdvancedOptions {
+                prioritySection
+                repeatSection
+            }
+        }
+    }
+
     private var prioritySection: some View {
         VStack(alignment: .leading, spacing: HoloSpacing.sm) {
             Text("优先级")
                 .font(.holoCaption)
                 .foregroundColor(.holoTextSecondary)
 
-            Picker("", selection: $priority) {
+            Picker("", selection: Binding(
+                get: { priority },
+                set: {
+                    priority = $0
+                    userTouchedPriority = true
+                }
+            )) {
                 ForEach(TaskPriority.allCases, id: \.self) { level in
                     Text(level.displayTitle).tag(level)
                 }
@@ -230,7 +294,13 @@ struct TaskContentEditSheet: View {
 
                 Spacer()
 
-                Toggle("", isOn: $repeatEnabled)
+                Toggle("", isOn: Binding(
+                    get: { repeatEnabled },
+                    set: {
+                        repeatEnabled = $0
+                        userTouchedRepeat = true
+                    }
+                ))
                     .labelsHidden()
                     .tint(.holoPrimary)
             }
@@ -244,6 +314,7 @@ struct TaskContentEditSheet: View {
                             onTap: {
                                 withAnimation(HoloAnimation.quick) {
                                     repeatType = type
+                                    userTouchedRepeat = true
                                     if type == .custom && repeatWeekdays.isEmpty {
                                         repeatWeekdays = [.monday, .tuesday, .wednesday, .thursday, .friday]
                                     }
@@ -260,6 +331,7 @@ struct TaskContentEditSheet: View {
                                 weekday: weekday,
                                 isSelected: repeatWeekdays.contains(weekday),
                                 onTap: {
+                                    userTouchedRepeat = true
                                     if repeatWeekdays.contains(weekday) {
                                         repeatWeekdays.remove(weekday)
                                     } else {
@@ -277,7 +349,13 @@ struct TaskContentEditSheet: View {
                             .font(.holoCaption)
                             .foregroundColor(.holoTextSecondary)
 
-                        Picker("", selection: $repeatMonthDay) {
+                        Picker("", selection: Binding(
+                            get: { repeatMonthDay },
+                            set: {
+                                repeatMonthDay = $0
+                                userTouchedRepeat = true
+                            }
+                        )) {
                             ForEach(1...31, id: \.self) { day in
                                 Text("\(day)").tag(day)
                             }
@@ -298,52 +376,96 @@ struct TaskContentEditSheet: View {
         .cornerRadius(HoloRadius.sm)
     }
 
-    // MARK: - Patch
+    // MARK: - Patch（只回传用户实际触碰或变更的字段，不把默认中档 priority 塞回未触碰任务）
 
     private func buildPatch() -> [String: String] {
-        var patch: [String: String] = [
-            "title": trimmedTitle,
-            "description": detailText,
-            "priority": String(priority.rawValue)
-        ]
+        Self.makeDiffPatch(
+            prefill: prefill,
+            title: trimmedTitle,
+            detailText: detailText,
+            subtasks: subtasks,
+            userTouchedSubtasks: userTouchedSubtasks,
+            priority: priority,
+            userTouchedPriority: userTouchedPriority,
+            repeatEnabled: repeatEnabled,
+            repeatType: repeatType,
+            repeatInterval: repeatInterval,
+            repeatWeekdays: repeatWeekdays,
+            repeatMonthDay: repeatMonthDay,
+            userTouchedRepeat: userTouchedRepeat
+        )
+    }
 
-        let cleanedSubtasks = subtasks
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        // 单项合法：走用户覆盖键（AI 通道 subtasks 需 ≥2 项才算清单）
-        patch[TaskPendingDefaults.userSubtasksKey] = cleanedSubtasks.joined(separator: "\n")
-
-        patch["repeatEnabled"] = repeatEnabled ? "true" : "false"
-        if repeatEnabled {
-            patch["repeatType"] = repeatType.rawValue
-            patch["repeatInterval"] = String(max(1, repeatInterval))
-            if repeatType == .custom {
-                patch["repeatWeekdays"] = repeatWeekdays
-                    .map(\.rawValue)
-                    .sorted()
-                    .map(String.init)
-                    .joined(separator: ",")
-            } else {
-                patch.removeValue(forKey: "repeatWeekdays")
-            }
-            if repeatType == .monthly {
-                patch["repeatMonthDay"] = String(repeatMonthDay)
-            } else {
-                patch.removeValue(forKey: "repeatMonthDay")
-            }
-            patch["repeatSummary"] = repeatSummaryText
-        } else {
-            patch.removeValue(forKey: "repeatType")
-            patch.removeValue(forKey: "repeatInterval")
-            patch.removeValue(forKey: "repeatWeekdays")
-            patch.removeValue(forKey: "repeatMonthDay")
-            patch.removeValue(forKey: "repeatSummary")
+    nonisolated static func makeDiffPatch(
+        prefill: Prefill,
+        title: String,
+        detailText: String,
+        subtasks: [String],
+        userTouchedSubtasks: Bool,
+        priority: TaskPriority,
+        userTouchedPriority: Bool,
+        repeatEnabled: Bool,
+        repeatType: RepeatType,
+        repeatInterval: Int,
+        repeatWeekdays: Set<Weekday>,
+        repeatMonthDay: Int,
+        userTouchedRepeat: Bool
+    ) -> [String: String] {
+        var patch: [String: String] = [:]
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed != prefill.title {
+            patch["title"] = trimmed
         }
-
+        if detailText != prefill.description {
+            patch["description"] = detailText
+        }
+        if userTouchedPriority {
+            patch["priority"] = String(priority.rawValue)
+        }
+        if userTouchedSubtasks {
+            let cleanedSubtasks = subtasks
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            patch[TaskPendingDefaults.userSubtasksKey] = cleanedSubtasks.joined(separator: "\n")
+        }
+        if userTouchedRepeat {
+            patch["repeatEnabled"] = repeatEnabled ? "true" : "false"
+            if repeatEnabled {
+                patch["repeatType"] = repeatType.rawValue
+                patch["repeatInterval"] = String(max(1, repeatInterval))
+                if repeatType == .custom {
+                    patch["repeatWeekdays"] = repeatWeekdays
+                        .map(\.rawValue)
+                        .sorted()
+                        .map(String.init)
+                        .joined(separator: ",")
+                }
+                if repeatType == .monthly {
+                    patch["repeatMonthDay"] = String(repeatMonthDay)
+                }
+                patch["repeatSummary"] = formatRepeatSummary(
+                    repeatType: repeatType,
+                    repeatInterval: repeatInterval,
+                    repeatWeekdays: repeatWeekdays
+                )
+            }
+        }
         return patch
     }
 
     private var repeatSummaryText: String {
+        Self.formatRepeatSummary(
+            repeatType: repeatType,
+            repeatInterval: repeatInterval,
+            repeatWeekdays: repeatWeekdays
+        )
+    }
+
+    nonisolated private static func formatRepeatSummary(
+        repeatType: RepeatType,
+        repeatInterval: Int,
+        repeatWeekdays: Set<Weekday>
+    ) -> String {
         switch repeatType {
         case .daily: return repeatInterval > 1 ? "每 \(repeatInterval) 天" : "每天"
         case .weekly: return repeatInterval > 1 ? "每 \(repeatInterval) 周" : "每周"

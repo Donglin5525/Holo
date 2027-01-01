@@ -3,7 +3,7 @@
 //  HoloTests
 //
 //  多视图会话状态纯规则（多视图方案 §3.2/§5.1-4 / 验收 V01/C09）：
-//  默认日历、冷启动今天、月份导航夹末日、周导航、异常值回日历、独立偏好键。
+//  默认列表、冷启动今天、月份导航夹末日、周导航、异常值回列表、独立偏好键。
 //
 
 import XCTest
@@ -47,11 +47,15 @@ final class TaskPresentationStateTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: - V01：新会话默认视图 + 今天（2026-11-05 四象限改版：默认四象限）
+    // MARK: - V01：新会话默认视图 + 今天
 
-    func testNewSessionDefaultsToMatrixAndToday() {
+    func testViewOrder() {
+        XCTAssertEqual(TaskViewMode.allCases, [.list, .matrix, .calendar])
+    }
+
+    func testNewSessionDefaultsToListAndToday() {
         let session = makeSession(2026, 10, 16)
-        XCTAssertEqual(session.viewMode, .matrix)
+        XCTAssertEqual(session.viewMode, .list)
         XCTAssertTrue(session.isTodaySelected)
         XCTAssertEqual(calendar.component(.day, from: session.selectedDay), 16)
     }
@@ -103,9 +107,11 @@ final class TaskPresentationStateTests: XCTestCase {
 
     // MARK: - 异常值与偏好隔离
 
-    func testInvalidRawViewModeFallsBackToCalendar() {
-        XCTAssertEqual(TaskViewMode.safe("gantt"), .calendar)
-        XCTAssertEqual(TaskViewMode.safe(nil), .calendar)
+    func testInvalidRawViewModeFallsBackToList() {
+        UserDefaults.standard.set("gantt", forKey: TaskViewMode.preferenceKey)
+        XCTAssertEqual(TaskViewMode.loadPreferred(), .list)
+        XCTAssertEqual(TaskViewMode.safe("gantt"), .list)
+        XCTAssertEqual(TaskViewMode.safe(nil), .list)
         XCTAssertEqual(TaskViewMode.safe("list"), .list)
     }
 
@@ -148,10 +154,10 @@ final class TaskPresentationStateTests: XCTestCase {
 
     func testViewModePreferenceRoundTrip() {
         let s1 = makeSession(2026, 10, 16)
-        XCTAssertEqual(s1.viewMode, .matrix)
-        s1.viewMode = .list
+        XCTAssertEqual(s1.viewMode, .list)
+        s1.viewMode = .matrix
         let s2 = makeSession(2026, 10, 16)
-        XCTAssertEqual(s2.viewMode, .list)
+        XCTAssertEqual(s2.viewMode, .matrix)
         s2.viewMode = .calendar
         let s3 = makeSession(2026, 10, 16)
         XCTAssertEqual(s3.viewMode, .calendar)

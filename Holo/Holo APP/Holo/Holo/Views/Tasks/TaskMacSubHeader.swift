@@ -4,7 +4,7 @@
 //
 //  macOS 任务页子页头：位于「主从分栏」之上的整宽一行，
 //  左：范围名（列表/时间轴为原生下拉，四象限为侧栏开关）+ 计数 + 待确认印记；
-//  右：胶囊分段「四象限｜列表｜时间轴」（与 AI 页「对话｜报告」同款）。
+//  右：胶囊分段「列表｜四象限｜日历」（与 AI 页「对话｜报告」同款）。
 //  位置只跟窗口走，与分栏宽度、有无大标题无关——三个视图切换时纹丝不动。
 //
 
@@ -92,16 +92,11 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
 
     /// 胶囊分段：底槽浅灰、选中项纸底 + 0.5pt 细线（不用阴影）
     private var segment: some View {
-        let items: [(mode: TaskViewMode, title: String)] = [
-            (.matrix, String(localized: "四象限")),
-            (.list, String(localized: "列表")),
-            (.calendar, String(localized: "日历"))
-        ]
         return HStack(spacing: 2) {
-            ForEach(items, id: \.mode) { item in
-                let selected = activeViewMode == item.mode
-                Button { onSelectViewMode(item.mode) } label: {
-                    Text(item.title)
+            ForEach(TaskViewMode.allCases) { mode in
+                let selected = activeViewMode == mode
+                Button { onSelectViewMode(mode) } label: {
+                    Text(mode.displayTitle)
                         .font(.system(size: 12, weight: selected ? .semibold : .regular))
                         .foregroundColor(selected ? .holoToolText : .holoToolTextSecondary)
                         .lineLimit(1)
@@ -120,7 +115,7 @@ struct TaskMacSubHeader<ScopeMenu: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("tasks.viewMode.\(item.mode.rawValue)")
+                .accessibilityIdentifier("tasks.viewMode.\(mode.rawValue)")
             }
         }
         .padding(2)

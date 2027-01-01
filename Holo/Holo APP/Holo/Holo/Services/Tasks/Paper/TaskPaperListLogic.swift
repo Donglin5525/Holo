@@ -267,4 +267,249 @@ nonisolated enum TaskPaperListLogic {
         }
         return Array(sorted.prefix(2))
     }
+
+    // MARK: - P0-B 统一过期划分与列表分组纯逻辑
+
+    /// 活动清单元数据（用于解耦 CoreData TodoList，便于纯函数单测）
+    nonisolated struct ListDescriptor: Equatable, Sendable {
+        let id: UUID
+        let name: String
+        let colorHex: String?
+    }
+
+    /// 常规清单分组（非过期）
+    nonisolated struct RegularListSection: Identifiable, Equatable, Sendable {
+        let id: String
+        let listID: UUID?
+        let title: String
+        let colorHex: String?
+        let showsHeader: Bool
+        let hidesRowListName: Bool
+        let members: [TaskRecordSnapshot]
+        let activeCount: Int
+    }
+
+    /// 统一划分结果（同一时刻、同一去重集合派生，保证计数守恒）
+    nonisolated struct OverduePartition: Equatable, Sendable {
+        /// 当前展示范围内的唯一活动成员（含待完成过渡行）
+        let deduplicatedDisplayMembers: [TaskRecordSnapshot]
+        /// 过期展示行（按有效截止升序；含正在完成过渡行）
+        let overdueDisplayMembers: [TaskRecordSnapshot]
+        /// 过期活跃计数（已扣除 completingIDs）
+        let overdueActiveCount: Int
+        /// 非过期展示行（含正在完成过渡行）
+        let regularDisplayMembers: [TaskRecordSnapshot]
+        /// 非过期活跃计数（已扣除 completingIDs）
+        let regularActiveCount: Int
+
+        /// 范围未完成活跃总数 = 过期活跃数 + 非过期活跃数
+        var totalActiveCount: Int { overdueActiveCount + regularActiveCount }
+    }
+
+    /// 过滤历史/删除/归档/已完成，按 ID 去重后拆成互斥的过期集合与非过期集合
+    static func partitionOverdue(
+        displayMembers: [TaskRecordSnapshot],
+        completingIDs: Set<UUID>,
+        now: Date,
+        calendar: Calendar
+    ) -> OverduePartition {
+        var seen = Set<UUID>()
+        var unique: [TaskRecordSnapshot] = []
+        unique.reserveCapacity(displayMembers.count)
+        for member in displayMembers {
+            guard !member.deleted && !member.archived && !member.completed else { continue }
+            if seen.insert(member.id).inserted {
+                unique.append(member)
+            }
+        }
+
+        var overdue: [TaskRecordSnapshot] = []
+        var regular: [TaskRecordSnapshot] = []
+        for member in unique {
+            if member.isOverdue(asOf: now, calendar: calendar) {
+                overdue.append(member)
+            } else {
+                regular.append(member)
+            }
+        }
+        let sortedOverdue = sortMembers(overdue, in: .overdue, now: now, calendar: calendar)
+        let overdueActive = sortedOverdue.filter { !completingIDs.contains($0.id) }.count
+        let regularActive = regular.filter { !completingIDs.contains($0.id) }.count
+        return OverduePartition(
+            deduplicatedDisplayMembers: unique,
+            overdueDisplayMembers: sortedOverdue,
+            overdueActiveCount: overdueActive,
+            regularDisplayMembers: regular,
+            regularActiveCount: regularActive
+        )
+    }
+
+    /// 按范围组装常规（非过期）清单分组：
+    /// - .allUncompleted: 收件箱 → 自建清单（原序）→ 失效归属；仅有收件箱且无自建清单/失效归属且无过期时省组头
+    /// - .inbox / .list: 单组，不显示与标题重名的清单头
+    /// - .overdue: 不拆分常规组（所有项都在过期组，平铺直出）
+    static func regularListSections(
+        scope: TaskExperienceScope,
+        regularMembers: [TaskRecordSnapshot],
+        completingIDs: Set<UUID>,
+        activeLists: [ListDescriptor],
+        hasOverdueSection: Bool,
+        now: Date,
+        calendar: Calendar
+    ) -> [RegularListSection] {
+        guard !regularMembers.isEmpty else { return [] }
+
+        switch scope {
+        case .inbox:
+            let sorted = regularMembers.sortedByDefaultOrder(now: now, calendar: calendar)
+            return [RegularListSection(
+                id: "inbox",
+                listID: nil,
+                title: String(localized: "收件箱"),
+                colorHex: nil,
+                showsHeader: false,
+                hidesRowListName: true,
+                members: sorted,
+                activeCount: sorted.filter { !completingIDs.contains($0.id) }.count
+            )]
+
+        case .list(let listID):
+            let sorted = regularMembers.sortedByDefaultOrder(now: now, calendar: calendar)
+            return [RegularListSection(
+                id: listID.uuidString,
+                listID: listID,
+                title: "",
+                colorHex: nil,
+                showsHeader: false,
+                hidesRowListName: true,
+                members: sorted,
+                activeCount: sorted.filter { !completingIDs.contains($0.id) }.count
+            )]
+
+        case .overdue, .completed, .archived, .todayDue:
+            return []
+
+        case .allUncompleted:
+            var sections: [RegularListSection] = []
+            let inbox = regularMembers.filter { $0.listID == nil }
+            let activeListIDs = Set(activeLists.map(\.id))
+            let hasOtherGroups = activeLists.contains { list in
+                regularMembers.contains { $0.listID == list.id }
+            } || regularMembers.contains { member in
+                guard let lid = member.listID else { return false }
+                return !activeListIDs.contains(lid)
+            }
+
+            if !inbox.isEmpty {
+                let sorted = inbox.sortedByDefaultOrder(now: now, calendar: calendar)
+                // 没建清单 / 仅有收件箱且无其他清单和过期组时省去唯一的收件箱组头
+                let showHeader = hasOtherGroups || hasOverdueSection || !activeLists.isEmpty
+                sections.append(RegularListSection(
+                    id: "inbox",
+                    listID: nil,
+                    title: String(localized: "收件箱"),
+                    colorHex: nil,
+                    showsHeader: showHeader,
+                    hidesRowListName: true,
+                    members: sorted,
+                    activeCount: sorted.filter { !completingIDs.contains($0.id) }.count
+                ))
+            }
+
+            for list in activeLists {
+                let subset = regularMembers.filter { $0.listID == list.id }
+                if !subset.isEmpty {
+                    let sorted = subset.sortedByDefaultOrder(now: now, calendar: calendar)
+                    sections.append(RegularListSection(
+                        id: list.id.uuidString,
+                        listID: list.id,
+                        title: list.name,
+                        colorHex: list.colorHex,
+                        showsHeader: true,
+                        hidesRowListName: true,
+                        members: sorted,
+                        activeCount: sorted.filter { !completingIDs.contains($0.id) }.count
+                    ))
+                }
+            }
+
+            let covered = sections.reduce(into: Set<UUID>()) { set, sec in
+                sec.members.forEach { set.insert($0.id) }
+            }
+            let orphans = regularMembers.filter { !covered.contains($0.id) }
+            if !orphans.isEmpty {
+                let sorted = orphans.sortedByDefaultOrder(now: now, calendar: calendar)
+                sections.append(RegularListSection(
+                    id: "orphan",
+                    listID: nil,
+                    title: String(localized: "未归属清单"),
+                    colorHex: nil,
+                    showsHeader: true,
+                    hidesRowListName: true,
+                    members: sorted,
+                    activeCount: sorted.filter { !completingIDs.contains($0.id) }.count
+                ))
+            }
+
+            return sections
+        }
+    }
+}
+
+// MARK: - 过期组折叠状态机（按范围在会话内记忆，跨日或新增过期自动展开）
+
+nonisolated struct TaskPaperOverdueFoldTracker: Equatable, Sendable {
+    private var collapsedScopes: Set<TaskExperienceScope> = []
+    private var knownOverdueIDsByScope: [TaskExperienceScope: Set<UUID>] = [:]
+    private var lastBusinessDayKey: String? = nil
+
+    mutating func isCollapsed(for scope: TaskExperienceScope) -> Bool {
+        collapsedScopes.contains(scope)
+    }
+
+    mutating func toggle(scope: TaskExperienceScope) {
+        if collapsedScopes.contains(scope) {
+            collapsedScopes.remove(scope)
+        } else {
+            collapsedScopes.insert(scope)
+        }
+    }
+
+    /// 每次快照或日期变化时同步：
+    /// - 跨业务日 → 全部重置为展开
+    /// - 某范围过期清空 → 移除折叠记录，下次再出现默认展开
+    /// - 某范围出现新的过期 ID → 自动展开
+    /// - 已有过期项减少（如完成一条）→ 不打扰用户折叠状态
+    mutating func sync(
+        scope: TaskExperienceScope,
+        overdueIDs: Set<UUID>,
+        now: Date,
+        calendar: Calendar
+    ) {
+        let dayKey = Self.dayKey(for: now, calendar: calendar)
+        if let last = lastBusinessDayKey, last != dayKey {
+            collapsedScopes.removeAll()
+            knownOverdueIDsByScope.removeAll()
+        }
+        lastBusinessDayKey = dayKey
+
+        if overdueIDs.isEmpty {
+            collapsedScopes.remove(scope)
+            knownOverdueIDsByScope[scope] = []
+            return
+        }
+
+        if let previous = knownOverdueIDsByScope[scope] {
+            let newlyAdded = overdueIDs.subtracting(previous)
+            if !newlyAdded.isEmpty {
+                collapsedScopes.remove(scope)
+            }
+        }
+        knownOverdueIDsByScope[scope] = overdueIDs
+    }
+
+    private static func dayKey(for date: Date, calendar: Calendar) -> String {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+    }
 }

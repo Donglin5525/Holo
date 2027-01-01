@@ -39,7 +39,7 @@ struct TaskPaperPendingSheet: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(String(localized: "这些任务已保存。选好重要性和紧急性后，就会进入对应象限。"))
+                        Text(String(localized: "这些任务已经保存。可以先做，也可以现在整理。"))
                             .font(.system(size: 12.5))
                             .foregroundStyle(Color.holoInkSoft)
                             .padding(.bottom, 12)
