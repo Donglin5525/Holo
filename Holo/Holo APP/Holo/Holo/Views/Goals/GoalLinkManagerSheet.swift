@@ -137,9 +137,13 @@ struct GoalLinkManagerSheet: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 14))
                         .foregroundStyle(Color.holoToolTextSecondary)
-                    TextField(String(localized: "搜索"), text: $query)
-                        .goalJourneyText(.supporting)
-                        .foregroundStyle(Color.holoToolText)
+                    HoloIMESafeTextField(
+                        placeholder: String(localized: "搜索"),
+                        text: $query,
+                        fontSize: 14,
+                        textColor: .holoToolText,
+                        returnKeyType: .search
+                    )
                     HoloFieldClearButton(
                         isVisible: !query.isEmpty,
                         iconSize: 14,

@@ -50,6 +50,14 @@ extension AddTransactionSheet {
     /// 保存交易
     func saveTransaction() {
         guard !isSaving else { return }
+        // 若名称框正处于未确认拼音组字态，先同步收焦以提交未上屏字符，避免直接点保存时丢字
+        if isNoteFocused {
+            #if canImport(UIKit)
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            #elseif canImport(AppKit)
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            #endif
+        }
         onboardingTrace?.record(.save)
         let motionOperationID = UUID()
         // 保存前先计算表达式（如果有）

@@ -129,11 +129,13 @@ struct MacThoughtsWorkspaceView: View {
     /// ⌘N 时自动把光标落入顶部快记框
     @State private var composerAutoFocus = false
     /// 搜索框焦点（⌘F 聚焦）
-    @FocusState private var searchFieldFocused: Bool
+    @State private var searchFieldFocused: Bool = false
 
     // MARK: - AI 整理 & 弹窗
 
     @ObservedObject private var convergenceJob = ThoughtTagConvergenceJob.shared
+    /// 空态「正在从 iCloud 恢复数据」提示要随下载完成自动消失，必须观察而不是读一次
+    @ObservedObject private var syncStatus = ICloudSyncStatusService.shared
     @State private var showConvergence = false
     @State private var pendingConfirmationCount: Int = 0
     @State private var showConfirmationQueue = false
@@ -546,12 +548,15 @@ struct MacThoughtsWorkspaceView: View {
                         .font(.system(size: 11))
                         .foregroundColor(.holoTextPlaceholder)
 
-                    TextField(String(localized: "搜索想法 ⌘F"), text: $model.searchText)
-                        .focused($searchFieldFocused)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
-                        .foregroundColor(.holoToolText)
-                        .accessibilityIdentifier("mac.thought.searchField")
+                    HoloIMESafeTextField(
+                        placeholder: String(localized: "搜索想法 ⌘F"),
+                        text: $model.searchText,
+                        isFocused: $searchFieldFocused,
+                        fontSize: 12.5,
+                        textColor: .holoToolText,
+                        returnKeyType: .search
+                    )
+                    .accessibilityIdentifier("mac.thought.searchField")
 
                     HoloFieldClearButton(
                         isVisible: !model.searchText.isEmpty,

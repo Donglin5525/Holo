@@ -96,9 +96,13 @@ struct ReferenceSelectorView: View {
                 .font(.system(size: 14))
                 .foregroundColor(.holoTextSecondary)
 
-            TextField("搜索想法...", text: $searchText)
-                .font(ThoughtLayout.secondary)
-                .foregroundColor(.holoTextPrimary)
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜索想法..."),
+                text: $searchText,
+                fontSize: 14,
+                textColor: .holoTextPrimary,
+                returnKeyType: .search
+            )
 
             HoloFieldClearButton(
                 isVisible: !searchText.isEmpty,

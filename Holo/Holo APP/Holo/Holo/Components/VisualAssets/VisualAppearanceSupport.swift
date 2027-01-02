@@ -508,11 +508,13 @@ struct VisualAssetFilterBar: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 13))
                     .foregroundColor(.holoToolTextSecondary)
-                TextField(String(localized: "搜索贴纸名称或分组"), text: $searchText)
-                    .font(.system(size: 13.5))
-                    .foregroundColor(.holoToolText)
-                    .autocorrectionDisabled()
-                    .submitLabel(.search)
+                HoloIMESafeTextField(
+                    placeholder: String(localized: "搜索贴纸名称或分组"),
+                    text: $searchText,
+                    fontSize: 13.5,
+                    textColor: .holoToolText,
+                    returnKeyType: .search
+                )
                 HoloFieldClearButton(
                     isVisible: !searchText.isEmpty,
                     iconSize: 14,

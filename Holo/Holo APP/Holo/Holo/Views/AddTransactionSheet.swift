@@ -101,8 +101,8 @@ struct AddTransactionSheet: View {
         return true
     }()
 
-    /// 备注输入框是否获得焦点（用于控制键盘切换）
-    @FocusState var isNoteFocused: Bool
+    /// 备注输入框是否获得焦点（用于控制键盘切换；由 HoloIMESafeTextField 双向同步）
+    @State var isNoteFocused: Bool = false
 
     #if os(macOS)
     /// Mac 物理键盘金额输入框焦点（打开弹层自动获焦，直接敲数字与算式）
@@ -834,19 +834,18 @@ struct AddTransactionSheet: View {
     /// 名称输入：发丝下划线（聚焦时线加深为墨色）
     private var noteInputField: some View {
         HStack(spacing: 6) {
-            TextField("名称", text: $note)
-                #if os(macOS)
-                .textFieldStyle(.plain)
-                #endif
-                .font(.system(size: 16))
-                .foregroundColor(.holoToolText)
-                .focused($isNoteFocused)
-                .lineLimit(1)
-                .onTapGesture {
+            HoloIMESafeTextField(
+                placeholder: String(localized: "名称"),
+                text: $note,
+                isFocused: $isNoteFocused,
+                fontSize: 16,
+                textColor: .holoToolText,
+                returnKeyType: .done,
+                onBeginEditing: {
                     showNumericKeypad = false
                     isRemarkFocused = false
-                }
-                .onSubmit {
+                },
+                onSubmit: {
                     #if os(macOS)
                     // 桌面端回车逐栏跳转（金额 → 名称 → 备注），保存统一走 ⌘↩ 或点击保存按钮（DA2-30）
                     isNoteFocused = false
@@ -855,6 +854,7 @@ struct AddTransactionSheet: View {
                     isNoteFocused = false
                     #endif
                 }
+            )
 
             HoloFieldClearButton(
                 isVisible: !note.isEmpty,

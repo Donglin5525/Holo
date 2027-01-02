@@ -58,7 +58,7 @@ struct ThoughtListView: View {
     /// 语义搜索防抖任务
     @State private var semanticSearchTask: Task<Void, Never>?
     /// Cmd+F 聚焦搜索栏（硬件键盘快捷键）
-    @FocusState private var searchFieldFocused: Bool
+    @State private var searchFieldFocused: Bool = false
     @State private var showFilterSheet: Bool = false
     @State private var currentFilters: ThoughtFilters? = nil
 
@@ -1283,10 +1283,14 @@ struct ThoughtListView: View {
                 .font(.system(size: 14))
                 .foregroundColor(.holoToolTextSecondary)
 
-            TextField("搜索想法或标签...", text: $searchText)
-                .focused($searchFieldFocused)
-                .font(ThoughtLayout.secondary)
-                .foregroundColor(.holoToolText)
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜索想法或标签..."),
+                text: $searchText,
+                isFocused: $searchFieldFocused,
+                fontSize: 14,
+                textColor: .holoToolText,
+                returnKeyType: .search
+            )
 
             HoloFieldClearButton(
                 isVisible: !searchText.isEmpty,

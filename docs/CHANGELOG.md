@@ -712,6 +712,10 @@
   - 清理死代码（旧 SwiftUI 版工具栏 / 未接入的颜色选择器 / 快速记录工具栏）
 
 ### Bug Fixes
+- **iOS / iPadOS / macOS · 微信输入法等中文拼音首字变英文问题深度根治：双端原生组字期隔离输入框（2027-01-02；纯客户端改动，零 CoreData Schema 与后端改动）**：
+  - **根因**：此前仅消除了清空按钮条件插拔，但 SwiftUI 原生 `TextField` 在微信输入法（WeType）等第三方键盘下会在拼音组字期立刻把首字母（如 `w`）写回 `@Binding`，瞬间触发记一笔历史名称快捷栏过滤归零消失、防误触状态切换及默认首字母自动大写逻辑，从而打断组字会话。
+  - **根治方案**：新增双端原生输入框底座 `HoloIMESafeTextField.swift`（iOS `UITextField` / macOS `NSTextField` 桥接），在 `markedTextRange != nil` / `editor.hasMarkedText()` 期间严格隔离外层状态同步与重绘回写，关闭自动首字母大写与自动纠错，并在记一笔直接点保存前自动落定未上屏输入防丢字；全 App 16 处高频中文输入框（记一笔名称框及 15 处双端搜索/表单输入框）统一接入。
+  - **验证**：新增真 UIKit 组字态单测 `HoloIMESafeTextFieldTests`（4/4 真绿），全套 8 项构建守门通过，iOS 与 `HoloMac` 双端编译真绿。
 - **iOS / iPadOS / macOS · 彻底根治中文拼音输入首字第一个字母被识别为英文的问题（2026-12-30；纯客户端改动，零 CoreData Schema 与后端改动）**：
   - **根因**：全 App 多处输入框（如记一笔「名称」框、账本/想法/待办/报告/标签/目标/Emoji 等搜索框）在 `TextField` 同级容器内用 `if !text.isEmpty { Button ... }` 条件插拔清空按钮，导致中文拼音敲下第一个字母时 `text` 从空变非空瞬间插入按钮、压缩输入框宽度并触发结构重排，迫使系统输入法中断组字、将首字母强行落定为英文。
   - **全端同病同治**：在共享底座 `HoloEditorialPrimitives.swift` 新增常驻占位清空按钮 `HoloFieldClearButton`（空态透明且禁用命中、交互与无障碍，布局占位恒定），批量改造全 App iOS 与 Mac 共 16 处受影响输入框（含记一笔名称框及 15 处搜索/表单输入框）。

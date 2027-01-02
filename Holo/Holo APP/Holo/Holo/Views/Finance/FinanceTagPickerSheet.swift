@@ -100,15 +100,18 @@ struct FinanceTagPickerSheet: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13))
                 .foregroundStyle(Color.holoToolTextSecondary)
-            TextField(String(localized: "搜索或新建标签"), text: $searchText)
-                .font(.system(size: 15))
-                .foregroundStyle(Color.holoToolText)
-                .submitLabel(.done)
-                .onSubmit {
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜索或新建标签"),
+                text: $searchText,
+                fontSize: 15,
+                textColor: .holoToolText,
+                returnKeyType: .done,
+                onSubmit: {
                     if canCreateNew {
                         createAndSelect(name: trimmedQuery, groupId: FinanceTagGroup.generalGroupId)
                     }
                 }
+            )
             HoloFieldClearButton(
                 isVisible: !searchText.isEmpty,
                 iconSize: 14,

@@ -40,7 +40,7 @@ struct FinanceSearchView: View {
     @State private var isSearching: Bool = false
 
     /// 搜索框自动聚焦
-    @FocusState private var isSearchFocused: Bool
+    @State private var isSearchFocused: Bool = false
 
     /// 最近搜索词（持久化存储，最多 5 条）
     @AppStorage("recentSearchKeywords") private var recentSearchData: String = ""
@@ -143,11 +143,15 @@ struct FinanceSearchView: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.holoTextSecondary)
 
-                TextField("搜索名称、金额或分类...", text: $searchText)
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextPrimary)
-                    .focused($isSearchFocused)
-                    .disabled(isExactResultMode)
+                HoloIMESafeTextField(
+                    placeholder: String(localized: "搜索名称、金额或分类..."),
+                    text: $searchText,
+                    isFocused: $isSearchFocused,
+                    fontSize: 16,
+                    textColor: .holoTextPrimary,
+                    isDisabled: isExactResultMode,
+                    returnKeyType: .search
+                )
 
                 HoloFieldClearButton(
                     isVisible: !searchText.isEmpty && !isExactResultMode,

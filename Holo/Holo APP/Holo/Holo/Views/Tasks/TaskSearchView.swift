@@ -28,7 +28,7 @@ struct TaskSearchView: View {
     @State private var isSearching: Bool = false
 
     /// 搜索框自动聚焦
-    @FocusState private var isSearchFocused: Bool
+    @State private var isSearchFocused: Bool = false
 
     /// 最近搜索词（持久化存储，最多 5 条）
     @AppStorage("recentTaskSearchKeywords") private var recentSearchData: String = ""
@@ -103,10 +103,14 @@ struct TaskSearchView: View {
                     .font(.system(size: 16, weight: .medium))
                     .foregroundColor(.holoTextSecondary)
 
-                TextField("搜索任务...", text: $searchText)
-                    .font(.holoBody)
-                    .foregroundColor(.holoTextPrimary)
-                    .focused($isSearchFocused)
+                HoloIMESafeTextField(
+                    placeholder: String(localized: "搜索任务..."),
+                    text: $searchText,
+                    isFocused: $isSearchFocused,
+                    fontSize: 16,
+                    textColor: .holoTextPrimary,
+                    returnKeyType: .search
+                )
 
                 HoloFieldClearButton(
                     isVisible: !searchText.isEmpty,

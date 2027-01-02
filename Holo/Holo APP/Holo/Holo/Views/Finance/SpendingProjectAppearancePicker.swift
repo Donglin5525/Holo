@@ -150,9 +150,13 @@ struct SpendingProjectAppearancePicker: View {
                 Image(systemName: "magnifyingglass")
                     .holoIconSize(.sm)
                     .foregroundStyle(Color.holoToolTextSecondary)
-                TextField("搜索品牌，如 Netflix / 爱奇艺 / Claude", text: $brandSearchQuery)
-                    .font(.holoCaption)
-                    .foregroundStyle(Color.holoToolText)
+                HoloIMESafeTextField(
+                    placeholder: String(localized: "搜索品牌，如 Netflix / 爱奇艺 / Claude"),
+                    text: $brandSearchQuery,
+                    fontSize: 12,
+                    textColor: .holoToolText,
+                    returnKeyType: .search
+                )
                 HoloFieldClearButton(
                     isVisible: !brandSearchQuery.isEmpty,
                     iconSize: HoloIconSize.sm.rawValue,

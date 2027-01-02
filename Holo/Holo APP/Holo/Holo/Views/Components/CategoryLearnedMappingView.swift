@@ -403,20 +403,15 @@ struct CategoryLearnedMappingView: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundColor(.holoToolTextSecondary)
 
-            TextField(
-                activeTab == .category
+            HoloIMESafeTextField(
+                placeholder: activeTab == .category
                     ? String(localized: "搜索商户名、关键词或分类")
                     : String(localized: "搜索标准商品或别名写法"),
-                text: $searchText
+                text: $searchText,
+                fontSize: 14,
+                textColor: .holoToolText,
+                returnKeyType: .search
             )
-            .textFieldStyle(.plain)
-            .font(.system(size: 14))
-            .foregroundColor(.holoToolText)
-            #if os(iOS)
-            .submitLabel(.search)
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-            #endif
 
             Button {
                 searchText = ""

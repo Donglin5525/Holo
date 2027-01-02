@@ -817,10 +817,13 @@ struct TaskExperienceSearchView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.holoToolTextSecondary)
-            TextField(String(localized: "标题、描述、清单名"), text: $keyword)
-                .textFieldStyle(.plain)
-                .font(.system(size: 12.5))
-                .foregroundColor(.holoToolText)
+            HoloIMESafeTextField(
+                placeholder: String(localized: "标题、描述、清单名"),
+                text: $keyword,
+                fontSize: 12.5,
+                textColor: .holoToolText,
+                returnKeyType: .search
+            )
             HoloFieldClearButton(
                 isVisible: !keyword.isEmpty,
                 iconSize: 11,

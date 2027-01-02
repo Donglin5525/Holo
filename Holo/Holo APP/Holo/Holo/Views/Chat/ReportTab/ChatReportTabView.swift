@@ -98,11 +98,14 @@ struct ChatReportTabView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(.holoTextSecondary)
 
-            TextField("搜索提问、结论或正文", text: $viewModel.searchText)
-                .font(.system(size: 13.5))
-                .foregroundColor(.holoTextPrimary)
-                .autocorrectionDisabled()
-                .accessibilityLabel(String(localized: "搜索报告"))
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜索提问、结论或正文"),
+                text: $viewModel.searchText,
+                fontSize: 13.5,
+                textColor: .holoTextPrimary,
+                returnKeyType: .search
+            )
+            .accessibilityLabel(String(localized: "搜索报告"))
 
             HoloFieldClearButton(
                 isVisible: !viewModel.searchText.isEmpty,

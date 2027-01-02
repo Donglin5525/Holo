@@ -69,13 +69,13 @@ struct EmojiCatalogGrid: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundColor(.holoTextSecondary)
 
-            TextField("搜索 emoji，如：跑步、咖啡、coffee", text: $searchText)
-                .font(.holoBody)
-                .foregroundColor(.holoTextPrimary)
-                .autocorrectionDisabled()
-                #if canImport(UIKit)
-                .textInputAutocapitalization(.never)
-                #endif
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜索 emoji，如：跑步、咖啡、coffee"),
+                text: $searchText,
+                fontSize: 16,
+                textColor: .holoTextPrimary,
+                returnKeyType: .search
+            )
 
             HoloFieldClearButton(
                 isVisible: !searchText.isEmpty,

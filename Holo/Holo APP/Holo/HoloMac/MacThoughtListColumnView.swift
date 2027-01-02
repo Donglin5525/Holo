@@ -36,7 +36,7 @@ struct MacThoughtListColumnView: View {
     /// 「发现新主题」：触发跨想法归并确认（由工作台持有 ConvergenceConfirmView sheet）
     var onDiscoverTopics: () -> Void = {}
 
-    @FocusState private var searchFieldFocused: Bool
+    @State private var searchFieldFocused: Bool = false
     @FocusState private var isListFocused: Bool
 
     // MARK: - AI 整理（与 iOS ThoughtListView 同一组入口状态）
@@ -292,26 +292,29 @@ struct MacThoughtListColumnView: View {
                 .font(.system(size: 11))
                 .foregroundColor(.holoTextPlaceholder)
 
-            TextField(String(localized: "搜索"), text: $model.searchText)
-                .focused($searchFieldFocused)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .foregroundColor(.holoToolText)
-                .onSubmit {
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜索"),
+                text: $model.searchText,
+                isFocused: $searchFieldFocused,
+                fontSize: 13,
+                textColor: .holoToolText,
+                returnKeyType: .search,
+                onSubmit: {
                     if let first = model.thoughts.first {
                         onSelectThought(first.id)
                         isListFocused = true
                     }
-                }
-                .onKeyPress(.downArrow) {
+                },
+                onDownArrow: {
                     if let first = model.thoughts.first {
                         onSelectThought(first.id)
                         isListFocused = true
-                        return .handled
+                        return true
                     }
-                    return .ignored
+                    return false
                 }
-                .accessibilityIdentifier("mac.thought.searchField")
+            )
+            .accessibilityIdentifier("mac.thought.searchField")
 
             HoloFieldClearButton(
                 isVisible: !model.searchText.isEmpty,

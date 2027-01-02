@@ -192,7 +192,7 @@ struct RefundOriginalPickerSheet: View {
     let onDecline: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var isSearchFocused: Bool
+    @State private var isSearchFocused: Bool = false
     @State private var searchText = ""
     @State private var detent: PresentationDetent = .medium
     @State private var recommended: [RefundCandidate] = []
@@ -327,12 +327,15 @@ struct RefundOriginalPickerSheet: View {
                 .font(.system(size: 13))
                 .foregroundColor(.holoToolTextSecondary)
 
-            TextField(String(localized: "搜商家 / 备注"), text: $searchText)
-                .font(.holoBody)
-                .foregroundColor(.holoToolText)
-                .focused($isSearchFocused)
-                .submitLabel(.search)
-                .accessibilityIdentifier("refundPicker.searchField")
+            HoloIMESafeTextField(
+                placeholder: String(localized: "搜商家 / 备注"),
+                text: $searchText,
+                isFocused: $isSearchFocused,
+                fontSize: 16,
+                textColor: .holoToolText,
+                returnKeyType: .search
+            )
+            .accessibilityIdentifier("refundPicker.searchField")
 
             HoloFieldClearButton(
                 isVisible: !searchText.isEmpty,
