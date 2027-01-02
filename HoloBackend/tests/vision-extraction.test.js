@@ -502,7 +502,7 @@ test("v2：自动化总闸默认关闭；响应必须携带 automationPolicy（�
   const config = loadConfig();
   assert.equal(config.visionAutomation.autoCommitAllowed, false, "默认必须关闭——服务端总闸红线");
   assert.ok(config.visionAutomation.policyVersion, "缺 policyVersion");
-  const source = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/routes/visionRoutes.js", import.meta.url), "utf8");
   assert.ok(source.includes("automationPolicy"), "vision/extract 响应必须携带 automationPolicy 字段");
 });
 
@@ -887,7 +887,7 @@ test("v4：总闸 env 默认开，false 关闭；app.js 已接能力解析与总
     if (prev === undefined) delete process.env.HOLO_VISION_PERSONAL_TRANSFER_ENABLED;
     else process.env.HOLO_VISION_PERSONAL_TRANSFER_ENABLED = prev;
   }
-  const source = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const source = readFileSync(new URL("../src/routes/visionRoutes.js", import.meta.url), "utf8");
   assert.ok(source.includes("resolveVisionCapabilities(request"), "路由必须把请求体交给能力解析");
   assert.ok(source.includes("allowPersonalTransfer"), "路由必须把放行结果传给 normalizeUnderstanding");
 });
@@ -1001,8 +1001,8 @@ test("v8：混合账单明细（微信零钱明细）——payment_screenshot �
 });
 
 test("v4：提示词拼装片段——收尾提醒与附言行生产/评测共用同源", () => {
-  const source = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  assert.ok(source.includes("VISION_CLOSING_REMINDER"), "app.js 必须用共用常量");
+  const source = readFileSync(new URL("../src/routes/visionRoutes.js", import.meta.url), "utf8");
+  assert.ok(source.includes("VISION_CLOSING_REMINDER"), "visionRoutes.js 必须用共用常量");
   assert.ok(VISION_CLOSING_REMINDER.includes("货币符号原文"), "收尾提醒内容不回退");
   assert.equal(visionCaptionLine("给房东"), "\n\n用户随图附言：「给房东」");
   assert.equal(visionCaptionLine(""), "\n\n用户没有附言。");

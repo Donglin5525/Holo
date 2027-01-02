@@ -1,27 +1,33 @@
 import { Hono } from "hono";
-import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 
 import { createErrorResponse, describeError, GatewayError, publicMessage } from "./errors.js";
-import { createInMemoryUsageStore } from "./usage/inMemoryUsageStore.js";
 import { createSqliteUsageStore } from "./usage/sqliteUsageStore.js";
 import { createBackgroundCostGuard, createDevSubjectResolver, backgroundSubject, BACKGROUND_PURPOSES, backgroundPathPurpose } from "./usage/backgroundCostGuard.js";
 import { createMockChatProvider } from "./providers/mockChatProvider.js";
 import { createOpenAICompatibleProvider } from "./providers/openAICompatibleProvider.js";
 import { createMockAsrProvider } from "./providers/mockAsrProvider.js";
 import { createDashScopeAsrProvider } from "./providers/dashScopeAsrProvider.js";
-import { getFinanceCategoryCatalog } from "./catalog/financeCategoryCatalog.js";
-import { validateAgentLoopContent } from "./agentResponseValidator.js";
 import { createStepIdempotencyStore } from "./agent/stepIdempotencyStore.js";
 import { createStepResponseCipher } from "./agent/stepResponseCipher.js";
-import { getPrompt, listPrompts, listPromptMetadata, setDatabase } from "./prompts/promptRegistry.js";
-import { normalizeChineseNumbers } from "./chineseNumberConverter.js";
-import { collectInsight, insightAllowedNumbers, insightHasHealth, validatedInsight } from "./agent/insightDelivery.js";
+import { getPrompt, listPromptMetadata, setDatabase } from "./prompts/promptRegistry.js";
+import { collectInsight, insightAllowedNumbers } from "./agent/insightDelivery.js";
 import { loadConfig, insightMaxTokensFor } from "./config.js";
 import { createAdminLogStore } from "./admin/adminLogStore.js";
 import { messageContentLength } from "./admin/aiCallLogProjection.js";
 import { accumulateSseStats, createSseStats, measureSseChunk } from "./admin/sseOutputStats.js";
 import { registerAdminRoutes } from "./admin/adminRoutes.js";
+import { registerSystemRoutes } from "./routes/systemRoutes.js";
+import { registerAuthRoutes } from "./routes/authRoutes.js";
+import { registerSubscriptionRoutes } from "./routes/subscriptionRoutes.js";
+import { registerAiRoutes } from "./routes/aiRoutes.js";
+import { registerThoughtsRoutes } from "./routes/thoughtsRoutes.js";
+import { registerAsrRoutes } from "./routes/asrRoutes.js";
+import { registerReportsRoutes } from "./routes/reportsRoutes.js";
+import { registerVisionRoutes } from "./routes/visionRoutes.js";
+import { registerFeedbackRoutes } from "./routes/feedbackRoutes.js";
+import { registerCloudAgentRoutes } from "./routes/cloudAgentRoutes.js";
+import { registerProductRoutes } from "./routes/productRoutes.js";
 import { createRequestLogger } from "./middleware/requestLogger.js";
 import { createDatabase } from "./db/database.js";
 import { createLogRetentionSweeper } from "./db/logRetention.js";
@@ -38,14 +44,7 @@ import { createAppleDeviceLinkStore } from "./auth/appleDeviceLinkStore.js";
 import { createAppleDeviceLinkService } from "./auth/appleDeviceLinkService.js";
 import { createHoloSessionService } from "./auth/holoSession.js";
 import { createDeviceSessionService } from "./auth/deviceSession.js";
-import { requireInternalDiagnostics } from "./auth/internalDiagnosticsAuth.js";
-import {
-  injectServerPrompt,
-  buildVisionExtractionMessages,
-  buildVisionCaptureMessages,
-  buildVisionLineItemsMessages,
-} from "./prompts/serverPromptPolicy.js";
-import { buildDeterministicIntentCompletion } from "./intentResponseStabilizer.js";
+import { injectServerPrompt } from "./prompts/serverPromptPolicy.js";
 import { createEntitlementStore } from "./subscription/entitlementStore.js";
 import { createAcceptanceStore } from "./subscription/acceptanceStore.js";
 import { createFeatureFlagStore } from "./subscription/featureFlagStore.js";
@@ -55,12 +54,7 @@ import { createAppleReceiptVerifier, reportAppleVerifierPreflight } from "./subs
 import { HOLO_PLUS_PRODUCT_IDS } from "./subscription/productIds.js";
 import { createQuotaActionLedgerStore } from "./usage/quotaActionLedgerStore.js";
 import { CREDIT_RULES_V2, getQuotaRule, LEGACY_QUOTA_TYPES, QUOTA_TYPES } from "./usage/quotaPolicy.js";
-import {
-  completionReplayKey,
-  createCompletionReplayCache,
-  replayAccountSubject,
-  REPLAYABLE_COMPLETION_PURPOSES,
-} from "./usage/completionReplayCache.js";
+import { createCompletionReplayCache } from "./usage/completionReplayCache.js";
 import { createContentReportStore } from "./reports/contentReportStore.js";
 import { createFeedbackStore } from "./feedback/feedbackStore.js";
 import { createAgentTelemetryStore, RETENTION_MS as AGENT_TELEMETRY_RETENTION_MS } from "./agent/agentTelemetryStore.js";
@@ -68,8 +62,6 @@ import { createProductEventStore, RETENTION_MS as PRODUCT_EVENT_RETENTION_MS } f
 import { createCrashReportStore, RETENTION_MS as CRASH_REPORT_RETENTION_MS } from "./product/crashReportStore.js";
 import { createCloudAnalysisTaskStore } from "./agent/cloudAnalysisTaskStore.js";
 import { createCloudAnalysisExecutor } from "./agent/cloudAnalysisExecutor.js";
-import { classifyDomainScope } from "./agent/deepReport/domainRouter.js";
-import { normalizeGoalScope, MAX_GOAL_REVIEW_BYTES } from "./agent/goalScopeContract.js";
 import { createDeviceTokenStore } from "./push/deviceTokenStore.js";
 import { createApnsSender } from "./push/apnsSender.js";
 import { createWebAnalyticsStore } from "./web/webAnalytics.js";
@@ -78,7 +70,7 @@ import { createThoughtOrganizeBudgetStore } from "./thoughts/thoughtOrganizeBudg
 import { createDiscoveryControlStore } from "./discovery/discoveryControlStore.js";
 import { createDiscoveryRunStore } from "./discovery/discoveryRunStore.js";
 import { createDiscoveryStageJobStore } from "./discovery/discoveryStageJobStore.js";
-import { registerDiscoveryRoutes, DISCOVERY_PURPOSES } from "./discovery/discoveryController.js";
+import { registerDiscoveryRoutes } from "./discovery/discoveryController.js";
 import { registerTopicSelectionRoutes } from "./discovery/discoveryTopicController.js";
 import {
   validateInsightPacket, parseModelDraft, evaluateInsightDraft, repairInsightDraft,
@@ -91,27 +83,7 @@ import { createThoughtCategoryBriefService } from "./thoughts/categoryBriefServi
 import { createThoughtTopicInsightService } from "./thoughts/topicInsightService.js";
 import { createThoughtInsightService } from "./thoughts/thoughtInsightService.js";
 import { createThoughtFollowupService } from "./thoughts/followupService.js";
-import {
-  createThoughtRequestGate,
-  readBoundedBody,
-  readThoughtRequestBody,
-  THOUGHT_REQUEST_KINDS,
-} from "./thoughts/thoughtRequestGate.js";
-import { FOLLOWUP_LIMITS, organizationCapabilities } from "./thoughts/followupSchema.js";
-import { ORGANIZE_LIMITS } from "./thoughts/organizeSchema.js";
-import { extractJsonContent, normalizeUnderstanding, resolveVisionCapabilities } from "./vision/understandingContract.js";
-import { normalizeReceiptDetail } from "./vision/receiptLineItemsContract.js";
-import { normalizeCapture, resolveCaptureEnabledDomains } from "./vision/captureContract.js";
-import {
-  VISION_CLOSING_REMINDER,
-  visionCaptionLine,
-  visionCustomCategoriesLine,
-  visionKnownItemsLine,
-  visionLineItemsInstruction,
-  visionLineItemsProbeInstruction,
-  visionLineItemsContextSuffix,
-  visionMultiImageInstruction,
-} from "./vision/visionPromptParts.js";
+import { createThoughtRequestGate, readBoundedBody } from "./thoughts/thoughtRequestGate.js";
 
 const CLIENT_ROUTING_FIELDS = ["baseURL", "baseUrl", "apiKey", "provider", "model"];
 // 仅对显式声明支持原生 Tool Calling 的新通道开放 tools / tool_calls / tool_call_id 协议；
@@ -713,345 +685,6 @@ export function createApp(overrides = {}) {
     return report;
   }
 
-  app.get("/v1/health", (context) => {
-    return context.json({
-      ok: true,
-      service: "holo-ai-gateway",
-    });
-  });
-
-  // 公网法律文档页（App Store 审核与用户浏览器入口；内容与 App 内
-  // LegalDocumentSheet 同源，更新法务文案时两处同步改）
-  const legalDoc = (kind) => (context) => {
-    const fallback = "en";
-    let lang = context.req.query("lang");
-    if (!lang) {
-      const accept = String(context.req.header("accept-language") ?? "").toLowerCase();
-      if (/zh-(tw|hk|hant|hmo?|mo)/.test(accept)) {
-        lang = "zh-Hant";
-      } else if (/^zh|,zh/.test(accept)) {
-        lang = "zh-Hans";
-      } else if (/^en/.test(accept)) {
-        lang = "en";
-      } else {
-        lang = fallback;
-      }
-    }
-    const known = ["zh-Hans", "zh-Hant", "en"];
-    const resolved = known.includes(lang) ? lang : fallback;
-    context.header("Content-Type", "text/html; charset=utf-8");
-    context.header("Cache-Control", "public, max-age=3600");
-    try {
-      return context.body(legalDocCache[`${kind}-${resolved}`] ?? "");
-    } catch {
-      return context.text("Document unavailable", 503);
-    }
-  };
-  const legalDocCache = {
-    "privacy-zh-Hans": readFileSync(new URL("./legal/privacy-zh-Hans.html", import.meta.url), "utf8"),
-    "privacy-zh-Hant": readFileSync(new URL("./legal/privacy-zh-Hant.html", import.meta.url), "utf8"),
-    "privacy-en": readFileSync(new URL("./legal/privacy-en.html", import.meta.url), "utf8"),
-    "terms-zh-Hans": readFileSync(new URL("./legal/terms-zh-Hans.html", import.meta.url), "utf8"),
-    "terms-zh-Hant": readFileSync(new URL("./legal/terms-zh-Hant.html", import.meta.url), "utf8"),
-    "terms-en": readFileSync(new URL("./legal/terms-en.html", import.meta.url), "utf8"),
-  };
-  app.get("/privacy", legalDoc("privacy"));
-  app.get("/terms", legalDoc("terms"));
-
-  app.post("/v1/auth/apple/session", async (context) => {
-    try {
-      if (!holoSessionService) {
-        throw new GatewayError("AUTH_UNAVAILABLE", "Holo session secret is not configured", 503);
-      }
-      const request = await readJson(context);
-      let identity;
-      try {
-        identity = await appleIdentityVerifier.verify(request.identityToken);
-      } catch {
-        throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
-      }
-      const token = await holoSessionService.issue(identity.sub);
-      const session = await holoSessionService.verify(token);
-      context.header("Cache-Control", "no-store");
-      return context.json({
-        token,
-        expiresAt: session.expiresAt,
-        internalDiagnostics: session.internalDiagnostics,
-      });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.post("/v1/auth/apple/link-device", async (context) => {
-    try {
-      return await appleDeviceLinkService.handleLinkRequest(context, await readJson(context));
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.delete("/v1/auth/apple/link-device", async (context) => {
-    try {
-      return await appleDeviceLinkService.handleUnlinkRequest(context);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // App Store Guideline 5.1.1v / TN3194：账号删除时撤销 Sign in with Apple 凭证。
-  // P02（2026-10-04 体检）：撤销接口只认 access/refresh token——此前误传 identity
-  // token（hint=id_token），撤销从未真正生效。现在：登录时客户端把授权码报到
-  // register-revocation-token，后端换 refresh token 加密留存；删除时凭留存 token
-  // 真正撤销并即焚。历史账号无留存 token 时返回 ok=false（200），删除流程照常
-  // 继续并由客户端给出官方撤销指引——不以撤销失败阻断账号删除。
-  app.post("/v1/auth/apple/register-revocation-token", async (context) => {
-    try {
-      const request = await readJson(context);
-      let identity;
-      try {
-        identity = await appleIdentityVerifier.verify(request.identityToken);
-      } catch {
-        throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
-      }
-      // 携带有效设备会话时顺手关联该设备与 Apple 账号（支持跨端权益同步）。
-      // 缺少设备会话时跳过附带绑定，不阻断合法的撤销凭证登记（B1：linkIncidental 永不抛错）。
-      // 新客户端只由显式、带代次的绑定写入；迟到的撤销登记不可改绑设备。
-      if (context.req.header("x-holo-sharing-generation") == null) {
-        await appleDeviceLinkService.linkIncidental(context, identity);
-      }
-      if (!appleRevokeService.isConfigured() || !appleTokenStore.configured) {
-        throw new GatewayError("APPLE_REVOKE_NOT_CONFIGURED", "Apple credential revocation is not configured", 503);
-      }
-      try {
-        const { refreshToken } = await appleRevokeService.exchangeAuthorizationCode(
-          request.authorizationCode,
-          { clientId: identity.audience },
-        );
-        appleTokenStore.save(identity.sub, refreshToken);
-      } catch (error) {
-        throw new GatewayError(
-          "APPLE_TOKEN_EXCHANGE_FAILED",
-          error.message || "Apple authorization code exchange failed",
-          502,
-        );
-      }
-      context.header("Cache-Control", "no-store");
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.post("/v1/auth/apple/revoke", async (context) => {
-    try {
-      const request = await readJson(context);
-      let identity;
-      try {
-        identity = await appleIdentityVerifier.verify(request.identityToken);
-      } catch {
-        throw new GatewayError("INVALID_APPLE_IDENTITY", "Apple identity token is invalid", 401);
-      }
-      if (!appleRevokeService.isConfigured()) {
-        throw new GatewayError("APPLE_REVOKE_NOT_CONFIGURED", "Apple credential revocation is not configured", 503);
-      }
-      // 请求携带新鲜授权码时先换先存（覆盖旧 token），再走留存凭证撤销
-      if (typeof request.authorizationCode === "string" && request.authorizationCode.length > 0
-        && appleTokenStore.configured) {
-        try {
-          const { refreshToken } = await appleRevokeService.exchangeAuthorizationCode(
-            request.authorizationCode,
-            { clientId: identity.audience },
-          );
-          appleTokenStore.save(identity.sub, refreshToken);
-        } catch {
-          // 换取失败不阻断撤销——继续用已留存的 token
-        }
-      }
-      const storedToken = appleTokenStore.lookup(identity.sub);
-      if (!storedToken) {
-        appleDeviceLinkStore.removeByAppleSub(identity.sub);
-        context.header("Cache-Control", "no-store");
-        return context.json({ ok: false, reason: "REFRESH_TOKEN_UNAVAILABLE" });
-      }
-      try {
-        await appleRevokeService.revoke(storedToken, { clientId: identity.audience });
-      } catch (error) {
-        throw new GatewayError(
-          "APPLE_REVOKE_FAILED",
-          error.message || "Apple credential revocation failed",
-          502,
-        );
-      }
-      // 撤销成功即焚：SIWA 凭证已吊销，留存凭证完成使命
-      appleTokenStore.remove(identity.sub);
-      appleDeviceLinkStore.removeByAppleSub(identity.sub);
-      context.header("Cache-Control", "no-store");
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.get("/v1/internal/ai-logs/:requestId", async (context) => {
-    try {
-      await requireInternalDiagnostics(context, holoSessionService);
-      const entry = adminLogStore.get(context.req.param("requestId"));
-      if (!entry) {
-        throw new GatewayError("INTERNAL_LOG_NOT_FOUND", "Internal log is not in the hot cache", 404);
-      }
-      context.header("Cache-Control", "no-store");
-      return context.json({ log: entry });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.get("/v1/release/status", (context) => {
-    return context.json(buildPublicReleaseStatus());
-  });
-
-  if (overrides.exposePromptEndpointsForTests === true) {
-    app.get("/v1/prompts", (context) => {
-      return context.json({
-        prompts: listPrompts(),
-      });
-    });
-
-    app.get("/v1/prompts/meta", (context) => {
-      return context.json({
-        prompts: listPromptMetadata(),
-      });
-    });
-
-    app.get("/v1/prompts/:type", (context) => {
-      try {
-        const prompt = getPrompt(context.req.param("type"));
-        if (!prompt) {
-          throw new GatewayError("PROMPT_NOT_FOUND", "Prompt type is not supported", 404);
-        }
-        return context.json(prompt);
-      } catch (error) {
-        return createErrorResponse(context, error);
-      }
-    });
-  }
-
-  app.get("/v1/catalog/finance-categories", (context) => {
-    return context.json(getFinanceCategoryCatalog());
-  });
-
-  // 官网埋点（2026-11-30）：浏览器 beacon 调用，无鉴权无 cookie。
-  // 只收 kind(view/download)+path+referrer，UA/IP 从请求头取；view 按 IP+路径去重。
-  // 供官网流量统计与「官网下载装机」模糊归因（同 IP 时间窗匹配，见 webAnalytics.js）。
-  const WEB_HIT_ALLOWED_ORIGINS = ["https://holoapp.cn", "https://www.holoapp.cn"];
-  app.post("/v1/web/hit", async (context) => {
-    const origin = context.req.header("origin");
-    if (origin && WEB_HIT_ALLOWED_ORIGINS.includes(origin)) {
-      context.header("Access-Control-Allow-Origin", origin);
-      context.header("Vary", "Origin");
-    }
-    try {
-      if (Number(context.req.header("content-length") ?? 0) > 2048) {
-        throw new GatewayError("PAYLOAD_TOO_LARGE", "Request body too large", 413);
-      }
-      const body = await readJson(context);
-      const kind = body.kind;
-      if (kind !== "view" && kind !== "download") {
-        throw new GatewayError("INVALID_REQUEST", "kind must be view or download", 400);
-      }
-      webAnalytics.recordHit({
-        kind,
-        campaign: body.campaign,
-        trafficSource: body.trafficSource,
-        path: typeof body.path === "string" ? body.path.slice(0, 200) : "/",
-        referrer: typeof body.referrer === "string" ? body.referrer.slice(0, 300) : null,
-        ip: clientIp(context),
-        userAgent: (context.req.header("user-agent") ?? "").slice(0, 300),
-      });
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.post("/v1/app-attest/challenge", async (context) => {
-    try {
-      await readJson(context);
-      return context.json({
-        challenge: randomBytes(32).toString("base64url"),
-        expiresInSeconds: 300,
-      });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.post("/v1/app-attest/assert", async (context) => {
-    try {
-      const request = await readJson(context);
-
-      if (!config.auth.enforceAppAttest && request.debug === true) {
-        return context.json({
-          ok: true,
-          mode: "debug",
-        });
-      }
-
-      throw new GatewayError("APP_ATTEST_REQUIRED", "App Attest is not implemented yet", 401);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 设备会话（S01）：持钥证明换短效 JWT。挑战一次性防重放；同一签名密钥不同 audience。
-  app.post("/v1/auth/device/challenge", async (context) => {
-    try {
-      if (!deviceSessionService) {
-        throw new GatewayError("AUTH_UNAVAILABLE", "Device session secret is not configured", 503);
-      }
-      await readJson(context);
-      context.header("Cache-Control", "no-store");
-      return context.json(deviceSessionService.issueChallenge());
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.post("/v1/auth/device/session", async (context) => {
-    try {
-      if (!deviceSessionService) {
-        throw new GatewayError("AUTH_UNAVAILABLE", "Device session secret is not configured", 503);
-      }
-      const request = await readJson(context);
-      let token;
-      try {
-        token = await deviceSessionService.issueSession({
-          deviceId: request.deviceId,
-          publicKey: request.publicKey,
-          signature: request.signature,
-          challenge: request.challenge,
-        });
-      } catch (error) {
-        throw new GatewayError("INVALID_DEVICE_BINDING", error.message, 401);
-      }
-      const session = await deviceSessionService.verifySession(token);
-      // 官网下载来源归因（2026-11-30）：设备首次联网时判定一次，失败不影响登录。
-      try {
-        webAnalytics.attributeDevice(request.deviceId, clientIp(context));
-      } catch (error) {
-        console.error("[web-analytics] attribution failed:", describeError(error));
-      }
-      context.header("Cache-Control", "no-store");
-      return context.json({
-        token,
-        expiresAt: session.expiresAt,
-      });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
   function sharingGeneration(context) {
     const raw = context.req.header("x-holo-sharing-generation");
     if (raw == null) return null;
@@ -1070,1960 +703,196 @@ export function createApp(overrides = {}) {
     return status;
   };
 
-  app.get("/v1/subscription/status", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerSystemRoutes(app, {
+    overrides,
+    holoSessionService,
+    adminLogStore,
+    webAnalytics,
+    buildPublicReleaseStatus,
+    readJson,
+    clientIp,
   });
 
-  app.post("/v1/subscription/sync", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-      const verified = await appleReceiptVerifier.verify(request);
-      // 归属防复用（2026-10-31 审计 D2）：同一笔购买绑定设备数有上限。
-      // 本机已绑同一笔购买的重放（换设备/续期 re-sync）不受影响——以购买链记录为准，
-      // 即使设备当前生效的是另一条链。
-      if (verified.tier === "plus" && verified.originalTransactionId) {
-        const samePurchase = entitlementStore.ownsPurchase(deviceId, verified.originalTransactionId);
-        if (!samePurchase) {
-          const others = entitlementStore.countOtherActiveDevicesByOriginalTransaction(
-            verified.originalTransactionId,
-            deviceId,
-          );
-          if (others >= config.subscription.deviceLimit) {
-            throw new GatewayError(
-              "SUBSCRIPTION_DEVICE_LIMIT",
-              "This subscription is already linked to the maximum number of devices",
-              409,
-              { deviceLimit: config.subscription.deviceLimit },
-            );
-          }
-        }
-      }
-      // 乱序保护（2026-12-22 P1-01）：旧交易晚到不覆盖较新权益；重复同步幂等；
-      // 证据不足且会降级时暂缓，由客户端稍后重新同步。shadow 只记录不拦截（回滚开关）。
-      const shadow = config.subscription.outOfOrderPolicy === "shadow";
-      const outcome = entitlementStore.applyVerified(deviceId, verified, shadow ? { force: true } : undefined);
-      context.header("Cache-Control", "no-store");
-      return context.json({
-        ...subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)),
-        syncResult: {
-          applied: outcome.applied || (shadow && outcome.decision === "applied"),
-          reason: outcome.detail ?? null,
-          decision: outcome.decision,
-        },
-      });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerAuthRoutes(app, {
+    config,
+    holoSessionService,
+    appleIdentityVerifier,
+    appleDeviceLinkService,
+    appleDeviceLinkStore,
+    appleRevokeService,
+    appleTokenStore,
+    deviceSessionService,
+    webAnalytics,
+    readJson,
+    clientIp,
   });
 
-  app.post("/v1/subscription/acceptance", async (context) => {
-    try {
-      await requireInternalDiagnostics(context, holoSessionService);
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-      if (request.mode === "followPurchase") {
-        acceptanceStore.clear(deviceId);
-      } else if (request.mode === "free" || request.mode === "plus") {
-        acceptanceStore.set(deviceId, request.mode);
-      } else {
-        throw new GatewayError("INVALID_ACCEPTANCE_MODE", "Unsupported acceptance mode", 400);
-      }
-      context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerSubscriptionRoutes(app, {
+    config,
+    holoSessionService,
+    entitlementStore,
+    entitlementResolver,
+    acceptanceStore,
+    appleReceiptVerifier,
+    quotaActionLedgerStore,
+    subscriptionStatusFor,
+    sharingGeneration,
+    getDeviceId,
+    readJson,
+    resolveQuotaMode,
   });
 
-  app.post("/v1/subscription/acceptance/reset", async (context) => {
-    try {
-      await requireInternalDiagnostics(context, holoSessionService);
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      if (entitlement.source !== "acceptance") {
-        throw new GatewayError(
-          "ACCEPTANCE_MODE_REQUIRED",
-          "Quota reset is only available in acceptance mode",
-          400,
-        );
-      }
-      quotaActionLedgerStore.reset(entitlement.usageSubjectId);
-      context.header("Cache-Control", "no-store");
-      return context.json(subscriptionStatusFor(context, deviceId, resolveQuotaMode(context, config)));
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerAiRoutes(app, {
+    config,
+    providers,
+    entitlementResolver,
+    usageStore,
+    quotaActionLedgerStore,
+    adminLogStore,
+    captureAiCallLogs,
+    contentModeration,
+    insightDeliveryStore,
+    stepIdempotencyStore,
+    completionReplayCache,
+    TOOL_CALLING_PURPOSES,
+    INTERNAL_STREAM_COMPLETION_PURPOSES,
+    MODERATION_REFUSAL_MESSAGE,
+    sharingGeneration,
+    readJson,
+    validateChatRequest,
+    rejectClientRouting,
+    getDeviceId,
+    getSessionId,
+    quotaTypeForPurpose,
+    resolveQuotaActionId,
+    resolveChatRequestLimits,
+    resolveQuotaMode,
+    quotaExceededError,
+    commitQuota,
+    releaseQuota,
+    serializeError,
+    resolveAgentStepIdentity,
+    extractLastUserText,
+    extractMessageText,
+    streamModerationBlocked,
+    moderationRefusalCompletion,
+    handleInsightV2Completion,
+    streamChat,
+    acquireAgentStep,
+    logAgentStepEvent,
+    completeInsightWithRetry,
+    recordAgentStepFailure,
   });
 
-  app.post("/v1/ai/chat/completions", async (context) => {
-    let quotaReservation = null;
-    try {
-      const request = await readJson(context);
-      validateChatRequest(request, { profileBriefMaxBytes: config.limits?.profileBriefMaxBytes });
-      rejectClientRouting(request);
-
-      const purpose = request.purpose ?? "chat";
-      // 防旁路（2026-10-23 实施包 03 §3.1）：「一个发现」两个 purpose 只能由专用
-      // 控制器调用（run/授权/预算/租约全链路检查），通用 chat 即使注册了路由也直接拒绝，
-      // 避免发现变成无控制的低成本通道。
-      if (purpose === DISCOVERY_PURPOSES.candidates || purpose === DISCOVERY_PURPOSES.verify) {
-        throw new GatewayError("DISCOVERY_PURPOSE_BYPASS_BLOCKED", "Discovery purposes require the dedicated endpoints", 400);
-      }
-      const route = config.routes[purpose];
-      if (!route) {
-        throw new GatewayError("UNKNOWN_PURPOSE", `Unsupported purpose: ${purpose}`, 400);
-      }
-
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const quotaType = quotaTypeForPurpose(purpose);
-      const quotaActionId = resolveQuotaActionId(request, purpose);
-      const requestLimits = resolveChatRequestLimits(config, route);
-      const usage = usageStore.consume({
-        deviceId,
-        purpose,
-        minuteLimit: requestLimits.perMinute,
-        dailyLimit: requestLimits.perDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      const provider = providers.get(route.provider);
-      if (!provider) {
-        throw new GatewayError("MODEL_UNAVAILABLE", `Provider unavailable: ${route.provider}`, 503);
-      }
-
-      if (quotaType) {
-        quotaReservation = {
-          subjectId: entitlement.usageSubjectId,
-          tier: entitlement.tier,
-          quotaType,
-          actionId: quotaActionId,
-          mode: resolveQuotaMode(context, config),
-        };
-        const reservation = quotaActionLedgerStore.reserve(quotaReservation);
-        if (!reservation.allowed) {
-          quotaReservation = null;
-          const quotaError = quotaExceededError(reservation);
-          if (captureAiCallLogs) {
-            const quotaLogId = adminLogStore.startAiCall({
-              deviceId,
-              purpose,
-              sessionId: getSessionId(context),
-              provider: route.provider,
-              model: route.model,
-              stream: request.stream === true,
-              request: {
-                messageCount: request.messages.length,
-                messageRoles: request.messages.map((message) => message.role),
-                responseFormat: request.response_format ?? null,
-              },
-            });
-            adminLogStore.finishAiCall(quotaLogId, {
-              status: "quota_exceeded",
-              error: serializeError(quotaError),
-              response: quotaError.details,
-            });
-          }
-          throw quotaError;
-        }
-        quotaReservation = {
-          ...quotaReservation,
-          actionId: reservation.actionId,
-          cost: reservation.cost,
-          // 结算必须回到受理时的原周期（2026-12-22 P1-02）：跨月完成的操作不能算进新月
-          periodKey: reservation.periodKey,
-          // 预留归属标记（2026-12-22 P1-02）：迟到的重复释放删不掉别的执行者的预留
-          ownerToken: reservation.ownerToken ?? null,
-        };
-        context.header("X-Holo-Quota-Type", quotaType);
-      }
-
-      const isToolCallingPurpose = TOOL_CALLING_PURPOSES.has(purpose);
-      const serverPrompt = injectServerPrompt(purpose, request.messages, {
-        language: context.req.header("x-holo-language"),
-        intentQuantityVersion: context.req.header("x-holo-intent-quantity"),
-        // 个人档案通道：用户亲写档案原文随请求上行，服务端统一注入（详见 serverPromptPolicy）
-        profileBrief: request.profileBrief,
-        profileChannelEnabled: config.profileChannel?.enabled,
-        profileBriefMaxBytes: config.limits?.profileBriefMaxBytes,
-        // 透传客户端工具定义以识别老客户端能力边界（防旧端+新后端静默错答）
-        clientTools: isToolCallingPurpose ? request.tools : undefined,
-      });
-      const isAgentLoop = purpose === "agent_loop";
-      const upstreamRequest = {
-        purpose,
-        messages: serverPrompt.messages,
-        stream: request.stream === true,
-        model: route.model,
-        temperature: route.temperature,
-        maxTokens: route.maxTokens,
-        responseFormat: request.response_format,
-        reasoningEffort: route.reasoningEffort,
-        ...(typeof route.enableThinking === "boolean" ? { enableThinking: route.enableThinking } : {}),
-        ...(isToolCallingPurpose && Array.isArray(request.tools) && request.tools.length > 0
-          ? { tools: request.tools }
-          : {}),
-        ...(isToolCallingPurpose && request.tool_choice !== undefined
-          ? { toolChoice: request.tool_choice }
-          : {}),
-        ...(isToolCallingPurpose && typeof request.parallel_tool_calls === "boolean"
-          ? { parallelToolCalls: request.parallel_tool_calls }
-          : {}),
-        ...(isToolCallingPurpose ? { includeUsage: true } : {}),
-        // agent_loop 是 step 幂等请求：锁屏/切后台导致的客户端断开是系统行为而非用户意图，
-        // 不能连坐取消上游模型调用（2026-08-30 锁屏事故：30s 后台窗口内模型边算边被掐，
-        // 缓存永远建不起来，4 次重试全部从头算全部作废）。断开后让上游算完并落幂等缓存，
-        // 客户端重发同 stepID 直接命中秒回，每个后台窗口都能推进一步。
-        // 其余 purpose（含流式 chat）保持断开即止，不为已离开的连接浪费上游算力。
-        // 后台萃取类同理（2026-11-27 降本）：断开后算完并落进程内重放缓存，重发同一包直接命中。
-        clientSignal: isAgentLoop || REPLAYABLE_COMPLETION_PURPOSES.has(purpose)
-          ? undefined
-          : context.req.raw.signal,
-      };
-      const stepIdentity = resolveAgentStepIdentity(isAgentLoop, request);
-      // 日志入口只传元数据（2026-12-19 后端优化 A1）：不为日志复制 messages 或正文；
-      // 所有用途一视同仁，正文类 purpose 不再需要单独名单。存储层另有最终约束。
-      // 唯一例外是本机合成调试模式（非生产且显式开启，capturesContent 为 true）：
-      // 此时才把 messages 交给日志组件用于本地排障。
-      const logRequestSummary = adminLogStore.capturesContent?.(purpose) === true
-        ? {
-            messages: upstreamRequest.messages,
-            responseFormat: request.response_format ?? null,
-            temperature: route.temperature,
-            maxTokens: route.maxTokens,
-          }
-        : {
-            messageCount: upstreamRequest.messages.length,
-            messageRoles: upstreamRequest.messages.map((message) => message.role),
-            contentLength: upstreamRequest.messages.reduce(
-              (total, message) => total + messageContentLength(message.content),
-              0,
-            ),
-            responseFormat: request.response_format ?? null,
-            temperature: route.temperature,
-            maxTokens: route.maxTokens,
-            ...(isAgentLoop
-              ? { runId: request.runId ?? null, stepId: request.stepId ?? null }
-              : {}),
-          };
-      const logId = captureAiCallLogs
-        ? adminLogStore.startAiCall({
-            deviceId,
-            purpose,
-            sessionId: getSessionId(context),
-            provider: route.provider,
-            model: route.model,
-            promptType: serverPrompt.promptType,
-            promptVersion: serverPrompt.promptVersion,
-            stream: upstreamRequest.stream,
-            request: logRequestSummary,
-          })
-        : null;
-
-      if (logId) {
-        context.header("X-Holo-Request-Id", logId);
-      }
-
-      // AI 内容安全审核（App Store Guideline 1.2）：调用上游模型前审核用户输入。
-      // 命中违规则释放配额、记录日志并返回拦截响应，不把违规内容送到模型。
-      const moderationResult = await contentModeration.moderate(
-        extractLastUserText(upstreamRequest.messages),
-      );
-      if (!moderationResult.passed) {
-        releaseQuota(quotaActionLedgerStore, quotaReservation);
-        if (logId) {
-          adminLogStore.finishAiCall(logId, {
-            status: "moderation_blocked",
-            response: {
-              labels: moderationResult.labels,
-              riskLevel: moderationResult.riskLevel,
-            },
-          });
-        }
-        if (upstreamRequest.stream) {
-          return streamModerationBlocked({ requestId: logId, quotaType });
-        }
-        return context.json(moderationRefusalCompletion(), 200);
-      }
-
-      // 「一个发现」v4 洞察（2026-11-20 方案 02-B4 方案 A）：缓冲后校验模式——
-      // 不透传模型原始流（闸门必须在完整输出上跑），对客户端以 SSE 心跳保活，
-      // 收齐 → insightGate → 轻量修复/拒因重试一次 → 单个最终 chunk 输出校验过的
-      // InsightDraft JSON。iOS SSEParser 跳过 ": hb" 注释行，天然兼容。
-      if (purpose === "discovery_insight_v2") {
-        return await handleInsightV2Completion(context, {
-          request, upstreamRequest, provider, route, config,
-          language: context.req.header("x-holo-language"),
-          deviceId, entitlement,
-          insightDeliveryStore,
-          logId, captureAiCallLogs, adminLogStore,
-          quotaReservation, quotaActionLedgerStore,
-        });
-      }
-
-      if (upstreamRequest.stream) {
-        return streamChat(context, provider, upstreamRequest, {
-          insightHealth: purpose === "insight" ? insightHasHealth(request.messages) : undefined,
-          logStore: logId ? adminLogStore : null,
-          logId,
-          requestId: logId,
-          quotaType,
-          onSuccess: () => commitQuota(quotaActionLedgerStore, quotaReservation),
-          onFailure: () => releaseQuota(quotaActionLedgerStore, quotaReservation),
-        });
-      }
-
-      let acquiredStep = null;
-      let insightUsage = null;
-      try {
-        if (stepIdentity) {
-          const stepGate = acquireAgentStep(
-            stepIdempotencyStore,
-            stepIdentity,
-            config.agentStepIdempotencyTtlSeconds,
-          );
-          if (stepGate.type === "conflict") {
-            logAgentStepEvent("agent_step_conflict", stepIdentity, { errorCode: "STEP_ID_CONFLICT" });
-            throw new GatewayError("STEP_ID_CONFLICT", "Step was already used with a different payload", 409);
-          }
-          if (stepGate.type === "in_progress") {
-            logAgentStepEvent("agent_step_in_progress", stepIdentity, { errorCode: "STEP_IN_PROGRESS" });
-            throw new GatewayError("STEP_IN_PROGRESS", "Step is currently in progress", 409);
-          }
-          if (stepGate.type === "failed_final") {
-            logAgentStepEvent("agent_step_failed_final_replayed", stepIdentity, {
-              errorCode: stepGate.record.errorCode ?? "UPSTREAM_ERROR",
-            });
-            throw new GatewayError(
-              stepGate.record.errorCode ?? "UPSTREAM_ERROR",
-              "Step previously failed with a terminal error",
-              stepGate.record.errorStatus ?? 502,
-            );
-          }
-          if (stepGate.type === "completed") {
-            logAgentStepEvent("agent_step_idempotency_hit", stepIdentity);
-            if (logId) {
-              adminLogStore.finishAiCall(logId, {
-                status: "success",
-                response: {
-                  status: "idempotency_hit",
-                  runId: stepIdentity.runId,
-                  stepId: stepIdentity.stepId,
-                  usage: stepGate.record.usage ?? null,
-                },
-              });
-            }
-            context.header("X-Holo-Step-Idempotency", "hit");
-            commitQuota(quotaActionLedgerStore, quotaReservation);
-            return context.json(JSON.parse(stepGate.record.response));
-          }
-          acquiredStep = stepIdentity;
-          logAgentStepEvent("agent_step_acquired", stepIdentity);
-        }
-        const deterministicIntentResult = purpose === "intent"
-          ? buildDeterministicIntentCompletion(upstreamRequest.messages, route.model)
-          : null;
-        // 长结构化任务用流式拉取（provider 支持时）。返回结构与
-        // complete() 一致，下游的校验、幂等、审核和日志契约不变。
-        const useStream = INTERNAL_STREAM_COMPLETION_PURPOSES.has(purpose)
-          && typeof provider.completeViaStream === "function";
-        const upstreamComplete = useStream
-          ? provider.completeViaStream.bind(provider)
-          : provider.complete.bind(provider);
-        const replayable = !deterministicIntentResult && REPLAYABLE_COMPLETION_PURPOSES.has(purpose);
-        const replay = replayable
-          ? await completionReplayCache.run(
-              completionReplayKey({ deviceId, request: upstreamRequest }),
-              () => upstreamComplete(upstreamRequest),
-            )
-          : null;
-        if (replay && replay.source !== "upstream") {
-          context.header("X-Holo-Replay", replay.source);
-        }
-        let result = replay?.result ?? deterministicIntentResult ?? (purpose === "insight"
-          ? await completeInsightWithRetry(upstreamComplete, upstreamRequest)
-          : await upstreamComplete(upstreamRequest));
-        if (purpose === "insight") {
-          insightUsage = result.usage ?? null;
-          const choice = result.choices[0];
-          const content = validatedInsight(
-            choice.message.content,
-            choice.finish_reason,
-            insightHasHealth(request.messages),
-            insightAllowedNumbers(request.messages),
-          );
-          upstreamRequest.clientSignal?.throwIfAborted();
-          result = { ...result, choices: [{ ...choice, message: { ...choice.message, content } }] };
-        }
-        if (purpose === "agent_loop") {
-          const agentContent = result?.choices?.[0]?.message?.content;
-          const agentValidation = validateAgentLoopContent(agentContent ?? "");
-          if (!agentValidation.valid) {
-            // 向后兼容已发布客户端：Agent 模型偶发输出坏 JSON 时，不能用 502
-            // 提前终止整个用户任务。返回一个可解码的继续推理轮，让客户端正常
-            // 消耗本轮预算、提交新 step，并把恢复标记带给下一轮模型。
-            result.choices[0].message.content = JSON.stringify({
-              status: "need_more_analysis",
-              reasoning: [
-                "[HOLO_AGENT_RESPONSE_RECOVERY_V1]",
-                "上一轮输出未通过 Agent 协议校验；请丢弃坏结构并重新生成完整 JSON。",
-              ].join("\n"),
-              toolRequests: [],
-              claims: [],
-              warnings: ["response_contract_recovery"],
-            });
-            if (stepIdentity) {
-              logAgentStepEvent("agent_response_recovery_envelope", stepIdentity, {
-                errorCode: "INVALID_AGENT_JSON",
-              });
-            }
-          } else {
-            if (stepIdentity && agentValidation.repairs?.length > 0) {
-              logAgentStepEvent("agent_response_repaired", stepIdentity, {
-                repairs: agentValidation.repairs,
-              });
-            }
-            result.choices[0].message.content = agentValidation.content;
-          }
-        }
-        // 非流式输出审核：模型生成内容命中违规时替换为拒绝文案（App Store Guideline 1.2）。
-        // 流式输出不做审核，靠输入审核 + 上游模型自身安全兜底。
-        const outputMessage = result?.choices?.[0]?.message;
-        if (outputMessage) {
-          const outputText = extractMessageText(outputMessage.content);
-          const outputModeration = outputText.trim()
-            ? await contentModeration.moderate(outputText)
-            : { passed: true };
-          if (!outputModeration.passed) {
-            outputMessage.content = MODERATION_REFUSAL_MESSAGE;
-            result.choices[0].finish_reason = "content_filter";
-            result.moderation_blocked = true;
-          }
-        }
-        if (acquiredStep) {
-          stepIdempotencyStore.markCompleted(
-            acquiredStep.runId,
-            acquiredStep.stepId,
-            result,
-            result?.usage ?? null,
-          );
-          logAgentStepEvent("agent_step_completed", acquiredStep, {
-            inputTokens: result?.usage?.prompt_tokens ?? null,
-            outputTokens: result?.usage?.completion_tokens ?? null,
-          });
-        }
-        if (logId) {
-          adminLogStore.finishAiCall(logId, {
-            status: "success",
-            // 原始 completion 由存储层投影为结束原因 / 输出长度 / 用量，正文不进日志
-            response: replay && replay.source !== "upstream"
-              ? { status: `replay_${replay.source}` }
-              : result,
-            // 重放命中没有新的上游计费：不记 usage，避免账单对账重复计算
-            usage: replay && replay.source !== "upstream" ? null : (result?.usage ?? null),
-          });
-        }
-        commitQuota(quotaActionLedgerStore, quotaReservation);
-        return context.json(result);
-      } catch (error) {
-        if (acquiredStep) {
-          recordAgentStepFailure(stepIdempotencyStore, acquiredStep, error);
-          logAgentStepEvent("agent_step_failed", acquiredStep, {
-            errorCode: error instanceof GatewayError ? error.code : "UPSTREAM_ERROR",
-          });
-        }
-        if (logId) {
-          adminLogStore.finishAiCall(logId, {
-            status: "error",
-            ...(insightUsage ? { usage: insightUsage } : {}),
-            error: serializeError(error),
-          });
-        }
-        throw error;
-      }
-    } catch (error) {
-      releaseQuota(quotaActionLedgerStore, quotaReservation);
-      return createErrorResponse(context, error);
-    }
+  registerThoughtsRoutes(app, {
+    config,
+    entitlementStore,
+    entitlementResolver,
+    appleDeviceLinkStore,
+    usageStore,
+    backgroundCostGuard,
+    admitThoughtRequest,
+    thoughtOrganizeService,
+    thoughtSemanticRelateService,
+    thoughtCategoryBriefService,
+    thoughtTopicInsightService,
+    thoughtFollowupService,
+    thoughtInsightService,
+    sharingGeneration,
+    getDeviceId,
+    readJson,
   });
 
-  // P2（方案 §5.2）：想法语义候选召回的 embedding 批量端点。
-  // 鉴权/限流与 chat 端点同范式；独立 purpose 限流桶（默认 20/分，不设日次数上限，.env 可调）。
-  // 不做 moderation：正文在 thought_organization 分类时已审核，同一内容不重复消耗审核调用。
-  // 响应不含正文，服务端日志不记录文本与向量内容。
-  app.post("/v1/ai/embeddings", async (context) => {
-    try {
-      const request = await readJson(context);
-      const texts = request?.texts;
-      if (
-        !Array.isArray(texts) || texts.length === 0 || texts.length > 16
-        || texts.some((text) => typeof text !== "string" || text.length === 0 || text.length > 2000)
-      ) {
-        throw new GatewayError("INVALID_REQUEST", "texts must be 1-16 non-empty strings (max 2000 chars each)", 400);
-      }
-      const purpose = request.purpose ?? "thought_embedding";
-      // personal_context_embedding：新原文首次外发，不沿用 thought_embedding 的
-      // 「thought_organization 已审核」假设——强制 moderation，未过即拒（§12）。
-      const allowedEmbeddingPurposes = new Set(["thought_embedding", "personal_context_embedding"]);
-      if (!allowedEmbeddingPurposes.has(purpose)) {
-        throw new GatewayError("UNKNOWN_PURPOSE", `Unsupported purpose: ${purpose}`, 400);
-      }
-      if (contentModeration.isEnabled()) {
-        const moderationResult = await contentModeration.moderate(texts.join("\n"));
-        if (!moderationResult.passed) {
-          throw new GatewayError(
-            "MODERATION_BLOCKED",
-            "Content failed moderation",
-            400,
-          );
-        }
-      }
-
-      const route = config.routes[purpose];
-      if (!route) {
-        throw new GatewayError("UNKNOWN_PURPOSE", `Unsupported purpose: ${purpose}`, 400);
-      }
-
-      const deviceId = await getDeviceId(context, config);
-      const requestLimits = {
-        perMinute: route.requestLimits?.perMinute ?? config.limits.chatRequestsPerMinute,
-        perDay: route.requestLimits?.perDay ?? config.limits.chatRequestsPerDay,
-      };
-      const usage = usageStore.consume({
-        deviceId,
-        purpose,
-        minuteLimit: requestLimits.perMinute,
-        dailyLimit: requestLimits.perDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, { reason: usage.reason });
-      }
-
-      const provider = providers.get(route.provider);
-      if (!provider || typeof provider.embed !== "function") {
-        throw new GatewayError("MODEL_UNAVAILABLE", `Provider unavailable: ${route.provider}`, 503);
-      }
-
-      const result = await provider.embed({
-        purpose,
-        texts,
-        model: route.model,
-        dimensions: route.dimensions,
-        clientSignal: context.req.raw.signal,
-      });
-      if (result.vectors.length !== texts.length) {
-        throw new GatewayError("MODEL_UNAVAILABLE", "Embeddings count mismatch", 503);
-      }
-
-      context.header("Cache-Control", "no-store");
-      return context.json({ model: result.model, dimensions: result.vectors[0]?.length ?? 0, vectors: result.vectors });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerAsrRoutes(app, {
+    config,
+    entitlementResolver,
+    usageStore,
+    quotaActionLedgerStore,
+    adminLogStore,
+    captureAiCallLogs,
+    asrProvider,
+    sharingGeneration,
+    getDeviceId,
+    getSessionId,
+    isUploadedFile,
+    resolveAudioDurationSeconds,
+    validateAsrDuration,
+    normalizedActionId,
+    resolveQuotaMode,
+    quotaExceededError,
+    commitQuota,
+    releaseQuota,
+    serializeError,
   });
 
-  // 想法自动整理 V2（方案 §6.1）：无状态专用端点。一次请求内完成 A/R/B 编排，
-  // 不写任务库、不缓存结果；日志走 metadata_only 强制集（adminLogStore）。
-  // 鉴权与限流与 chat 端点同范式；不占会员配额池，由模块自建金额预算台账控制成本。
-  app.post("/v1/thoughts/organize", async (context) => {
-    try {
-      if (!config.thoughtOrganize?.enabled) {
-        throw new GatewayError("THOUGHT_ORGANIZE_DISABLED", "Thought organize is disabled", 503);
-      }
-      // 隐私路由闸门（方案 §2.6）：供应商留存证据未经核实时，不向任何真实供应商发送数据。
-      // mock provider 仅用于开发/测试联调，不受此闸门限制。
-      const organizeRouteA = config.routes.thought_organize_a;
-      const usesMockProvider = organizeRouteA?.provider === "mock";
-      if (!usesMockProvider && !config.thoughtOrganize.privacyVerified) {
-        throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
-      }
-      if (!organizeRouteA) {
-        throw new GatewayError("MODEL_UNAVAILABLE", "Organize routes are not configured", 503);
-      }
-
-      const contentLength = Number(context.req.header("content-length") ?? 0);
-      if (contentLength > ORGANIZE_LIMITS.requestBodyMaxBytes) {
-        throw new GatewayError(
-          "INPUT_TOO_LARGE",
-          `Request body exceeds ${ORGANIZE_LIMITS.requestBodyMaxBytes} bytes`,
-          413,
-        );
-      }
-
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "thought_organize",
-        minuteLimit: config.thoughtOrganize.requestLimits.perMinute,
-        dailyLimit: config.thoughtOrganize.requestLimits.perDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      const body = await readJson(context);
-      const result = await thoughtOrganizeService.organize({
-        deviceId,
-        subjectId: entitlement.usageSubjectId,
-        body,
-        clientSignal: context.req.raw.signal,
-      });
-      context.header("Cache-Control", "no-store");
-      return context.json(result);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerReportsRoutes(app, {
+    config,
+    usageStore,
+    contentReportStore,
+    getDeviceId,
+    readJson,
   });
 
-  // 想法语义关联 V3（2026-09-10 方案 §16.2）：目标想法 × ≤3 候选主题的离散关系判断。
-  // 隐私闸门与整理端点同口径：供应商留存未核实时不向真实供应商发送数据。
-  app.post("/v1/thoughts/semantic-relate", async (context) => {
-    try {
-      if (!config.thoughtSemanticRelate?.enabled) {
-        throw new GatewayError("THOUGHT_SEMANTIC_DISABLED", "Thought semantic relate is disabled", 503);
-      }
-      const relateRoute = config.routes.thought_semantic_relate_v1;
-      const usesMockProvider = relateRoute?.provider === "mock";
-      if (!usesMockProvider && !config.thoughtSemanticRelate.privacyVerified) {
-        throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
-      }
-      if (!relateRoute) {
-        throw new GatewayError("MODEL_UNAVAILABLE", "Semantic relate route is not configured", 503);
-      }
-
-      // B2：鉴权前按路由上限取请求体（413/400）→ 鉴权 → 守卫三道计数（入口总量 / 非法上限 / 业务次数）
-      const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS.semantic_relate.maxBytes);
-      // 灰度闸必须先于契约校验（既有契约，service 内也是这个顺序）：关闭态下任何 schema 4 请求——
-      // 不论字段是否合法——拿到同一个稳定错误码，不泄漏校验细节。守卫在 service 之前校验，故在此前置。
-      if (body?.schemaVersion === 4 && !config.thoughtScopeRules?.enabled) {
-        throw new GatewayError("THOUGHT_SCOPE_RULES_DISABLED", "Thought scope rules are disabled", 503);
-      }
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const admitted = admitThoughtRequest({
-        kind: "semantic_relate",
-        deviceId,
-        body,
-        limits: config.thoughtSemanticRelate.requestLimits,
-        userAgent: context.req.header("user-agent"),
-      });
-      if (!admitted.ok) throw admitted.error;
-
-      const result = await thoughtSemanticRelateService.relate({
-        deviceId,
-        subjectId: entitlement.usageSubjectId,
-        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, sharingGeneration: sharingGeneration(context), accountHint: context.req.header("x-holo-account-hint") }),
-        body,
-        parsed: admitted.parsed,
-        clientSignal: context.req.raw.signal,
-        onReplay: (source) => context.header("X-Holo-Replay", source),
-      });
-      context.header("Cache-Control", "no-store");
-      return context.json(result);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerVisionRoutes(app, {
+    config,
+    providers,
+    entitlementResolver,
+    usageStore,
+    quotaActionLedgerStore,
+    adminLogStore,
+    captureAiCallLogs,
+    contentModeration,
+    sharingGeneration,
+    getDeviceId,
+    getSessionId,
+    readJson,
+    resolveChatRequestLimits,
+    resolveQuotaMode,
+    normalizedActionId,
+    quotaExceededError,
+    commitQuota,
+    releaseQuota,
+    serializeError,
   });
 
-  // 归档类别理解器（2026-10-12 主题双通道·零打扰）：成员证据→类别定义/排除边界。
-  // 与 relate 同口径的闸门（开关/隐私/限流复用 thoughtSemanticRelate 配置）。
-  app.post("/v1/thoughts/category-brief", async (context) => {
-    try {
-      if (!config.thoughtSemanticRelate?.enabled) {
-        throw new GatewayError("THOUGHT_SEMANTIC_DISABLED", "Thought semantic relate is disabled", 503);
-      }
-      const briefRoute = config.routes.thought_category_brief_v1;
-      const usesMockProvider = briefRoute?.provider === "mock";
-      if (!usesMockProvider && !config.thoughtSemanticRelate.privacyVerified) {
-        throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
-      }
-      if (!briefRoute) {
-        throw new GatewayError("MODEL_UNAVAILABLE", "Category brief route is not configured", 503);
-      }
-
-      // B2：同 semantic-relate——路由上限取请求体 → 鉴权 → 守卫；类别定义的业务桶独立于语义关联
-      const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS.category_brief.maxBytes);
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const admitted = admitThoughtRequest({
-        kind: "category_brief",
-        deviceId,
-        body,
-        limits: config.thoughtSemanticRelate.requestLimits,
-        userAgent: context.req.header("user-agent"),
-      });
-      if (!admitted.ok) throw admitted.error;
-
-      const result = await thoughtCategoryBriefService.brief({
-        deviceId,
-        subjectId: entitlement.usageSubjectId,
-        body,
-        parsed: admitted.parsed,
-        replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, sharingGeneration: sharingGeneration(context), accountHint: context.req.header("x-holo-account-hint") }),
-        clientSignal: context.req.raw.signal,
-        onReplay: (source) => context.header("X-Holo-Replay", source),
-      });
-      context.header("Cache-Control", "no-store");
-      return context.json(result);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerFeedbackRoutes(app, {
+    config,
+    usageStore,
+    feedbackStore,
+    getDeviceId,
+    readJson,
   });
 
-  // 主题命名/摘要 V3（方案 §4.4/§4.5）：与 relate 同口径的隐私闸门——
-  // 供应商留存未核实时不向真实供应商发送数据；mock 通道不设闸（本地链路可通）。
-  const topicInsightPurposeByPath = {
-    "/v1/thoughts/topic-name": {
-      enabled: "name",
-      route: "thought_topic_name_v1",
-      kind: "topic_name",
-      run: (service, args) => service.nameTopic(args),
-    },
-    "/v1/thoughts/topic-summary": {
-      enabled: "summary",
-      route: "thought_topic_summary_v1",
-      kind: "topic_summary",
-      run: (service, args) => service.summarizeTopic(args),
-    },
-  };
-  for (const [path, spec] of Object.entries(topicInsightPurposeByPath)) {
-    app.post(path, async (context) => {
-      try {
-        if (!config.thoughtTopicInsight?.enabled) {
-          throw new GatewayError("THOUGHT_TOPIC_INSIGHT_DISABLED", "Topic insight is disabled", 503);
-        }
-        const route = config.routes[spec.route];
-        const usesMockProvider = route?.provider === "mock";
-        if (!usesMockProvider && !config.thoughtTopicInsight.privacyVerified) {
-          throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
-        }
-        if (!route) {
-          throw new GatewayError("MODEL_UNAVAILABLE", `${spec.route} route is not configured`, 503);
-        }
-
-        // B2：路由上限取请求体 → 鉴权 → 守卫；主题命名 / 摘要各用独立的入口与业务桶
-        const body = await readThoughtRequestBody(context, THOUGHT_REQUEST_KINDS[spec.kind].maxBytes);
-        const deviceId = await getDeviceId(context, config);
-        const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-        const admitted = admitThoughtRequest({
-          kind: spec.kind,
-          deviceId,
-          body,
-          limits: config.thoughtTopicInsight.requestLimits,
-          userAgent: context.req.header("user-agent"),
-        });
-        if (!admitted.ok) throw admitted.error;
-
-        const result = await spec.run(thoughtTopicInsightService, {
-          deviceId,
-          subjectId: entitlement.usageSubjectId,
-          replaySubject: replayAccountSubject({ deviceId, entitlement, appleDeviceLinkStore, sharingGeneration: sharingGeneration(context), accountHint: context.req.header("x-holo-account-hint") }),
-          body,
-          parsed: admitted.parsed,
-          clientSignal: context.req.raw.signal,
-          onReplay: (source) => context.header("X-Holo-Replay", source),
-        });
-        context.header("Cache-Control", "no-store");
-        return context.json(result);
-      } catch (error) {
-        return createErrorResponse(context, error);
-      }
-    });
-  }
-
-  // 想法组织能力口（2026-11-16 方案 §6 C2 / §2 A13）：只传状态不传正文。按既有设备
-  // 鉴权 + 可信主体解析（backgroundSubject 与后台入口同口径）；试点白名单只认服务端
-  // 解析的主体，客户端自报设备 ID 不算数。错误不回显配置或主体标识。
-  // 旧后端无此路由 404 = 不支持；本路由永远 200（关闭态以版本 0 表达），加 no-store。
-  app.get("/v1/thoughts/organization-capabilities", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const subject = backgroundSubject(deviceId, entitlementStore.get(deviceId));
-      context.header("Cache-Control", "no-store");
-      return context.json(organizationCapabilities(config, { pilotSubject: subject }));
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerCloudAgentRoutes(app, {
+    config,
+    providers,
+    usageStore,
+    adminLogStore,
+    captureAiCallLogs,
+    businessEvents,
+    cloudAnalysisTaskStore,
+    cloudAnalysisExecutor,
+    deviceTokenStore,
+    agentTelemetryStore,
+    sharingGeneration,
+    getDeviceId,
+    readJson,
+    resolveQuotaMode,
+    resolveRoutedTaskType,
+    normalizeAgentTelemetryEvent,
   });
 
-  // 想法脉络核对（2026-11-16 方案 §6 C2）：锚点 × ≤4 候选的独立关系判断，无状态端点。
-  // 闸门顺序：功能开关 → 隐私闸（供应商留存未核实不发送，mock 本地链路不设闸）→
-  // 设备鉴权/可信主体 → 试点白名单（非试点与关闭态同一稳定错误码，不回显配置）→
-  // 实际字节数检查（先于 JSON 解析与供应商调用，覆盖无 Content-Length 与分块传输）→
-  // 设备限流 → 后台预算试探 + 预算主体域（供应商调用经 wrapProviders 记账）。
-  // 不经 /v1/ai/chat/completions 兜底；能力失败/隐私闸关闭直接拒绝。
-  app.post("/v1/thoughts/verify-followup", async (context) => {
-    try {
-      if (!config.thoughtFollowup?.enabled) {
-        throw new GatewayError("THOUGHT_FOLLOWUP_DISABLED", "Thought followup is disabled", 503);
-      }
-      const followupRoute = config.routes.thought_followup_v1;
-      const usesMockProvider = followupRoute?.provider === "mock";
-      if (!usesMockProvider && !config.thoughtFollowup.privacyVerified) {
-        throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
-      }
-      if (!followupRoute) {
-        throw new GatewayError("MODEL_UNAVAILABLE", "thought_followup_v1 route is not configured", 503);
-      }
-
-      const deviceId = await getDeviceId(context, config);
-      const subject = backgroundSubject(deviceId, entitlementStore.get(deviceId));
-      if (!config.thoughtFollowup.pilotSubjects.includes(subject)) {
-        throw new GatewayError("THOUGHT_FOLLOWUP_DISABLED", "Thought followup is disabled", 503);
-      }
-
-      const raw = await context.req.text();
-      if (Buffer.byteLength(raw, "utf8") > FOLLOWUP_LIMITS.requestBodyMaxBytes) {
-        throw new GatewayError(
-          "INPUT_TOO_LARGE",
-          `Request body exceeds ${FOLLOWUP_LIMITS.requestBodyMaxBytes} bytes`,
-          413,
-        );
-      }
-      let body;
-      try {
-        body = JSON.parse(raw);
-      } catch {
-        throw new GatewayError("INVALID_JSON", "Request body must be valid JSON", 400);
-      }
-
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "thought_followup",
-        minuteLimit: config.thoughtFollowup.requestLimits.perMinute,
-        dailyLimit: config.thoughtFollowup.requestLimits.perDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429, { reason: usage.reason });
-      }
-
-      backgroundCostGuard.checkIngress({ subject, userAgent: context.req.header("user-agent"), body });
-      const result = await backgroundCostGuard.run(subject, () =>
-        thoughtFollowupService.verify({
-          deviceId,
-          subjectId: entitlement.usageSubjectId,
-          body,
-          clientSignal: context.req.raw.signal,
-        }));
-      context.header("Cache-Control", "no-store");
-      return context.json(result);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 想法按需洞察（2026-09-24 方案 §5.1「帮我想想」）：用户主动触发、
-  // 独立小额预算；隐私闸门与整理/relate 同口径（供应商留存未核实不发送真实数据）
-  const THOUGHT_INSIGHT_LIMITS = { requestBodyMaxBytes: 64 * 1024 };
-  app.post("/v1/thoughts/insight", async (context) => {
-    try {
-      if (!config.thoughtInsight?.enabled) {
-        throw new GatewayError("THOUGHT_INSIGHT_DISABLED", "Thought insight is disabled", 503);
-      }
-      const insightRoute = config.routes.thought_insight_v1;
-      const usesMockProvider = insightRoute?.provider === "mock";
-      if (!usesMockProvider && !config.thoughtInsight.privacyVerified) {
-        throw new GatewayError("PRIVACY_ROUTE_UNVERIFIED", "Privacy route is not verified", 503);
-      }
-      if (!insightRoute) {
-        throw new GatewayError("MODEL_UNAVAILABLE", "thought_insight_v1 route is not configured", 503);
-      }
-
-      const contentLength = Number(context.req.header("content-length") ?? 0);
-      if (contentLength > THOUGHT_INSIGHT_LIMITS.requestBodyMaxBytes) {
-        throw new GatewayError(
-          "INPUT_TOO_LARGE",
-          `Request body exceeds ${THOUGHT_INSIGHT_LIMITS.requestBodyMaxBytes} bytes`,
-          413,
-        );
-      }
-
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "thought_insight",
-        minuteLimit: config.thoughtInsight.requestLimits.perMinute,
-        dailyLimit: config.thoughtInsight.requestLimits.perDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      const body = await readJson(context);
-      const result = await thoughtInsightService.insight({
-        deviceId,
-        subjectId: entitlement.usageSubjectId,
-        body,
-        clientSignal: context.req.raw.signal,
-      });
-      context.header("Cache-Control", "no-store");
-      return context.json(result);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.post("/v1/asr/transcriptions", async (context) => {
-    let quotaReservation = null;
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const formData = await context.req.formData();
-      const audio = formData.get("audio");
-      if (!isUploadedFile(audio)) {
-        throw new GatewayError("INVALID_REQUEST", "audio file is required", 400);
-      }
-
-      if (audio.size > config.limits.asrMaxBytes) {
-        throw new GatewayError("AUDIO_TOO_LARGE", "Audio file is too large", 413);
-      }
-
-      const audioBuffer = await audio.arrayBuffer();
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const durationSeconds = resolveAudioDurationSeconds(
-        formData.get("durationSeconds")?.toString(),
-        audioBuffer,
-      );
-      validateAsrDuration(entitlement.tier, durationSeconds);
-
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "asr",
-        minuteLimit: config.limits.asrRequestsPerMinute,
-        dailyLimit: config.limits.asrRequestsPerDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      quotaReservation = {
-        subjectId: entitlement.usageSubjectId,
-        tier: entitlement.tier,
-        quotaType: QUOTA_TYPES.asr,
-        actionId: normalizedActionId(formData.get("usageActionId")?.toString()) ?? randomUUID(),
-        durationSeconds,
-        mode: resolveQuotaMode(context, config),
-      };
-      const reservation = quotaActionLedgerStore.reserve(quotaReservation);
-      if (!reservation.allowed) {
-        quotaReservation = null;
-        throw quotaExceededError(reservation);
-      }
-      quotaReservation = {
-        ...quotaReservation,
-        actionId: reservation.actionId,
-        cost: reservation.cost,
-        // 结算必须回到受理时的原周期（2026-12-22 P1-02）：跨月完成的操作不能算进新月
-        periodKey: reservation.periodKey,
-          // 预留归属标记（2026-12-22 P1-02）：迟到的重复释放删不掉别的执行者的预留
-          ownerToken: reservation.ownerToken ?? null,
-      };
-      context.header("X-Holo-Quota-Type", QUOTA_TYPES.asr);
-
-      const logId = captureAiCallLogs
-        ? adminLogStore.startAiCall({
-            deviceId,
-            purpose: "asr_transcription",
-            sessionId: getSessionId(context),
-            provider: "dashscope",
-            model: config.asr.model,
-            stream: false,
-            asrFileType: audio.type,
-            request: { asr: true },
-          })
-        : null;
-
-      try {
-        const rawContextHint = formData.get("contextHint")?.toString()?.trim() ?? "";
-        const contextHint = rawContextHint ? rawContextHint.slice(0, 600) : null;
-        const result = await asrProvider.transcribe({
-          audio: audioBuffer,
-          fileName: audio.name,
-          mimeType: audio.type,
-          locale: formData.get("locale")?.toString() ?? null,
-          contextHint,
-          // 客户端取消传到上游（2026-12-22 P2-09）：断开后立即关掉到供应商的连接，额度预留随失败释放
-          signal: context.req.raw.signal,
-        });
-        // 新版聊天用用户确认的原文校验数量。旧聊天沿用中文数字归一化。
-        const asrSource = formData.get("source")?.toString() ?? null;
-        const preservesQuantityInput = asrSource === "chat" && context.req.header("x-holo-intent-quantity") === "1";
-        if (
-          config.asr.chineseNumberConversionEnabled &&
-          (asrSource === null || asrSource === "chat") &&
-          !preservesQuantityInput &&
-          typeof result.text === "string"
-        ) {
-          result.text = normalizeChineseNumbers(result.text);
-        }
-        if (logId) {
-          const transcriptText = result.text ?? JSON.stringify(result);
-          adminLogStore.finishAiCall(logId, {
-            status: "success",
-            response: result,
-            asrResultLength: transcriptText.length,
-          });
-        }
-        commitQuota(quotaActionLedgerStore, quotaReservation);
-        return context.json(result);
-      } catch (error) {
-        if (logId) {
-          adminLogStore.finishAiCall(logId, {
-            status: "error",
-            error: serializeError(error),
-          });
-        }
-        throw error;
-      }
-    } catch (error) {
-      releaseQuota(quotaActionLedgerStore, quotaReservation);
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // AI 内容举报（App Store Guideline 1.2）
-  // 鉴权：与聊天/语音一致，使用设备标识（X-Holo-Device-Id）。
-  // 不复用 holoSession：该 session 仅用于内部诊断，且客户端在正式版不会携带。
-  app.post("/v1/reports", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-
-      if (typeof request.messageId !== "string" || request.messageId.trim().length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "messageId is required", 400);
-      }
-      if (typeof request.reason !== "string" || request.reason.trim().length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "reason is required", 400);
-      }
-      if (request.reason.length > 200) {
-        throw new GatewayError("INVALID_REQUEST", "reason is too long", 400);
-      }
-
-      const detail = typeof request.detail === "string" ? request.detail.slice(0, 1000) : null;
-      const contentSnapshot = typeof request.contentSnapshot === "string"
-        ? request.contentSnapshot.slice(0, 4000)
-        : null;
-
-      // 复用现有限流桶（rate_limits 表），purpose=report 独立计数
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "report",
-        minuteLimit: config.limits.reportRequestsPerMinute,
-        dailyLimit: config.limits.reportRequestsPerDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("REPORT_RATE_LIMITED", "Report rate limit exceeded", 429);
-      }
-
-      contentReportStore.create({
-        deviceId,
-        messageId: request.messageId.trim(),
-        reason: request.reason.trim(),
-        detail,
-        contentSnapshot,
-      });
-
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 用户反馈（设置页「反馈给开发者」）
-  // 鉴权与举报一致：设备标识（X-Holo-Device-Id），无需登录态。
-  // 图片以 base64 数组随 JSON 提交，解码校验 JPEG 魔数后写文件系统（见 feedbackStore）。
-  const FEEDBACK_CATEGORIES = new Set(["suggestion", "issue", "other"]);
-  const FEEDBACK_CONTACT_TYPES = new Set(["wechat", "qq", "email", "phone"]);
-  // ===== 截图识别记账 & 全能截图捕捉（图片内存转传、识别完即弃、metadata_only 日志）=====
-  async function handleVisionRoute(context, { purpose, buildPromptMessages, handleOutput }) {
-    let logId = null;
-    let logFinished = false;
-    let quotaReservation = null;
-    // 阶段耗时（2026-12-22 P2-09）：接收 / 预处理 / 审核 / 模型 / 结构校验，各记整数毫秒。
-    // 只记耗时与字节数，不记图片与文字；用于回答「用户等的那几秒花在哪一段」。
-    const stageMs = {};
-    let stageStartedAt = Date.now();
-    const markStage = (name) => {
-      const nowMs = Date.now();
-      stageMs[name] = nowMs - stageStartedAt;
-      stageStartedAt = nowMs;
-    };
-    let imageBytes = 0;
-    const finishLog = (payload) => {
-      if (logId && !logFinished) {
-        logFinished = true;
-        markStage("validate");
-        const response = payload.response && typeof payload.response === "object" ? payload.response : {};
-        adminLogStore.finishAiCall(logId, {
-          ...payload,
-          response: { ...response, stageMs: { ...stageMs }, imageBytes },
-        });
-      }
-    };
-    try {
-      const route = config.routes[purpose];
-      if (!route) {
-        throw new GatewayError("SERVICE_DISABLED", `${purpose} is not configured`, 503);
-      }
-      const provider = providers.get(route.provider);
-      if (!provider) {
-        throw new GatewayError("MODEL_UNAVAILABLE", `Provider unavailable: ${route.provider}`, 503);
-      }
-
-      const deviceId = await getDeviceId(context, config);
-      const entitlement = entitlementResolver.resolve(deviceId, sharingGeneration(context));
-      const request = await readJson(context);
-      const caption = typeof request.text === "string" ? request.text.trim().slice(0, 500) : "";
-      markStage("receive");
-
-      const rawImages = Array.isArray(request.images)
-        ? request.images
-        : (typeof request.image === "string" && request.image.length > 0 ? [request.image] : []);
-      if (rawImages.length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "image (base64 JPEG) or images array is required", 400);
-      }
-      const maxVisionImages = config.limits.visionMaxImages ?? 4;
-      if (rawImages.length > maxVisionImages) {
-        throw new GatewayError("INVALID_REQUEST", `at most ${maxVisionImages} images are allowed`, 400);
-      }
-      const normalizedImages = [];
-      for (const item of rawImages) {
-        if (typeof item !== "string" || item.length === 0) {
-          throw new GatewayError("INVALID_REQUEST", "each image must be base64 JPEG data", 400);
-        }
-        const imageBuffer = Buffer.from(item, "base64");
-        if (imageBuffer.length < 4 || imageBuffer[0] !== 0xff || imageBuffer[1] !== 0xd8) {
-          throw new GatewayError("INVALID_REQUEST", "image must be JPEG data", 400);
-        }
-        if (imageBuffer.length > config.limits.visionMaxImageBytes) {
-          throw new GatewayError("IMAGE_TOO_LARGE", "image exceeds size limit", 413);
-        }
-        imageBytes += imageBuffer.length;
-        normalizedImages.push(item);
-      }
-      markStage("preprocess");
-
-      const requestLimits = resolveChatRequestLimits(config, route);
-      const usage = usageStore.consume({
-        deviceId,
-        purpose,
-        minuteLimit: requestLimits.perMinute,
-        dailyLimit: requestLimits.perDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      // 随图文字过文本审核；图片本体不审核（moderation 只支持文本），由理解单护栏兜底。
-      if (caption) {
-        const moderationResult = await contentModeration.moderate(caption);
-        if (!moderationResult.passed) {
-          throw new GatewayError("CONTENT_BLOCKED", "Caption failed content moderation", 400);
-        }
-      }
-      markStage("moderate");
-
-      // 仅新版客户端（x-holo-quota-mode: credits）将截图识别纳入月度 AI 积分池；
-      // 老版本（<=1.2.1）保持原样不扣分、不拦截。
-      const quotaMode = resolveQuotaMode(context, config);
-      if (quotaMode === "credits") {
-        quotaReservation = {
-          subjectId: entitlement.usageSubjectId,
-          tier: entitlement.tier,
-          quotaType: QUOTA_TYPES.vision,
-          actionId: normalizedActionId(request.usageActionId) ?? randomUUID(),
-          mode: quotaMode,
-        };
-        const reservation = quotaActionLedgerStore.reserve(quotaReservation);
-        if (!reservation.allowed) {
-          quotaReservation = null;
-          throw quotaExceededError(reservation);
-        }
-        // 方案 A 两阶段同 usageActionId 复用：已存在预留/已提交记录时不得再次扣分或误释放一阶段额度
-        if (reservation.duplicate === true) {
-          quotaReservation = null;
-        } else {
-          quotaReservation = {
-          ...quotaReservation,
-          actionId: reservation.actionId,
-          cost: reservation.cost,
-          // 结算必须回到受理时的原周期（2026-12-22 P1-02）：跨月完成的操作不能算进新月
-          periodKey: reservation.periodKey,
-          // 预留归属标记（2026-12-22 P1-02）：迟到的重复释放删不掉别的执行者的预留
-          ownerToken: reservation.ownerToken ?? null,
-        };
-        }
-        context.header("X-Holo-Quota-Type", QUOTA_TYPES.vision);
-      }
-
-      const serverPrompt = buildPromptMessages({ request, caption, images: normalizedImages });
-      logId = captureAiCallLogs
-        ? adminLogStore.startAiCall({
-            deviceId,
-            purpose,
-            sessionId: getSessionId(context),
-            provider: route.provider,
-            model: route.model,
-            promptType: serverPrompt.promptType,
-            promptVersion: serverPrompt.promptVersion,
-            stream: false,
-            request: {
-              stage: purpose,
-              messageCount: 1,
-              messageRoles: ["user"],
-              contentLength: caption.length,
-              responseFormat: null,
-            },
-          })
-        : null;
-      if (logId) {
-        context.header("X-Holo-Request-Id", logId);
-      }
-
-      let result;
-      try {
-        result = await provider.complete({
-          purpose,
-          messages: serverPrompt.messages,
-          stream: false,
-          model: route.model,
-          temperature: route.temperature,
-          maxTokens: route.maxTokens,
-          reasoningEffort: route.reasoningEffort,
-        ...(typeof route.enableThinking === "boolean" ? { enableThinking: route.enableThinking } : {}),
-          clientSignal: context.req.raw.signal,
-        });
-      } catch (error) {
-        if (error instanceof GatewayError) throw error;
-        throw new GatewayError("UPSTREAM_ERROR", error?.message ?? "vision upstream failed", 502);
-      }
-      markStage("model");
-      const content = result?.choices?.[0]?.message?.content ?? "";
-      return handleOutput({
-        content,
-        request,
-        result,
-        imageCount: normalizedImages.length,
-        finishLog,
-        commitVisionQuota: () => commitQuota(quotaActionLedgerStore, quotaReservation),
-        releaseVisionQuota: () => releaseQuota(quotaActionLedgerStore, quotaReservation),
-      });
-    } catch (error) {
-      releaseQuota(quotaActionLedgerStore, quotaReservation);
-      finishLog({ status: "error", error: serializeError(error) });
-      return createErrorResponse(context, error);
-    }
-  }
-
-  app.post("/v1/ai/vision/extract", (context) =>
-    handleVisionRoute(context, {
-      purpose: "vision_extraction",
-      buildPromptMessages: ({ request, caption, images }) => {
-        const captionLine = visionCaptionLine(caption);
-        const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
-        const knownItemsLine = visionKnownItemsLine(request.knownItemsHint);
-        const { allowReceiptLineItems, allowReceiptLineItemsAsync } = resolveVisionCapabilities(request, {
-          personalTransferEnabled: config.visionPersonalTransfer.enabled,
-        });
-        const lineItemsLine = allowReceiptLineItems
-          ? visionLineItemsInstruction(true)
-          : visionLineItemsProbeInstruction(allowReceiptLineItemsAsync);
-        const multiImageLine = visionMultiImageInstruction(images.length);
-        const serverPrompt = buildVisionExtractionMessages([
-          { type: "text", text: VISION_CLOSING_REMINDER },
-          ...images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
-        ]);
-        serverPrompt.messages[0].content[0].text += captionLine + customCategoriesLine + knownItemsLine + lineItemsLine + multiImageLine;
-        return serverPrompt;
-      },
-      handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
-        // v4 个人转账/红包 + 一期小账明细：客户端声明能力 + 服务端总闸（老客户端恒降级）
-        const { allowPersonalTransfer, allowReceiptLineItems } = resolveVisionCapabilities(request, {
-          personalTransferEnabled: config.visionPersonalTransfer.enabled,
-        });
-        let understanding;
-        let guards;
-        try {
-          ({ understanding, guards } = normalizeUnderstanding(extractJsonContent(content), {
-            allowPersonalTransfer,
-            allowReceiptLineItems,
-          }));
-        } catch (error) {
-          finishLog({ status: "error", error: serializeError(error) });
-          throw new GatewayError(
-            "UPSTREAM_INVALID_RESPONSE",
-            "Vision model returned unparseable output",
-            502,
-          );
-        }
-        // 无关图片未产生有效记账意图时不扣分
-        if (understanding.imageType === "unrelated") {
-          releaseVisionQuota();
-        } else {
-          commitVisionQuota();
-        }
-        finishLog({
-          status: "success",
-          response: {
-            stage: "vision_extraction",
-            outcome: understanding.imageType,
-            imageType: understanding.imageType,
-            unrelatedCategory: understanding.unrelatedCategory,
-            imageCount,
-            confidence: understanding.confidence,
-            paymentStatus: understanding.paymentStatus,
-            transactionCount: understanding.transactions.length,
-          },
-          usage: result?.usage ?? null,
-        });
-        // v2 自动化总闸（2026-09-14 完整方案 §26.2）：不含用户数据；
-        // 客户端缺失该字段时一律按 false 处理（只能复核，不能自动写）。
-        return context.json({
-          ok: true,
-          understanding,
-          guards,
-          automationPolicy: {
-            autoCommitAllowed: config.visionAutomation.autoCommitAllowed,
-            policyVersion: config.visionAutomation.policyVersion,
-          },
-        });
-      },
-    }),
-  );
-
-  // 购物小账明细专路（方案 A 二阶段异步拆解，2026-12-20）
-  // 共享一阶段 usageActionId 时不重复扣分；独立调用（如账单页事后补明细）正常按 1 次识图计费。
-  app.post("/v1/ai/vision/extract-line-items", (context) =>
-    handleVisionRoute(context, {
-      purpose: "vision_line_items",
-      buildPromptMessages: ({ request, caption, images }) => {
-        const captionLine = visionCaptionLine(caption);
-        const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
-        const contextSuffix = visionLineItemsContextSuffix({
-          paidTotal: request.paidTotal,
-          merchant: request.merchant,
-          imageCount: images.length,
-        });
-        const serverPrompt = buildVisionLineItemsMessages(
-          images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
-        );
-        serverPrompt.messages[0].content[0].text += contextSuffix + captionLine + customCategoriesLine;
-        return serverPrompt;
-      },
-      handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
-        let parsed;
-        try {
-          parsed = extractJsonContent(content);
-        } catch (error) {
-          finishLog({ status: "error", error: serializeError(error) });
-          throw new GatewayError(
-            "UPSTREAM_INVALID_RESPONSE",
-            "Vision line items model returned unparseable output",
-            502,
-          );
-        }
-        const paidTotalNum = Number(request.paidTotal);
-        const authoritativePaidTotal = Number.isFinite(paidTotalNum) && paidTotalNum > 0
-          ? paidTotalNum
-          : (parsed?.pt ?? parsed?.paidTotal);
-        const merchantFallback = typeof request.merchant === "string" && request.merchant.trim()
-          ? request.merchant.trim().slice(0, 120)
-          : null;
-        const receiptDetail = normalizeReceiptDetail(parsed, {
-          transactionAmount: authoritativePaidTotal,
-          transactionType: "expense",
-          isTransfer: false,
-          merchantFallback,
-        });
-        if (receiptDetail) {
-          commitVisionQuota();
-        } else {
-          releaseVisionQuota();
-        }
-        finishLog({
-          status: "success",
-          response: {
-            stage: "vision_line_items",
-            outcome: receiptDetail ? "extracted" : "empty",
-            imageCount,
-            itemCount: receiptDetail?.items?.length ?? 0,
-            allocationMode: receiptDetail?.allocationMode ?? null,
-          },
-          usage: result?.usage ?? null,
-        });
-        return context.json({
-          ok: true,
-          receiptDetail,
-        });
-      },
-    }),
-  );
-
-  // 全能截图捕捉端点（2026-11-30：记账 + 任务待办 + 想法灵感 Schema v5）
-  // 响应形状真源：captureContract.js + 本返回体；与 iOS HoloVisionCaptureService / VisionCaptureContractTests 对齐。
-  app.post("/v1/ai/vision/capture", (context) =>
-    handleVisionRoute(context, {
-      purpose: "vision_capture",
-      buildPromptMessages: ({ request, caption, images }) => {
-        const captionLine = visionCaptionLine(caption);
-        const customCategoriesLine = visionCustomCategoriesLine(request.customCategoriesHint);
-        const knownItemsLine = visionKnownItemsLine(request.knownItemsHint);
-        const enabledDomains = resolveCaptureEnabledDomains(request);
-        const domainLine = `\n\n本次启用识别范围：${enabledDomains.join("、")}。`;
-        const { allowReceiptLineItems, allowReceiptLineItemsAsync } = resolveVisionCapabilities(request, {
-          personalTransferEnabled: config.visionPersonalTransfer.enabled,
-        });
-        const lineItemsLine = allowReceiptLineItems
-          ? visionLineItemsInstruction(true)
-          : visionLineItemsProbeInstruction(allowReceiptLineItemsAsync);
-        const multiImageLine = visionMultiImageInstruction(images.length);
-        const serverPrompt = buildVisionCaptureMessages([
-          { type: "text", text: VISION_CLOSING_REMINDER },
-          ...images.map((base64) => ({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${base64}` } })),
-        ]);
-        serverPrompt.messages[0].content[0].text += domainLine + captionLine + customCategoriesLine + knownItemsLine + lineItemsLine + multiImageLine;
-        return serverPrompt;
-      },
-      handleOutput: ({ content, request, result, imageCount, finishLog, commitVisionQuota, releaseVisionQuota }) => {
-        const { allowPersonalTransfer, allowReceiptLineItems } = resolveVisionCapabilities(request, {
-          personalTransferEnabled: config.visionPersonalTransfer.enabled,
-        });
-        const enabledDomains = resolveCaptureEnabledDomains(request);
-        let capture;
-        let guards;
-        try {
-          ({ capture, guards } = normalizeCapture(extractJsonContent(content), {
-            allowPersonalTransfer,
-            allowReceiptLineItems,
-            enabledDomains,
-          }));
-        } catch (error) {
-          finishLog({ status: "error", error: serializeError(error) });
-          throw new GatewayError(
-            "UPSTREAM_INVALID_RESPONSE",
-            "Vision capture model returned unparseable output",
-            502,
-          );
-        }
-        // 无可捕捉内容（captureIntent=reject）不扣分
-        if (capture.captureIntent === "reject") {
-          releaseVisionQuota();
-        } else {
-          commitVisionQuota();
-        }
-        finishLog({
-          status: "success",
-          response: {
-            stage: "vision_capture",
-            outcome: capture.captureIntent,
-            captureIntent: capture.captureIntent,
-            imageType: capture.imageType,
-            imageCount,
-            confidence: capture.confidence,
-            transactionCount: capture.billing.transactions.length,
-            taskCount: capture.tasks.length,
-            hasThought: capture.thought !== null,
-          },
-          usage: result?.usage ?? null,
-        });
-        return context.json({
-          ok: true,
-          capture,
-          guards,
-          automationPolicy: {
-            autoCommitAllowed: config.visionAutomation.autoCommitAllowed,
-            policyVersion: config.visionAutomation.policyVersion,
-          },
-        });
-      },
-    }),
-  );
-
-  app.post("/v1/feedback", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-
-      if (!FEEDBACK_CATEGORIES.has(request.category)) {
-        throw new GatewayError("INVALID_REQUEST", "category must be suggestion | issue | other", 400);
-      }
-      if (typeof request.content !== "string" || request.content.trim().length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "content is required", 400);
-      }
-
-      const contactValue = typeof request.contactValue === "string" ? request.contactValue.trim().slice(0, 60) : null;
-      const contactType = typeof request.contactType === "string" ? request.contactType : null;
-      if (contactValue && !FEEDBACK_CONTACT_TYPES.has(contactType)) {
-        throw new GatewayError("INVALID_REQUEST", "contactType must be wechat | qq | email | phone", 400);
-      }
-
-      const rawImages = Array.isArray(request.images) ? request.images : [];
-      if (rawImages.length > 3) {
-        throw new GatewayError("INVALID_REQUEST", "at most 3 images are allowed", 400);
-      }
-      const imageBuffers = rawImages.map((image) => {
-        const buffer = Buffer.from(String(image), "base64");
-        if (buffer.length < 4 || buffer[0] !== 0xff || buffer[1] !== 0xd8) {
-          throw new GatewayError("INVALID_REQUEST", "images must be JPEG data", 400);
-        }
-        if (buffer.length > config.limits.feedbackMaxImageBytes) {
-          throw new GatewayError("IMAGE_TOO_LARGE", "image exceeds size limit", 413);
-        }
-        return buffer;
-      });
-
-      // 复用现有限流桶（rate_limits 表），purpose=feedback 独立计数
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "feedback",
-        minuteLimit: config.limits.feedbackRequestsPerMinute,
-        dailyLimit: config.limits.feedbackRequestsPerDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("FEEDBACK_RATE_LIMITED", "Feedback rate limit exceeded", 429);
-      }
-
-      feedbackStore.create({
-        deviceId,
-        category: request.category,
-        content: request.content.trim().slice(0, 2000),
-        contactType: contactValue ? contactType : null,
-        contactValue,
-        appVersion: typeof request.appVersion === "string" ? request.appVersion.slice(0, 40) : null,
-        osVersion: typeof request.osVersion === "string" ? request.osVersion.slice(0, 40) : null,
-        imageBuffers,
-      });
-
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // ===== 云端异步分析（二期 M1：任务底座）=====
-  // 生命周期：start 创建(uploading) → 上传快照(queued) → [M2 执行器接管 running→completed/failed]
-  // → GET 回传结果即销毁密文 / DELETE 取消整行销毁 / 7 天过期兜底清理。
-  // 隐私契约：快照/问题/失败原因/结果全部密文落存；完成/失败立即销毁输入侧数据。
-  const requireCloudAnalysisStore = () => {
-    if (!cloudAnalysisTaskStore) {
-      throw new GatewayError("SERVICE_DISABLED", "Cloud analysis is not enabled", 503);
-    }
-    return cloudAnalysisTaskStore;
-  };
-
-  app.post("/v1/ai/agent/cloud/start", async (context) => {
-    try {
-      const store = requireCloudAnalysisStore();
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-
-      const question = typeof request.question === "string" ? request.question.trim() : "";
-      if (!question || question.length > 2000) {
-        throw new GatewayError("INVALID_REQUEST", "question must be 1-2000 chars", 400);
-      }
-      // 任务类型白名单：deep_analysis=多轮 Agent 循环；period_replay=周期回放单轮生成；
-      // replay_digest=回放摘要归纳（后台静默维护，2026-09-05 云端化）；
-      // context_plan=个人情境规划单轮生成（2026-09-09 方案 §5.3）
-      const taskType = typeof request.taskType === "string" ? request.taskType : "deep_analysis";
-      if (!["deep_analysis", "period_replay", "replay_digest", "context_plan"].includes(taskType)) {
-        throw new GatewayError("INVALID_REQUEST", `Unsupported taskType: ${taskType}`, 400);
-      }
-
-      // 限流分桶：摘要归纳起始沿用 direct replayDigest 的独立桶（历史回填批处理
-      // 不挤占用户可视的深度分析/回放启动额度）；context_plan 与端点层规划路由同一
-      // 限流口径（10/分、60/天），不挤占深度分析启动额度
-      const isDigestStart = taskType === "replay_digest";
-      const isContextPlanStart = taskType === "context_plan";
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: isDigestStart
-          ? "cloud_replay_digest_start"
-          : isContextPlanStart
-            ? "cloud_context_plan_start"
-            : "cloud_analysis_start",
-        minuteLimit: isDigestStart
-          ? config.routes.replayDigest.requestLimits.perMinute
-          : isContextPlanStart
-            ? config.limits.cloudContextPlanStartsPerMinute
-            : config.limits.cloudAnalysisStartsPerMinute,
-        dailyLimit: isDigestStart
-          ? config.routes.replayDigest.requestLimits.perDay
-          : isContextPlanStart
-            ? config.limits.cloudContextPlanStartsPerDay
-            : config.limits.cloudAnalysisStartsPerDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      const routedTaskType = resolveRoutedTaskType(config, deviceId, taskType);
-      const scenarioId = typeof request.scenarioId === "string" && request.scenarioId.trim()
-        ? request.scenarioId.trim().slice(0, 64)
-        : null;
-      const parentReportBrief = typeof request.parentReportBrief === "string" && request.parentReportBrief.trim()
-        ? request.parentReportBrief.trim().slice(0, 1000)
-        : null;
-      const hasGoalScope = request.hasGoalScope === true;
-
-      let domainScope = null;
-      if (taskType === "deep_analysis" && !hasGoalScope) {
-        const routerRoute = config.routes.deep_report_checker ?? config.routes.intent ?? config.routes.chat ?? null;
-        const routerProvider = routerRoute ? providers.get(routerRoute.provider) : null;
-        const useModelRouter = Boolean(routerRoute && routerProvider && routerRoute.provider !== "mock");
-        domainScope = await classifyDomainScope({
-          question,
-          scenarioId,
-          parentReportBrief,
-          timeoutMs: 3500,
-          callModel: useModelRouter
-            ? async (messages, { timeoutMs }) => {
-                const logId = captureAiCallLogs
-                  ? adminLogStore.startAiCall({
-                      requestId: context.get("requestId") ?? randomUUID(),
-                      deviceId,
-                      purpose: "cloud_deep_report_domain_router",
-                      provider: routerRoute.provider,
-                      model: routerRoute.model,
-                      stream: false,
-                      messages: null,
-                    })
-                  : null;
-                try {
-                  const response = await routerProvider.complete({
-                    model: routerRoute.model,
-                    messages,
-                    temperature: 0,
-                    maxTokens: 300,
-                    reasoningEffort: "none",
-                    timeoutMs,
-                    responseFormat: { type: "json_object" },
-                  });
-                  if (logId) {
-                    adminLogStore.finishAiCall(logId, { status: "success", response: null, usage: response?.usage ?? null });
-                  }
-                  const content = response?.choices?.[0]?.message?.content;
-                  if (typeof content !== "string" || !content.trim()) throw new Error("EMPTY_MODEL_OUTPUT");
-                  return content;
-                } catch (error) {
-                  if (logId) {
-                    adminLogStore.finishAiCall(logId, {
-                      status: "error",
-                      response: null,
-                      error: { code: error?.code ?? "UPSTREAM_ERROR", message: String(error?.message ?? error) },
-                    });
-                  }
-                  throw error;
-                }
-              }
-            : null,
-          log: (msg) => console.log(`[domain-router] ${msg}`),
-        });
-      }
-
-      const task = store.create({ deviceId, question, taskType: routedTaskType });
-      businessEvents.record({ kind: "cloud_task", name: "accepted", taskId: task.id, deviceId, taskType: routedTaskType });
-      context.header("Cache-Control", "no-store");
-      return context.json({
-        taskId: task.id,
-        status: "uploading",
-        expiresAt: task.expiresAt,
-        ...(domainScope ? { domainScope } : {}),
-      });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.put("/v1/ai/agent/cloud/:id/snapshot", async (context) => {
-    try {
-      const store = requireCloudAnalysisStore();
-      const deviceId = await getDeviceId(context, config);
-      const task = store.get(context.req.param("id"));
-      if (!task || task.device_id !== deviceId) {
-        throw new GatewayError("NOT_FOUND", "Task not found", 404);
-      }
-      if (task.status !== "uploading") {
-        throw new GatewayError("INVALID_STATE", `Snapshot already received (status=${task.status})`, 409);
-      }
-      const raw = await context.req.text();
-      if (!raw || raw.length > config.limits.cloudAnalysisSnapshotMaxBytes) {
-        throw new GatewayError("SNAPSHOT_TOO_LARGE", "Snapshot exceeds size limit", 413);
-      }
-      // 快照必须是合法 JSON 对象（各数据域的结构化全集）；原文即刻加密落存，不落明文日志
-      let parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        throw new GatewayError("INVALID_REQUEST", "Snapshot must be valid JSON", 400);
-      }
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new GatewayError("INVALID_REQUEST", "Snapshot must be a JSON object", 400);
-      }
-      // 目标闭环（2026-10-20 最终规格 §6.4 / §9.6）：goalScope 必须过服务端白名单
-      // （schema/UUID/ISO 窗口/长度），goalReview 体积封顶；不合法不接受上传
-      if (parsed.goalScope != null) {
-        const check = normalizeGoalScope(parsed.goalScope);
-        if (!check.ok) {
-          throw new GatewayError("INVALID_GOAL_SCOPE", check.reason, 400);
-        }
-        if (parsed.goalReview != null) {
-          const reviewSize = JSON.stringify(parsed.goalReview).length;
-          if (reviewSize > MAX_GOAL_REVIEW_BYTES) {
-            throw new GatewayError("GOAL_REVIEW_TOO_LARGE", "goalReview exceeds size limit", 413);
-          }
-        }
-      }
-      const quotaMode = resolveQuotaMode(context, config);
-      const attached = store.attachSnapshot({ id: task.id, snapshot: raw, quotaMode, sharingGeneration: sharingGeneration(context) });
-      if (!attached) {
-        throw new GatewayError("INVALID_STATE", "Snapshot already received", 409);
-      }
-      // 快照齐备即触发云端执行（fire-and-forget：状态轮询与即焚语义都在 store 内闭环）
-      if (cloudAnalysisExecutor) {
-        cloudAnalysisExecutor
-          .run(task.id, { quotaMode })
-          .catch((error) => console.error("[holo-backend] 云端分析任务执行异常:", task.id, describeError(error)));
-      }
-      businessEvents.record({ kind: "cloud_task", name: "queued", taskId: task.id, deviceId, taskType: task.task_type ?? null });
-      return context.json({ ok: true, status: "queued" });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.get("/v1/ai/agent/cloud/:id", async (context) => {
-    try {
-      const store = requireCloudAnalysisStore();
-      const deviceId = await getDeviceId(context, config);
-      const task = store.getDecrypted(context.req.param("id"));
-      if (!task || task.device_id !== deviceId) {
-        throw new GatewayError("NOT_FOUND", "Task not found", 404);
-      }
-      context.header("Cache-Control", "no-store");
-      const body = { status: task.status };
-      // context_plan 阶段流（§5.3.6）及 Agent 步骤轨迹（2026-12-12）：
-      // 轮询兜底与步骤外显共用同一快照，stageTrace 仅含非敏感步骤状态/时间戳/计数摘要。
-      if (task.stage) {
-        body.stage = task.stage;
-        body.stageRevision = task.stage_revision ?? 0;
-        body.stageUpdatedAt = task.updated_at_ms ?? null;
-      }
-      if (task.stage_trace_json) {
-        try {
-          const parsedTrace = JSON.parse(task.stage_trace_json);
-          if (Array.isArray(parsedTrace)) {
-            body.stageTrace = parsedTrace;
-          }
-        } catch {
-          // 忽略损坏的轨迹 JSON，不阻断主状态查询
-        }
-      }
-      if (task.status === "completed" && task.result) {
-        // 领取不删（R1）：删除权交给客户端落地后的 ack——响应在网络回程丢失时
-        // 结果不丢，冷启动恢复轮询可再次领取；未 ack 由 7 天过期兜底。
-        body.result = JSON.parse(task.result);
-        // 取件不等于送达：回执只证明已处置，落库另记 persisted
-        businessEvents.record({ kind: "cloud_task", name: "fetched", taskId: task.id, taskType: task.task_type ?? null });
-      } else if (task.status === "failed" && task.failureReason) {
-        body.failureReason = task.failureReason;
-      }
-      return context.json(body);
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 结果领取确认（R1）：客户端已处置后销毁密文。旧客户端只有回执，落库状态未知。
-  app.post("/v1/ai/agent/cloud/:id/ack", async (context) => {
-    try {
-      const store = requireCloudAnalysisStore();
-      const deviceId = await getDeviceId(context, config);
-      const task = store.get(context.req.param("id"));
-      if (!task || task.device_id !== deviceId) {
-        throw new GatewayError("NOT_FOUND", "Task not found", 404);
-      }
-      // 只接受首次实际销毁时的受控枚举，重放回执不能改变结论。
-      if (store.consumeResult(task.id)) {
-        const event = { kind: "cloud_task", taskId: task.id, taskType: task.task_type ?? null };
-        businessEvents.record({ ...event, name: "acknowledged" });
-        const outcome = context.req.header("x-holo-result-outcome");
-        if (outcome === "persisted" || outcome === "discarded") {
-          businessEvents.record({ ...event, name: outcome });
-        }
-      }
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 设备推送令牌上报（云端分析完成通知用）：APNs token = 64 位十六进制；
-  // 低频上报（启动/令牌轮换），轻限流防刷。
-  app.post("/v1/ai/agent/cloud/device-token", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-      const token = typeof request.token === "string" ? request.token.trim().toLowerCase() : "";
-      if (!/^[0-9a-f]{64}$/.test(token)) {
-        throw new GatewayError("INVALID_REQUEST", "token must be 64 hex chars", 400);
-      }
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "device_token_report",
-        minuteLimit: config.limits.deviceTokenReportsPerMinute,
-        dailyLimit: config.limits.deviceTokenReportsPerDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-      deviceTokenStore.upsert(deviceId, token);
-      context.header("Cache-Control", "no-store");
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  app.delete("/v1/ai/agent/cloud/:id", async (context) => {
-    try {
-      const store = requireCloudAnalysisStore();
-      const deviceId = await getDeviceId(context, config);
-      const task = store.get(context.req.param("id"));
-      if (!task || task.device_id !== deviceId) {
-        throw new GatewayError("NOT_FOUND", "Task not found", 404);
-      }
-      store.cancel(task.id);
-      businessEvents.record({ kind: "cloud_task", name: "cancelled", taskId: task.id, taskType: task.task_type ?? null });
-      return context.json({ ok: true });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // Agent 遥测批量上报：iOS 端锁屏租约/执行恢复/任务终态等技术诊断事件的
-  // 服务端落地。出障时远端可直接还原时间线（2026-08-30 锁屏事故：证据只在
-  // 手机本地，排查靠推演）。字段与 iOS HoloAgentTelemetryEvent 一一对应，
-  // 仅收白名单技术字段，不收任何用户内容。
-  app.post("/v1/ai/agent/telemetry", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      const request = await readJson(context);
-
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "agent_telemetry",
-        minuteLimit: config.limits.agentTelemetryUploadsPerMinute,
-        dailyLimit: config.limits.agentTelemetryUploadsPerDay,
-      });
-      if (!usage.allowed) {
-        throw new GatewayError("RATE_LIMITED", "Device rate limit exceeded", 429);
-      }
-
-      const rawEvents = Array.isArray(request.events) ? request.events : null;
-      if (!rawEvents || rawEvents.length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "events must be a non-empty array", 400);
-      }
-      if (rawEvents.length > 100) {
-        throw new GatewayError("INVALID_REQUEST", "at most 100 events per batch", 400);
-      }
-
-      const events = rawEvents.map(normalizeAgentTelemetryEvent);
-      const inserted = agentTelemetryStore.insertBatch(deviceId, events);
-      return context.json({ ok: true, accepted: inserted });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 产品埋点批量上报（2026-10-19 自建方案）：匿名使用事件（模块曝光/记账/打卡/
-  // 建任务/付费墙漏斗）。与 Agent 遥测同款管线（设备鉴权+限流+白名单+幂等）。
-  // HOLO_PRODUCT_ANALYTICS_ENABLED=false 时收下即弃（2xx accepted:0），客户端收到
-  // 成功响应即清队列——env 不发版即可全量关停收集。
-  app.post("/v1/product/events", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      context.header("Cache-Control", "no-store");
-      if (!config.productAnalytics.enabled) {
-        return context.json({ ok: true, accepted: 0, disabled: true });
-      }
-      const request = await readJson(context);
-
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "product_events",
-        minuteLimit: config.limits.productEventUploadsPerMinute,
-        dailyLimit: config.limits.productEventUploadsPerDay,
-      });
-      if (!usage.allowed) {
-        throw productUploadRateLimitError(context, usage);
-      }
-
-      const rawEvents = Array.isArray(request.events) ? request.events : null;
-      if (!rawEvents || rawEvents.length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "events must be a non-empty array", 400);
-      }
-      if (rawEvents.length > 100) {
-        throw new GatewayError("INVALID_REQUEST", "at most 100 events per batch", 400);
-      }
-
-      const events = rawEvents.map(normalizeProductEvent);
-      const inserted = productEventStore.insertBatch(deviceId, events);
-      return context.json({ ok: true, accepted: inserted });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
-  });
-
-  // 崩溃与卡顿诊断上报（2026-12-10 闪退上报）：iOS 经 MetricKit 取得的崩溃/卡顿
-  // 调用栈，下次启动后批量补报。设备鉴权、总开关、限流与 /v1/product/events 同款；
-  // 每份报告 id 由客户端按「类型+发生时刻+异常码」确定性生成，重发幂等去重。
-  app.post("/v1/product/crash-reports", async (context) => {
-    try {
-      const deviceId = await getDeviceId(context, config);
-      context.header("Cache-Control", "no-store");
-      if (!config.productAnalytics.enabled) {
-        return context.json({ ok: true, accepted: 0, disabled: true });
-      }
-      if (Number(context.req.header("content-length") ?? 0) > CRASH_REPORT_BATCH_MAX_BYTES) {
-        throw new GatewayError("PAYLOAD_TOO_LARGE", "Request body too large", 413);
-      }
-      const request = await readJson(context);
-
-      const usage = usageStore.consume({
-        deviceId,
-        purpose: "product_events",
-        minuteLimit: config.limits.productEventUploadsPerMinute,
-        dailyLimit: config.limits.productEventUploadsPerDay,
-      });
-      if (!usage.allowed) {
-        throw productUploadRateLimitError(context, usage);
-      }
-
-      const rawReports = Array.isArray(request.reports) ? request.reports : null;
-      if (!rawReports || rawReports.length === 0) {
-        throw new GatewayError("INVALID_REQUEST", "reports must be a non-empty array", 400);
-      }
-      if (rawReports.length > 10) {
-        throw new GatewayError("INVALID_REQUEST", "at most 10 reports per batch", 400);
-      }
-
-      const reports = rawReports.map(normalizeCrashReport);
-      const inserted = crashReportStore.insertBatch(deviceId, reports);
-      return context.json({ ok: true, accepted: inserted });
-    } catch (error) {
-      return createErrorResponse(context, error);
-    }
+  registerProductRoutes(app, {
+    config,
+    usageStore,
+    productEventStore,
+    crashReportStore,
+    CRASH_REPORT_BATCH_MAX_BYTES,
+    getDeviceId,
+    readJson,
+    productUploadRateLimitError,
+    normalizeProductEvent,
+    normalizeCrashReport,
   });
 
   return app;

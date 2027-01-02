@@ -75,7 +75,7 @@ test("health_insight_generation route 存在、token 充足、不含 response_fo
 
 // === prompt 存在 + 内容约束（5.1）===
 
-test("health_insight_generation prompt 存在并包含医疗安全与 evidenceId 约束", async () => {
+test("health_insight_generation prompt 存在并包含医疗安全、证据分层与 evidenceId 约束", async () => {
   const app = createTestApp();
   const response = await app.request("/v1/prompts/health_insight_generation");
   assert.equal(response.status, 200);
@@ -84,12 +84,13 @@ test("health_insight_generation prompt 存在并包含医疗安全与 evidenceId
   assert.match(prompt.content, /不做医学诊断/);
   assert.match(prompt.content, /evidenceId/);
   assert.match(prompt.content, /只输出 JSON/);
-  assert.equal(prompt.version, 2);
+  assert.match(prompt.content, /间接消费线索/);
+  assert.equal(prompt.version, 3);
 });
 
 // === 版本登记（R3）===
 
-test("PROMPT_VERSIONS 登记 health_insight_generation 版本 2", async () => {
+test("PROMPT_VERSIONS 登记 health_insight_generation 版本 3", async () => {
   const app = createTestApp();
   const response = await app.request("/v1/prompts/meta");
   assert.equal(response.status, 200);
@@ -97,7 +98,7 @@ test("PROMPT_VERSIONS 登记 health_insight_generation 版本 2", async () => {
   const json = await response.json();
   const entry = json.prompts.find((p) => p.type === "health_insight_generation");
   assert.ok(entry, "meta 应包含 health_insight_generation");
-  assert.equal(entry.version, 2);
+  assert.equal(entry.version, 3);
 });
 
 // === response_format 透传（P1：从请求体经 app 到 provider）===

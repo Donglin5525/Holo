@@ -20,7 +20,7 @@ const PROMPT_VERSIONS = {
   flexible_query_planner: 4,
   finance_action_parser: 1,
   task_action_parser: 1,
-  health_insight_generation: 2,
+  health_insight_generation: 3,    // v3: 跨模块证据分层（直接行为事实 vs 财务间接消费线索），禁止把请客/多人/消费账单直接断言为本人饮用或食用，有歧义时陈述消费事实并留开放式提醒
   thought_organization: 5,                  // v5: 加 semanticNeighborTags 可选字段（P2 语义候选召回，向后兼容旧客户端）；v4: 加 recentAITags 字段 + 标签复用软约束升级为硬约束
   thought_task_extraction: 2,        // v2: 注入今天日期，输出对象数组（title+dueDate/dueTime/priority 预填，向后兼容旧客户端只读 title）
   thought_tag_convergence: 2,

@@ -279,7 +279,7 @@ test("默认关闭：试验 Prompt 草稿未登记进 Prompt 注册表，运行�
     const source = readFileSync(new URL(`../src/thoughts/${file}`, import.meta.url), "utf8");
     assert.ok(!source.includes("evidenceSpans"), `${file} 不得引用试验模块`);
   }
-  for (const file of ["../src/app.js", "../src/usage/backgroundCostGuard.js", "../src/usage/completionReplayCache.js"]) {
+  for (const file of ["../src/app.js", "../src/routes/thoughtsRoutes.js", "../src/usage/backgroundCostGuard.js", "../src/usage/completionReplayCache.js"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     assert.ok(!/applySurfaceOverlapGuard|hasSurfaceOverlap|alignQuoteToSourceTolerant|validateSpanModelOutput|EVIDENCE_SPAN_PROMPTS/.test(source),
       `${file} 不得引用试验路径或候选改动`);
