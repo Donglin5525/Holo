@@ -326,17 +326,37 @@ class HealthRepository: ObservableObject {
         return resolved
     }
 
+    /// 是否存在尚未向系统发起过授权请求的新增健康指标（仅用于判断是否需提示「部分连接」）
+    private var hasPendingNewReadTypes: Bool = false
+
+    /// 刷新授权状态：检测是否还有新增只读类型尚未向系统发起过授权请求
+    private func refreshPendingNewReadTypes() async -> Bool {
+        guard !useMockData, HKHealthStore.isHealthDataAvailable() else {
+            hasPendingNewReadTypes = false
+            return false
+        }
+        let status = try? await healthStore.statusForAuthorizationRequest(
+            toShare: [],
+            read: Set(readTypes)
+        )
+        let pending = (status == .shouldRequest)
+        hasPendingNewReadTypes = pending
+        return pending
+    }
+
     /// 检查授权状态
     func checkAuthorizationStatus() async {
         if useMockData {
             isAuthorized = true
             hasRequestedPermission = true
+            hasPendingNewReadTypes = false
             dataSourceState = .connected
             return
         }
 
         guard HKHealthStore.isHealthDataAvailable() else {
             isAuthorized = false
+            hasPendingNewReadTypes = false
             dataSourceState = .unavailable
             return
         }
@@ -358,6 +378,16 @@ class HealthRepository: ObservableObject {
             currentState: dataSourceState
         )
         applyAuthorizationResolution(resolved)
+
+        // 若已完成基础授权，进一步核对是否因版本迭代新增了未请求过的指标
+        if resolved.isAuthorized {
+            let pending = await refreshPendingNewReadTypes()
+            if pending {
+                dataSourceState = .partiallyConnected
+            } else if dataSourceState == .partiallyConnected {
+                dataSourceState = .connected
+            }
+        }
     }
 
     /// 请求 HealthKit 授权
@@ -414,6 +444,7 @@ class HealthRepository: ObservableObject {
 
         let resolved = await performHealthAuthorizationRequest()
         if resolved.shouldFetch {
+            _ = await refreshPendingNewReadTypes()
             await fetchTodayData()
         }
         return .prompted
@@ -2177,11 +2208,29 @@ class HealthRepository: ObservableObject {
         todaySteps > 0 || todaySleep > 0 || (lastNightSleep?.totalAsleepHours ?? 0) > 0 || todayStandHours > 0 || todayActiveMinutes > 0 || todayWorkoutMinutes > 0
     }
 
+    /// 根据当日指标可用性与系统新增权限状态，决定数据源状态。
+    /// 苹果隐私机制下 App 无法区分「未授权」与「已授权但今日暂无数据」，因此不能用当日某项为 0 推断「部分连接」；
+    /// 仅当系统明确存在尚未请求过的新增读取类型（hasPendingNewReadTypes）时才展示 .partiallyConnected。
+    nonisolated static func resolveDataSourceStateAfterFetch(
+        hasRequestedPermission: Bool,
+        hasPendingNewReadTypes: Bool,
+        hasAnyAvailableMetric: Bool,
+        currentState: HealthDataSourceState
+    ) -> HealthDataSourceState {
+        if hasPendingNewReadTypes && (hasRequestedPermission || hasAnyAvailableMetric) {
+            return .partiallyConnected
+        }
+        if hasAnyAvailableMetric || hasRequestedPermission {
+            return .connected
+        }
+        return currentState
+    }
+
     private func updateAvailabilityAfterFetch() {
         stepsAvailability = todaySteps > 0 ? .available : .noData
         sleepAvailability = todaySleep > 0 ? .available : .noData
         activeMinutesAvailability = todayActiveMinutes > 0 ? .available : .noData
-        // 当日没有运动是正常状态，不参与「部分连接」判定
+        // 当日没有运动是正常状态，不参与数据覆盖判定
         workoutAvailability = todayWorkoutMinutes > 0 ? .available : .noData
 
         if todayStandHours > 0 {
@@ -2192,21 +2241,22 @@ class HealthRepository: ObservableObject {
             standAvailability = .noData
         }
 
-        // 站立指标「已覆盖」的两种情形：有直接站立数据，或无 Watch 时由活动分钟兜底（unsupported）。
-        // 兜底生效时不应再判为「部分连接」。
-        let coveredStates = [
-            stepsAvailability == .available,
-            sleepAvailability == .available,
-            standAvailability == .available || standAvailability == .unsupported
-        ]
-        if coveredStates.allSatisfy({ $0 }) {
-            dataSourceState = .connected
+        let hasAnyAvailable =
+            stepsAvailability == .available
+            || sleepAvailability == .available
+            || standAvailability == .available
+            || standAvailability == .unsupported
+            || workoutAvailability == .available
+
+        let nextState = Self.resolveDataSourceStateAfterFetch(
+            hasRequestedPermission: hasRequestedPermission,
+            hasPendingNewReadTypes: hasPendingNewReadTypes,
+            hasAnyAvailableMetric: hasAnyAvailable,
+            currentState: dataSourceState
+        )
+        dataSourceState = nextState
+        if nextState == .connected || nextState == .partiallyConnected {
             isAuthorized = true
-        } else if coveredStates.contains(true) {
-            dataSourceState = .partiallyConnected
-            isAuthorized = true
-        } else if hasRequestedPermission {
-            dataSourceState = .connected
         }
     }
 

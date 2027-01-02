@@ -172,7 +172,7 @@ struct HealthView: View {
             HealthRoutineReviewDetailSheet(review: routineReview)
         }
         .alert("请在苹果「健康」中开启权限", isPresented: $showHealthSettingsGuide) {
-            Button("打开系统设置") { openSystemSettings() }
+            Button("打开「健康」App") { openAppleHealthApp() }
             Button("好", role: .cancel) {}
         } message: {
             Text("系统已记录过 Holo 的授权请求，无法重复弹窗。请打开「健康」App →「共享」→「App」→「Holo」（或前往「设置 → App → 健康 → 数据访问与设备」），确认读取开关已开启。")
@@ -193,10 +193,17 @@ struct HealthView: View {
             && !isRefreshing
     }
 
-    private func openSystemSettings() {
+    /// 跳转苹果「健康」App（iOS 健康权限位于「健康」App 内，而非「设置 → Holo」）
+    private func openAppleHealthApp() {
         #if canImport(UIKit)
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
+        if let healthURL = URL(string: "x-apple-health://") {
+            UIApplication.shared.open(healthURL) { opened in
+                if !opened, let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(settingsURL)
+                }
+            }
+        } else if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(settingsURL)
         }
         #else
         if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
@@ -717,9 +724,16 @@ struct HealthView: View {
         .holoSurface()
         .contentShape(Rectangle())
         .onTapGesture {
-            // 部分连接时点按跳转系统设置，引导用户补全健康权限
+            // 存在未请求过的新增指标时，优先尝试拉起系统健康授权弹窗；已请求过则弹出「健康」App 路径指引
             guard !daySwipeState.isSwiping, repository.dataSourceState == .partiallyConnected else { return }
-            openSystemSettings()
+            Task {
+                let outcome = await repository.requestOrCheckAuthorization()
+                if outcome == .openSystemSettings {
+                    showHealthSettingsGuide = true
+                } else {
+                    await loadDateData(for: selectedDate)
+                }
+            }
         }
     }
 
@@ -928,8 +942,8 @@ struct HealthView: View {
                         .foregroundColor(.holoPrimary)
                     }
 
-                    Button("打开系统设置") {
-                        openSystemSettings()
+                    Button("打开「健康」App") {
+                        openAppleHealthApp()
                     }
                     .holoText(.body)
                     .foregroundColor(.holoPrimary)

@@ -389,6 +389,26 @@ final class HealthDashboardStateTests: XCTestCase {
         XCTAssertEqual(kept.dataSourceState, .connected)
     }
 
+    func testResolveDataSourceStateAfterFetchDoesNotMisreportPartiallyConnectedWhenNoNewReadTypes() {
+        // 已申请过全部健康权限、系统无未请求新指标，即便今天部分指标无数据也应为 connected
+        let connected = HealthRepository.resolveDataSourceStateAfterFetch(
+            hasRequestedPermission: true,
+            hasPendingNewReadTypes: false,
+            hasAnyAvailableMetric: true,
+            currentState: .connected
+        )
+        XCTAssertEqual(connected, .connected)
+
+        // 仅当系统存在尚未请求过的新增指标时，才提示 partiallyConnected 引导补全
+        let pendingNew = HealthRepository.resolveDataSourceStateAfterFetch(
+            hasRequestedPermission: true,
+            hasPendingNewReadTypes: true,
+            hasAnyAvailableMetric: true,
+            currentState: .connected
+        )
+        XCTAssertEqual(pendingNew, .partiallyConnected)
+    }
+
     // MARK: - 分层睡眠文案（主睡眠 + 小睡拆解与归属说明）
 
     private func makeTestSleepSession(

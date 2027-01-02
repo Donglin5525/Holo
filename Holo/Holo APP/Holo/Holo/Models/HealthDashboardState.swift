@@ -48,9 +48,9 @@ enum HealthDataSourceState: Equatable {
         case .connected:
             return String(localized: "只读同步 · 步数 / 睡眠 / 站立")
         case .partiallyConnected:
-            return String(localized: "部分指标可用 · 点按前往设置补全权限")
+            return String(localized: "有新增健康指标可授权 · 点按补全")
         case .denied:
-            return String(localized: "请在系统设置中允许 HOLO 读取健康数据")
+            return String(localized: "请在苹果「健康」App 中允许 Holo 读取健康数据")
         case .unavailable:
             return String(localized: "健康数据保存在 iPhone 的「健康」App 里，请在 iPhone 上查看和记录。")
         }

@@ -119,10 +119,65 @@ final class HealthInsightContextBuilderTests: XCTestCase {
 
         let result = await HealthInsightContextBuilder(dataSource: mock, now: now, calendar: cal).build()
 
-        // 6/22 咖啡支出应为当日聚合 15 + 20 = 35
+        // 6/22 咖啡支出应为当日聚合 15 + 20 = 35，且保留原始消费摘要供模型复核
         let evidence = try XCTUnwrap(result.evidence.first { $0.id == "finance-keyword-coffee-20260622" })
         let metricValue = try XCTUnwrap(evidence.metricValue)
         XCTAssertEqual(metricValue, 35, accuracy: 0.001)
+        XCTAssertTrue(evidence.detail.contains("瑞幸咖啡"))
+        XCTAssertTrue(evidence.detail.contains("不代表一定由本人饮用"))
+    }
+
+    func testBuildRejectsSingleDayOverlapAsCandidateAndPreservesTreatContext() async throws {
+        // 14 天里 3 天低睡眠，仅 1 天有「请客喝咖啡」消费：单日孤证不得形成候选关联
+        let sleepDays: [DailyHealthData] = (14...27).map { d in
+            DailyHealthData(date: makeDay(2026, 6, d), value: (d == 22 || d == 23 || d == 24) ? 5.5 : 7.5)
+        }
+        let singleDayMock = MockHealthInsightDataSource(
+            sleep: sleepDays,
+            steps: (14...27).map { DailyHealthData(date: makeDay(2026, 6, $0), value: 5_000) },
+            finance: [
+                HealthInsightFinanceRecord(
+                    date: makeDay(2026, 6, 22),
+                    searchableText: "请客喝咖啡 请客",
+                    amount: 68,
+                    categoryName: "请客",
+                    tags: ["社交"],
+                    note: "请客喝咖啡"
+                )
+            ]
+        )
+        let singleResult = await HealthInsightContextBuilder(dataSource: singleDayMock, now: now, calendar: cal).build()
+        let singleContext = try decodeContext(singleResult.contextJSON)
+        XCTAssertTrue(singleContext.candidateCorrelations.isEmpty, "单日重合不得作为规律候选")
+
+        // 2 天重合时进入候选，但必须无损透传「请客 · 社交 · 请客喝咖啡」原文语境
+        let twoDayMock = MockHealthInsightDataSource(
+            sleep: sleepDays,
+            steps: (14...27).map { DailyHealthData(date: makeDay(2026, 6, $0), value: 5_000) },
+            finance: [
+                HealthInsightFinanceRecord(
+                    date: makeDay(2026, 6, 22),
+                    searchableText: "请客喝咖啡 请客",
+                    amount: 68,
+                    categoryName: "请客",
+                    tags: ["社交"],
+                    note: "请客喝咖啡"
+                ),
+                HealthInsightFinanceRecord(
+                    date: makeDay(2026, 6, 23),
+                    searchableText: "请客喝咖啡 请客",
+                    amount: 52,
+                    categoryName: "请客",
+                    tags: [],
+                    note: "请同事喝咖啡"
+                )
+            ]
+        )
+        let twoDayResult = await HealthInsightContextBuilder(dataSource: twoDayMock, now: now, calendar: cal).build()
+        let coffeeEvidence = try XCTUnwrap(twoDayResult.evidence.first { $0.id == "finance-keyword-coffee-20260622" })
+        XCTAssertTrue(coffeeEvidence.detail.contains("请客"))
+        XCTAssertTrue(coffeeEvidence.detail.contains("请客喝咖啡"))
+        XCTAssertTrue(coffeeEvidence.detail.contains("不代表一定由本人饮用"))
     }
 
     // MARK: - 多域候选（P2）

@@ -205,7 +205,7 @@ final class PromptManager {
         .thoughtOrganization: 5,        // v5: semanticNeighborTags 可选字段（P2 语义候选）；v4: recentAITags 硬约束复用；v3: 用户主题强约束 + 结构化主题/子标签输出
         .agentLoop: 18,                 // v18: 与后端 v22 任务纪律同步（先回答问题/子问题缺口诚实/数字与工具结果一致）；v17: 输出加 title/narrativeSummary 顶层字段
         .thoughtTagConvergence: 2,      // v2: 仅观察未归类内容，建议须用户确认
-        .healthInsightGeneration: 2,    // v2: 多域生活闭环（待办/习惯/观点/运动证据）+ 观点措辞规避
+        .healthInsightGeneration: 3,    // v3: 跨模块证据分层（直接行为事实 vs 财务间接消费线索），禁把请客/消费账单直接断言为本人饮用
         .weeklyPlanGeneration: 1,
         .goalWorkshop: 2,          // v2: 目标闭环扩展 resultSource/fundSchedule/budget/constraints/reviewCadenceDays + 授权候选引用；v1: 分阶段会话契约（与后端 defaultPrompts.json goal_workshop 语义对齐）
         .todayReliefPlan: 1         // v1: 当日安排整理（与后端 defaultPrompts.json today_relief_plan v1 语义对齐）
@@ -454,14 +454,15 @@ final class PromptManager {
         10. 语言采用 HOLO 观察者视角，克制温和，不制造焦虑。
         11. caveat 用于标注低置信度或样本不足。
         12. 观点条数只代表记录频率，不等于情绪好坏；措辞避免把「想法多」等同于「情绪差或压力大」。
+        13. 严格区分「直接行为/生理事实」与「间接消费线索」：财务账单只证明发生了这笔消费，不等于用户本人一定饮用、食用或使用了该物品。必须仔细阅读财务证据中的分类、标签与备注原文——若涉及请客、社交、多人、代买、送礼、囤货或任何无法确认本人摄入/使用的语境，禁止直接断言「你喝了」「你吃了」；若歧义较大或线索薄弱，宁缺毋滥直接不生成该条闭环；若多次稳定重合且值得留意，只能客观陈述账单记录并用开放式措辞提醒（如「账单多次出现咖啡相关消费，如果你自己也有饮用，可以留意…」）。
 
         ## 证据域说明
 
-        - health-sleep-* / health-workout-*：健康（睡眠时长、锻炼会话类型与时长）
-        - task-completion-*：待办完成数
-        - habit-completion-*：习惯完成率（达标习惯占比）
-        - thought-count-*：观点记录条数
-        - finance-keyword-coffee-*：咖啡支出
+        - health-sleep-* / health-workout-*：直接生理/行为事实（睡眠时长、锻炼会话类型与时长）
+        - task-completion-*：直接行为事实（待办完成数）
+        - habit-completion-* / habit-note-*：直接行为事实（习惯完成率与用户自述备注）
+        - thought-count-*：直接记录事实（观点记录条数）
+        - finance-keyword-coffee-*：间接消费线索（含账本原始分类/标签/备注，不直接等同于本人饮用）
 
         ## 输出 JSON Schema
 

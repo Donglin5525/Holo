@@ -32,6 +32,7 @@ struct BodyLoadDetailView: View {
     @State private var thoughtDraftTag: BodyLoadCalibrationTag?
     @State private var thoughtDraftText: String = ""
     @State private var showSamplingTip = false
+    @State private var showHealthSettingsGuide = false
 
     private static let baselineMinPoints = 4
 
@@ -128,6 +129,12 @@ struct BodyLoadDetailView: View {
         }
         .task {
             await loadAll()
+        }
+        .alert("请在苹果「健康」中开启权限", isPresented: $showHealthSettingsGuide) {
+            Button("打开「健康」App") { openAppleHealthApp() }
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("系统已记录过 Holo 的授权请求，无法重复弹窗。请打开「健康」App →「共享」→「App」→「Holo」（或前往「设置 → App → 健康 → 数据访问与设备」），确认读取开关已开启。")
         }
     }
 
@@ -386,12 +393,37 @@ struct BodyLoadDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Button("重新授权健康数据") {
-                repository.requestAuthorization()
+                Task {
+                    let outcome = await repository.requestOrCheckAuthorization()
+                    if outcome == .openSystemSettings {
+                        showHealthSettingsGuide = true
+                    } else {
+                        await loadAll()
+                    }
+                }
             }
             .buttonStyle(.holoPrimaryFullWidth)
             .padding(.top, 4)
         }
         .padding(.vertical, HoloSpacing.sm)
+    }
+
+    private func openAppleHealthApp() {
+        #if canImport(UIKit)
+        if let healthURL = URL(string: "x-apple-health://") {
+            UIApplication.shared.open(healthURL) { opened in
+                if !opened, let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(settingsURL)
+                }
+            }
+        } else if let settingsURL = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(settingsURL)
+        }
+        #else
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Health") {
+            NSWorkspace.shared.open(url)
+        }
+        #endif
     }
 
     private var samplingTipEntry: some View {

@@ -23,6 +23,36 @@ struct HealthInsightFinanceRecord: Codable, Equatable, Sendable {
     var date: Date
     var searchableText: String
     var amount: Double
+    var categoryName: String? = nil
+    var tags: [String] = []
+    var note: String? = nil
+    /// 聚合后的可读消费摘要（无损透传分类/标签/备注，供模型判断是否为本人消费）
+    var contextSummary: String? = nil
+
+    /// 生成单笔消费的无损脱敏摘要（如「请客 · 请客喝咖啡」）
+    var formattedSummary: String {
+        if let contextSummary, !contextSummary.isEmpty {
+            return contextSummary
+        }
+        var parts: [String] = []
+        if let category = categoryName?.trimmingCharacters(in: .whitespacesAndNewlines), !category.isEmpty {
+            parts.append(category)
+        }
+        let cleanedTags = tags
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !cleanedTags.isEmpty {
+            parts.append(cleanedTags.joined(separator: "/"))
+        }
+        if let noteText = note?.trimmingCharacters(in: .whitespacesAndNewlines), !noteText.isEmpty {
+            parts.append(String(noteText.prefix(40)))
+        }
+        if !parts.isEmpty {
+            return parts.joined(separator: " · ")
+        }
+        let fallback = searchableText.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(fallback.prefix(50))
+    }
 }
 
 /// 每日习惯完成率（达标习惯数 / 活跃习惯数，0...1）。
@@ -129,7 +159,10 @@ struct HoloHealthInsightDataSource: HealthInsightDataSource {
         }
         // 健康洞察只关心真实消费行为：退款笔（负额冲减流水）不作为消费记录喂给 AI
         return txs.filter { !$0.isRefund && $0.statisticsType == .expense }.map { tx in
-            HealthInsightFinanceRecord(
+            let primaryNote = [tx.note, tx.remark]
+                .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first(where: { !$0.isEmpty })
+            return HealthInsightFinanceRecord(
                 date: tx.date,
                 searchableText: [
                     tx.note,
@@ -137,7 +170,10 @@ struct HoloHealthInsightDataSource: HealthInsightDataSource {
                     tx.category?.name,
                     tx.tags?.joined(separator: " ")
                 ].compactMap { $0 }.joined(separator: " "),
-                amount: tx.amount.doubleValue
+                amount: tx.amount.doubleValue,
+                categoryName: tx.category?.name,
+                tags: tx.tags ?? [],
+                note: primaryNote
             )
         }
     }
@@ -286,6 +322,8 @@ struct HealthInsightContextBuilder {
     private let workoutSufficientMinutes: Double = HealthThresholds.workoutGoalMinutes
     /// 候选纳入门槛（base 集合最小规模）。
     private let minBaseDays: Int = 2
+    /// 候选最小重合天数（拒绝 1 天孤证立论，所有跨域信号通用）。
+    private let minMatchedDays: Int = 2
     /// 候选 lift 下限。
     private let minLiftRatio: Double = 1.5
     /// 候选最多保留数（top-N，按 confidenceHint）。
@@ -344,7 +382,7 @@ struct HealthInsightContextBuilder {
 
         // 多域候选（base=低睡眠 ∩ target={咖啡,低待办,低习惯,高观点}），top-4
         let specs: [CandidateSpec] = [
-            .init(id: "candidate-sleep-coffee", description: String(localized: "低睡眠日咖啡支出频率更高"),
+            .init(id: "candidate-sleep-coffee", description: String(localized: "低睡眠日多次出现咖啡相关消费记录（财务记录为间接线索，不代表一定由本人饮用）"),
                   baseDays: lowSleepDays, targetDays: coffeeDays,
                   baseKind: "health-sleep", targetKind: "finance-keyword-coffee"),
             .init(id: "candidate-sleep-task", description: String(localized: "低睡眠日待办完成更少"),
@@ -457,19 +495,29 @@ struct HealthInsightContextBuilder {
         return grouped
     }
 
-    /// 财务按日聚合：同一天可能有多笔支出，金额累加（避免重复 key 行为未定义）。
+    /// 财务按日聚合：同一天可能有多笔支出，金额累加并保留原始消费语境摘要（避免丢掉请客/多人等上下文）。
     private func byDayFinance(_ records: [HealthInsightFinanceRecord]) -> [String: HealthInsightFinanceRecord] {
         var grouped: [String: HealthInsightFinanceRecord] = [:]
         for record in records {
             let key = Self.dayKey(from: record.date)
+            let summary = record.formattedSummary
             if let existing = grouped[key] {
+                let mergedSummaries = [existing.formattedSummary, summary]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: "；")
                 grouped[key] = HealthInsightFinanceRecord(
                     date: existing.date,
-                    searchableText: existing.searchableText,
-                    amount: existing.amount + record.amount
+                    searchableText: "\(existing.searchableText) \(record.searchableText)",
+                    amount: existing.amount + record.amount,
+                    categoryName: existing.categoryName ?? record.categoryName,
+                    tags: Array(Set(existing.tags + record.tags)).sorted(),
+                    note: existing.note ?? record.note,
+                    contextSummary: String(mergedSummaries.prefix(120))
                 )
             } else {
-                grouped[key] = record
+                var copy = record
+                copy.contextSummary = summary
+                grouped[key] = copy
             }
         }
         return grouped
@@ -598,16 +646,27 @@ struct HealthInsightContextBuilder {
         for candidates: [CrossDomainCandidate],
         financeByDay: [String: HealthInsightFinanceRecord]
     ) -> [HealthInsightEvidence] {
-        // 仅候选命中的咖啡日
-        let coffeeDays = Set(candidates.flatMap { $0.matchedDays })
+        // 仅候选命中的咖啡相关消费日，保留原始分类/标签/备注语境供模型判断，不替用户断言本人饮用
+        let coffeeDays = Set(
+            candidates
+                .filter { $0.id == "candidate-sleep-coffee" }
+                .flatMap { $0.matchedDays }
+        )
         return coffeeDays.sorted().compactMap { dayKey in
             guard let record = financeByDay[dayKey] else { return nil }
+            let summary = record.formattedSummary
+            let detail: String
+            if summary.isEmpty {
+                detail = String(localized: "财务消费记录（间接线索，不代表一定由本人饮用）")
+            } else {
+                detail = String(localized: "账本记录：\(summary)（仅财务消费线索，不代表一定由本人饮用）")
+            }
             return HealthInsightEvidence(
                 id: "finance-keyword-coffee-\(dayKey)",
                 domain: .finance,
                 occurredAt: record.date,
-                title: String(localized: "\(Self.displayDate(from: record.date)) 咖啡支出"),
-                detail: String(localized: "命中咖啡类消费关键词"),
+                title: String(localized: "\(Self.displayDate(from: record.date)) 咖啡相关消费"),
+                detail: detail,
                 metricKey: "finance.keyword.amount",
                 metricValue: record.amount,
                 unit: String(localized: "元")
@@ -657,7 +716,7 @@ struct HealthInsightContextBuilder {
         let built = specs.compactMap { spec -> CrossDomainCandidate? in
             guard spec.baseDays.count >= minBaseDays, !spec.targetDays.isEmpty else { return nil }
             let intersection = spec.baseDays.intersection(spec.targetDays)
-            guard !intersection.isEmpty else { return nil }
+            guard intersection.count >= minMatchedDays else { return nil }
             let hitRate = Double(intersection.count) / Double(spec.baseDays.count)
             let baseRate = Double(spec.targetDays.count) / Double(windowDays)
             guard baseRate > 0 else { return nil }
@@ -751,7 +810,7 @@ struct HealthInsightContextBuilder {
 
     private func defaultPreferenceHints() -> HealthInsightGenerationContext.PreferenceHints {
         HealthInsightGenerationContext.PreferenceHints(
-            avoidPatterns: ["泛泛鼓励", "无证据因果判断", "把观点条数等同于情绪差"],
+            avoidPatterns: ["泛泛鼓励", "无证据因果判断", "把观点条数等同于情绪差", "把财务消费或请客账单直接等同于本人摄入或行为"],
             preferTone: "观察者视角，轻建议，不下诊断"
         )
     }

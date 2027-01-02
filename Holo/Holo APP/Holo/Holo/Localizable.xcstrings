@@ -1,6 +1,76 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "有新增健康指标可授权 · 点按补全" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New health metrics available · Tap to authorize"
+          }
+        }
+      }
+    },
+    "请在苹果「健康」App 中允许 Holo 读取健康数据" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Please allow Holo to read health data in Apple Health"
+          }
+        }
+      }
+    },
+    "打开「健康」App" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Apple Health"
+          }
+        }
+      }
+    },
+    "低睡眠日多次出现咖啡相关消费记录（财务记录为间接线索，不代表一定由本人饮用）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiple coffee-related expenses appeared on low-sleep days (finance records are indirect clues and do not confirm personal intake)"
+          }
+        }
+      }
+    },
+    "财务消费记录（间接线索，不代表一定由本人饮用）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finance expense record (indirect clue; does not confirm personal intake)"
+          }
+        }
+      }
+    },
+    "账本记录：%@（仅财务消费线索，不代表一定由本人饮用）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ledger record: %@ (indirect expense clue; does not confirm personal intake)"
+          }
+        }
+      }
+    },
+    "%@ 咖啡相关消费" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ coffee-related expense"
+          }
+        }
+      }
+    },
     "" : {
       "localizations" : {
         "en" : {
