@@ -21,6 +21,7 @@ struct ChatThinkingCapsuleView: View {
     @State private var selectedMemoryRecord: HoloMemoryRecord?
     @State private var showProfileEditor: Bool = false
     @State private var editingTransaction: Transaction?
+    @State private var liveTransactionRevision: Int = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -77,7 +78,13 @@ struct ChatThinkingCapsuleView: View {
             }
         }
         .sheet(item: $editingTransaction) { transaction in
-            AddTransactionSheet(editingTransaction: transaction) { _ in }
+            AddTransactionSheet(editingTransaction: transaction) { _ in
+                liveTransactionRevision &+= 1
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .financeDataDidChange)) { _ in
+            guard activeInference?.targetEntityType == "transaction" else { return }
+            liveTransactionRevision &+= 1
         }
         .task(id: memoryLoadKey) {
             guard isExpanded else { return }
@@ -159,13 +166,15 @@ struct ChatThinkingCapsuleView: View {
 
     @ViewBuilder
     private func inferenceTriggerHeadline(_ inference: ChatThinkingInference) -> some View {
+        let _ = liveTransactionRevision
+        let displayBadge = effectiveResultBadge(for: inference)
         HStack(spacing: 5) {
             Text(inference.headline)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Color.holoToolAI)
                 .lineLimit(1)
 
-            if let badge = inference.resultBadge, !badge.isEmpty {
+            if let badge = displayBadge, !badge.isEmpty {
                 Text("· \(badge)")
                     .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(Color.holoToolTextSecondary)
@@ -173,6 +182,22 @@ struct ChatThinkingCapsuleView: View {
                     .truncationMode(.tail)
             }
         }
+    }
+
+    /// 若关联账单已被用户手动修改分类，顶部胶囊同步反映当前最新分类，避免与下方卡片打架
+    private func effectiveResultBadge(for inference: ChatThinkingInference) -> String? {
+        guard let liveTx = resolvedAdjustmentTransaction(for: inference),
+              let liveCat = liveTx.category?.name.trimmingCharacters(in: .whitespacesAndNewlines),
+              !liveCat.isEmpty else {
+            return inference.resultBadge
+        }
+        if let badge = inference.resultBadge, !badge.isEmpty {
+            if badge == String(localized: "归入\(liveCat)") || badge.hasSuffix("→ \(liveCat)") {
+                return badge
+            }
+            return String(localized: "已改为\(liveCat)")
+        }
+        return inference.resultBadge
     }
 
     @ViewBuilder
@@ -389,10 +414,15 @@ struct ChatThinkingCapsuleView: View {
 
     private var inferenceFooterSummary: String? {
         guard let step = trace.steps.first else { return nil }
+        let title = step.displayTitle(traceStatus: trace.status)
         if let detail = step.detail, !detail.isEmpty {
-            return "\(step.title) · \(detail)"
+            return "\(title) · \(detail)"
         }
-        return step.title
+        return title
+    }
+
+    private func displayTitle(for step: ChatThinkingStep) -> String {
+        step.displayTitle(traceStatus: trace.status)
     }
 
     private func resolvedAdjustmentTransaction(for inference: ChatThinkingInference) -> Transaction? {
@@ -433,7 +463,7 @@ struct ChatThinkingCapsuleView: View {
             stepIcon(for: step.state)
                 .padding(.top, 2)
 
-            Text(step.title)
+            Text(displayTitle(for: step))
                 .font(.system(size: 12.5))
                 .foregroundStyle(stepTextColor(for: step.state))
                 .multilineTextAlignment(.leading)

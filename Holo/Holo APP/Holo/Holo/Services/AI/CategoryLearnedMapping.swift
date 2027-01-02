@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import CoreData
 import os.log
 #if canImport(UIKit)
 import UIKit
@@ -87,6 +88,75 @@ enum CategoryLearnedMapping {
         "医院", "药店", "理发", "电影", "酒店", "机票", "火车票"
     ]
 
+    /// 自动归纳规则的最低历史纯度阈值（包含该词的历史交易中，归入目标二级分类的占比至少 85%）
+    static let autoInductionMinimumPurity: Double = 0.85
+
+    /// 纯函数：校验一条自动归纳规则在历史账本样本中是否具备足够纯度，
+    /// 用真实历史数据自动筛掉跨分类多义词（不再依赖人工穷举词表打补丁）。
+    static func hasSufficientLedgerPurity(
+        pattern: String,
+        matchType: MatchType,
+        targetSubCategory: String,
+        historicalSamples: [(note: String, subCategory: String)]
+    ) -> Bool {
+        let normalizedPattern = pattern.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedTarget = targetSubCategory.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedPattern.isEmpty, !normalizedTarget.isEmpty else { return false }
+        guard !genericLikeStopwords.contains(normalizedPattern) else { return false }
+
+        let tempRule = InductionRule(
+            pattern: normalizedPattern,
+            matchType: matchType,
+            targetPrimary: "",
+            targetSub: normalizedTarget,
+            transactionType: TransactionType.expense.rawValue,
+            sampleCount: 1,
+            createdAt: Date()
+        )
+        let matchedSamples = historicalSamples.filter { sample in
+            let note = sample.note.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !note.isEmpty else { return false }
+            return matchPattern(candidate: note, rule: tempRule)
+        }
+        // 样本不足 2 笔时不做反向拦截（交由匹配分层保护：自动归纳永远排在 AI 明确科目之后）
+        guard matchedSamples.count >= 2 else { return true }
+        let targetHits = matchedSamples.filter {
+            $0.subCategory.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == normalizedTarget
+        }.count
+        let purity = Double(targetHits) / Double(matchedSamples.count)
+        return purity >= autoInductionMinimumPurity
+    }
+
+    /// 分类学习命中的可信度分级
+    enum MatchStrength: Equatable, Sendable {
+        /// 用户精确映射（完全等于）
+        case exactMapping
+        /// 用户在设置中手动创建的包含/前缀/后缀规则
+        case manualRule
+        /// 具体商户名安全包含兜底（≥3字非泛词，且覆盖输入主体或前缀命中）
+        case safeContainsMerchant
+        /// AI 自动归纳的模糊包含规则（永远弱于 AI 明确上下文语义判断，仅作兜底）
+        case autoInductionRule
+    }
+
+    /// 分类学习详细命中结果（携带真正命中的词/规则，供匹配分层与思考胶囊精准溯源）
+    struct LookupMatch: Equatable, Sendable {
+        let primary: String
+        let sub: String
+        let strength: MatchStrength
+        let matchedPattern: String
+        let matchType: MatchType?
+
+        var isHighConfidence: Bool {
+            switch strength {
+            case .exactMapping, .manualRule, .safeContainsMerchant:
+                return true
+            case .autoInductionRule:
+                return false
+            }
+        }
+    }
+
     /// 判断一段手动输入的交易名称是否适合作为自动学习锚点
     static func isEligibleManualAnchor(
         _ rawText: String,
@@ -104,29 +174,51 @@ enum CategoryLearnedMapping {
         return true
     }
 
-    /// 查找学习映射
+    /// 查找学习映射（兼容旧调用方，返回所有层级命中的目标分类）
     /// 三级匹配：精确匹配 → 包含/前缀/后缀规则（最长优先） → 具体商户名安全包含兜底（≥3字非泛词）
-    /// - Parameters:
-    ///   - candidate: 待匹配的商户名或分类候选
-    ///   - type: 交易类型
-    ///   - primaryCategory: 原始一级分类
-    /// - Returns: (primaryCategory, subCategory) 或 nil
     static func lookup(
         candidate: String,
         type: TransactionType,
         primaryCategory: String = ""
     ) -> (primary: String, sub: String)? {
+        guard let hit = lookupDetailed(
+            candidate: candidate,
+            type: type,
+            primaryCategory: primaryCategory,
+            allowAutoInduction: true
+        ) else {
+            return nil
+        }
+        return (hit.primary, hit.sub)
+    }
+
+    /// 分级查找学习映射：
+    /// - `allowAutoInduction == false`：只命中高确定性来源（精确映射 / 用户手动规则 / ≥3字非泛词具体商户包含），
+    ///   用于在 AI 明确给出语义分类前优先尊重用户的确定性习惯；
+    /// - `allowAutoInduction == true`：额外允许 AI 自动归纳的模糊包含规则（自动拦截高歧义泛词），
+    ///   用于兜底匹配。
+    static func lookupDetailed(
+        candidate: String,
+        type: TransactionType,
+        primaryCategory: String = "",
+        allowAutoInduction: Bool = true
+    ) -> LookupMatch? {
         guard HoloAIModuleSettings.isFinanceAIEnabled else { return nil }
         let normalized = candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !normalized.isEmpty else { return nil }
 
-        // 第一级：精确匹配
+        // 第一级：精确匹配（最高确定性）
         if let exact = exactLookup(candidate: normalized, type: type, primaryCategory: primaryCategory) {
-            return exact
+            return LookupMatch(
+                primary: exact.primary,
+                sub: exact.sub,
+                strength: .exactMapping,
+                matchedPattern: normalized,
+                matchType: nil
+            )
         }
 
-        // 第二级：包含 / 开头 / 结尾规则（按关键词更长优先、手动规则优先、最新优先）
-        let rules = CategoryLearningStore.shared.cachedRules()
+        let sortedRules = CategoryLearningStore.shared.cachedRules()
             .filter { $0.transactionType == type.rawValue }
             .sorted { lhs, rhs in
                 if lhs.pattern.count != rhs.pattern.count {
@@ -137,27 +229,59 @@ enum CategoryLearnedMapping {
                 }
                 return lhs.createdAt > rhs.createdAt
             }
-        for rule in rules {
+
+        // 第二级 A：用户手动创建的模式规则（高确定性）
+        for rule in sortedRules where rule.isManual {
             if matchPattern(candidate: normalized, rule: rule) {
-                return (rule.targetPrimary, rule.targetSub)
+                return LookupMatch(
+                    primary: rule.targetPrimary,
+                    sub: rule.targetSub,
+                    strength: .manualRule,
+                    matchedPattern: rule.pattern,
+                    matchType: rule.matchType
+                )
             }
         }
 
-        // 第三级：精确映射的安全包含兜底（如已学「兴悦超市」，自动匹配「兴悦超市(高新店)」）
+        // 第三级：精确映射的具体商户安全包含兜底（≥3字非泛词，如「兴悦超市」匹配「兴悦超市(高新店)」）
         if let containsHit = safeContainsFallback(normalizedCandidate: normalized, type: type) {
-            return containsHit
+            return LookupMatch(
+                primary: containsHit.primary,
+                sub: containsHit.sub,
+                strength: .safeContainsMerchant,
+                matchedPattern: containsHit.matchedCandidate,
+                matchType: .contains
+            )
+        }
+
+        // 第二级 B：AI 自动归纳的模糊模式规则（仅在 allowAutoInduction 开启时作为兜底生效）
+        if allowAutoInduction {
+            for rule in sortedRules where !rule.isManual {
+                guard !genericLikeStopwords.contains(rule.pattern) else { continue }
+                if matchPattern(candidate: normalized, rule: rule) {
+                    return LookupMatch(
+                        primary: rule.targetPrimary,
+                        sub: rule.targetSub,
+                        strength: .autoInductionRule,
+                        matchedPattern: rule.pattern,
+                        matchType: rule.matchType
+                    )
+                }
+            }
         }
 
         return nil
     }
 
-    /// 安全包含兜底：仅对长度 ≥ 3 且不在泛词表中的具体商户/名称做「输入包含已学词」匹配，最长优先
+    /// 安全包含兜底：仅对长度 ≥ 3 且不在泛词表中的具体商户/名称做「输入包含已学词」匹配，
+    /// 同时要求满足通用结构约束（前缀命中如「兴悦超市(高新店)」，或命中词覆盖输入长度至少 50%），
+    /// 防止自然语言长句中的局部短词被静态商户映射误劫持。
     private static func safeContainsFallback(
         normalizedCandidate: String,
         type: TransactionType
-    ) -> (primary: String, sub: String)? {
+    ) -> (primary: String, sub: String, matchedCandidate: String)? {
         let all = loadAll()
-        var bestMatch: (length: Int, primary: String, sub: String)?
+        var bestMatch: (length: Int, primary: String, sub: String, matchedCandidate: String)?
 
         for (key, value) in all {
             let keyParts = key.components(separatedBy: "|")
@@ -167,16 +291,20 @@ enum CategoryLearnedMapping {
                   !genericLikeStopwords.contains(mappedCandidate),
                   normalizedCandidate.contains(mappedCandidate) else { continue }
 
+            let isPrefixOrDominant = normalizedCandidate.hasPrefix(mappedCandidate)
+                || (mappedCandidate.count * 2 >= normalizedCandidate.count)
+            guard isPrefixOrDominant else { continue }
+
             let valueParts = value.components(separatedBy: "|")
             guard valueParts.count == 2,
                   !valueParts[0].isEmpty, !valueParts[1].isEmpty else { continue }
 
             if bestMatch == nil || mappedCandidate.count > bestMatch!.length {
-                bestMatch = (mappedCandidate.count, valueParts[0], valueParts[1])
+                bestMatch = (mappedCandidate.count, valueParts[0], valueParts[1], mappedCandidate)
             }
         }
 
-        return bestMatch.map { ($0.primary, $0.sub) }
+        return bestMatch.map { ($0.primary, $0.sub, $0.matchedCandidate) }
     }
 
     /// 精确匹配（原 lookup 逻辑）
@@ -582,15 +710,30 @@ enum CategoryLearnedMapping {
             return .noRule
         }
 
+        let normalizedPattern = result.pattern.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matchType = MatchType(rawValue: result.matchType) ?? .contains
+
+        // 通用数据驱动纯度校验：用近 180 天真实账本历史验证该词是否跨多个分类出现，
+        // 纯度不足（< 85%）自动拒绝保存，避免任何跨场景多义词污染规则库。
+        let recentLedgerSamples = loadRecentLedgerSamplesForPurityCheck(type: target.transactionType)
+        guard hasSufficientLedgerPurity(
+            pattern: normalizedPattern,
+            matchType: matchType,
+            targetSubCategory: target.targetSub,
+            historicalSamples: recentLedgerSamples
+        ) else {
+            logger.info("归纳模式历史纯度不足或命中泛词保护，跳过保存：\(normalizedPattern)")
+            return .noRule
+        }
+
         // 规则算出来了，但等结果期间分类被改名或删除：不把规则存到已不存在的分类上
         guard isInductionTargetValid(target) else {
             logger.info("归纳完成但目标分类已变更，规则不保存")
             return .noRule
         }
 
-        let matchType = MatchType(rawValue: result.matchType) ?? .contains
         let rule = InductionRule(
-            pattern: result.pattern.trimmingCharacters(in: .whitespaces).lowercased(),
+            pattern: normalizedPattern,
             matchType: matchType,
             targetPrimary: target.targetPrimary,
             targetSub: target.targetSub,
@@ -612,14 +755,40 @@ enum CategoryLearnedMapping {
         let pattern = rule.pattern.lowercased()
         guard !pattern.isEmpty else { return false }
 
-        switch rule.matchType {
-        case .contains:
-            return candidate.contains(pattern)
-        case .startsWith:
-            return candidate.hasPrefix(pattern)
-        case .endsWith:
-            return candidate.hasSuffix(pattern)
+        return rule.matchType == .contains
+            ? candidate.contains(pattern)
+            : (rule.matchType == .startsWith ? candidate.hasPrefix(pattern) : candidate.hasSuffix(pattern))
+    }
+
+    /// 同步拉取近 180 天同类型有效交易的（备注, 二级分类名），供自动归纳纯度检验使用
+    private static func loadRecentLedgerSamplesForPurityCheck(
+        type: TransactionType
+    ) -> [(note: String, subCategory: String)] {
+        let context = CoreDataStack.shared.newBackgroundContext()
+        var samples: [(note: String, subCategory: String)] = []
+        context.performAndWait {
+            let since = Calendar.current.date(byAdding: .day, value: -180, to: Date()) ?? Date()
+            let request = Transaction.fetchRequest()
+            request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                NSPredicate(format: "type == %@", type.rawValue),
+                NSPredicate(format: "deletedAt == nil"),
+                NSPredicate(format: "date >= %@", since as NSDate),
+                NSPredicate(format: "note != nil AND note != ''")
+            ])
+            request.fetchLimit = 500
+            if let rows = try? context.fetch(request) {
+                samples = rows.compactMap { tx in
+                    guard let note = tx.note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !note.isEmpty,
+                          let catName = tx.category?.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                          !catName.isEmpty else {
+                        return nil
+                    }
+                    return (note: note, subCategory: catName)
+                }
+            }
         }
+        return samples
     }
 
     // MARK: 归纳规则管理

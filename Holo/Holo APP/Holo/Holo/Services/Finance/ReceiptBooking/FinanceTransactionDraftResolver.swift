@@ -229,43 +229,19 @@ final class FinanceTransactionDraftResolver {
             hour: Calendar.current.component(.hour, from: Date())
         )
 
-        // 1. 用户学习映射最优先，尊重手动纠正过与沉淀的分类
+        // 1A. 高确定性用户学习映射最优先（精确映射 / 用户手动规则 / ≥3字具体商户名包含）
         // 交易名称/商户名（note）排在最前面，避免 AI 泛品类词（如「超市」）盖过具体商户（如「兴悦超市」）
         let learnedCandidates = CategoryCandidateResolver.uniqueCategoryCandidates(
             [note] + candidates.map { Optional($0) }
         )
-        for candidate in learnedCandidates {
-            if let learned = CategoryLearnedMapping.lookup(
-                candidate: candidate,
-                type: type,
-                primaryCategory: primaryCategory ?? ""
-            ) ?? CategoryLearnedMapping.lookup(candidate: candidate, type: type) {
-
-                // 仅当用户映射到的二级本身是餐次（早/午/晚/夜宵）时，才按当前时间动态重算餐段；
-                // 否则尊重用户明确映射的具体品类（如"奶茶→饮品""星巴克→咖啡"），不做时段覆盖
-                if CategoryCandidateResolver.mealSlotSubCategories.contains(learned.sub) {
-                    let hour = Calendar.current.component(.hour, from: Date())
-                    let mealSub = CategoryCandidateResolver.mealSubCategoryForHour(hour)
-                    let parent = categories.first(where: {
-                        $0.isTopLevel && $0.name == learned.primary && $0.type == type.rawValue
-                    })
-                    if let parent = parent,
-                       let sub = Self.subCategory(named: mealSub, under: parent, in: categories) {
-                        return sub
-                    }
-                }
-
-                // 非餐次映射（具体品类或其他一级）：走精确匹配，尊重用户映射
-                let learnedResult = CategoryMatcherService.shared.matchSingle(
-                    primaryCategory: learned.primary,
-                    subCategory: learned.sub,
-                    type: type,
-                    categories: categories
-                )
-                if let matched = learnedResult.matchedCategory, matched.isSubCategory {
-                    return matched
-                }
-            }
+        if let highConfidenceLearned = resolveLearnedCategory(
+            candidates: learnedCandidates,
+            primaryCategory: primaryCategory ?? "",
+            type: type,
+            categories: categories,
+            allowAutoInduction: false
+        ) {
+            return highConfidenceLearned
         }
 
         // 2. AI 明确给出的标准科目，走严格 Core Data 匹配
@@ -308,6 +284,18 @@ final class FinanceTransactionDraftResolver {
                     return matched
                 }
             }
+        }
+
+        // 3.2. 低确定性学习映射：AI 自动归纳的模糊包含规则（仅在 AI 未能直接命中明确具体科目时兜底，
+        // 避免如「手机 → 话费」这类子串规则一票否决 AI 结合上下文选出的「人情 · 送礼」）
+        if let autoInducedLearned = resolveLearnedCategory(
+            candidates: learnedCandidates,
+            primaryCategory: primaryCategory ?? "",
+            type: type,
+            categories: categories,
+            allowAutoInduction: true
+        ) {
+            return autoInducedLearned
         }
 
         // 3.5. AI 语义兜底：semanticCategoryHint 匹配到一级分类后推断二级
@@ -382,6 +370,55 @@ final class FinanceTransactionDraftResolver {
         }
 
         // 无法可靠匹配，返回 nil，由调用方使用「待分类」兜底
+        return nil
+    }
+
+    /// 按分级（高确定性 / 含自动归纳）在用户学习映射中解析目标分类
+    private func resolveLearnedCategory(
+        candidates: [String],
+        primaryCategory: String,
+        type: TransactionType,
+        categories: [Category],
+        allowAutoInduction: Bool
+    ) -> Category? {
+        for candidate in candidates {
+            let learned = CategoryLearnedMapping.lookupDetailed(
+                candidate: candidate,
+                type: type,
+                primaryCategory: primaryCategory,
+                allowAutoInduction: allowAutoInduction
+            ) ?? CategoryLearnedMapping.lookupDetailed(
+                candidate: candidate,
+                type: type,
+                allowAutoInduction: allowAutoInduction
+            )
+            guard let learned else { continue }
+
+            // 仅当用户映射到的二级本身是餐次（早/午/晚/夜宵）时，才按当前时间动态重算餐段；
+            // 否则尊重用户明确映射的具体品类（如"奶茶→饮品""星巴克→咖啡"），不做时段覆盖
+            if CategoryCandidateResolver.mealSlotSubCategories.contains(learned.sub) {
+                let hour = Calendar.current.component(.hour, from: Date())
+                let mealSub = CategoryCandidateResolver.mealSubCategoryForHour(hour)
+                let parent = categories.first(where: {
+                    $0.isTopLevel && $0.name == learned.primary && $0.type == type.rawValue
+                })
+                if let parent = parent,
+                   let sub = Self.subCategory(named: mealSub, under: parent, in: categories) {
+                    return sub
+                }
+            }
+
+            // 非餐次映射（具体品类或其他一级）：走精确匹配，尊重用户映射
+            let learnedResult = CategoryMatcherService.shared.matchSingle(
+                primaryCategory: learned.primary,
+                subCategory: learned.sub,
+                type: type,
+                categories: categories
+            )
+            if let matched = learnedResult.matchedCategory, matched.isSubCategory {
+                return matched
+            }
+        }
         return nil
     }
 

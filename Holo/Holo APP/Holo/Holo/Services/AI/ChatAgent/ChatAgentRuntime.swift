@@ -249,7 +249,15 @@ nonisolated struct ChatAgentToolExecutionOutput: Equatable, Sendable {
 nonisolated struct ChatAgentStepStartInfo: Equatable, Sendable {
     let id: String
     let title: String
+    let completedTitle: String?
     let domainLabel: String?
+
+    init(id: String, title: String, completedTitle: String? = nil, domainLabel: String?) {
+        self.id = id
+        self.title = title
+        self.completedTitle = completedTitle
+        self.domainLabel = domainLabel
+    }
 }
 
 nonisolated struct ChatAgentDeepAnalysisTrigger: Equatable, Sendable {
@@ -261,6 +269,8 @@ nonisolated struct ChatAgentDeepAnalysisTrigger: Equatable, Sendable {
 protocol ChatAgentToolDispatcher: Sendable {
     /// 给 UI 展示的极简无装饰状态文案（如「正在查看本周餐饮记录…」）
     func statusHint(for toolCall: ChatAgentToolCall) -> String
+    /// 该工具调用完成后的结构化文案（与进行中文案成对声明，避免终态残留「正在…」）
+    func completedStepTitle(for toolCall: ChatAgentToolCall) -> String?
     /// 模型跳过查账却要报个人账本数字时的本地补查：
     /// 优先沿用上一轮已确认的查询范围，其次从原话确定默认范围；确定不了返回 nil（由 UI 如实澄清）。
     func fallbackFinanceQuery(userInput: String, previousScope: ChatAgentFinanceQueryScope?) async -> ChatAgentToolExecutionOutput?
@@ -275,6 +285,7 @@ protocol ChatAgentToolDispatcher: Sendable {
 }
 
 extension ChatAgentToolDispatcher {
+    func completedStepTitle(for toolCall: ChatAgentToolCall) -> String? { nil }
     func stepDomainLabel(for toolCall: ChatAgentToolCall) -> String? { nil }
     func fallbackFinanceQuery(userInput: String, previousScope: ChatAgentFinanceQueryScope?) async -> ChatAgentToolExecutionOutput? { nil }
     func supplementaryFinanceQuery(timeScope: String, previousScope: ChatAgentFinanceQueryScope?) async -> ChatAgentToolExecutionOutput? { nil }
@@ -796,6 +807,7 @@ final class ChatAgentRuntime: Sendable {
                 ChatAgentStepStartInfo(
                     id: call.id,
                     title: dispatcher.statusHint(for: call),
+                    completedTitle: dispatcher.completedStepTitle(for: call),
                     domainLabel: dispatcher.stepDomainLabel(for: call)
                 )
             }

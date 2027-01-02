@@ -253,4 +253,214 @@ final class MatchCategoryResilienceTests: XCTestCase {
         XCTAssertEqual(matched?.id, rent.id, "兜底只在全部线索落空时生效，不抢用途科目")
     }
 
+    func test数据驱动纯度检验_自动拦掉任意跨分类多义词且放行高纯度专属词() {
+        let mixedSamples: [(note: String, subCategory: String)] = [
+            ("中国联通手机话费", "话费"),
+            ("充手机费", "话费"),
+            ("给爸爸买荣耀手机", "送礼"),
+            ("买手机膜", "数码"),
+            ("给客户买咖啡礼盒", "送礼"),
+            ("瑞幸咖啡", "咖啡"),
+            ("给孩子买玩具车", "日用"),
+            ("洗车", "洗车"),
+            ("大福驱虫", "宠物"),
+            ("大福猫粮", "宠物"),
+            ("大福体检", "宠物"),
+        ]
+
+        // 「手机」「咖啡」「车」在真实账本跨多个分类（纯度 < 85%），无需任何硬编码黑名单即自动拒绝
+        XCTAssertFalse(
+            CategoryLearnedMapping.hasSufficientLedgerPurity(
+                pattern: "手机", matchType: .contains, targetSubCategory: "话费", historicalSamples: mixedSamples
+            )
+        )
+        XCTAssertFalse(
+            CategoryLearnedMapping.hasSufficientLedgerPurity(
+                pattern: "咖啡", matchType: .contains, targetSubCategory: "咖啡", historicalSamples: mixedSamples
+            )
+        )
+        XCTAssertFalse(
+            CategoryLearnedMapping.hasSufficientLedgerPurity(
+                pattern: "车", matchType: .contains, targetSubCategory: "洗车", historicalSamples: mixedSamples
+            )
+        )
+        // 高纯度专属词（100% 落在宠物）正常放行
+        XCTAssertTrue(
+            CategoryLearnedMapping.hasSufficientLedgerPurity(
+                pattern: "大福", matchType: .contains, targetSubCategory: "宠物", historicalSamples: mixedSamples
+            )
+        )
+    }
+
+    func test自动归纳模糊规则不覆盖AI明确科目_多领域跨语境防劫持矩阵() async throws {
+        let social = makeCategory(name: "人情")
+        let gift = makeCategory(name: "送礼", parentId: social.id)
+        let other = makeCategory(name: "其他")
+        let phoneBill = makeCategory(name: "话费", parentId: other.id)
+        let shopping = makeCategory(name: "购物")
+        let daily = makeCategory(name: "日用", parentId: shopping.id)
+        let transport = makeCategory(name: "交通")
+        let fuel = makeCategory(name: "加油", parentId: transport.id)
+        let dining = makeCategory(name: "餐饮")
+        let coffee = makeCategory(name: "咖啡", parentId: dining.id)
+        let allCategories = [social, gift, other, phoneBill, shopping, daily, transport, fuel, dining, coffee]
+        try context.save()
+
+        let rules = [
+            CategoryLearnedMapping.InductionRule(
+                pattern: "手机", matchType: .contains, targetPrimary: "其他", targetSub: "话费",
+                transactionType: TransactionType.expense.rawValue, sampleCount: 3, createdAt: Date()
+            ),
+            CategoryLearnedMapping.InductionRule(
+                pattern: "车", matchType: .contains, targetPrimary: "交通", targetSub: "加油",
+                transactionType: TransactionType.expense.rawValue, sampleCount: 3, createdAt: Date()
+            ),
+            CategoryLearnedMapping.InductionRule(
+                pattern: "咖啡", matchType: .contains, targetPrimary: "餐饮", targetSub: "咖啡",
+                transactionType: TransactionType.expense.rawValue, sampleCount: 3, createdAt: Date()
+            ),
+        ]
+        rules.forEach { CategoryLearningStore.shared.upsertRule($0) }
+        defer { rules.forEach { CategoryLearningStore.shared.removeRule(matching: $0) } }
+
+        // 场景 1：给爸爸买荣耀手机 → AI 给 人情/送礼，不被「手机→话费」劫持
+        let phoneGift = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: "人情", subCategory: "送礼", categoryCandidate: "送礼",
+            normalizedCategoryCandidate: nil, semanticCategoryHint: "人情",
+            note: "给爸爸买荣耀手机", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(phoneGift?.id, gift.id)
+
+        // 场景 2：给孩子买玩具车 → AI 给 购物/日用，不被「车→加油」劫持
+        let toyCar = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: "购物", subCategory: "日用", categoryCandidate: "日用",
+            normalizedCategoryCandidate: nil, semanticCategoryHint: "购物",
+            note: "给孩子买玩具车", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(toyCar?.id, daily.id)
+
+        // 场景 3：给客户买咖啡礼盒 → AI 给 人情/送礼，不被「咖啡→咖啡」劫持
+        let coffeeGift = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: "人情", subCategory: "送礼", categoryCandidate: "送礼",
+            normalizedCategoryCandidate: nil, semanticCategoryHint: "人情",
+            note: "给客户买咖啡礼盒", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(coffeeGift?.id, gift.id)
+
+        // 场景 4：AI 未给出明确科目时，自动归纳规则仍正常兜底
+        let fallback = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: nil, subCategory: nil, categoryCandidate: nil,
+            normalizedCategoryCandidate: nil, semanticCategoryHint: nil,
+            note: "联通手机套餐", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(fallback?.id, phoneBill.id)
+    }
+
+    func test精确映射与用户手动规则仍保持最高优先级_且长句局部短词不误劫持() async throws {
+        let dining = makeCategory(name: "餐饮")
+        let supermarket = makeCategory(name: "超市", parentId: dining.id)
+        let coffee = makeCategory(name: "咖啡", parentId: dining.id)
+        let other = makeCategory(name: "其他")
+        let tobacco = makeCategory(name: "烟酒", parentId: other.id)
+        let social = makeCategory(name: "人情")
+        let gift = makeCategory(name: "送礼", parentId: social.id)
+        let allCategories = [dining, supermarket, coffee, other, tobacco, social, gift]
+        try context.save()
+
+        // 1. 具体商户精确映射（前缀命中分店后缀）：保持高于 AI
+        CategoryLearnedMapping.record(
+            candidate: "兴悦超市测试店",
+            type: .expense,
+            targetPrimary: "其他",
+            targetSub: "烟酒"
+        )
+        defer { CategoryLearnedMapping.remove(candidate: "兴悦超市测试店", type: .expense) }
+
+        let merchantMatched = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: "餐饮", subCategory: "超市", categoryCandidate: "超市",
+            normalizedCategoryCandidate: nil, semanticCategoryHint: "餐饮",
+            note: "兴悦超市测试店(高新分店)", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(merchantMatched?.id, tobacco.id, "前缀命中的具体商户学习映射应继续优先于 AI")
+
+        // 2. 埋在长句中间且占比 < 50% 的 3 字已学词：不应劫持 AI 明确给出的语义分类
+        CategoryLearnedMapping.record(
+            candidate: "星巴克",
+            type: .expense,
+            targetPrimary: "餐饮",
+            targetSub: "咖啡"
+        )
+        defer { CategoryLearnedMapping.remove(candidate: "星巴克", type: .expense) }
+
+        let longSentenceGift = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: "人情", subCategory: "送礼", categoryCandidate: "送礼",
+            normalizedCategoryCandidate: nil, semanticCategoryHint: "人情",
+            note: "给老客户买星巴克中秋礼盒装", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(longSentenceGift?.id, gift.id, "自然语言长句中的局部短词不应压过 AI 语义判断")
+
+        // 3. 用户手动创建的规则（sampleCount == 0）保持最高优先级
+        let manualRule = CategoryLearnedMapping.InductionRule(
+            pattern: "测试烟草词",
+            matchType: .contains,
+            targetPrimary: "其他",
+            targetSub: "烟酒",
+            transactionType: TransactionType.expense.rawValue,
+            sampleCount: 0,
+            createdAt: Date()
+        )
+        CategoryLearningStore.shared.upsertRule(manualRule)
+        defer { CategoryLearningStore.shared.removeRule(matching: manualRule) }
+
+        let manualMatched = await FinanceTransactionDraftResolver.shared.matchCategory(
+            primaryCategory: "餐饮", subCategory: "超市", categoryCandidate: "超市",
+            normalizedCategoryCandidate: nil, semanticCategoryHint: "餐饮",
+            note: "某店测试烟草词消费", type: .expense, categories: allCategories
+        )
+        XCTAssertEqual(manualMatched?.id, tobacco.id, "用户手动创建的规则应保持高于 AI")
+    }
+
+    func test复合分类路径拆解支持无空格短横线和中点且不误拆英文() {
+        let hyphen = ChatAgentLocalWriteAdapter.splitCompositeCategoryPath("人情-送礼")
+        XCTAssertEqual(hyphen?.primary, "人情")
+        XCTAssertEqual(hyphen?.sub, "送礼")
+
+        let dot = ChatAgentLocalWriteAdapter.splitCompositeCategoryPath("人情·送礼")
+        XCTAssertEqual(dot?.primary, "人情")
+        XCTAssertEqual(dot?.sub, "送礼")
+
+        let colon = ChatAgentLocalWriteAdapter.splitCompositeCategoryPath("其他：话费")
+        XCTAssertEqual(colon?.primary, "其他")
+        XCTAssertEqual(colon?.sub, "话费")
+
+        XCTAssertNil(ChatAgentLocalWriteAdapter.splitCompositeCategoryPath("T-shirt"))
+        XCTAssertNil(ChatAgentLocalWriteAdapter.splitCompositeCategoryPath("Wi-Fi"))
+    }
+
+    func test思考轨迹三态文案契约与历史旧消息通用归一化() {
+        // 1. 新消息携带结构化 completedTitle：运行中展示进行中，完成后展示结构化完成态
+        let structuredStep = ChatThinkingStep(
+            id: "s1",
+            title: "正在处理账单记录…",
+            completedTitle: "已处理账单记录",
+            state: .running,
+            domainLabel: "账单"
+        )
+        XCTAssertEqual(structuredStep.displayTitle(traceStatus: .running), "正在处理账单记录…")
+        XCTAssertEqual(structuredStep.displayTitle(traceStatus: .completed), "已处理账单记录")
+
+        // 2. 历史旧消息无 completedTitle：对任意未枚举过的动词通用归一化，零硬编码词表
+        XCTAssertEqual(ChatThinkingTrace.completedVerb(from: "正在处理账单记录…"), "已处理账单记录")
+        XCTAssertEqual(ChatThinkingTrace.completedVerb(from: "正在处理任务日程..."), "已处理任务日程")
+        XCTAssertEqual(ChatThinkingTrace.completedVerb(from: "正在同步年度预算…"), "已同步年度预算")
+        XCTAssertEqual(ChatThinkingTrace.completedVerb(from: "正在校准账户余额…"), "已校准账户余额")
+
+        var trace = ChatThinkingTrace()
+        trace.markToolsStarted([structuredStep])
+        trace.markCompleted(memoryReferences: [])
+        XCTAssertEqual(trace.status, .completed)
+        XCTAssertEqual(trace.steps.first?.state, .done, "轨迹完成时不得残留运行中步骤")
+        XCTAssertEqual(trace.collapsedSummaryText, "已处理账单记录")
+    }
+
 }

@@ -90,6 +90,14 @@ enum ChatAgentLocalWriteAdapter {
         )
 
         // 2. 云端模型显性回传的推断字段（基于个人档案/长期记忆/隐性语境）
+        // 若本次是本地分类学习规则覆盖了模型传入的科目，以实际生效的本地规则作为胶囊主依据，
+        // 避免出现「模型原本推的是 A，胶囊右边却写归入 B」的左右互搏。
+        if let localInference,
+           localInference.sourceKind == .learnedCategory,
+           didLocalRuleOverrideModelCategory(args: args, output: output) {
+            return output.withInference(localInference)
+        }
+
         if let modelInference = extractModelInference(
             args: args,
             action: action,
@@ -105,6 +113,28 @@ enum ChatAgentLocalWriteAdapter {
             return output.withInference(localInference)
         }
         return output
+    }
+
+    /// 判断本地分类学习规则是否覆盖了模型在工具参数里给出的目标科目
+    private static func didLocalRuleOverrideModelCategory(
+        args: [String: Any],
+        output: ChatAgentToolExecutionOutput
+    ) -> Bool {
+        let rawModelCat = ((args["category"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawModelCat.isEmpty else { return false }
+        let actualSub = (output.writtenAction?.renderData["subCategory"]
+            ?? output.writtenAction?.renderData["category"]
+            ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !actualSub.isEmpty else { return false }
+
+        let modelTarget: String
+        if let (_, sub) = splitCompositeCategoryPath(rawModelCat) {
+            modelTarget = sub
+        } else {
+            modelTarget = rawModelCat
+        }
+        return modelTarget.lowercased() != actualSub.lowercased()
     }
 
     @MainActor
@@ -186,18 +216,25 @@ enum ChatAgentLocalWriteAdapter {
             let actualSub = output.writtenAction?.renderData["subCategory"] ?? output.writtenAction?.renderData["category"] ?? ""
 
             for term in [note, categoryArg] where !term.isEmpty {
-                if let learned = CategoryLearnedMapping.lookup(candidate: term, type: txType),
+                if let learned = CategoryLearnedMapping.lookupDetailed(candidate: term, type: txType),
                    !learned.sub.isEmpty,
                    (actualSub.isEmpty || learned.sub == actualSub) {
                     let targetDisplay = learned.primary.isEmpty ? learned.sub : "\(learned.primary) · \(learned.sub)"
-                    let shortTerm = String(term.prefix(10))
+                    let matchedPattern = String(learned.matchedPattern.prefix(12))
+                    let isPatternRule = learned.strength != .exactMapping
+                    let sourceSummary = isPatternRule
+                        ? String(localized: "命中规则「\(matchedPattern)」→ \(targetDisplay)")
+                        : "「\(matchedPattern)」→ \(targetDisplay)"
+                    let reason = isPatternRule
+                        ? String(localized: "命中你的分类规则「\(matchedPattern)」，已自动将本次开销归入「\(targetDisplay)」。")
+                        : String(localized: "你之前将「\(matchedPattern)」归入「\(targetDisplay)」，本次已自动沿用你的偏好。")
                     return ChatThinkingInference(
                         headline: String(localized: "按你的分类习惯"),
-                        resultBadge: "\(shortTerm) → \(learned.sub)",
-                        reason: String(localized: "你之前将「\(shortTerm)」归入「\(targetDisplay)」，本次已自动沿用你的偏好。"),
+                        resultBadge: String(localized: "归入\(learned.sub)"),
+                        reason: reason,
                         sourceKind: .learnedCategory,
                         sourceLabel: String(localized: "分类学习"),
-                        sourceSummary: "「\(shortTerm)」→ \(targetDisplay)",
+                        sourceSummary: sourceSummary,
                         targetEntityType: linkedType ?? (linkedId != nil ? "transaction" : nil),
                         targetEntityId: linkedId
                     )

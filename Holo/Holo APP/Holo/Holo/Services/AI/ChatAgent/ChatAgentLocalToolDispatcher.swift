@@ -331,69 +331,53 @@ final class ChatAgentLocalToolDispatcher: ChatAgentToolDispatcher, @unchecked Se
         )
     }
 
-    func statusHint(for toolCall: ChatAgentToolCall) -> String {
+    /// 工具步骤三态文案唯一真源（进行中 / 已完成 / 领域标签成对声明，新增任何工具不会遗漏完成态文案）
+    private func stepDescriptor(for toolCall: ChatAgentToolCall) -> (running: String, completed: String, domain: String?) {
         guard let name = ChatAgentToolName(rawValue: toolCall.function.name) else {
-            return "正在处理你的请求…"
+            return ("正在处理你的请求…", "已处理你的请求", nil)
         }
-        let args = Self.parseArguments(toolCall.function.arguments) ?? [:]
-        switch name {
-        case .queryLifeData:
-            let domain = ((args["domain"] as? String) ?? "").lowercased()
-            switch domain {
-            case "finance": return "正在查看账单、账户与预算…"
-            case "tasks": return "正在查看日程与任务详情…"
-            case "habits": return "正在查看习惯与打卡记录…"
-            case "anniversaries": return "正在查看纪念日…"
-            case "goals": return "正在查看目标与进度…"
-            case "thoughts": return "正在检索想法与主题…"
-            case "health": return "正在查看健康与睡眠数据…"
-            case "focus": return "正在查看专注记录…"
-            case "memory": return "正在翻看相关记忆…"
-            case "matters": return "正在查看长期事情与待解事项…"
-            case "calendar": return "正在查看日历日程…"
-            case "all": return "正在全模块检索相关记录…"
-            default: return "正在查看今日生活概览…"
-            }
-        case .manageTasks:
-            return "正在处理任务日程…"
-        case .manageFinance:
-            return "正在处理账单记录…"
-        case .manageLifeRecords:
-            return "正在记录生活数据…"
-        case .manageFocusAndContext:
-            return "正在处理专注与上下文…"
-        case .launchDeepAnalysis:
-            return "正在准备深度分析…"
-        }
-    }
-
-    func stepDomainLabel(for toolCall: ChatAgentToolCall) -> String? {
-        guard let name = ChatAgentToolName(rawValue: toolCall.function.name) else { return nil }
         let args = Self.parseArguments(toolCall.function.arguments) ?? [:]
         switch name {
         case .queryLifeData:
             let domain = ((args["domain"] as? String) ?? "overview").lowercased()
             switch domain {
-            case "finance": return "账单"
-            case "tasks": return "日程"
-            case "habits": return "习惯"
-            case "anniversaries": return "纪念日"
-            case "goals": return "目标"
-            case "thoughts": return "想法"
-            case "health": return "健康"
-            case "focus": return "专注"
-            case "memory": return "记忆"
-            case "matters": return "事情"
-            case "calendar": return "日历"
-            case "all": return "全模块"
-            default: return "生活概览"
+            case "finance": return ("正在查看账单、账户与预算…", "已查看账单、账户与预算", "账单")
+            case "tasks": return ("正在查看日程与任务详情…", "已查看日程与任务详情", "日程")
+            case "habits": return ("正在查看习惯与打卡记录…", "已查看习惯与打卡记录", "习惯")
+            case "anniversaries": return ("正在查看纪念日…", "已查看纪念日", "纪念日")
+            case "goals": return ("正在查看目标与进度…", "已查看目标与进度", "目标")
+            case "thoughts": return ("正在检索想法与主题…", "已检索想法与主题", "想法")
+            case "health": return ("正在查看健康与睡眠数据…", "已查看健康与睡眠数据", "健康")
+            case "focus": return ("正在查看专注记录…", "已查看专注记录", "专注")
+            case "memory": return ("正在翻看相关记忆…", "已翻看相关记忆", "记忆")
+            case "matters": return ("正在查看长期事情与待解事项…", "已查看长期事情与待解事项", "事情")
+            case "calendar": return ("正在查看日历日程…", "已查看日历日程", "日历")
+            case "all": return ("正在全模块检索相关记录…", "已全模块检索相关记录", "全模块")
+            default: return ("正在查看今日生活概览…", "已查看今日生活概览", "生活概览")
             }
-        case .manageTasks: return "日程"
-        case .manageFinance: return "账单"
-        case .manageLifeRecords: return "生活记录"
-        case .manageFocusAndContext: return "专注与记忆"
-        case .launchDeepAnalysis: return "深度分析"
+        case .manageTasks:
+            return ("正在处理任务日程…", "已处理任务日程", "日程")
+        case .manageFinance:
+            return ("正在处理账单记录…", "已处理账单记录", "账单")
+        case .manageLifeRecords:
+            return ("正在记录生活数据…", "已记录生活数据", "生活记录")
+        case .manageFocusAndContext:
+            return ("正在处理专注与上下文…", "已处理专注与上下文", "专注与记忆")
+        case .launchDeepAnalysis:
+            return ("正在准备深度分析…", "已准备深度分析", "深度分析")
         }
+    }
+
+    func statusHint(for toolCall: ChatAgentToolCall) -> String {
+        stepDescriptor(for: toolCall).running
+    }
+
+    func completedStepTitle(for toolCall: ChatAgentToolCall) -> String? {
+        stepDescriptor(for: toolCall).completed
+    }
+
+    func stepDomainLabel(for toolCall: ChatAgentToolCall) -> String? {
+        stepDescriptor(for: toolCall).domain
     }
 
     func execute(toolCall: ChatAgentToolCall) async -> ChatAgentToolExecutionOutput {

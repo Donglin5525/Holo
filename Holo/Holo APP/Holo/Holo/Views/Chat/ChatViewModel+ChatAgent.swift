@@ -178,7 +178,13 @@ extension ChatViewModel {
                     case .toolCallsStarted(let startedSteps):
                         turnState.trace.markToolsStarted(
                             startedSteps.map {
-                                ChatThinkingStep(id: $0.id, title: $0.title, state: .running, domainLabel: $0.domainLabel)
+                                ChatThinkingStep(
+                                    id: $0.id,
+                                    title: $0.title,
+                                    completedTitle: $0.completedTitle,
+                                    state: .running,
+                                    domainLabel: $0.domainLabel
+                                )
                             }
                         )
                         self.activeThinkingTrace = turnState.trace

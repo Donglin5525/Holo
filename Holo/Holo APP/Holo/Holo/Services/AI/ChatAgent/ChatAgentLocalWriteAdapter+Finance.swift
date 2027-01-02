@@ -944,12 +944,26 @@ extension ChatAgentLocalWriteAdapter {
             }
         }
 
-        // 分隔符形态：「一级/二级」「一级->二级」「一级>二级」「一级 - 二级」「一级—二级」
-        for sep in ["->", "→", "/", ">", "—", " - "] {
+        // 分隔符形态：「一级/二级」「一级->二级」「一级>二级」「一级 - 二级」「一级—二级」「一级 · 二级」「一级·二级」「一级-二级」「一级：二级」
+        for sep in ["->", "→", "/", ">", "—", " - ", " · "] {
             if let sepRange = trimmed.range(of: sep) {
                 let primary = trimmed[..<sepRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
                 let sub = trimmed[sepRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
-                if !primary.isEmpty, !sub.isEmpty {
+                if !primary.isEmpty, !sub.isEmpty, !sub.contains("、"), !sub.contains(",") {
+                    return (primary, sub)
+                }
+            }
+        }
+
+        // 无空格短分隔符（「人情-送礼」「人情·送礼」「人情：送礼」）：要求至少一侧含中文，避免误拆英文连字符词（如 T-shirt / Wi-Fi）
+        for sep in ["·", "-", "：", ":"] {
+            if let sepRange = trimmed.range(of: sep) {
+                let primary = trimmed[..<sepRange.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                let sub = trimmed[sepRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                let hasCJK = (primary + sub).unicodeScalars.contains { scalar in
+                    (0x4E00...0x9FFF).contains(scalar.value)
+                }
+                if hasCJK, !primary.isEmpty, !sub.isEmpty, !sub.contains("、"), !sub.contains(",") {
                     return (primary, sub)
                 }
             }

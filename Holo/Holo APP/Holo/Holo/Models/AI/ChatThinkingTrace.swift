@@ -18,6 +18,8 @@ nonisolated struct ChatThinkingStep: Identifiable, Codable, Equatable, Hashable,
 
     let id: String
     var title: String
+    /// 完成态结构化文案（与进行中文案 `title` 分离声明；旧历史消息为 nil 时由通用语法归一化兜底）
+    var completedTitle: String?
     var detail: String?
     var state: StepState
     var domainLabel: String?
@@ -25,15 +27,30 @@ nonisolated struct ChatThinkingStep: Identifiable, Codable, Equatable, Hashable,
     init(
         id: String = UUID().uuidString,
         title: String,
+        completedTitle: String? = nil,
         detail: String? = nil,
         state: StepState = .running,
         domainLabel: String? = nil
     ) {
         self.id = id
         self.title = title
+        self.completedTitle = completedTitle
         self.detail = detail
         self.state = state
         self.domainLabel = domainLabel
+    }
+
+    /// 唯一展示文案真源：运行中展示进行中文案，非运行态优先展示结构化完成态文案，
+    /// 旧消息无 completedTitle 时走通用语法归一化（彻底杜绝终态残留「正在…...」）。
+    func displayTitle(traceStatus: ChatThinkingTrace.TraceStatus) -> String {
+        if state == .running && traceStatus == .running {
+            return title
+        }
+        if let completed = completedTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !completed.isEmpty {
+            return completed
+        }
+        return ChatThinkingTrace.completedVerb(from: title)
     }
 }
 
@@ -188,7 +205,7 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
 
             // 最惨稀疏态：仅 1 步且无记忆 → 直接说具体做了什么，不凑空泛词
             if memCount == 0 && steps.count == 1, let onlyStep = steps.first {
-                let cleanTitle = Self.completedVerb(from: onlyStep.title)
+                let cleanTitle = onlyStep.displayTitle(traceStatus: status)
                 if let detail = onlyStep.detail, !detail.isEmpty {
                     return "\(cleanTitle)（\(detail)）"
                 }
@@ -302,6 +319,9 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
     }
 
     mutating func markCompleted(memoryReferences: [ChatThinkingMemoryRef], at now: Date = Date()) {
+        for idx in steps.indices where steps[idx].state == .running {
+            steps[idx].state = .done
+        }
         status = .completed
         if finishedAt == nil {
             finishedAt = now
@@ -374,7 +394,9 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
         return result
     }
 
-    private static func completedVerb(from runningTitle: String) -> String {
+    /// 通用语法归一化（供未携带 `completedTitle` 的旧历史消息兜底，不依赖硬编码动词枚举表）：
+    /// 去掉末尾省略号与开头「正在」，若尚未带完成前缀则统一补「已」。
+    static func completedVerb(from runningTitle: String) -> String {
         var text = runningTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("…") || text.hasSuffix("...") {
             if text.hasSuffix("…") {
@@ -386,15 +408,10 @@ nonisolated struct ChatThinkingTrace: Codable, Equatable, Hashable, Sendable {
         if text.hasPrefix("正在") {
             text = String(text.dropFirst(2))
         }
-        if text.hasPrefix("查看") && !text.hasPrefix("查看了") {
-            return "查看了" + text.dropFirst(2)
+        guard !text.isEmpty else { return String(localized: "已完成") }
+        if text.hasPrefix("已") || text.hasPrefix("完成") {
+            return text
         }
-        if text.hasPrefix("检索") && !text.hasPrefix("检索了") {
-            return "检索了" + text.dropFirst(2)
-        }
-        if text.hasPrefix("翻看") && !text.hasPrefix("翻看了") {
-            return "翻看了" + text.dropFirst(2)
-        }
-        return text
+        return "已" + text
     }
 }
