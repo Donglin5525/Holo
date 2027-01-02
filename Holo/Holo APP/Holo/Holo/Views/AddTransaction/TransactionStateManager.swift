@@ -73,24 +73,24 @@ extension AddTransactionSheet {
 
 extension AddTransactionSheet {
 
-    /// 加载快捷标签数据（科目为 nil 时查询所有科目）
-    func loadQuickTags(for category: Category?) {
+    /// 加载快捷标签数据（金额与名称独立计数，互不挤占；同时缓存全账本名称池供边打字边联想）
+    func loadQuickTags(for category: Category?, refreshGlobalNotePool: Bool = false) {
         let repo = FinanceRepository.shared
-        var newTags: [QuickTagItem] = []
 
-        let amounts = repo.getHistoricalAmounts(for: category)
-        for item in amounts {
-            let formatted = repo.formatAmountTag(item.amount)
-            newTags.append(QuickTagItem(value: formatted, kind: .amount, frequency: item.frequency))
+        let amounts = repo.getHistoricalAmounts(for: category, limit: 8)
+        amountTags = amounts.map { item in
+            QuickTagItem(
+                value: repo.formatAmountTag(item.amount),
+                kind: .amount,
+                frequency: item.frequency
+            )
         }
 
-        let notes = repo.getHistoricalNotes(for: category)
-        for item in notes {
-            newTags.append(QuickTagItem(value: item.note, kind: .note, frequency: item.frequency))
-        }
+        baseNoteTags = repo.getSmartNoteSuggestions(for: category, limit: 8)
 
-        newTags.sort { $0.frequency > $1.frequency }
-        quickTags = Array(newTags.prefix(10))
+        if refreshGlobalNotePool || allHistoricalNotes.isEmpty {
+            allHistoricalNotes = repo.getAllHistoricalNotesRanked()
+        }
     }
 
     /// 处理快捷标签点击

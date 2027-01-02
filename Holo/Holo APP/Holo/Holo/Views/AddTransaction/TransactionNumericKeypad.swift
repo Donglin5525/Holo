@@ -43,7 +43,7 @@ extension AddTransactionSheet {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(amountTags) { tag in
-                        QuickTagChip(item: tag) {
+                        QuickTagChip(item: tag, compact: true) {
                             handleQuickTagTap(value: tag.value, kind: tag.kind)
                         }
                     }

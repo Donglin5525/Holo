@@ -185,8 +185,12 @@ struct AddTransactionSheet: View {
     /// 会员状态：分期免费名额的小字只给免费版看
     @ObservedObject var entitlementState = HoloEntitlementState.shared
 
-    /// 智能快捷标签数据
-    @State var quickTags: [QuickTagItem] = []
+    /// 常用金额快捷标签（独立计数，不与名称互挤）
+    @State var amountTags: [QuickTagItem] = []
+    /// 当前分类下的基础历史名称（含分层兜底）
+    @State var baseNoteTags: [QuickTagItem] = []
+    /// 全账本历史名称池（用于边打字边联想，打开时缓存）
+    @State var allHistoricalNotes: [String] = []
 
     // 分类网格相关
     /// 所有分类数据
@@ -261,14 +265,13 @@ struct AddTransactionSheet: View {
         return amountString
     }
 
-    /// 当前输入模式下的金额快捷标签
-    var amountTags: [QuickTagItem] {
-        quickTags.filter { $0.kind == .amount }
-    }
-
-    /// 当前输入模式下的名称快捷标签
+    /// 当前展示的名称快捷标签：输入为空时走当前分类+分层兜底，输入非空时实时联想匹配
     var noteTags: [QuickTagItem] {
-        quickTags.filter { $0.kind == .note }
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return baseNoteTags
+        }
+        return QuickTagNoteMatcher.filter(query: trimmed, candidates: allHistoricalNotes, limit: 8)
     }
     
     // MARK: - Initialization
@@ -369,16 +372,22 @@ struct AddTransactionSheet: View {
                     }
                     #endif
 
-                    // 5. 数字键盘托盘（快捷金额 + 键盘）
+                    // 5. 数字键盘托盘（快捷金额 + 键盘）；iOS 名称聚焦时贴系统键盘上方展示历史名称栏
                     if showNumericKeypad {
                         numericKeypadTray
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    } else if isNoteFocused {
-                        QuickTagBar(
-                            tags: noteTags,
-                            onTagTap: handleQuickTagTap
-                        )
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    } else {
+                        #if !os(macOS)
+                        if isNoteFocused {
+                            QuickTagBar(
+                                tags: noteTags,
+                                highlightQuery: note,
+                                style: .keyboardBar,
+                                onTagTap: handleQuickTagTap
+                            )
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        }
+                        #endif
                     }
                 }
                 // 数字键盘托盘收放：与退款页同一手感（quick），从底部升起/落下而非硬切
@@ -472,7 +481,7 @@ struct AddTransactionSheet: View {
             }
             accounts = repository.getAccounts(includeArchived: false)
             financeProjects = FinanceProjectRepository.shared.activeProjects()
-            loadQuickTags(for: selectedCategory)
+            loadQuickTags(for: selectedCategory, refreshGlobalNotePool: true)
             reloadReceiptItems()
             Task { await loadCategories() }
 
@@ -672,11 +681,23 @@ struct AddTransactionSheet: View {
         .background(Color.holoToolBackground)
     }
 
-    /// 顶部输入区：读数式金额（衬线大数字）+ 发丝下划线名称输入
+    /// 顶部输入区：读数式金额（衬线大数字）+ 发丝下划线名称输入（Mac 聚焦时正下方紧贴内联历史名称）
     private var transactionEntryInputs: some View {
         VStack(alignment: .leading, spacing: 10) {
             amountInputField
-            noteInputField
+            VStack(alignment: .leading, spacing: 0) {
+                noteInputField
+                #if os(macOS)
+                if isNoteFocused && !noteTags.isEmpty {
+                    QuickTagBar(
+                        tags: noteTags,
+                        highlightQuery: note,
+                        style: .inline,
+                        onTagTap: handleQuickTagTap
+                    )
+                }
+                #endif
+            }
         }
     }
 
